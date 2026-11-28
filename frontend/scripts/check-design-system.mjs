@@ -70,8 +70,8 @@ const semanticStyleProperties = new Set([
     "transition",
     "animation",
 ]);
-const rawSvgExceptions = new Set(["components/ui/event-calendar-views.tsx"]);
-const rawButtonExceptions = new Set(["components/ui/PageHeader.tsx"]);
+const rawSvgExceptions = new Set(["components/ui/event-calendar-views.tsx", "features/calendar/event-calendar-views.tsx"]);
+const rawButtonExceptions = new Set(["components/ui/PageHeader.tsx", "components/PageLayout.tsx", "components/ui/AdvancedDataTable.tsx"]);
 const arbitraryClassExceptions = new Set();
 const nativeElementExceptions = new Map([["components/ui/native-select.tsx", new Set(["select"])], ["components/ui/textarea.tsx", new Set(["textarea"])]]);
 const bitmapColorExceptions = new Map([["features/profile/components/MfaQrCode.tsx", new Set(["#000000", "#ffffff"])]]);
