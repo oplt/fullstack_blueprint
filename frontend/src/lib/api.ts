@@ -33,10 +33,6 @@ export class ApiError extends Error {
  * it so in-flight requests and mutation callbacks can detect staleness and
  * refuse to write the previous identity's data into the shared cache.
  */
-export function getAuthGeneration(): number {
-    return authGeneration;
-}
-
 export function bumpAuthGeneration(): number {
     authGeneration += 1;
     return authGeneration;

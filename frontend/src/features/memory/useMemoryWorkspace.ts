@@ -17,7 +17,7 @@ import { useProjectsQuery } from "../projects/hooks";
 const PAGE_SIZE = 20;
 export const MEMORY_LEVELS = ["working", "episodic", "semantic", "procedural"] as const;
 
-export type MemorySearchCriteria = {
+type MemorySearchCriteria = {
     query: string;
     agentId: string;
     projectId?: string;
