@@ -12,11 +12,11 @@ describe("PageShell width and app layout gutters", () => {
         rerender(<PageShell width="full">Full content</PageShell>);
         expect(content).toHaveAttribute("data-width", "full");
     });
-    it("uses canonical width and gutter formats for constrained and fluid layouts", () => {
+    it("maps layout variants to distinct content geometry", () => {
         expect(layoutContentClass("saas-dashboard")).toBe("ui-layout-content");
-        expect(layoutContentClass("settings")).toBe("ui-layout-content");
-        for (const variant of ["split-panel-workspace", "full-width-workspace", "ai-conversation"] as const) {
-            expect(layoutContentClass(variant)).toBe("ui-layout-content");
-        }
+        expect(layoutContentClass("settings")).toBe("ui-layout-content ui-layout-content--settings");
+        expect(layoutContentClass("split-panel-workspace")).toBe("ui-layout-content ui-layout-content--split");
+        expect(layoutContentClass("full-width-workspace")).toBe("ui-layout-content ui-layout-content--full");
+        expect(layoutContentClass("ai-conversation")).toBe("ui-layout-content ui-layout-content--conversation");
     });
 });

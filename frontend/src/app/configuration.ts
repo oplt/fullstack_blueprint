@@ -99,7 +99,9 @@ export type ApplicationConfigurationInput = Partial<
         "appName" |
         "branding" |
         "defaultLanguage" |
-        "layoutVariants"
+        "layoutVariants" |
+        "build" |
+        "deployment"
     >
 >;
 
@@ -164,12 +166,14 @@ export function createApplicationConfiguration(
         build: {
             enabledCapabilities: ALL_CAPABILITIES,
             source: "default",
+            ...input.build,
         },
 
         deployment: {
             availableCapabilities: ALL_CAPABILITIES,
             environment: "custom",
             source: "default",
+            ...input.deployment,
         },
     };
 }

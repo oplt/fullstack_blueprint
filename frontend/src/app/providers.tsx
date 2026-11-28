@@ -18,9 +18,9 @@ import { i18nInstance, setLanguage } from "../i18n/config";
 import { useLanguage } from "../i18n/useLanguage";
 import { ApplicationConfigurationProvider } from "@/app/ConfigurationProvider";
 import { useApplicationConfiguration } from "./configuration";
-import type { ApplicationConfiguration, ApplicationConfigurationInput } from "@/app/configuration";
+import type { ApplicationConfigurationInput } from "@/app/configuration";
 
-export function AppProviders({ children, configuration }: PropsWithChildren<{ configuration?: ApplicationConfiguration | ApplicationConfigurationInput }>) {
+export function AppProviders({ children, configuration }: PropsWithChildren<{ configuration?: ApplicationConfigurationInput }>) {
     return <ApplicationConfigurationProvider configuration={configuration}><ConfiguredProviders>{children}</ConfiguredProviders></ApplicationConfigurationProvider>;
 }
 

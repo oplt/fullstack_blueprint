@@ -1,31 +1,46 @@
 import type { LayoutVariant, CapabilityId } from "@/app/configuration";
 export type { LayoutVariant } from "@/app/configuration";
 
-type LayoutRule = { prefix: string; variant: LayoutVariant; capability?: CapabilityId };
+type LayoutRule = { path: string; variant: LayoutVariant; capability?: CapabilityId; childrenOnly?: boolean };
+
+/** Ordered by specificity; the first matching rule wins. */
 const rules: readonly LayoutRule[] = [
-    { prefix: "/pricing", variant: "public-marketing" },
-    { prefix: "/about", variant: "public-marketing" },
-    { prefix: "/login", variant: "authentication" },
-    { prefix: "/register", variant: "authentication" },
-    { prefix: "/reset-password", variant: "authentication" },
-    { prefix: "/verify-email", variant: "authentication" },
-    { prefix: "/ai", variant: "ai-conversation", capability: "ai" },
-    { prefix: "/agent", variant: "ai-conversation", capability: "agent" },
-    { prefix: "/projects/", variant: "split-panel-workspace", capability: "projects" },
-    { prefix: "/rag", variant: "split-panel-workspace", capability: "rag" },
-    { prefix: "/profile", variant: "settings", capability: "profile" },
-    { prefix: "/platform", variant: "settings", capability: "platform" },
-    { prefix: "/admin", variant: "settings", capability: "platform" },
-    { prefix: "/calendar", variant: "full-width-workspace", capability: "calendar" },
-    { prefix: "/notifications", variant: "full-width-workspace", capability: "notifications" },
+    { path: "/ai", variant: "ai-conversation", capability: "ai" },
+    { path: "/agent", variant: "ai-conversation", capability: "agent" },
+    { path: "/rag", variant: "split-panel-workspace", capability: "rag" },
+    { path: "/projects", variant: "split-panel-workspace", capability: "projects", childrenOnly: true },
+    { path: "/profile", variant: "settings", capability: "profile" },
+    { path: "/platform", variant: "settings", capability: "platform" },
+    { path: "/admin", variant: "settings", capability: "admin" },
+    { path: "/calendar", variant: "full-width-workspace", capability: "calendar" },
+    { path: "/notifications", variant: "full-width-workspace", capability: "notifications" },
+    { path: "/reset-password", variant: "authentication" },
+    { path: "/verify-email", variant: "authentication" },
 ];
+
+function matchesRule(pathname: string, rule: LayoutRule): boolean {
+    if (rule.childrenOnly) return pathname.startsWith(`${rule.path}/`);
+    return pathname === rule.path || pathname.startsWith(`${rule.path}/`);
+}
+
 export function layoutVariantForPath(pathname: string, overrides: Partial<Record<CapabilityId, LayoutVariant>> = {}): LayoutVariant {
     if (pathname === "/") return "public-marketing";
-    const rule = rules.find(({ prefix }) => pathname.startsWith(prefix));
+    const rule = rules.find((candidate) => matchesRule(pathname, candidate));
     if (!rule) return "saas-dashboard";
     return rule.capability ? overrides[rule.capability] ?? rule.variant : rule.variant;
 }
+
 export function layoutContentClass(variant: LayoutVariant): string {
-    void variant;
-    return "ui-layout-content";
+    switch (variant) {
+        case "full-width-workspace":
+            return "ui-layout-content ui-layout-content--full";
+        case "split-panel-workspace":
+            return "ui-layout-content ui-layout-content--split";
+        case "settings":
+            return "ui-layout-content ui-layout-content--settings";
+        case "ai-conversation":
+            return "ui-layout-content ui-layout-content--conversation";
+        default:
+            return "ui-layout-content";
+    }
 }
