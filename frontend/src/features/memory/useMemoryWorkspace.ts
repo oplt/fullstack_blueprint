@@ -66,14 +66,13 @@ export function useMemoryWorkspace() {
         }),
     });
     const deleteMutation = useMutation({
-        mutationFn: async () => {
-            if (!confirmDelete) throw new Error("No memory selected.");
-            if (forgetReason.trim()) await forgetMemory(confirmDelete.id, forgetReason.trim());
-            else await deleteMemory(confirmDelete.id);
+        mutationFn: async (vars: { item: MemoryItem; reason: string }) => {
+            if (vars.reason.trim()) await forgetMemory(vars.item.id, vars.reason.trim());
+            else await deleteMemory(vars.item.id);
         },
-        onSuccess: async () => {
+        onSuccess: async (_result, vars) => {
             setConfirmDelete(null);
-            if (selectedId === confirmDelete?.id) setSelectedId(null);
+            if (selectedId === vars.item.id) setSelectedId(null);
             await client.invalidateQueries({ queryKey: queryKeys.memory.all });
             notify({ message: "Memory forgotten.", severity: "success" });
         },

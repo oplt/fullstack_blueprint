@@ -28,7 +28,7 @@ export function RagEvaluationPanel({ workspace }: Props) {
                             <Button
                                 variant="default"
                                 disabled={!workspace.askQuery.trim() || workspace.askMutation.isPending}
-                                onClick={() => workspace.askMutation.mutate()}
+                                onClick={() => workspace.askMutation.mutate({ query: workspace.askQuery.trim(), projectId: workspace.projectId || undefined, documentId: workspace.selectedDocumentId ?? undefined })}
                                 type="button"><MessageCircleQuestion />Ask (grounded)
                                                             </Button>
                             <RagEvaluationAnswer workspace={workspace} />

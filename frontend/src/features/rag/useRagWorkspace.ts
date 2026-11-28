@@ -100,7 +100,7 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     }, [client, jobQuery.data]);
 
     const uploadMutation = useMutation({
-        mutationFn: (file: File) => uploadRagDocument(file, projectId || undefined),
+        mutationFn: (vars: { file: File; projectId?: string }) => uploadRagDocument(vars.file, vars.projectId),
         onSuccess: async (result) => {
             setPollJobId(result.ingestion_job.id);
             setSelectedDocumentId(result.document.id);
@@ -133,8 +133,8 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
 
     const deleteMutation = useMutation({
         mutationFn: (documentId: string) => deleteRagDocument(documentId),
-        onSuccess: async () => {
-            setSelectedDocumentId(null);
+        onSuccess: async (_result, documentId) => {
+            if (selectedDocumentId === documentId) setSelectedDocumentId(null);
             await client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
             await client.invalidateQueries({ queryKey: queryKeys.rag.chunksAll });
             notify({ message: "Document deleted.", severity: "success" });
@@ -147,11 +147,11 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     });
 
     const askMutation = useMutation({
-        mutationFn: () =>
+        mutationFn: (vars: { query: string; projectId?: string; documentId?: string }) =>
             askRag({
-                query: askQuery.trim(),
-                project_id: projectId || undefined,
-                document_ids: selectedDocumentId ? [selectedDocumentId] : undefined,
+                query: vars.query,
+                project_id: vars.projectId,
+                document_ids: vars.documentId ? [vars.documentId] : undefined,
             }),
         onSuccess: async (result) => {
             setAskResult(result);

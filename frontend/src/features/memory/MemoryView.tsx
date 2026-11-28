@@ -69,8 +69,8 @@ export default function MemoryView() {
                     <Button onClick={() => setConfirmDelete(null)} type="button">Cancel</Button>
                     <Button
                         variant="destructive"
-                        disabled={deleteMutation.isPending || forgetReason.trim().length < 3}
-                        onClick={() => deleteMutation.mutate()}
+                        disabled={!confirmDelete || deleteMutation.isPending || forgetReason.trim().length < 3}
+                        onClick={() => { if (confirmDelete) deleteMutation.mutate({ item: confirmDelete, reason: forgetReason }); }}
                         type="button">
                         Forget
                     </Button>

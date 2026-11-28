@@ -31,7 +31,7 @@ export function useAiRunEvaluationMutations(forms: AiStudioForms) {
         onError: (error) => toastError(error, "Failed to create evaluation dataset.") });
     const createDatasetCaseMutation = useMutation({
         mutationFn: ({ datasetId, payload }: { datasetId: string; payload: Parameters<typeof createAiDatasetCase>[1] }) => createAiDatasetCase(datasetId, payload),
-        onSuccess: async () => { forms.setSelectedEvaluationDocumentIds([]); await client.invalidateQueries({ queryKey: queryKeys.ai.datasetCases(forms.selectedDatasetId) }); notify({ message: "Evaluation case added.", severity: "success" }); },
+        onSuccess: async (_result, { datasetId }) => { forms.setSelectedEvaluationDocumentIds([]); await client.invalidateQueries({ queryKey: queryKeys.ai.datasetCases(datasetId) }); notify({ message: "Evaluation case added.", severity: "success" }); },
         onError: (error) => toastError(error, "Failed to add evaluation case."),
     });
     const runEvaluationMutation = useMutation({

@@ -9,15 +9,12 @@ import type { AiStudioForms } from "./useAiStudioForms";
 export function useAiPromptAssetMutations(forms: AiStudioForms) {
     const client = useQueryClient();
     const toastError = useMutationErrorToast();
-    const refreshVersions = () => client.invalidateQueries({
-        queryKey: queryKeys.ai.promptVersions(forms.selectedTemplateId),
-    });
     const createTemplateMutation = useMutation({ mutationFn: createPromptTemplate,
         onSuccess: async () => { forms.setTemplateForm({ key: "", name: "", description: "" }); await invalidateAiOverview(client); notify({ message: "Prompt template created.", severity: "success" }); },
         onError: (error) => toastError(error, "Failed to create prompt template.") });
     const createVersionMutation = useMutation({
         mutationFn: ({ templateId, payload }: { templateId: string; payload: Parameters<typeof createPromptVersion>[1] }) => createPromptVersion(templateId, payload),
-        onSuccess: async () => { await invalidateAiOverview(client); await refreshVersions(); notify({ message: "Prompt version created.", severity: "success" }); },
+        onSuccess: async (_result, { templateId }) => { await invalidateAiOverview(client); await client.invalidateQueries({ queryKey: queryKeys.ai.promptVersions(templateId) }); notify({ message: "Prompt version created.", severity: "success" }); },
         onError: (error) => toastError(error, "Failed to create prompt version."),
     });
     const activateVersionMutation = useMutation({
@@ -27,7 +24,7 @@ export function useAiPromptAssetMutations(forms: AiStudioForms) {
     });
     const publishVersionMutation = useMutation({
         mutationFn: ({ templateId, versionId, isPublished }: { templateId: string; versionId: string; isPublished: boolean }) => updatePromptVersion(templateId, versionId, { is_published: isPublished }),
-        onSuccess: async () => { await refreshVersions(); notify({ message: "Prompt version updated.", severity: "success" }); },
+        onSuccess: async (_result, { templateId }) => { await client.invalidateQueries({ queryKey: queryKeys.ai.promptVersions(templateId) }); notify({ message: "Prompt version updated.", severity: "success" }); },
         onError: (error) => toastError(error, "Failed to update prompt version."),
     });
     const createTextDocumentMutation = useMutation({ mutationFn: createAiDocument,

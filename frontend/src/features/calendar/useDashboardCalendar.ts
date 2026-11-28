@@ -55,24 +55,24 @@ export function useDashboardCalendar({
     });
 
     const createItemMutation = useMutation({
-        mutationFn: () => createCalendarItem({
-            type: draft.type,
-            title: draft.title.trim(),
-            description: draft.description.trim() || null,
-            date: selectedDateKey ?? "",
-            start_time: draft.type === "task" ? null : draft.start_time || null,
-            end_time: draft.type === "task" ? null : draft.end_time || null,
-            project_id: draft.type === "task" ? draft.project_id || null : null,
-            priority: draft.type === "task" ? draft.priority : null,
+        mutationFn: (vars: { draft: CalendarDraft; dateKey: string }) => createCalendarItem({
+            type: vars.draft.type,
+            title: vars.draft.title.trim(),
+            description: vars.draft.description.trim() || null,
+            date: vars.dateKey,
+            start_time: vars.draft.type === "task" ? null : vars.draft.start_time || null,
+            end_time: vars.draft.type === "task" ? null : vars.draft.end_time || null,
+            project_id: vars.draft.type === "task" ? vars.draft.project_id || null : null,
+            priority: vars.draft.type === "task" ? vars.draft.priority : null,
         }),
-        onSuccess: async (item) => {
+        onSuccess: async (item, vars) => {
             await client.invalidateQueries({ queryKey: queryKeys.calendar.all });
             setCalendarError(null);
             setEventsRevision((revision) => revision + 1);
             if (item.type === "task") {
                 await client.invalidateQueries({ queryKey: queryKeys.projects.all });
             }
-            setDraft(buildEmptyDraft(projects, draft.type));
+            setDraft(buildEmptyDraft(projects, vars.draft.type));
             setFieldErrors({});
             const message = item.type === "task"
                 ? "Task scheduled on the calendar."
@@ -101,7 +101,7 @@ export function useDashboardCalendar({
             return;
         }
         setFieldErrors({});
-        createItemMutation.mutate();
+        createItemMutation.mutate({ draft, dateKey: selectedDateKey ?? "" });
     }
 
     return {

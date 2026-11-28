@@ -68,7 +68,7 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                                     hidden
                                     onChange={(e: any) => {
                                         const file = e.target.files?.[0];
-                                        if (file) workspace.uploadMutation.mutate(file);
+                                        if (file) workspace.uploadMutation.mutate({ file, projectId: workspace.projectId || undefined });
                                         e.target.value = "";
                                     }}
                                 />
