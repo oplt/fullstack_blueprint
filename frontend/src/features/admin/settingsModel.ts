@@ -1,4 +1,4 @@
-import type { ConfigEntry, ConfigSettingsResponse, DatabaseSetting } from "@/features/admin/settingsApi";
+import type { ConfigEntry } from "@/features/admin/settingsApi";
 
 export type DatabaseSettingDrafts = Record<string, { value: string; description: string }>;
 type ConfigGroupId = "application" | "infrastructure" | "security" | "email" | "observability" | "storage" | "custom";
@@ -42,6 +42,15 @@ export function buildConfigGroups(items: ConfigEntry[]): ConfigGroup[] {
     return GROUPS.map((group) => ({ ...group, items: grouped[group.id] })).filter((group) => group.items.length > 0);
 }
 
-export function settingsContentKey(config: ConfigSettingsResponse, database: DatabaseSetting[]) {
-    return `${config.items.map((item) => `${item.key}:${item.value}`).join("|")}::${database.map((item) => `${item.id}:${item.updated_at}`).join("|")}`;
+export function reconcileConfigDrafts(
+    current: Record<string, string>,
+    oldServer: Record<string, string>,
+    newServer: Record<string, string>,
+): Record<string, string> {
+    const next: Record<string, string> = { ...current };
+    for (const [key, value] of Object.entries(newServer)) {
+        if (key in oldServer && oldServer[key] !== current[key]) continue;
+        next[key] = value;
+    }
+    return next;
 }

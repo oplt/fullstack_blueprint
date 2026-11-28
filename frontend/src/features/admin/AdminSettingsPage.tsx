@@ -11,7 +11,7 @@ import { PageShell } from "../../components/PageLayout";
 import { StatCard } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
-import { buildConfigGroups, settingsContentKey, type SettingsTabValue } from "./settingsModel";
+import { buildConfigGroups, type SettingsTabValue } from "./settingsModel";
 import { useAdminSettingsContent } from "./useAdminSettingsContent";
 import { ConfigSettingsSection } from "./ConfigSettingsSection";
 import { DatabaseSettingsSections } from "./DatabaseSettingsSections";
@@ -75,5 +75,5 @@ export default function AdminSettingsPage() {
     const settings = database.data ?? [];
     const groups = buildConfigGroups(config.data.items);
     const resolvedTab = activeTab === "database" || groups.some((group) => group.id === activeTab) ? activeTab : groups[0]?.id ?? "database";
-    return <AdminSettingsContent key={settingsContentKey(config.data, settings)} configData={config.data} databaseSettings={settings} configErrorMessage={getQueryErrorMessage(config.error, "Failed to load config values.")} databaseErrorMessage={getQueryErrorMessage(database.error, "Failed to load database settings.")} hasConfigError={config.isError} hasDatabaseError={database.isError || !database.data} activeTab={resolvedTab} onTabChange={setActiveTab} />;
+    return <AdminSettingsContent configData={config.data} databaseSettings={settings} configErrorMessage={getQueryErrorMessage(config.error, "Failed to load config values.")} databaseErrorMessage={getQueryErrorMessage(database.error, "Failed to load database settings.")} hasConfigError={config.isError} hasDatabaseError={database.isError || !database.data} activeTab={resolvedTab} onTabChange={setActiveTab} />;
 }

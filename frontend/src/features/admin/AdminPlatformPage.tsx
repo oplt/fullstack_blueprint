@@ -11,7 +11,6 @@ import { queryKeys } from "../../lib/queryKeys";
 import { SettingsTabs } from "../../app/SettingsTabs";
 import { PageShell } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
-import { platformAdminKey } from "./platformAdminModel";
 import { usePlatformAdminContent } from "./usePlatformAdminContent";
 import { AdminPlatformStats } from "./AdminPlatformStats";
 import { CloneConfigSection } from "./CloneConfigSection";
@@ -43,5 +42,5 @@ export default function AdminPlatformPage() {
             {!templates.data && <QueryErrorAlert error={templates.error ?? new Error("Failed to load email templates.")} fallback="Failed to load email templates." title="Email templates" onRetry={() => void templates.refetch()} />}
         </div></PageShell>
     );
-    return <AdminPlatformContent key={platformAdminKey(config.data, plans.data, flags.data, templates.data)} config={config.data} plans={plans.data} flags={flags.data} templates={templates.data} />;
+    return <AdminPlatformContent config={config.data} plans={plans.data} flags={flags.data} templates={templates.data} />;
 }

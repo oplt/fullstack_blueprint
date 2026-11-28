@@ -28,8 +28,22 @@ export function buildTemplateDrafts(templates: EmailTemplate[]) {
         text_template: template.text_template ?? "", is_active: template.is_active }])) as Record<string, TemplateDraft>;
 }
 
-export function platformAdminKey(config: PlatformConfig, plans: SubscriptionPlan[], flags: FeatureFlag[], templates: EmailTemplate[]) {
-    return [config.app_name, config.module_pack, config.module_catalog.map((item) => `${item.key}:${item.enabled}`).join("|"),
-        plans.map((item) => `${item.id}:${item.updated_at}`).join("|"), flags.map((item) => `${item.id}:${item.updated_at}`).join("|"),
-        templates.map((item) => `${item.id}:${item.updated_at}`).join("|")].join("::");
+export function reconcileConfigDraft<T extends Record<string, unknown>>(current: T, oldServer: T, newServer: T): T {
+    if (Object.keys(oldServer).every((key) => oldServer[key] === current[key])) return newServer;
+    return current;
+}
+
+export function reconcileRecordDrafts<T extends Record<string, unknown>>(
+    current: Record<string, T>,
+    oldServer: Record<string, T>,
+    newServer: Record<string, T>,
+): Record<string, T> {
+    const next: Record<string, T> = { ...current };
+    for (const [id, draft] of Object.entries(newServer)) {
+        const old = oldServer[id];
+        const existing = current[id];
+        if (old && existing && Object.keys(old).some((key) => old[key] !== existing[key])) continue;
+        next[id] = draft;
+    }
+    return next;
 }
