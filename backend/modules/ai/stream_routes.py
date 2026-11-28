@@ -88,6 +88,8 @@ async def stream_ai_run(
     async def generate() -> AsyncIterator[str]:
         text_parts: list[str] = []
         last_sequence = 0
+        completed_output: str | None = None
+        terminal_event = None
         try:
             async for event in gateway.stream(provider_request):
                 if await request.is_disconnected():
@@ -95,25 +97,35 @@ async def stream_ai_run(
                 last_sequence = event.sequence
                 if event.type == "text.delta":
                     text_parts.append(event.delta)  # type: ignore[attr-defined]
-                if event.type == "run.completed":
+                    yield sse_encode(event)
+                elif event.type == "run.completed":
                     completed = event.response  # type: ignore[attr-defined]
-                    run.output_text = "".join(text_parts) or completed.output_text
+                    completed_output = completed.output_text
                     run.input_tokens = completed.usage.input_tokens
                     run.output_tokens = completed.usage.output_tokens
                     run.total_tokens = completed.usage.total_tokens
                     run.provider_request_id = completed.provider_request_id
-                yield sse_encode(event)
+                    terminal_event = event
+                else:
+                    yield sse_encode(event)
+            # One canonical final output: the provider-completed response wins;
+            # fall back to accumulated text deltas only when it is absent.
+            output_text = completed_output or "".join(text_parts)
+            # Finalize the database record before emitting the terminal success
+            # event so clients never observe a completed run before persistence.
             await service.complete_run(
                 run,
-                output_text="".join(text_parts),
+                output_text=output_text,
                 input_tokens=run.input_tokens,
                 output_tokens=run.output_tokens,
                 provider_request_id=run.provider_request_id,
             )
+            if terminal_event is not None:
+                yield sse_encode(terminal_event)
         except asyncio.CancelledError:
             await service.complete_run(
                 run,
-                output_text="".join(text_parts),
+                output_text=completed_output or "".join(text_parts),
                 input_tokens=run.input_tokens,
                 output_tokens=run.output_tokens,
                 provider_request_id=run.provider_request_id,
@@ -134,7 +146,7 @@ async def stream_ai_run(
             )
             await service.complete_run(
                 run,
-                output_text="".join(text_parts),
+                output_text=completed_output or "".join(text_parts),
                 input_tokens=run.input_tokens,
                 output_tokens=run.output_tokens,
                 provider_request_id=run.provider_request_id,

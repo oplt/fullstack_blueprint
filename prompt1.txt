@@ -1,0 +1,724 @@
+Act as a senior software architect, Python performance engineer, PostgreSQL engineer and React engineer.
+# P1 — High-priority fixes
+## PERF-01 — Release database connections during LLM execution
+
+Files:
+
+- `backend/modules/ai/runs.py`
+- `backend/modules/ai/evaluations.py`
+- `backend/modules/ai/repository.py`
+- Related agent and RAG generation services
+
+Problem:
+
+`run_prompt()` flushes the AI run before calling `_finalize_run_generation()`, which awaits `gateway.generate()` before committing. Consequently, database transactions and checked-out connections can remain open throughout slow external LLM requests.
+
+The evaluation coordinator also retains its database transaction while awaiting concurrent evaluation cases.
+
+Solution:
+
+- Separate database preparation, external generation and result persistence into short transaction phases.
+- Persist the initial run state before external execution where transaction ownership permits.
+- Snapshot required ORM attributes into lightweight immutable objects.
+- Release database connections before awaiting LLM providers.
+- Open a short transaction to persist results, usage and final status.
+- Preserve caller-owned transaction semantics, particularly `commit=False` workflows.
+- Implement explicit cancellation and failure recovery.
+- Do not introduce commits inside caller-owned atomic transactions.
+
+Acceptance: slow LLM responses must not unnecessarily occupy PostgreSQL connections or leave transactions idle.
+
+## PERF-02 — Replace unbounded asyncio task creation
+
+File: `backend/modules/ai/evaluations.py`
+
+Problem:
+
+`asyncio.gather(*[_run_case(case) for case in cases])` creates a coroutine/task for every evaluation case. The semaphore limits active execution but does not limit the total number of scheduled tasks or retained results.
+
+Solution:
+
+- Replace the current approach with a bounded `asyncio.Queue` and fixed workers managed by `asyncio.TaskGroup`, or bounded batches if simpler.
+- Maintain at most the configured number of active workers.
+- Use separate database sessions for independent workers.
+- Bound concurrency according to provider limits and database capacity.
+- Process and persist results incrementally.
+- Avoid retaining completed tasks and results in memory.
+
+Do not add another task-queue library.
+
+## PERF-03 — Fix unsafe evaluation pagination
+
+Files:
+
+- `backend/modules/ai/evaluations.py`
+- `backend/modules/ai/repository.py`
+
+Problem:
+
+`_list_all_dataset_cases()` increments the offset by `len(page)` while comparing it with the initial total. If concurrent deletions cause an empty page, the loop can continue indefinitely.
+
+Ordering exclusively by `created_at` can also produce unstable pagination when timestamps match.
+
+Solution:
+
+- Remove the current full-dataset pagination loop.
+- Use bounded keyset pagination with `(created_at, id)` as the deterministic cursor.
+- Stop when no additional rows exist.
+- Define consistent evaluation dataset snapshot semantics.
+- Avoid repeating COUNT queries for each page.
+- Add a supporting composite index only if missing and justified by query plans.
+
+## PERF-04 — Make evaluation execution atomic and idempotent
+
+Files:
+
+- `backend/modules/ai/evaluations.py`
+- `backend/modules/ai/jobs.py`
+- `backend/modules/ai/repository.py`
+- `backend/workers/async_dispatch.py`
+
+Problem:
+
+Evaluation execution checks whether the run status is `running`, but this is not an atomic execution claim. Duplicate Celery delivery can allow multiple workers to execute the same evaluation.
+
+Solution:
+
+- Introduce an atomic conditional database update to claim queued evaluations.
+- Distinguish queued, running, completed, failed and cancelled states.
+- Use stable execution identifiers.
+- Prevent duplicate evaluation-case execution and duplicate result records.
+- Add appropriate uniqueness constraints.
+- Implement stale-job recovery and bounded retries.
+- Reuse existing RAG ingestion job-claiming mechanisms where their semantics are compatible.
+- Never assume that assigning an identical Celery task ID guarantees exactly-once execution.
+
+## PERF-05 — Correct evaluation failure and cancellation handling
+
+File: `backend/modules/ai/evaluations.py`
+
+Problem:
+
+Default `asyncio.gather()` behavior propagates exceptions without necessarily cancelling unfinished sibling tasks. The evaluation can be marked failed while other cases continue consuming resources and generating results.
+
+The failure handler may also attempt database operations using a session that requires rollback.
+
+Solution:
+
+- Use structured concurrency with `asyncio.TaskGroup`.
+- Define whether case-level failures should fail the entire evaluation or be recorded individually.
+- Cancel and await unfinished tasks when terminating the evaluation.
+- Roll back failed database transactions before subsequent queries.
+- Persist terminal job states using a clean transaction.
+- Preserve already completed case results.
+- Prevent duplicate processing after retries.
+
+## PERF-06 — Remove blocking Celery publishing from the event loop
+
+Files:
+
+- `backend/workers/async_dispatch.py`
+- `backend/modules/ai/jobs.py`
+- `backend/modules/ai/evaluations.py`
+- Other asynchronous callers of background dispatch
+
+Problem:
+
+Synchronous Celery `apply_async()` performs broker communication and can block FastAPI's event loop when called from asynchronous services.
+
+Evaluation records are committed before publishing, so a broker failure can leave a run permanently marked as running.
+
+Solution:
+
+- Provide a shared asynchronous dispatch interface for async callers.
+- Offload synchronous broker publication using bounded thread execution.
+- Apply explicit broker connection and publication timeouts.
+- Prevent unbounded thread-pool submissions.
+- Persist queued state before dispatching.
+- Handle publication failures with retryable states and recovery.
+- Reuse an existing outbox mechanism if available.
+- Remove duplicate dispatch wrappers where possible.
+
+Do not replace Celery or add another broker.
+
+## PERF-07 — Fix AI streaming lifecycle and persistence
+
+Files:
+
+- `backend/modules/ai/stream_routes.py`
+- `backend/modules/ai/streaming.py`
+
+Problems:
+
+- `run.completed` provides a fallback output, but `complete_run()` subsequently receives only `"".join(text_parts)`, potentially overwriting valid output with an empty string.
+- The completed SSE event is emitted before database finalization.
+- Cancellation persistence may itself be interrupted.
+- Streaming finalization retains references to the request database session.
+- Repeated text joining and unbounded accumulation can increase memory consumption.
+
+Solution:
+
+- Maintain one canonical final output.
+- Preserve provider-completed output when no text deltas exist.
+- Finalize the database record before emitting the terminal success event.
+- Use short, independent finalization transactions where appropriate.
+- Implement bounded, cancellation-safe cleanup.
+- Ensure provider async generators are closed.
+- Enforce total output limits, not only individual event limits.
+- Make usage recording and terminal transitions idempotent.
+- Avoid duplicate joins and repeated output copies.
+
+Test disconnects, provider failures, database failures, streams without text deltas and cancellation during finalization.
+
+## PERF-08 — Limit aggregate RAG concurrency
+
+Files:
+
+- `backend/modules/rag/retrieval.py`
+- `backend/core/db/session.py`
+- RAG embedding and reranking services
+
+Problem:
+
+The retrieval service uses separate database sessions and per-request semaphores. However, simultaneous requests can multiply database, embedding and reranking concurrency beyond available resources.
+
+Solution:
+
+- Preserve existing query batching and parallel retrieval branches.
+- Introduce shared, process-level concurrency budgets for expensive retrieval operations where justified.
+- Coordinate database branch concurrency with available pool capacity.
+- Avoid holding a parent database connection while waiting for independent branch sessions.
+- Separate embedding, database and reranking resource limits.
+- Avoid acquiring database capacity before waiting for external embeddings.
+- Ensure all nested tasks are cancelled and awaited on timeout.
+- Do not share an `AsyncSession` between concurrent tasks.
+- Avoid nested semaphores that unnecessarily serialize execution.
+
+Use existing infrastructure and configuration rather than introducing a distributed scheduler.
+
+# P2 — Database, resource and code optimization
+
+## PERF-09 — Eliminate unnecessary SQL COUNT queries
+
+Files:
+
+- `backend/core/pagination.py`
+- `backend/modules/ai/repository.py`
+- `backend/modules/ai/overview.py`
+- Other callers of `paginate_scalars()`
+
+Problem:
+
+`paginate_scalars()` executes COUNT and SELECT queries even when callers discard the total.
+
+The AI overview service performs multiple sequential paginated queries while ignoring their totals.
+
+Solution:
+
+- Introduce a simple limited-query method for callers that do not need totals.
+- Preserve existing paginated API contracts where totals are required.
+- Use `limit + 1` to determine whether additional results exist.
+- Use existing cursor pagination primitives for large append-only collections.
+- Avoid loading large JSON, prompt and response fields when only summary fields are required.
+- Use SQL projections where beneficial.
+- Keep sequential execution when sharing one session; reduce SQL operations instead of blindly parallelizing them.
+
+## PERF-10 — Reduce evaluation memory consumption
+
+Files:
+
+- `backend/modules/ai/evaluations.py`
+- `backend/modules/ai/repository.py`
+
+Problem:
+
+The evaluation service loads the entire dataset when scheduling and loads it again during execution. It additionally retains lists of results, scores, ORM entities and insertion payloads.
+
+Solution:
+
+- Use a dedicated COUNT query during job scheduling.
+- Load evaluation cases incrementally.
+- Reuse immutable prompt and model configuration across cases where authorization semantics permit.
+- Replace the scores list with incremental counters and score accumulation.
+- Persist results in bounded batches.
+- Use SQLAlchemy bulk INSERT mappings where ORM instances are not needed.
+- Avoid returning newly created ORM objects when the caller discards them.
+
+Target memory consumption proportional to batch size rather than total dataset size.
+
+## PERF-11 — Simplify AI service dependencies
+
+Files:
+
+- `backend/modules/ai/runs.py`
+- `backend/modules/ai/document_service.py`
+- `backend/modules/ai/evaluations.py`
+- `backend/modules/ai/prompts.py`
+- `backend/modules/ai/service.py`
+
+Problems:
+
+- `AiRunService` inherits from prompt and document services.
+- `AiEvaluationService` inherits from `AiRunService` despite primarily coordinating evaluation jobs.
+- The disabled-RAG fallback in `run_prompt()` calls `retrieve_chunks()`, which immediately returns an empty list when RAG is disabled.
+- Redundant fallback logic and service wrappers increase coupling and code size.
+
+Solution:
+
+- Prefer focused services and composition over unrelated service inheritance.
+- Remove unreachable or ineffective retrieval fallback logic.
+- Preserve optional RAG capability boundaries.
+- Simplify repeated repository and gateway initialization.
+- Remove unnecessary forwarding methods where no contract or test requires them.
+- Preserve existing public interfaces where necessary.
+
+Do not introduce new abstract factories, generic repositories or additional architectural layers.
+
+## PERF-12 — Optimize Redis communication
+
+File: `backend/workers/health.py`
+
+Problem:
+
+`queue_depths()` executes sequential Redis LLEN operations for each queue.
+
+Solution:
+
+- Use a non-transactional asynchronous Redis pipeline for multiple queue-depth requests.
+- Reuse the existing Redis client and connection pool.
+- Inspect other repeated Redis operations for safe pipelining opportunities.
+- Verify worker heartbeat renewal and TTL behavior.
+- Keep cache keys, expiration and tenant isolation unchanged.
+- Avoid adding caching infrastructure without demonstrated benefits.
+
+## PERF-13 — Reduce unnecessary frontend re-renders
+
+Files:
+
+- `frontend/src/app/ConfigurationProvider.tsx`
+- `frontend/src/app/configuration.ts`
+- `frontend/src/app/router.tsx`
+- `frontend/src/features/platform/hooks.ts`
+
+Problem:
+
+`ApplicationConfigurationProvider` recreates the configuration context value on every render, potentially causing unnecessary consumer re-renders.
+
+Solution:
+
+- Stabilize the configuration context value using `useMemo` or a simpler stable initialization strategy.
+- Ensure configuration input references are stable where appropriate.
+- Profile context consumers before adding further memoization.
+- Inspect repeated platform metadata subscriptions without duplicating TanStack Query caching.
+- Remove unnecessary route wrappers only when behavior remains identical.
+- Preserve existing route-level lazy loading.
+- Measure bundle size and render counts before introducing additional frontend libraries.
+
+Maintain `design.md`, `index.css`, shadcn/ui and Lucide conventions.
+
+## PERF-14 — Validate database and worker capacity
+
+Files:
+
+- `backend/core/db/session.py`
+- `backend/workers/async_dispatch.py`
+- `backend/workers/celery_app.py`
+- Docker and deployment configuration
+
+Existing database pools and worker event-loop reuse are correctly established. Improve capacity management rather than rewriting them.
+
+Solution:
+
+- Calculate aggregate database connection limits across API replicas, Celery processes and eager background execution.
+- Reserve database capacity for migrations, monitoring and administrative connections.
+- Validate evaluation and RAG concurrency against effective pool capacity.
+- Configure appropriate PostgreSQL statement and idle-transaction timeouts.
+- Verify PgBouncer compatibility with asyncpg and prepared statements if PgBouncer is used.
+- Validate Celery prefetch, worker concurrency and task time limits.
+- Verify graceful worker shutdown does not indefinitely block API shutdown.
+- Use multiprocessing only for measured CPU-bound workloads.
+- Limit native numerical-library threads to prevent CPU oversubscription.
+- Avoid duplicating embedding and reranking models unnecessarily across worker processes.
+
+Do not blindly increase worker counts or database pool sizes.
+
+## PERF-15 — Establish measurable performance regression tests
+
+Use existing testing, observability and benchmarking infrastructure.
+
+Measure before and after:
+
+- API p50, p95 and p99 latency.
+- Requests per second.
+- Event-loop lag.
+- CPU and peak RAM utilization.
+- Database connection checkout duration.
+- Pool wait time and exhaustion.
+- Idle database transactions.
+- SQL queries per request.
+- Evaluation throughput and peak memory.
+- RAG retrieval latency.
+- SSE time to first token and cancellation behavior.
+- Frontend bundle size and render counts.
+
+Use real PostgreSQL integration tests for concurrency and transaction behavior. Do not rely exclusively on mocked sessions.
+
+Use `EXPLAIN (ANALYZE, BUFFERS)` on safe representative queries and realistic datasets.
+
+Add regression tests covering:
+
+- Concurrent evaluation execution.
+- Duplicate job delivery.
+- Empty pagination pages.
+- Database pool exhaustion.
+- Broker unavailability.
+- Provider timeouts and cancellation.
+- Streaming persistence failures.
+- Large evaluation datasets.
+- Concurrent RAG requests.
+- Worker shutdown.
+
+# Final implementation constraints
+
+- Fix high-priority issues first.
+- Preserve API contracts, functionality, security and tenant isolation.
+- Prefer existing libraries and native Python 3.14 functionality.
+- Reduce unnecessary source lines through simplification, not minification.
+- Remove dead code, redundant methods and imports introduced by refactoring.
+- Do not introduce new dependencies unless demonstrably necessary.
+- Do not add threads, processes or workers without an identified bottleneck.
+- Do not regenerate or reset existing database migrations.
+- Create incremental Alembic migrations for necessary schema changes.
+- Do not perform destructive database operations.
+- Run existing tests, type checks, linters, builds and security checks.
+- Do not claim performance improvements without measurements.
+
+After implementation, report only:
+
+1. Fixed issues and modified files.
+2. Remaining unresolved issues.
+3. Removed code and dependencies.
+4. Before/after source-line counts.
+5. Measured performance differences.
+6. Database migration requirements.
+7. Test results and regression risks.
+
+
+# Fullstack Blueprint — Architecture Refactoring: Final Corrections
+
+Act as a senior software architect and AI engineer.
+
+
+## P0-01 — Backend architecture checker does not enforce its own rules
+
+**File:** `backend/scripts/check_architecture.py`
+
+Problems:
+
+- `main()` scans only `backend/modules/`, so the rule preventing core from importing business modules is ineffective.
+- Circular dependencies are not detected.
+- Cross-module private repository and service imports are not checked comprehensively.
+- Relative imports are not resolved.
+- Provider SDK boundaries are not enforced.
+- API route checks do not comprehensively cover application-level adapters.
+
+**Fix:**
+
+- Scan production Python files under `core/`, `modules/`, `api/` and `workers/`.
+- Resolve absolute and relative imports.
+- Build an import graph and detect runtime circular dependencies.
+- Distinguish type-checking-only imports from runtime dependencies.
+- Enforce declared public cross-module interfaces.
+- Restrict provider-specific SDK imports to designated adapters.
+- Detect direct repository access from HTTP handlers.
+- Add regression tests for every architecture rule.
+- Make architecture violations fail `make check` and CI.
+
+Use the existing checker rather than introducing another architecture enforcement framework.
+
+## P0-02 — Frontend dependency rules no longer match the directory structure
+
+**File:** `frontend/.dependency-cruiser.cjs`
+
+Problems:
+
+- Shared-component rules cover `components/ui/` but not the composite components moved directly into `components/`.
+- The layout rule references `components/layout/`, which does not represent the new structure.
+- `lib/capabilities.ts` imports types from `app/configuration.ts` and `features/platform/api.ts`, violating the intended dependency direction.
+- Features import application-layer components. For example, `AdminPlatformPage.tsx` imports `app/SettingsTabs.tsx`.
+- The blanket cross-feature prohibition conflicts with legitimate domain API consumption.
+
+**Fix:**
+
+- Apply shared-component restrictions to the complete `components/` directory.
+- Remove obsolete directory rules.
+- Move neutral capability contracts into `lib/capabilities.ts` or a dedicated `lib/capabilityTypes.ts` if necessary.
+- Make application configuration consume these contracts, not the reverse.
+- Replace platform-feature-specific metadata types with generated API contracts where possible.
+- Move reusable settings navigation outside the application composition layer or inject it from that layer.
+- Permit explicitly declared public feature APIs while forbidding private cross-feature imports.
+- Add a mandatory dependency-cruiser command to `package.json`, `make check` and CI.
+- Resolve violations rather than suppressing them globally.
+
+## P0-03 — Optional capabilities are not fully isolated
+
+**Files:**
+
+- `backend/core/features.py`
+- `backend/api/capabilities.py`
+- `backend/api/router.py`
+- `backend/modules/platform/router.py`
+
+Problem:
+
+The platform router eagerly imports and registers billing, API keys, webhooks, feature flags and email template routers.
+
+Moving modules into separate directories has not made them independently deployable.
+
+**Fix:**
+
+- Use the existing `CAPABILITY_REGISTRY` as the canonical capability definition source.
+- Register optional child routers through the existing lazy registration mechanism.
+- Separate deployment availability, runtime enablement and user authorization.
+- Apply capability gates consistently across public and administrative endpoints according to their intended behavior.
+- Add dependency-cycle detection to `CapabilityRegistry`.
+- Make capability metadata accurately represent deployment and runtime availability.
+- Preserve existing endpoint paths.
+- Validate required capability dependencies at startup.
+- Preserve database tables and existing data when disabling capabilities.
+
+Test minimal deployments with AI, RAG, memory, billing, integrations and notifications disabled individually and in combination.
+
+## P0-04 — Worker runtime eagerly loads optional modules
+
+**Files:**
+
+- `backend/workers/tasks.py`
+- `backend/workers/celery_app.py`
+- `backend/workers/async_dispatch.py`
+
+Problem:
+
+`tasks.py` directly imports AI, RAG, memory and notification job implementations at module initialization. Celery configuration does not fully derive its task registration and scheduling from capability availability.
+
+**Fix:**
+
+- Keep existing Celery task names stable for queued-message compatibility.
+- Load optional job implementations lazily inside their task boundaries.
+- Register and schedule enabled capabilities using the existing registry.
+- Prevent dispatch and execution of disabled capabilities.
+- Handle already-queued tasks belonging to subsequently disabled modules without infinite retries or silent data loss.
+- Preserve retry policies, idempotency, transaction boundaries and worker observability.
+- Verify that a minimal worker starts without optional AI/RAG dependencies installed.
+
+Do not introduce another task queue framework.
+
+## P0-05 — Configuration API secret handling is incomplete
+
+**Files:**
+
+- `backend/modules/platform/settings_configuration.py`
+- `backend/modules/platform/configuration.py`
+- `backend/modules/platform/settings_routes.py`
+
+Problems:
+
+- Secret detection relies on substring matching against configuration keys.
+- Credential-bearing URLs such as `CELERY_BROKER_URL` are not explicitly covered.
+- The configuration listing includes unknown dotenv entries, whose sensitivity cannot be reliably determined.
+
+The production write restriction already exists. Preserve it.
+
+**Fix:**
+
+- Replace heuristic-only secret detection with explicit sensitive-field metadata and fail-closed handling.
+- Redact credential-bearing connection URLs.
+- Do not return values of unknown environment variables.
+- Expose only explicitly approved configuration fields through HTTP.
+- Disable deployment-file editing outside explicitly permitted local development environments.
+- Ensure configuration responses, caches, logs and audit records never contain secret values.
+- Add tests for database, Redis, Celery, storage and provider credentials.
+
+## P1-01 — Billing and platform ownership remains incomplete
+
+**Files:**
+
+- `backend/modules/billing/router.py`
+- `backend/modules/billing/service.py`
+- `backend/modules/billing/entitlements.py`
+- `backend/modules/platform/models.py`
+- `backend/modules/platform/repository.py`
+- `backend/modules/platform/schemas.py`
+
+Problems:
+
+- Billing still consumes subscription schemas from platform.
+- Billing route handlers directly access `service.repo`.
+- Platform continues to aggregate concrete billing and integration implementations.
+
+**Fix:**
+
+- Move billing-owned subscription, plan and entitlement schemas into `billing/schemas.py`.
+- Transfer billing-specific persistence models and repository methods into billing where ownership is currently shared with platform.
+- Move subscription response assembly and repository operations into billing services.
+- Replace concrete cross-module dependencies with small public interfaces.
+- Move `get_admin_user` from `admin/dependencies.py` to `identity/dependencies.py`; authorization belongs to identity, not administration.
+- Preserve database table names, foreign keys, API paths and response contracts.
+
+## P1-02 — AI and RAG dependency inversion is incomplete
+
+**Files:**
+
+- `backend/modules/ai/document_service.py`
+- `backend/modules/ai/contracts.py`
+- `backend/modules/rag/service.py`
+- `backend/modules/rag/embeddings.py`
+- `backend/api/capabilities.py`
+
+Problems:
+
+- `AiDocumentService` dynamically resolves a concrete RAG factory internally.
+- Document and retrieval protocols remain inside the document service.
+- RAG embeddings import the concrete `AiModelGateway`.
+
+**Fix:**
+
+- Move cross-module protocols into the existing public contracts files.
+- Resolve and inject optional capability implementations from the application composition layer.
+- Make RAG consume a narrow embedding-provider contract instead of the concrete AI gateway.
+- Keep RAG as the sole document-management implementation.
+- Keep `/ai/documents` as a thin compatibility API.
+- Preserve current validation, ownership checks and degradation behavior.
+- Replace unnecessary `Any` return types in document and retrieval interfaces with explicit contracts.
+
+Do not remove the compatibility endpoints or duplicate document-management logic.
+
+## P1-03 — Frontend capability configuration is inconsistent
+
+**Files:**
+
+- `frontend/src/app/configuration.ts`
+- `frontend/src/lib/capabilities.ts`
+- `frontend/src/app/router.tsx`
+
+Problems:
+
+- Build and deployment configuration always initialize with `ALL_CAPABILITIES`.
+- Configuration inputs do not allow explicit capability selection.
+- The frontend RAG manifest declares AI as its backend module, while the backend RAG registry does not declare AI as a mandatory dependency.
+- The agent manifest relies on AI availability rather than consistently identifying the agents capability.
+
+**Fix:**
+
+- Allow explicit build and deployment capability selection.
+- Use backend capability identifiers consistently, with explicit mappings for frontend route names.
+- Distinguish RAG retrieval availability from AI-dependent answer generation.
+- Evaluate agent availability using the actual agents capability.
+- Ensure routes, navigation and feature availability use the same resolved capability state.
+- Preserve lazy imports.
+- Add a contract test verifying frontend capability identifiers and dependencies against backend metadata.
+
+Do not introduce a competing configuration registry or reintroduce removed application profiles.
+
+## P1-04 — Frontend API and query ownership remains fragmented
+
+**Directories:**
+
+- `frontend/src/features/admin/`
+- `frontend/src/features/identity/`
+- `frontend/src/features/ai/`
+- `frontend/src/features/notifications/`
+
+**File:** `frontend/src/lib/queryKeys.ts`
+
+**Fix:**
+
+- Merge identity `profileApi.ts` and `usersApi.ts` into `identity/api.ts`; retain `authApi.ts` separately.
+- Move `admin/featureFlagsApi.ts` into `platform/api.ts`.
+- Move `admin/settingsApi.ts` into platform if it manages platform settings.
+- Move email-template API ownership to notifications.
+- Consolidate small AI API files only where they share compatible dependencies.
+- Move domain-specific query-key factories into their owning features.
+- Keep session-wide cache cancellation and clearing centralized.
+- Replace redundant handwritten HTTP response types with generated OpenAPI types.
+- Preserve existing query-key values and cache invalidation behavior.
+
+Do not create global barrel files.
+
+## P1-05 — Shared UI ownership remains inconsistent
+
+**Directory:** `frontend/src/components/ui/`
+
+The main composite-component consolidation is complete, but specialized components remain inside the primitive directory.
+
+**Fix:**
+
+Move the following non-primitive components into `frontend/src/components/`:
+
+- `AdvancedDataTable.tsx`
+- `ReadOnlyTable.tsx`
+- `QueryBoundary.tsx`
+- `FileUploader.tsx`
+- `MarkdownRenderer.tsx`
+- `CodeViewer.tsx`
+- `ActivityTimeline.tsx`
+- `WorkspaceSplit.tsx`
+- `LazyChart.tsx`
+- `charts.tsx`
+
+Retain individual shadcn primitives inside `components/ui/`.
+
+Share table-rendering logic where duplication exists without forcing incompatible table interfaces into one component.
+
+Preserve:
+
+- React Fast Refresh boundaries.
+- Chart lazy-loading boundaries.
+- `DashboardCalendarSlot` lazy-loading boundary.
+- Separate pure TypeScript helpers required by Fast Refresh.
+- `design.md`, `index.css`, shadcn and Lucide conventions.
+
+Verify that each listed file still exists at its original location before moving it.
+
+## P2-01 — Remaining small-module fragmentation
+
+Apply only low-risk consolidations:
+
+- `agents/workflow_definitions.py` → `agents/workflow.py`, if it contains only definitions.
+- Rename `integrations/webhook_jobs.py` to `integrations/jobs.py` while preserving registered task names.
+- Consolidate small integration route files where doing so does not weaken independent capability registration.
+- Remove confirmed unused files and empty directories.
+- Consolidate duplicated formatting and serialization helpers where implementations are genuinely equivalent.
+
+Do not merge independently meaningful security, caching, provider or execution boundaries.
+
+## Validation and acceptance criteria
+
+Run:
+
+- `make check`
+- `make build`
+- Backend and frontend architecture checks.
+- OpenAPI compatibility checks.
+- Alembic migration validation.
+- Optional-capability deployment and worker tests.
+- Authentication, authorization and secret-redaction tests.
+- RAG quality and performance regression evaluations.
+
+The existing Alembic revision chain is linear:
+
+`0001 → 2dd23fc750b6 → 9d1a7d0c959c`
+
+Do not delete, squash or regenerate these migrations.
+
+Preserve existing documented decisions concerning separate retrieval planning, structured chunking, provider adapters, cache policies, memory governance, Prometheus initialization and frontend lazy loading.
+
+Do not add unnecessary dependencies, abstraction layers or directory depth.
+
+Implement the corrections incrementally. Report only:
+
+1. Issues resolved.
+2. Files merged, moved or removed.
+3. Remaining architectural exceptions and their justification.
+4. Test results and measurable regressions.
+5. Unresolved blockers.

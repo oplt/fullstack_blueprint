@@ -83,3 +83,19 @@ async def paginate_scalars(
     total = int(await db.scalar(count_stmt) or 0)
     result = await db.execute(stmt.offset(offset).limit(limit))
     return list(result.scalars().all()), total
+
+
+async def list_scalars(
+    db: AsyncSession,
+    stmt: Select,
+    *,
+    limit: int,
+    offset: int = 0,
+) -> list:
+    """Execute a bounded scalar select without a COUNT query.
+
+    Use this when the caller does not need the total row count, e.g. dashboard
+    summaries. Callers that need totals must use :func:`paginate_scalars`.
+    """
+    result = await db.execute(stmt.offset(offset).limit(limit))
+    return list(result.scalars().all())

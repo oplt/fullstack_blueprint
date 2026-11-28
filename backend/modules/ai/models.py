@@ -516,6 +516,13 @@ class AiEvaluationRun(Base):
 
 class AiEvaluationRunItem(Base):
     __tablename__ = "ai_evaluation_run_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "evaluation_run_id",
+            "evaluation_case_id",
+            name="uq_ai_evaluation_run_item_case",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     evaluation_run_id: Mapped[str] = mapped_column(

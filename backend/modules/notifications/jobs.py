@@ -6,7 +6,7 @@ import aiosmtplib
 
 from backend.core.config import settings
 from backend.workers.async_dispatch import (
-    dispatch_background_sync_job,
+    dispatch_background_job,
     resolve_celery_task,
     run_async_in_sync_context,
 )
@@ -49,7 +49,9 @@ def send_email_sync(*, to: str, subject: str, html_body: str, text_body: str | N
     )
 
 
-def queue_email(*, to: str, subject: str, html_body: str, text_body: str | None = None) -> None:
+async def queue_email(
+    *, to: str, subject: str, html_body: str, text_body: str | None = None
+) -> None:
     if not settings.SMTP_HOST:
         return
     celery_task = resolve_celery_task("send_email_task")
@@ -60,7 +62,7 @@ def queue_email(*, to: str, subject: str, html_body: str, text_body: str | None 
         "html_body": html_body,
         "text_body": text_body,
     }
-    dispatch_background_sync_job(
+    await dispatch_background_job(
         target=send_email_sync,
         kwargs=payload,
         celery_task=celery_task,

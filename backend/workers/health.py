@@ -46,6 +46,10 @@ async def healthy_worker_count() -> int:
 
 
 async def queue_depths() -> dict[str, int]:
-    queues = (settings.CELERY_TASK_DEFAULT_QUEUE, settings.CELERY_EMAIL_QUEUE)
+    queues = tuple(dict.fromkeys((settings.CELERY_TASK_DEFAULT_QUEUE, settings.CELERY_EMAIL_QUEUE)))
     client = get_redis_client()
-    return {queue: int(await client.llen(queue)) for queue in dict.fromkeys(queues)}
+    pipeline = client.pipeline(transaction=False)
+    for queue in queues:
+        pipeline.llen(queue)
+    results = await pipeline.execute()
+    return {queue: int(depth) for queue, depth in zip(queues, results, strict=True)}

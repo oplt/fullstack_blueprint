@@ -4,7 +4,7 @@ import logging
 
 from backend.core.config import settings
 from backend.workers.async_dispatch import (
-    dispatch_background_sync_job,
+    dispatch_background_job,
     resolve_celery_task,
     run_async_in_sync_context,
 )
@@ -35,7 +35,7 @@ def run_evaluation_sync(
     run_async_in_sync_context(_run())
 
 
-def queue_evaluation_run(
+async def queue_evaluation_run(
     *,
     evaluation_run_id: str,
     user_id: str,
@@ -50,7 +50,7 @@ def queue_evaluation_run(
     }
     celery_task = resolve_celery_task("run_ai_evaluation_task")
 
-    dispatch_background_sync_job(
+    await dispatch_background_job(
         target=run_evaluation_sync,
         kwargs=payload,
         celery_task=celery_task,

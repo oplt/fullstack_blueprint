@@ -169,7 +169,7 @@ class RagDocumentService:
                 "description": description,
             },
         )
-        queue_document_indexing(
+        await queue_document_indexing(
             document_id=document.id,
             user_id=user_id,
             job_id=job.id,
@@ -194,7 +194,7 @@ class RagDocumentService:
             },
             upload=file,
         )
-        queue_document_indexing(
+        await queue_document_indexing(
             document_id=document.id,
             user_id=user_id,
             job_id=job.id,

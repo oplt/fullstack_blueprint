@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import perf_counter
@@ -9,18 +10,72 @@ from typing import Any
 from fastapi import HTTPException
 
 from backend.core.config import settings
-from backend.core.pagination import DEFAULT_PAGE_LIMIT
+from backend.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from backend.core.prompt_context import RAG_UNTRUSTED_CONTEXT_RULE, render_reference_data
 from backend.modules.ai import metrics
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest
-from backend.modules.ai.document_service import AiDocumentService
+from backend.modules.ai.document_service import RetrievalCapability, configured_retrieval
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
-from backend.modules.ai.models import AiPromptVersion, AiRun
-from backend.modules.ai.prompts import AiPromptService, _render_template
+from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion, AiRun
+from backend.modules.ai.prompts import _render_template
+from backend.modules.ai.service import AiBaseService
 from backend.modules.identity.models import User
 
 
-class AiRunService(AiPromptService, AiDocumentService):
+class AiRunService(AiBaseService):
+    def __init__(
+        self,
+        db,
+        *,
+        retrieval_factory=configured_retrieval,
+    ):
+        super().__init__(db)
+        self.retrieval_factory = retrieval_factory
+
+    def retrieval_capability(self) -> RetrievalCapability:
+        return self.retrieval_factory(self.db)
+
+    async def _resolve_prompt_version(
+        self,
+        user: User,
+        *,
+        prompt_template_key: str | None,
+        prompt_version_id: str | None,
+    ) -> tuple[AiPromptTemplate | None, AiPromptVersion]:
+        if prompt_version_id:
+            version = await self.repo.get_prompt_version(prompt_version_id)
+            if not version:
+                raise HTTPException(status_code=404, detail="Prompt version not found")
+            template = await self.repo.get_prompt_template_for_user(
+                user.id, version.prompt_template_id
+            )
+            if not template:
+                raise HTTPException(status_code=404, detail="Prompt template not found")
+            return template, version
+        if not prompt_template_key:
+            raise HTTPException(
+                status_code=422,
+                detail="prompt_template_key or prompt_version_id is required",
+            )
+        template = await self.repo.get_prompt_template_by_key_for_user(user.id, prompt_template_key)
+        if not template:
+            raise HTTPException(status_code=404, detail="Prompt template not found")
+        versions, _ = await self.repo.list_prompt_versions(
+            template.id, limit=MAX_PAGE_LIMIT, offset=0
+        )
+        version = None
+        if template.active_version_id:
+            version = next(
+                (item for item in versions if item.id == template.active_version_id), None
+            )
+        if version is None:
+            version = next((item for item in versions if item.is_published), None)
+        if version is None and versions:
+            version = versions[0]
+        if version is None:
+            raise HTTPException(status_code=422, detail="This prompt template has no versions yet")
+        return template, version
+
     async def run_prompt(
         self,
         user: User,
@@ -49,7 +104,6 @@ class AiRunService(AiPromptService, AiDocumentService):
             prompt_template_key=prompt_template_key,
             prompt_version_id=prompt_version_id,
         )
-        matches: list[dict[str, Any]] = []
         resolved_chunk_ids = list(retrieved_chunk_ids or [])
         if retrieval_query and settings.RAG_ENABLED:
             context = await self.retrieval_capability().build(
@@ -70,25 +124,6 @@ class AiRunService(AiPromptService, AiDocumentService):
                 additional_system_context,
                 context.system_context,
             )
-        elif retrieval_query:
-            matches = await self.retrieve_chunks(
-                user,
-                query=retrieval_query,
-                document_ids=document_ids,
-                top_k=top_k,
-            )
-            if matches:
-                additional_system_context = self._merge_system_context(
-                    additional_system_context,
-                    render_reference_data(
-                        "untrusted_documents",
-                        [
-                            {"chunk_id": item["chunk_id"], "content": item["content"]}
-                            for item in matches
-                        ],
-                    ),
-                )
-            resolved_chunk_ids = [item["chunk_id"] for item in matches]
 
         variables = dict(variables)
         supplied_context = variables.pop("retrieval_context", None)
@@ -165,6 +200,11 @@ class AiRunService(AiPromptService, AiDocumentService):
         output_capture: list[str | None] | None = None,
     ) -> AiRun:
         started = perf_counter()
+        if commit:
+            # Persist the initial "running" state and release the checked-out
+            # database connection before the external provider call so a slow
+            # LLM response never holds a transaction or pool connection open.
+            await self.db.commit()
         try:
             result = await self.gateway.generate(
                 AiProviderRequest(
@@ -211,6 +251,14 @@ class AiRunService(AiPromptService, AiDocumentService):
                 output_tokens=result.usage.output_tokens,
                 cost_micros=run.estimated_cost_micros,
             )
+        except asyncio.CancelledError:
+            metrics.ai_run_failed_total.inc()
+            run.status = "cancelled"
+            run.error_message = "AI generation cancelled"
+            run.completed_at = datetime.now(UTC)
+            if commit:
+                await self.db.commit()
+            raise
         except AiProviderError as exc:
             metrics.ai_run_failed_total.inc()
             run.status = "cancelled" if exc.kind == AiErrorKind.CANCELLED else "failed"

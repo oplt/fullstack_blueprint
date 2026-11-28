@@ -99,7 +99,7 @@ class AgentService:
 
         if self.config.write_enabled and self.config.mem0_configured and run.output_text:
             try:
-                queue_turn_memory_extraction(
+                await queue_turn_memory_extraction(
                     user_id=user.id,
                     agent_id=agent_id,
                     run_id=resolved_run_id,

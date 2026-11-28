@@ -5,7 +5,7 @@ import logging
 from backend.core.cache import get_redis_client
 from backend.core.config import settings
 from backend.workers.async_dispatch import (
-    dispatch_background_sync_job,
+    dispatch_background_job,
     resolve_celery_task,
     run_async_in_sync_context,
 )
@@ -78,7 +78,7 @@ def extract_turn_memories_sync(  # noqa: PLR0913 - mirrors the stable Celery pay
     run_async_in_sync_context(_run())
 
 
-def queue_turn_memory_extraction(**payload: str | None) -> None:
+async def queue_turn_memory_extraction(**payload: str | None) -> None:
     celery_task = resolve_celery_task("extract_turn_memories_task")
 
     kwargs = {
@@ -90,7 +90,7 @@ def queue_turn_memory_extraction(**payload: str | None) -> None:
         "assistant_message": str(payload["assistant_message"]),
         "source_message_id": str(payload["source_message_id"]),
     }
-    dispatch_background_sync_job(
+    await dispatch_background_job(
         target=extract_turn_memories_sync,
         kwargs=kwargs,
         celery_task=celery_task,

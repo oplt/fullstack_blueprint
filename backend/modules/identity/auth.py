@@ -25,7 +25,7 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _queue_email(
+async def _queue_email(
     *,
     to: str,
     subject: str,
@@ -35,7 +35,7 @@ def _queue_email(
     # Keep job dispatch behind the bounded background-job boundary.
     from backend.modules.notifications.jobs import queue_email  # noqa: PLC0415 - avoids import cycle
 
-    queue_email(to=to, subject=subject, html_body=html_body, text_body=text_body)
+    await queue_email(to=to, subject=subject, html_body=html_body, text_body=text_body)
 
 
 class IdentityService:
@@ -212,7 +212,7 @@ class IdentityService:
             ),
             fallback_text=f"Verify your email address: {verification_link}",
         )
-        _queue_email(
+        await _queue_email(
             to=user.email,
             subject=subject,
             html_body=html_body,
@@ -252,7 +252,7 @@ class IdentityService:
                 "This link expires in 1 hour. If you did not request this, ignore this email."
             ),
         )
-        _queue_email(
+        await _queue_email(
             to=user.email,
             subject=subject,
             html_body=html_body,

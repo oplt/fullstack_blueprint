@@ -213,6 +213,25 @@ def dispatch_background_sync_job(
     }
     if task_id:
         apply_kwargs["task_id"] = task_id
+    return _apply_celery(celery_task, apply_kwargs, task_id=task_id, job_name=job_name)
+
+
+def _celery_observability_headers() -> dict[str, Any]:
+    """Correlation id + enqueue wall-clock for worker queue-delay metrics."""
+    return {
+        "correlation_id": get_correlation_id() or str(uuid4()),
+        "enqueued_at": time(),
+    }
+
+
+def _apply_celery(
+    celery_task: Any,
+    apply_kwargs: dict[str, Any],
+    *,
+    task_id: str | None,
+    job_name: str,
+) -> str | None:
+    """Publish one Celery task, treating duplicate task_id as idempotent."""
     try:
         result = celery_task.apply_async(**apply_kwargs)
     except Exception as exc:
@@ -225,12 +244,45 @@ def dispatch_background_sync_job(
     return str(result.id)
 
 
-def _celery_observability_headers() -> dict[str, Any]:
-    """Correlation id + enqueue wall-clock for worker queue-delay metrics."""
-    return {
-        "correlation_id": get_correlation_id() or str(uuid4()),
-        "enqueued_at": time(),
+async def dispatch_background_job(
+    *,
+    target: Callable[..., None],
+    kwargs: dict[str, Any],
+    celery_task: Any | None,
+    celery_kwargs: dict[str, Any],
+    queue: str,
+    job_name: str,
+    task_id: str | None = None,
+) -> str | None:
+    """Async dispatch that never blocks the event loop on broker I/O.
+
+    Eager mode reuses the bounded local executor; Celery mode offloads the
+    synchronous ``apply_async`` broker publish to a worker thread.
+    """
+    if settings.CELERY_TASK_ALWAYS_EAGER:
+        return dispatch_background_sync_job(
+            target=target,
+            kwargs=kwargs,
+            celery_task=celery_task,
+            celery_kwargs=celery_kwargs,
+            queue=queue,
+            job_name=job_name,
+            task_id=task_id,
+        )
+    if celery_task is None:
+        raise RuntimeError(
+            "Celery worker extra is required unless eager background mode is enabled"
+        )
+    apply_kwargs: dict[str, Any] = {
+        "kwargs": celery_kwargs,
+        "queue": queue,
+        "headers": _celery_observability_headers(),
     }
+    if task_id:
+        apply_kwargs["task_id"] = task_id
+    return await asyncio.to_thread(
+        _apply_celery, celery_task, apply_kwargs, task_id=task_id, job_name=job_name
+    )
 
 
 def log_eager_mode_startup_warning() -> None:

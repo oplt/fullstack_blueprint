@@ -1,4 +1,4 @@
-import { type PropsWithChildren } from "react";
+import { type PropsWithChildren, useMemo } from "react";
 
 import {
     ApplicationConfigurationContext,
@@ -15,12 +15,12 @@ export function ApplicationConfigurationProvider({
 }: PropsWithChildren<{
     configuration?: ApplicationConfigurationInput;
 }>) {
+    const value = useMemo(
+        () => createApplicationConfiguration(configuration),
+        [configuration],
+    );
     return (
-        <ApplicationConfigurationContext.Provider
-            value={createApplicationConfiguration(
-                configuration,
-            )}
-        >
+        <ApplicationConfigurationContext.Provider value={value}>
             {children}
         </ApplicationConfigurationContext.Provider>
     );

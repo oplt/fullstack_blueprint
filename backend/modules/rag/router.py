@@ -97,7 +97,7 @@ async def upload_document(
         project_id=project_id,
         upload=file,
     )
-    queue_document_indexing(
+    await queue_document_indexing(
         document_id=document.id,
         user_id=current_user.id,
         job_id=job.id,

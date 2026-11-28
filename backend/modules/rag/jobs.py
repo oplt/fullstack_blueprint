@@ -4,7 +4,7 @@ import logging
 
 from backend.core.config import settings
 from backend.workers.async_dispatch import (
-    dispatch_background_sync_job,
+    dispatch_background_job,
     resolve_celery_task,
     run_async_in_sync_context,
 )
@@ -55,7 +55,7 @@ def index_document_sync(
         raise
 
 
-def queue_document_indexing(
+async def queue_document_indexing(
     *,
     document_id: str,
     user_id: str,
@@ -67,7 +67,7 @@ def queue_document_indexing(
 
     celery_task = resolve_celery_task("index_rag_document_task")
 
-    dispatch_background_sync_job(
+    await dispatch_background_job(
         target=index_document_sync,
         kwargs={
             "document_id": document_id,
@@ -102,7 +102,7 @@ def cleanup_document_sync(
     run_async_in_sync_context(_run())
 
 
-def queue_document_cleanup(
+async def queue_document_cleanup(
     *,
     document_id: str,
     user_id: str,
@@ -115,7 +115,7 @@ def queue_document_cleanup(
         "user_id": user_id,
         "storage_path": storage_path,
     }
-    dispatch_background_sync_job(
+    await dispatch_background_job(
         target=cleanup_document_sync,
         kwargs=payload,
         celery_task=celery_task,

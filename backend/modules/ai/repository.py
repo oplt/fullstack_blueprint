@@ -1,4 +1,7 @@
-from sqlalchemy import exists, select, update
+from datetime import UTC, datetime
+
+from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.pagination import DEFAULT_PAGE_LIMIT, paginate_scalars
@@ -412,6 +415,45 @@ class AiRepository:
         )
         return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)
 
+    async def count_dataset_cases(self, dataset_id: str) -> int:
+        count = await self.db.scalar(
+            select(func.count())
+            .select_from(AiEvaluationCase)
+            .where(AiEvaluationCase.dataset_id == dataset_id)
+        )
+        return int(count or 0)
+
+    async def list_dataset_cases_keyset(
+        self,
+        dataset_id: str,
+        *,
+        limit: int,
+        after: tuple[datetime, str] | None = None,
+    ) -> list[AiEvaluationCase]:
+        """Deterministic keyset page ordered by ``(created_at, id)``.
+
+        ``created_at`` alone is not unique, so the primary key breaks ties and
+        makes pagination stable even when timestamps collide.
+        """
+        stmt = select(AiEvaluationCase).where(AiEvaluationCase.dataset_id == dataset_id)
+        if after is not None:
+            after_created_at, after_id = after
+            stmt = stmt.where(
+                or_(
+                    AiEvaluationCase.created_at > after_created_at,
+                    and_(
+                        AiEvaluationCase.created_at == after_created_at,
+                        AiEvaluationCase.id > after_id,
+                    ),
+                )
+            )
+        stmt = stmt.order_by(
+            AiEvaluationCase.created_at.asc(),
+            AiEvaluationCase.id.asc(),
+        ).limit(limit)
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def get_dataset_case(self, case_id: str) -> AiEvaluationCase | None:
         result = await self.db.execute(
             select(AiEvaluationCase).where(AiEvaluationCase.id == case_id)
@@ -436,6 +478,33 @@ class AiRepository:
         )
         return result.scalar_one_or_none()
 
+    async def claim_evaluation_run(self, evaluation_run_id: str) -> bool:
+        """Atomically claim a queued evaluation for this worker.
+
+        Returns ``True`` only for the caller that won the conditional update,
+        so duplicate Celery deliveries cannot execute the same run twice.
+        """
+        result = await self.db.execute(
+            update(AiEvaluationRun)
+            .where(
+                AiEvaluationRun.id == evaluation_run_id,
+                AiEvaluationRun.status == "queued",
+            )
+            .values(status="running")
+            .returning(AiEvaluationRun.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def mark_evaluation_run_failed(self, evaluation_run_id: str) -> None:
+        await self.db.execute(
+            update(AiEvaluationRun)
+            .where(
+                AiEvaluationRun.id == evaluation_run_id,
+                AiEvaluationRun.status.in_(("queued", "running")),
+            )
+            .values(status="failed", completed_at=datetime.now(UTC))
+        )
+
     async def create_evaluation_run_item(self, **kwargs) -> AiEvaluationRunItem:
         item = AiEvaluationRunItem(**kwargs)
         self.db.add(item)
@@ -444,11 +513,19 @@ class AiRepository:
 
     async def create_evaluation_run_items_batch(
         self, items: list[dict]
-    ) -> list[AiEvaluationRunItem]:
-        rows = [AiEvaluationRunItem(**payload) for payload in items]
-        self.db.add_all(rows)
-        await self.db.flush()
-        return rows
+    ) -> list[str]:
+        if not items:
+            return []
+        statement = (
+            insert(AiEvaluationRunItem)
+            .values(items)
+            .on_conflict_do_nothing(
+                constraint="uq_ai_evaluation_run_item_case",
+            )
+            .returning(AiEvaluationRunItem.id)
+        )
+        result = await self.db.execute(statement)
+        return [row[0] for row in result.all()]
 
     async def list_evaluation_runs_for_user(
         self,

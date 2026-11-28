@@ -312,7 +312,7 @@ class DocumentIngestionService:
         # Dispatch is deliberately outside the DB transaction. A durable
         # outbox dispatcher is needed to close the commit-to-publish gap.
         if should_dispatch:
-            queue_document_indexing(
+            await queue_document_indexing(
                 document_id=document_id,
                 user_id=owner_id,
                 job_id=queued_job_id,
@@ -762,7 +762,7 @@ class DocumentIngestionService:
             await self.db.rollback()
             raise
         await self._invalidate_cache(user_id=owner_id, project_id=project_id)
-        queue_document_cleanup(
+        await queue_document_cleanup(
             document_id=document_id,
             user_id=owner_id,
             storage_path=storage_path,
