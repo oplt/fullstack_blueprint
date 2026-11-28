@@ -65,7 +65,7 @@ export default function CalendarPage() {
                 }
             >
                 <DashboardCalendar
-                    projects={projects ?? []}
+                    projects={projects}
                     projectsLoading={false}
                     projectsEnabled={projectsEnabled}
                     onOpenProjects={projectsEnabled ? () => navigate(ROUTES.projects) : undefined}

@@ -58,32 +58,15 @@ function formatStatus(status: string): string {
         : "Unknown";
 }
 
+const STATUS_VARIANTS: Record<string, BadgeVariant> = {
+    completed: "success", success: "success", succeeded: "success", approved: "success",
+    failed: "destructive", error: "destructive", rejected: "destructive",
+    pending: "warning", queued: "warning", changes_requested: "warning", pending_review: "warning",
+    running: "information", processing: "information",
+};
+
 function getStatusVariant(status: string): BadgeVariant {
-    switch (status.toLowerCase()) {
-        case "completed":
-        case "success":
-        case "succeeded":
-        case "approved":
-            return "success";
-
-        case "failed":
-        case "error":
-        case "rejected":
-            return "destructive";
-
-        case "pending":
-        case "queued":
-        case "changes_requested":
-        case "pending_review":
-            return "warning";
-
-        case "running":
-        case "processing":
-            return "information";
-
-        default:
-            return "secondary";
-    }
+    return STATUS_VARIANTS[status.toLowerCase()] ?? "secondary";
 }
 
 function RunStatusBadge({ status }: { status: string }) {

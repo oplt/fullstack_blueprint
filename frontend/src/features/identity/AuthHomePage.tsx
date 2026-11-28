@@ -13,6 +13,16 @@ import {
 
 type Mode = "signIn" | "signUp";
 
+function AuthModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+    const isSignIn = mode === "signIn";
+    return (
+        <div role="group" aria-label="Authentication mode" className="grid w-full grid-cols-2 gap-ui-xxs rounded-lg bg-muted p-1">
+            <Button type="button" variant={isSignIn ? "default" : "ghost"} aria-pressed={isSignIn} onClick={() => onChange("signIn")} className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-ui-xs">Sign in</Button>
+            <Button type="button" variant={!isSignIn ? "default" : "ghost"} aria-pressed={!isSignIn} onClick={() => onChange("signUp")} className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-ui-xs">Create account</Button>
+        </div>
+    );
+}
+
 export default function AuthHomePage() {
     const { data: platformMetadata } = usePlatformMetadata();
 
@@ -64,31 +74,7 @@ export default function AuthHomePage() {
                     </p>
                 </header>
 
-                <div
-                    role="group"
-                    aria-label="Authentication mode"
-                    className="grid w-full grid-cols-2 gap-ui-xxs rounded-lg bg-muted p-1"
-                >
-                    <Button
-                        type="button"
-                        variant={isSignIn ? "default" : "ghost"}
-                        aria-pressed={isSignIn}
-                        onClick={() => changeMode("signIn")}
-                        className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-ui-xs"
-                    >
-                        Sign in
-                    </Button>
-
-                    <Button
-                        type="button"
-                        variant={!isSignIn ? "default" : "ghost"}
-                        aria-pressed={!isSignIn}
-                        onClick={() => changeMode("signUp")}
-                        className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-ui-xs"
-                    >
-                        Create account
-                    </Button>
-                </div>
+                <AuthModeToggle mode={mode} onChange={changeMode} />
 
                 {successMsg && (
                     <div

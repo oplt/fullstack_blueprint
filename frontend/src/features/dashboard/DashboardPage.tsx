@@ -14,6 +14,11 @@ import { useAuth } from "../identity/useAuth";
 import { useNotifications } from "../notifications/useNotifications";
 import { usePlatformMetadata } from "../platform/hooks";
 import { PageShell } from "../../components/PageLayout";
+import type { Notification } from "../notifications/api";
+
+function unreadCountOf(notifications: Notification[] | undefined): number {
+    return notifications?.filter((item) => !item.is_read).length ?? 0;
+}
 
 export default function DashboardPage() {
     const navigate = useNavigate();
@@ -34,7 +39,7 @@ export default function DashboardPage() {
     const notificationsQuery = useNotifications({ enabled: notificationsEnabled });
     const coreDomainPlural = platformMetadata?.core_domain_plural ?? "Projects";
     const coreDomainSingular = platformMetadata?.core_domain_singular ?? "Project";
-    const unreadCount = notificationsQuery.data?.filter((item) => !item.is_read).length ?? 0;
+    const unreadCount = unreadCountOf(notificationsQuery.data);
 
     return (
         <PageShell width="wide">

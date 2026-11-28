@@ -22,6 +22,37 @@ const schema = z
 
 type Values = z.infer<typeof schema>;
 
+type ResetFormProps = {
+    done: boolean;
+    serverError: string;
+    token: string;
+    register: ReturnType<typeof useForm<Values>>["register"];
+    handleSubmit: ReturnType<typeof useForm<Values>>["handleSubmit"];
+    errors: ReturnType<typeof useForm<Values>>["formState"]["errors"];
+    isSubmitting: boolean;
+    onSubmit: (values: Values) => void;
+};
+
+function ResetPasswordForm({ done, serverError, token, register, handleSubmit, errors, isSubmitting, onSubmit }: ResetFormProps) {
+    if (done) {
+        return (
+            <div className="flex flex-col gap-ui-md">
+                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Password reset successfully.</div>
+                <Button variant="default" render={<RouterLink to="/" />} type="button">Return to sign in</Button>
+            </div>
+        );
+    }
+    return (
+        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-ui-md">
+            {serverError && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{serverError}</div>}
+            {!token && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">No reset token found. Please use the link from your email.</div>}
+            <FormField label="New password" type="password" {...register("password")} error={!!errors.password} description={errors.password?.message} />
+            <FormField label="Confirm new password" type="password" {...register("confirm_password")} error={!!errors.confirm_password} description={errors.confirm_password?.message} />
+            <Button type="submit" variant="default" disabled={isSubmitting || !token}>{isSubmitting ? "Resetting..." : "Reset password"}</Button>
+        </form>
+    );
+}
+
 export default function ResetPasswordPage() {
     const token = useOneTimeAuthToken() ?? "";
     const [done, setDone] = useState(false);
@@ -82,38 +113,7 @@ export default function ResetPasswordPage() {
                     </span>
                 </div>
 
-                {done ? (
-                    <div className="flex flex-col gap-ui-md">
-                        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Password reset successfully.</div>
-                        <Button variant="default" render={<RouterLink to="/" />} type="button">
-                            Return to sign in
-                        </Button>
-                    </div>
-                ) : (
-                    <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-ui-md">
-                            {serverError && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{serverError}</div>}
-                            {!token && (
-                                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
-                                    No reset token found. Please use the link from your email.
-                                </div>
-                            )}
-                            <FormField
-                                label="New password"
-                                type="password"
-                                {...register("password")}
-                                error={!!errors.password}
-                                description={errors.password?.message} />
-                            <FormField
-                                label="Confirm new password"
-                                type="password"
-                                {...register("confirm_password")}
-                                error={!!errors.confirm_password}
-                                description={errors.confirm_password?.message} />
-                            <Button type="submit" variant="default" disabled={isSubmitting || !token}>
-                                {isSubmitting ? "Resetting..." : "Reset password"}
-                            </Button>
-                    </form>
-                )}
+                <ResetPasswordForm done={done} serverError={serverError} token={token} register={register} handleSubmit={handleSubmit} errors={errors} isSubmitting={isSubmitting} onSubmit={onSubmit} />
             </div>
         </AuthShell>
     );
