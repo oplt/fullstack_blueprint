@@ -1,4 +1,5 @@
-import { Button } from "@/components/ui/button";import { FormField } from "@/components/ui/form-field";
+import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Trash2 } from "lucide-react";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
@@ -14,9 +15,8 @@ type TaskEditorSectionProps = {
 };
 
 export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSectionProps) {
-    const d = m.taskDraft;
     const form = (
-        <div className="flex gap-ui-md">
+        <div className="flex flex-col gap-ui-md">
             <FormField
                 label="Title"
                 {...m.taskForm.register("title")}
@@ -31,23 +31,14 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                 as="textarea"
                 rows={4}
             />
-            <FormField label="Status" as="select" value={d.status} {...m.taskForm.register("status")}>
+            <FormField label="Status" as="select" {...m.taskForm.register("status")}>
                 {TASK_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value}>
-                        {o.label}
-                    </option>
+                    <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
             </FormField>
-            <FormField
-                label="Priority"
-                as="select"
-                value={d.priority}
-                {...m.taskForm.register("priority")}
-            >
+            <FormField label="Priority" as="select" {...m.taskForm.register("priority")}>
                 {TASK_PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value}>
-                        {o.label}
-                    </option>
+                    <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
             </FormField>
             <FormField
@@ -58,7 +49,6 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
             <FormField
                 label="Assignee"
                 as="select"
-                value={d.assignee_id}
                 {...m.taskForm.register("assignee_id")}
                 error={m.usersQuery.isError}
                 description={
@@ -67,11 +57,9 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                         : undefined
                 }
             >
-                <option>Unassigned</option>
+                <option value="">Unassigned</option>
                 {(m.usersQuery.data ?? []).map((u) => (
-                    <option key={u.id}>
-                        {u.full_name || u.email}
-                    </option>
+                    <option key={u.id} value={u.id}>{u.full_name || u.email}</option>
                 ))}
             </FormField>
             {m.usersQuery.isError && (

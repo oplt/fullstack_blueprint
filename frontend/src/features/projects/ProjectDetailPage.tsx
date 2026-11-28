@@ -1,28 +1,23 @@
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
 import {
     ArrowLeft,
     ClipboardCheck,
     Calendar,
-    X,
     ListChecks,
     Kanban,
 } from "lucide-react";
-import type { ProjectTask } from "@/features/projects/api";
 import { ROUTES } from "../../app/routes";
 import { PageShell } from "../../components/PageLayout";
-import { MetricGrid } from "../../components/Metrics";
-import { StatCard } from "../../components/Metrics";
-import { StatCardSkeletonGrid } from "../../components/Metrics";
+import { MetricGrid, StatCard, StatCardSkeletonGrid } from "../../components/Metrics";
 import { Skeleton } from "../../components/ui/skeleton";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { ProjectFlowSection } from "./ProjectFlowSection";
 import { TaskEditorSection } from "./TaskEditorSection";
 import { useProjectDetail } from "./useProjectDetail";
+import { ResponsiveDrawer } from "@/components/ui/responsive-drawer";
 
 export default function ProjectDetailPage() {
     const m = useProjectDetail();
-    const [, setTaskDrawerOpen] = useState(false);
 
     if (m.projectQuery.isLoading) {
         return (
@@ -57,24 +52,6 @@ export default function ProjectDetailPage() {
             task.due_date &&
             new Date(`${task.due_date}T23:59:59`) < new Date()
     ).length;
-
-    function openNewTask() {
-        m.createMutation.reset();
-        m.deleteMutation.reset();
-        m.reset();
-        setTaskDrawerOpen(true);
-    }
-
-    function openTask(task: ProjectTask) {
-        m.createMutation.reset();
-        m.deleteMutation.reset();
-        m.select(task);
-        setTaskDrawerOpen(true);
-    }
-
-    function closeTaskDrawer() {
-        setTaskDrawerOpen(false);
-    }
 
     return (
         <PageShell width="wide">
@@ -136,30 +113,22 @@ export default function ProjectDetailPage() {
                 </div>
             )}
 
-            <ProjectFlowSection model={m} onNewTask={openNewTask} onSelectTask={openTask} />
+            <ProjectFlowSection model={m} onNewTask={m.openNewTask} onSelectTask={m.openTask} />
 
-            <div>
-                <div className="flex h-full flex-col gap-ui-md overflow-auto p-ui-lg">
-                    <div className="flex flex-row items-center justify-between">
-                        <h6>
-                            {m.selectedTask ? "Edit task" : "Create task"}
-                        </h6>
-                        <Button size="icon"
-                            aria-label="Close task editor"
-                            onClick={closeTaskDrawer}
-
-                        >
-                            <X />
-                        </Button>
-                    </div>
-                    <p className="text-muted-foreground">
-                        {m.selectedTask
-                            ? "Update task details, assignee, due date, or status."
-                            : "Add the next task and place it directly into the workflow."}
-                    </p>
-                    <TaskEditorSection model={m} embedded />
-                </div>
-            </div>
+            <ResponsiveDrawer
+                open={m.taskDrawerOpen}
+                onOpenChange={m.setTaskDrawerOpen}
+                title={m.selectedTask ? "Edit task" : "Create task"}
+                description={
+                    m.selectedTask
+                        ? "Update task details, assignee, due date, or status."
+                        : "Add the next task and place it directly into the workflow."
+                }
+                dirty={m.taskForm.formState.isDirty}
+                discardMessage="You have unsaved task changes that will be lost."
+            >
+                <TaskEditorSection model={m} embedded />
+            </ResponsiveDrawer>
         </PageShell>
     );
 }

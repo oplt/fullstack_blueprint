@@ -14,7 +14,6 @@ import {
     CirclePlus,
     FolderOpen,
     ArrowRight,
-    X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { projectPath } from "../../app/routes";
@@ -25,6 +24,7 @@ import { EmptyState } from "../../components/Feedback";
 import { PageShell } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
+import { ResponsiveDrawer } from "../../components/ui/responsive-drawer";
 import { usePlatformMetadata } from "../platform/hooks";
 import { formatDate } from "@/lib/formatters";
 
@@ -38,7 +38,7 @@ type ProjectValues = z.infer<typeof projectSchema>;
 export default function ProjectsPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const [, setCreateDrawerOpen] = useState(false);
+    const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
     const { data: platformMetadata } = usePlatformMetadata();
     const { data: projects, isLoading, isError, error, refetch } = useQuery({
         queryKey: queryKeys.projects.all,
@@ -49,11 +49,11 @@ export default function ProjectsPage() {
         register,
         handleSubmit,
         reset,
-        formState: { errors },
+        formState: { errors, isDirty },
     } = useForm<ProjectValues>({ resolver: zodResolver(projectSchema) });
 
     const mutation = useMutation({
-        mutationFn: createProject,
+        mutationFn: (values: ProjectValues) => createProject(values),
         onSuccess: async (project) => {
             await queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
             reset();
@@ -68,11 +68,8 @@ export default function ProjectsPage() {
 
     function openCreateDrawer() {
         mutation.reset();
+        reset();
         setCreateDrawerOpen(true);
-    }
-
-    function closeCreateDrawer() {
-        setCreateDrawerOpen(false);
     }
 
     const createForm = (
@@ -172,25 +169,16 @@ export default function ProjectsPage() {
                 </QueryBoundary>
             </SectionCard>
 
-            <div>
-                <div className="flex h-full min-w-0 flex-col gap-ui-md overflow-auto p-ui-lg">
-                    <div className="flex flex-row items-center justify-between">
-                        <h6>Create {coreDomainSingular}</h6>
-                        <Button size="icon"
-                            aria-label="Close create project"
-                            onClick={closeCreateDrawer}
-
-                        >
-                            <X />
-                        </Button>
-                    </div>
-                    <p className="text-muted-foreground">
-                        Start a new {coreDomainSingular.toLowerCase()} with a clear name and
-                        optional context.
-                    </p>
-                    {createForm}
-                </div>
-            </div>
+            <ResponsiveDrawer
+                open={createDrawerOpen}
+                onOpenChange={setCreateDrawerOpen}
+                title={`Create ${coreDomainSingular}`}
+                description={`Start a new ${coreDomainSingular.toLowerCase()} with a clear name and optional context.`}
+                dirty={isDirty}
+                discardMessage={`You have unsaved ${coreDomainSingular.toLowerCase()} details that will be lost.`}
+            >
+                {createForm}
+            </ResponsiveDrawer>
         </PageShell>
     );
 }

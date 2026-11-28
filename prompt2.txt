@@ -1,0 +1,920 @@
+# FULLSTACK BLUEPRINT — FRONTEND PRODUCTION OPTIMIZATION
+
+
+Scope: Every file under `frontend/src/`, including components, features, hooks, API clients, utilities, styles, tests and stories.
+
+Resolve the following issues. Line numbers refer to the audit baseline; locate the corresponding symbols if subsequent changes have shifted them.
+
+## Mandatory architecture rules
+
+- DESIGN.md defines the canonical design system.
+- `src/index.css` remains the only authored application stylesheet.
+- Use existing shadcn/Base UI components and Lucide icons.
+- Use Tailwind semantic tokens instead of hardcoded visual values.
+- Remove obsolete, redundant and unreachable code.
+- Prefer fewer abstractions, fewer files and simpler implementations where practical.
+- Do not introduce another state management, UI or styling framework.
+- Preserve backend compatibility unless a contract change is explicitly required.
+- Do not sacrifice accessibility, security, readability or correctness to reduce line counts.
+- Fix root causes rather than adding workarounds.
+
+# P0 — FUNCTIONAL AND DATA CORRECTNESS BUGS
+
+## P0-01 — Broken project and task drawers
+
+Affected files:
+- `features/projects/ProjectsPage.tsx:38–75,175–196`
+- `features/projects/ProjectDetailPage.tsx:23–25,61–77,139–162`
+- `features/projects/TaskEditorSection.tsx:16–120`
+- `components/ui/dialog.tsx`
+- `components/ui/sheet.tsx`
+
+Problem:
+
+Both pages discard the actual drawer state:
+
+```tsx
+const [, setCreateDrawerOpen] = useState(false);
+const [, setTaskDrawerOpen] = useState(false);
+```
+
+The editors are rendered inside unconditional div wrappers. Opening and closing them changes unused state.
+
+Solution:
+
+- Restore controlled open states.
+- Implement one shared responsive editor drawer using existing Base UI dialog/sheet primitives.
+- Use a side panel on desktop and an accessible dialog or full-width panel on mobile.
+- Remove redundant div wrappers.
+- Reset form state when starting a new record, not during unrelated renders.
+- Close after successful creation where appropriate.
+- Preserve input values on recoverable failures.
+- Support Escape, focus trapping and focus restoration.
+- Warn before discarding dirty forms.
+
+Acceptance: New, Edit, Close, Cancel and successful submission behave correctly using keyboard, mouse and touch.
+
+## P0-02 — AI evaluation polling stops for queued jobs
+
+Affected files:
+- `features/ai/useAiStudioView.ts:43–55`
+- `features/ai/EvaluationResults.tsx:77–93`
+- `features/ai/evaluationsApi.ts:32–43,77–89`
+- `features/ai/useAiRunEvaluationMutations.ts:37–40`
+- `lib/queryTiming.ts:27–33`
+
+Related backend:
+- `backend/modules/ai/evaluations.py:194–236,238–303`
+
+Problem:
+
+The backend initially creates evaluation runs with status `queued`, but the frontend only polls runs with status `running`.
+
+Queued runs may never refresh automatically. The UI also displays queued runs as if they have completed.
+
+Solution:
+
+- Define a typed evaluation status union matching backend contracts.
+- Poll every nonterminal run, including queued and running.
+- Stop polling only for terminal states.
+- Preserve adaptive polling intervals and disable background-tab polling.
+- Render queued, running, completed, failed and other backend-supported states distinctly.
+- Use RunStatusBadge instead of custom status divs.
+- Track newly submitted runs explicitly, even if they are not present on the current history page.
+- Add tests for queued → running → completed and queued → failed.
+
+## P0-03 — Identity-scoped metadata and asynchronous cache isolation
+
+Affected files:
+- `lib/queryKeys.ts:99–118`
+- `features/platform/api.ts:18–33,39–41`
+- `features/platform/hooks.ts:7–14`
+- `features/identity/AuthProvider.tsx:17–32,47–79`
+- `lib/api.ts:71–122,215–264`
+- `lib/capabilities.ts:242–254,298–325`
+
+Problem:
+
+Session cleanup explicitly preserves platform metadata, although its type permits permissions, entitlements and feature flags.
+
+This creates a potential cross-identity cache issue if metadata varies by authenticated user.
+
+Clearing the mutation cache also does not necessarily stop already-running asynchronous mutations from completing.
+
+Solution:
+
+- Verify which metadata fields are genuinely deployment-public.
+- Separate public deployment metadata from authenticated capabilities and entitlements.
+- Scope authenticated query keys by identity and tenant where applicable.
+- Cancel identity-scoped queries and clear their caches on authentication transitions.
+- Protect mutation callbacks against stale authentication generations.
+- Pass AbortSignal to `me()` and `getPlatformMetadata()`.
+- Prevent late responses from user A from updating user B's cache.
+- Memoize authentication context values and stabilize callbacks where beneficial.
+- Preserve existing refresh-lock and CSRF protections.
+- Implement reliable logout/login transition handling.
+
+Test switching between administrator and ordinary accounts without reloading, including pending queries and mutations.
+
+## P0-04 — RAG query-key collisions
+
+Affected files:
+- `lib/queryKeys.ts:63–72`
+- `features/agents/useAgentWorkspace.ts:41–50`
+- `features/rag/useRagWorkspace.ts:15,33–54`
+- `features/rag/api.ts:130–169`
+- `features/ai/RetrievalDocumentsPanel.tsx`
+- `features/agents/AgentRetrievalSettings.tsx`
+
+Problem:
+
+The agent workspace requests 50 documents, while the RAG workspace requests 20 documents. Both can use the same query key:
+
+```ts
+queryKeys.rag.documents(projectId, 0)
+```
+
+This allows incompatible responses to share a cache entry.
+
+Solution:
+
+Use a typed query-key factory containing every request parameter affecting results.
+
+Example:
+
+```ts
+documents: (params: RagDocumentListParams) =>
+    ["rag", "documents", params] as const
+```
+
+Include project ID, limit, offset, filters and sorting where supported.
+
+Include contentMode in chunk query keys.
+
+Update all consumers, tests and invalidations together.
+
+Provide prefix keys for invalidating all relevant pages without invalidating unrelated queries.
+
+## P0-05 — Incomplete pagination and unsafe task reordering
+
+Affected files:
+- `lib/api.ts:169–180,267–273`
+- `features/projects/api.ts:33–35,51–53,96–109`
+- `features/projects/useProjectDetail.ts:19–41`
+- `features/projects/ProjectsPage.tsx:43–48`
+- `features/projects/hooks.ts:8–21`
+- `features/projects/ProjectFlowSection.tsx:54–93,127–140`
+- `features/dashboard/DashboardPage.tsx:28–35`
+- `app/AppLayout.tsx:71–76`
+- `features/notifications/api.ts:18–20`
+- `features/ai/evaluationsApi.ts:55–57,77–79`
+
+Related backend:
+- `backend/core/pagination.py:57–85`
+- `backend/modules/projects/router.py:67–82,139–158,203–213`
+- `backend/modules/projects/service.py:238–276`
+
+Problem:
+
+`apiFetchItems()` discards pagination metadata and returns only `items`.
+
+Several pages consequently operate on the first server page while behaving as if they received the complete collection.
+
+The project board calculates reorder positions using only the tasks currently loaded.
+
+Solution:
+
+- Preserve `items`, `total`, `limit` and `offset` in paginated API responses.
+- Introduce typed pagination parameters and reusable pagination query options.
+- Use server-side pagination, filtering and sorting.
+- Use `useInfiniteQuery` for incrementally loaded selectors where suitable.
+- Replace first-page-derived dashboard totals with authoritative server totals.
+- Do not load unlimited collections merely to simplify the frontend.
+- Change task reordering to a server-side move operation using task ID, target status and neighboring task IDs or another stable rank contract.
+- Never recompute the entire ordering from an incomplete page.
+- Confirm backend ordering semantics and remove MAX_PAGE_LIMIT-dependent reorder assumptions if necessary.
+
+Test datasets larger than both the default page limit and maximum page limit.
+
+# P1 — STATE MANAGEMENT AND RELIABILITY
+
+## P1-01 — Mutations reference mutable selection state
+
+Affected files:
+- `features/projects/useProjectDetail.ts:23–34`
+- `features/ai/useAiRunEvaluationMutations.ts:32–35`
+- `features/ai/useAiPromptAssetMutations.ts:12–31`
+- `features/rag/useRagWorkspace.ts:92–153`
+- `features/memory/useMemoryWorkspace.ts:55–83`
+- `features/calendar/useDashboardCalendar.ts:57–85`
+
+Problem:
+
+Mutation functions and completion callbacks use selected IDs, form values or filters from the surrounding component state.
+
+Users may change these values while a request is pending.
+
+Solution:
+
+- Pass immutable mutation variables containing all required IDs and payloads.
+- Use those same variables in onSuccess, onError and onSettled.
+- Invalidate caches using the submitted resource ID, not the currently selected ID.
+- Do not reset a newly opened editor when an older mutation completes.
+- Apply per-resource pending states.
+- Use Zod-validated form output rather than rereading mutable form values.
+
+Example:
+
+```ts
+onSuccess: (result, { datasetId }) =>
+    queryClient.invalidateQueries({
+        queryKey: queryKeys.ai.datasetCases(datasetId),
+    })
+```
+
+Add regression tests that change the selected resource while a mutation is pending.
+
+## P1-02 — RAG workspace selection and ingestion lifecycle
+
+Affected files:
+- `features/rag/useRagWorkspace.ts:22–29,44–90,92–159`
+- `features/rag/RagView.tsx:40–45`
+- `features/rag/RagDocumentsPanel.tsx:137–172`
+- `features/rag/RagIndexingPanel.tsx:12–42`
+- `features/rag/api.ts:130–169,207–209`
+
+Problems:
+
+- Only one ingestion job ID can be tracked.
+- A second upload or indexing request can replace the first tracked job.
+- Selected document details depend on the current documents page.
+- An upload does not consistently reset the chunk offset.
+- Broad RAG invalidations trigger unnecessary requests.
+
+Solution:
+
+- Track active ingestion jobs by ID.
+- Poll active jobs with bounded concurrency.
+- Fetch selected document details independently of the current list page.
+- Preserve selection across pagination.
+- Reset chunk pagination when document selection changes.
+- Clear stale retrieval results when their scope becomes invalid.
+- Invalidate specific document, chunk and history query families.
+- Handle terminal jobs once without relying on a zero-delay timeout.
+- Deduplicate completion notifications.
+
+## P1-03 — Memory search returns stale results
+
+Affected files:
+- `features/memory/useMemoryWorkspace.ts:22–33,55–92`
+- `features/memory/MemoryFiltersPanel.tsx:11–70`
+- `features/memory/MemoryListPanel.tsx:58–100`
+- `features/memory/MemoryView.tsx:20–75`
+- `lib/queryKeys.ts:73–79`
+
+Problem:
+
+Search results are stored in separate component state. Changing filters clears that state, but an earlier request may complete afterward and restore obsolete results.
+
+Deleting a memory invalidates queries without necessarily removing it from the separate search-result state.
+
+Solution:
+
+- Represent submitted search criteria as a typed immutable object.
+- Use a query keyed by submitted search criteria if backend semantics permit, even if the endpoint uses POST.
+- Otherwise use a cancellable request with a request-generation guard.
+- Keep search results within one authoritative data source.
+- Remove deleted records from active search results.
+- Reset pagination when filters change.
+- Cancel superseded searches.
+- Distinguish no results, loading and failed search states.
+
+## P1-04 — Admin forms lose unsaved changes
+
+Affected files:
+- `features/admin/AdminPlatformPage.tsx:30–46`
+- `features/admin/platformAdminModel.ts:31–36`
+- `features/admin/usePlatformAdminContent.ts:10–18`
+- `features/admin/AdminSettingsPage.tsx:69–78`
+- `features/admin/settingsModel.ts:45–48`
+- `features/admin/useAdminSettingsContent.ts:15–40`
+- `features/admin/usePlatformAdminMutations.ts`
+
+Problem:
+
+Admin content components are keyed by server-data-derived strings. Refetching or saving a record can remount the entire form subtree.
+
+This may discard unrelated unsaved edits.
+
+Solution:
+
+- Remove server-data-derived remount keys.
+- Use stable component identities.
+- Initialize forms through React Hook Form or a small typed draft reducer.
+- Reconcile incoming data while preserving dirty fields.
+- Reset only records successfully saved.
+- Detect conflicts where remote data changes during editing.
+- Add unsaved-changes navigation protection.
+
+## P1-05 — Excessive route remounting and duplicated route configuration
+
+Affected files:
+- `app/AppLayout.tsx:35–57,91–104`
+- `app/RouteErrorBoundary.tsx:4–20`
+- `app/router.tsx:68–85,91–201`
+- `app/routes.ts`
+- `app/configuration.ts:122–183`
+- `app/useSettingsTabs.ts:27–76`
+- `lib/capabilities.ts:238–325`
+
+Problem:
+
+The route error boundary is keyed by `location.key`. Navigation changes involving URL search parameters or history entries may unnecessarily remount the entire page.
+
+Routes, settings navigation, capabilities and layout definitions are maintained in several places.
+
+Solution:
+
+- Reset route errors using an explicit route identity rather than every history entry.
+- Preserve state for search-parameter and tab changes.
+- Introduce a typed route manifest that defines path, lazy component, capability, title, layout and access requirements.
+- Derive navigation and route registration from that manifest where practical.
+- Retain lazy-loaded feature boundaries.
+- Distinguish permission-denied, disabled-module, unavailable-service and not-found states.
+- Preserve the requested destination through authentication.
+- Ensure navigation links never target disabled capabilities.
+
+## P1-06 — Layout variants and configuration are ineffective
+
+Affected files:
+- `app/layoutVariants.ts:4–31`
+- `app/configuration.ts:85–104,132–175`
+- `app/ConfigurationProvider.tsx:12–26`
+- `app/providers.tsx:21–25`
+- `app/AppLayout.tsx:104`
+- `components/PageLayout.tsx:22–28`
+- `index.css:191–197,660`
+
+Problem:
+
+`layoutContentClass()` ignores its argument:
+
+```ts
+void variant;
+return "ui-layout-content";
+```
+
+The provider also accepts a broader configuration type than the builder consistently preserves.
+
+Solution:
+
+- Either implement genuinely distinct layouts or remove the unused abstraction.
+- Prefer implementing layouts because this repository is a reusable application blueprint.
+- Map layout variants to container width, density and workspace geometry.
+- Keep shared layout styles in index.css.
+- Use exact route matching instead of ambiguous prefix comparisons.
+- Correct the admin capability mapping.
+- Make configuration input and output contracts explicit.
+- Preserve validated build and deployment capability overrides.
+- Avoid maintaining conflicting layout settings at multiple levels.
+
+Test full-width, dashboard, split-panel, settings and AI workspace configurations.
+
+# P1 — UI/UX AND ACCESSIBILITY
+
+## P1-07 — AdvancedDataTable accessibility and pagination
+
+Affected files:
+- `components/ui/AdvancedDataTable.tsx:64–79,81–141,164–192`
+- `components/ui/AdvancedDataTable.test.tsx`
+- `components/ui/DataTable.stories.tsx`
+- `components/ui/table.tsx`
+- `features/rag/RagDocumentsPanel.tsx:153–172`
+- `features/memory/MemoryListPanel.tsx:43–95`
+- `index.css:489–517`
+
+Problems:
+
+- Sortable headers use clickable divs.
+- Row selection/navigation depends on mouse clicks.
+- Column resizing lacks a keyboard alternative.
+- Multiple header groups are rendered inside one table row.
+- Result counts can describe only the loaded page.
+- CSV export silently exports only currently rendered rows.
+- Sorting can remain client-side when pagination is server-side.
+
+Solution:
+
+- Use semantic buttons inside sortable column headers.
+- Preserve `aria-sort` and keyboard focus indicators.
+- Provide explicit accessible row actions.
+- Render one header row per TanStack header group.
+- Apply correct colSpan and rowSpan values.
+- Implement optional server-side sorting.
+- Use authoritative totals for paginated tables.
+- Distinguish current-page export from complete filtered-result export.
+- Disable unsupported filtering or sorting modes rather than presenting misleading behavior.
+- Make column resizing commit on interaction end by default; provide keyboard resizing where enabled.
+- Use native table semantics instead of adding unnecessary grid ARIA roles.
+- Keep stable row identifiers.
+
+Use the shared table for memory, notifications, RAG and administrative lists where appropriate.
+
+## P1-08 — Inconsistent headings and page structure
+
+Affected files:
+- `app/AppLayout.tsx:35–38,91–104`
+- `components/PageLayout.tsx:44–86`
+- `features/projects/ProjectDetailPage.tsx:79–97,143–146`
+- `features/identity/ResetPasswordPage.tsx:72–83`
+- `features/identity/VerifyEmailPage.tsx:75–110`
+- `features/ai/AiStudioPage.tsx:40–65`
+- All feature page components.
+
+Problem:
+
+The application shell renders an h1, and PageHeader independently renders another h1. Some pages instead start their content using h4 or h6 elements.
+
+Solution:
+
+- Define one primary page heading per screen.
+- Make the shell title a non-heading navigation label when a page owns its h1.
+- Use PageHeader consistently.
+- Use h2 for main sections and h3 for subsections.
+- Separate semantic heading level from visual typography.
+- Standardize breadcrumb rendering using route metadata instead of raw pathname segments.
+- Avoid showing UUIDs as breadcrumb labels.
+- Use `aria-current` where appropriate.
+- Replace page-specific title and description wrappers with existing primitives.
+
+## P1-09 — Responsive layout regressions
+
+Affected files:
+- `features/identity/ResetPasswordPage.tsx:72–90`
+- `features/identity/VerifyEmailPage.tsx:75–106`
+- `features/projects/ProjectDetailPage.tsx:27–35,79–162`
+- `features/ai/EvaluationResults.tsx:68–92`
+- `features/notifications/NotificationsPage.tsx:85–100`
+- `features/admin/AdminSettingsPage.tsx:73–74`
+- `features/admin/AdminPlatformPage.tsx:35–43`
+- `app/AppLayout.tsx:82–104`
+- `app/PageSearch.tsx:90–94`
+- `app/RouteErrorBoundary.tsx:14–18`
+
+Problem:
+
+Several layouts use `flex gap-*` without an explicit column direction, appropriate wrapping or responsive rules.
+
+Vertically related content can be rendered horizontally and overflow narrow screens.
+
+Solution:
+
+- Audit every flex/grid wrapper under src.
+- Use `flex-col` for forms, page sections, notifications and vertically ordered records.
+- Use responsive horizontal layouts only when content width permits.
+- Use `min-w-0` on shrinkable flex children.
+- Use `minmax(0, 1fr)` for flexible grid tracks.
+- Contain horizontal scrolling within tables and boards.
+- Remove redundant nested containers.
+- Preserve mobile input usability and accessible target dimensions.
+- Consolidate small-screen header actions into an overflow menu where necessary.
+
+Verify at 320, 375, 768, 1024 and 1440 CSS pixels, with long translated labels and enlarged text.
+
+## P1-10 — Invalid loading, error and empty states
+
+Affected files:
+- `components/ui/QueryBoundary.tsx:5–15`
+- `components/Feedback.tsx`
+- `features/admin/AdminPlatformPage.tsx:35–43`
+- `features/admin/AdminSettingsPage.tsx:73–74`
+- `features/ai/EvaluationResults.tsx:24–30,68–75`
+- `features/projects/ProjectDetailPage.tsx:27–47`
+- `app/router.tsx:68–85`
+- `app/RouteErrorBoundary.tsx:14–18`
+- `app/WorkspaceMenus.tsx:19–33`
+
+Problem:
+
+Some loading placeholders have no meaningful dimensions. Other components replace usable content after a background refresh failure or present an empty state when data has not loaded.
+
+Solution:
+
+- Use shared Skeleton, QueryBoundary, LoadingState, EmptyState and ErrorState.
+- Distinguish initial pending from background fetching.
+- Preserve cached content on recoverable refresh errors.
+- Display inline retry feedback when existing content remains valid.
+- Avoid layout shifts using appropriately sized skeletons.
+- Display notification loading and failure states rather than incorrectly showing “all caught up.”
+- Remove repeated classes such as `rounded-md ... rounded-md`.
+- Use assertive alerts only for genuinely urgent errors.
+
+## P1-11 — Generated UI action execution is unreliable
+
+Affected files:
+- `features/ai/generative-ui/GenerativeUiRenderer.tsx:27–41,47–81,90–93`
+- `features/ai/generative-ui/actionDispatcher.ts:7–23`
+- `features/ai/generative-ui/validation.ts:7–38`
+- `features/ai/generative-ui/schemas.ts:5–32`
+- `features/ai/workspace/components.tsx:130–145`
+
+Problems:
+
+- Action results are discarded.
+- Buttons remain enabled while asynchronous actions execute.
+- Authorization and confirmation exceptions can escape the dispatcher's error handling.
+- Approval rejection does not consistently produce an explicit resolution.
+- Nested components are repeatedly validated.
+- Child nodes permitted by schemas are ignored by some renderers.
+- Duplicate identifiers are not explicitly rejected.
+
+Solution:
+
+- Implement a shared generated-action execution hook.
+- Track idle, pending, success, denied and failed states.
+- Prevent duplicate submission.
+- Display actionable execution feedback.
+- Handle authorization, confirmation and execution errors.
+- Derive required confirmation from trusted action policy, not AI-generated preferences.
+- Preserve server-side authorization.
+- Validate the complete payload once per payload identity.
+- Render validated children directly.
+- Reject duplicate component and field identifiers.
+- Ensure every allowed child structure is rendered or explicitly forbidden.
+- Measure payload size in UTF-8 bytes rather than JavaScript string length.
+- Apply an explicit policy to external image and artifact URLs.
+
+## P1-12 — File upload and preview lifecycle bugs
+
+Affected files:
+- `components/ui/FileUploader.tsx:4–24`
+- `components/ui/FileUploader.test.tsx`
+- `features/rag/RagDocumentsPanel.tsx:56–79`
+- `features/ai/RetrievalDocumentsPanel.tsx`
+- `features/rag/api.ts:141–149`
+
+Problems:
+
+- Excess files are silently truncated.
+- File preview object URLs are created inside state initialization.
+- Changing a file without remounting can retain the previous preview URL.
+- StrictMode can expose incorrect object URL creation and cleanup behavior.
+- Several features implement independent upload flows.
+
+Solution:
+
+- Create and revoke object URLs through an effect tied to the current file.
+- Create object URLs only for previewable files.
+- Enforce disabled state inside event handlers.
+- Report rejected file count, size and type explicitly.
+- Validate cumulative upload limits.
+- Standardize duplicate-file handling.
+- Reuse the shared uploader for AI and RAG workflows.
+- Provide upload progress and cancellation where supported.
+- Keep server-side validation authoritative.
+
+# P2 — PERFORMANCE AND SIMPLIFICATION
+
+## P2-01 — AI streaming lifecycle and rendering performance
+
+Affected files:
+- `features/ai/workspace/streaming.ts:94–129,141–181`
+- `features/ai/workspace/reducer.ts:4–21`
+- `features/ai/workspace/components.tsx:38–87,147–169`
+- `features/ai/RunPlaygroundPanel.tsx:1–814`
+- `features/ai/workspace/streaming.test.ts`
+- `features/ai/workspace/components.test.tsx`
+
+Problems:
+
+The stream connector treats a normal EOF as successful termination without explicitly requiring a terminal AI event.
+
+The reducer reconstructs message collections on text-delta events. The workspace components can render large message histories.
+
+Solution:
+
+- Distinguish completed, cancelled, failed and unexpectedly disconnected streams.
+- Do not automatically replay non-idempotent POST requests.
+- Preserve the existing no-replay behavior until the backend supports resumable cursors.
+- Batch text deltas at animation-frame or short bounded intervals.
+- Isolate streaming updates to the active message.
+- Use stable message identifiers.
+- Virtualize genuinely large message histories if profiling justifies it.
+- Preserve scrolling position and user control over auto-scroll.
+- Handle clipboard rejection and clean up timers.
+- Profile first-token latency, update frequency, memory consumption and long tasks.
+- Integrate streaming into active production pages only when the backend contract supports it.
+
+## P2-02 — AI Studio renders and fetches too much at once
+
+Affected files:
+- `features/ai/AiStudioPage.tsx:21–65`
+- `features/ai/useAiStudioView.ts:12–103`
+- `features/ai/useAiStudioForms.ts:4–55`
+- `features/ai/RunPlaygroundPanel.tsx:1–814`
+- `features/ai/PromptLibraryPanel.tsx`
+- `features/ai/EvaluationDatasetBuilder.tsx`
+- `features/ai/ReviewsEvaluationsPanel.tsx`
+- `features/ai/RetrievalDocumentsPanel.tsx`
+
+Problem:
+
+A large shared view model combines unrelated form states, queries and mutations. Editing one field can trigger rendering across multiple independent panels.
+
+Solution:
+
+- Separate AI Studio into independently mounted feature panels.
+- Colocate forms and mutations with their owning panel.
+- Keep only genuinely shared IDs and settings at page level.
+- Use React Hook Form subscriptions for individual fields.
+- Use TanStack Query selectors for narrow subscriptions.
+- Enable expensive queries only when their panels need them.
+- Preserve drafts when switching panels where expected.
+- Refactor the 814-line RunPlaygroundPanel along functional boundaries.
+- Reuse existing components rather than introducing many trivial wrapper files.
+- Do not add useMemo/useCallback mechanically; verify improvements with profiling and React Compiler behavior.
+
+## P2-03 — Optimize task board rendering and ordering
+
+Affected files:
+- `features/projects/useProjectDetail.ts:17–43`
+- `features/projects/ProjectFlowSection.tsx:54–93`
+- `features/projects/ProjectTaskCards.tsx:13–25`
+- `features/projects/ProjectDetailPage.tsx:50–59`
+- `features/projects/projectTaskModel.ts`
+
+Solution:
+
+- Group tasks by status in one pass.
+- Calculate summary metrics in one pass where local aggregation is valid.
+- Avoid repeated sorting and filtering of the complete task collection.
+- Move whole-form subscriptions into TaskEditorSection.
+- Avoid rerendering the board on unrelated form keystrokes.
+- Cancel conflicting refetches before optimistic reordering.
+- Roll back the exact affected ordering on failure.
+- Prevent competing reorder, delete and update operations on the same task.
+- Preserve accessible move controls independently of drag and drop.
+- Clear dragging state on drag end and cancellation.
+- Add virtualization for large boards only if measurements justify it.
+
+## P2-04 — Standardize TanStack Query configuration
+
+Affected files:
+- `lib/queryKeys.ts:3–97`
+- `lib/queryClient.ts:1–21`
+- `lib/queryTiming.ts:1–33`
+- `features/projects/hooks.ts:8–21`
+- `app/AppLayout.tsx:71`
+- `features/dashboard/DashboardPage.tsx:28–35`
+- `features/agents/useAgentWorkspace.ts:32–64`
+- `features/notifications/useNotifications.ts:15–23`
+- All feature query and mutation hooks.
+
+Solution:
+
+- Create reusable queryOptions factories for frequently shared queries.
+- Use identical query functions and cache semantics for identical resources.
+- Include every response-affecting parameter in query keys.
+- Separate list, detail, count and search query families.
+- Use targeted invalidation.
+- Run independent invalidations concurrently.
+- Pass AbortSignal to every cancellable query.
+- Use placeholderData during paginated transitions where appropriate.
+- Avoid duplicate derived state.
+- Ensure polling is conditional and stops when no longer useful.
+- Do not replace TanStack Query with Redux or another global state library.
+
+## P2-05 — Notification pagination and optimistic updates
+
+Affected files:
+- `features/notifications/api.ts:18–28`
+- `features/notifications/useNotifications.ts:15–23`
+- `features/notifications/useNotificationMutations.ts:15–64`
+- `features/notifications/NotificationsPage.tsx:20–100`
+- `app/WorkspaceMenus.tsx:19–35`
+- `app/NotificationNavBadge.tsx`
+
+Solution:
+
+- Preserve paginated notification responses.
+- Obtain unread counts from the server rather than counting only loaded records.
+- Poll lightweight unread counts in the application shell instead of downloading complete notification content.
+- Fetch notification history when requested.
+- Prevent overlapping optimistic updates from restoring stale full-cache snapshots.
+- Use resource-level rollback or serialized conflicting operations.
+- Ensure mark-all-read updates all relevant cache pages.
+- Distinguish read state from unavailable data.
+
+## P2-06 — Admin and integrations request/rendering optimization
+
+Affected files:
+- `features/admin/AdminPlatformPage.tsx:30–46`
+- `features/admin/AdminSettingsPage.tsx:69–78`
+- `features/admin/useAdminUsers.ts:13–43`
+- `features/integrations/usePlatformView.ts:17–33`
+- `features/integrations/PlatformSections.tsx`
+- `features/admin/usePlatformAdminMutations.ts`
+
+Solution:
+
+- Fetch independent sections according to visibility and dependency requirements.
+- Do not block all admin sections because one unrelated endpoint fails.
+- Preserve per-section loading and error states.
+- Debounce directory search.
+- Reset page index when search criteria change.
+- Avoid full-list rollback for concurrent webhook mutations.
+- Validate webhook URLs using supported HTTP/HTTPS protocols.
+- Limit plaintext API-key and webhook-secret retention.
+- Provide explicit copy, dismiss and cleanup behavior for secrets.
+- Do not persist secrets to browser storage.
+
+# P2 — DESIGN SYSTEM AND CODE REDUCTION
+
+## P2-07 — Reduce index.css and standardize card density
+
+Affected files:
+- `index.css:77–96,116–159,181–231,234–291,399–419,648–775`
+- `components/ui/card.tsx`
+- `components/Section.tsx`
+- `components/PageLayout.tsx`
+- `components/Metrics.tsx`
+- `components/ui/ComparisonCard.tsx`
+- `features/dashboard/ProjectSnapshot.tsx`
+- `features/rag/RagMetricTile.tsx`
+- `features/observability/HealthStatusCard.tsx`
+- `features/observability/ObservabilityShortcutCard.tsx`
+- `DESIGN.md`
+
+The audited index.css remains approximately 791 physical lines and 80 KB.
+
+Required density values:
+
+| Property | Target |
+|---|---|
+| Standard card padding | 12px |
+| Compact card padding | 8px |
+| Large card padding | 16px |
+| Standard card gap | 8px |
+| Compact card gap | 4px |
+| Section gap | 12px |
+| Dense section gap | 8px |
+| Desktop page gutter | 16px |
+| Mobile page gutter | 8px |
+| Form group gap | 12px |
+
+Implementation:
+
+- Consolidate identical CSS declarations.
+- Audit obsolete `.surface-card`, legacy section-card slots and feature-specific card recipes before removal.
+- Replace duplicated visual card implementations with canonical Card variants.
+- Remove unnecessary nested borders and backgrounds.
+- Prefer flat cards for content already inside a bordered parent.
+- Reduce duplicated page and section margins.
+- Move structural-only flex/grid wrappers into component composition when appropriate.
+- Preserve reusable visual recipes in index.css.
+- Retain the responsive container-query system.
+- Preserve FullCalendar and Recharts integration styles that remain in use.
+- Preserve dark mode, reduced motion, forced colors and focus styling.
+- Keep primary controls at accessible sizes.
+- Update DESIGN.md to resolve its conflicting standard and large card padding descriptions.
+
+Run an actual repository-wide class/token reference analysis before deleting public CSS recipes.
+
+Do not use blind PurgeCSS deletion. Account for CVA variants, dynamic class composition, data attributes, external library selectors and generated UI.
+
+Measure original versus optimized CSS bytes, generated CSS bytes, gzip size, rule count and line count.
+
+## P2-08 — Replace incomplete Markdown rendering
+
+Affected files:
+- `components/ui/MarkdownRenderer.tsx:1–14`
+- `features/ai/workspace/components.tsx:63–77`
+- `features/ai/generative-ui/GenerativeUiRenderer.tsx:51–52,65`
+- `features/ai/RunPlaygroundPanel.tsx`
+- All MarkdownRenderer consumers.
+
+Problem:
+
+The existing renderer manually splits content into paragraphs and headings. It does not implement general Markdown syntax reliably.
+
+Solution:
+
+- Replace the custom parser with a maintained Markdown parser, preferably react-markdown with remark-gfm if dependency and bundle measurements support the choice.
+- Disable raw HTML.
+- Apply safe link handling.
+- Render lists, tables, fenced code blocks and headings correctly.
+- Reuse semantic typography and code-viewer recipes.
+- Lazy-load expensive rendering functionality where beneficial.
+- Avoid reparsing the entire conversation on every streamed token.
+- Add tests for malformed and malicious Markdown.
+
+## P2-09 — Complete localization and formatting consistency
+
+Affected files:
+- `i18n/config.ts`
+- `i18n/resources.ts`
+- `i18n/formatters.ts`
+- `i18n/useLanguage.ts`
+- `lib/formatters.ts`
+- `app/providers.tsx:70–80`
+- `app/ProtectedRoute.tsx:7–8`
+- `app/RouteErrorBoundary.tsx:14–18`
+- `app/PageSearch.tsx:134`
+- `components/ui/AdvancedDataTable.tsx:148–191`
+- `features/rag/RagDocumentsPanel.tsx:132–135`
+- `features/memory/MemoryListPanel.tsx:77–80`
+- All user-facing feature components.
+
+Solution:
+
+- Move hardcoded user-facing strings into translation resources.
+- Complete English, Dutch and French translations.
+- Consolidate duplicated date, number and status formatting.
+- Use a consistent locale and timezone policy.
+- Sort date columns using raw timestamps, not formatted strings.
+- Replace unnecessary `any` event parameters with proper React event types.
+- Test long translations, pluralization and missing translation keys.
+- Preserve configured default language and explicit user language preferences.
+
+# FINAL REPOSITORY-WIDE AUDIT
+
+After implementing the identified fixes, inspect every remaining tracked file under `frontend/src/`.
+
+Create a coverage report listing each file and its review result.
+
+Specifically detect:
+
+- Unused imports, exports, components, hooks, state and CSS recipes.
+- Discarded React state values and ineffective event handlers.
+- Redundant effects and duplicated derived state.
+- Missing effect cleanup and leaked timers.
+- Stale asynchronous callbacks.
+- Query-key collisions and missing request cancellation.
+- Incorrect pagination and incomplete data aggregation.
+- Unnecessary component remounting.
+- Duplicate API requests and overly broad cache invalidation.
+- Unsafe HTML, external URLs and secret retention.
+- Missing loading, error and empty states.
+- Inaccessible controls and invalid HTML.
+- Horizontal overflow and unnecessary nested containers.
+- Duplicate visual recipes and hardcoded design values.
+- Excessive bundle size, unnecessary dependencies and expensive rendering.
+- Handwritten API types that should use generated OpenAPI contracts.
+
+Do not manually edit generated OpenAPI artifacts to resolve API incompatibilities. Update their source contracts and regenerate them.
+
+Preserve test and Storybook coverage when removing or merging files.
+
+# VALIDATION
+
+Run the following from frontend:
+
+```bash
+npm ci
+npm run design:check
+npm run typecheck
+npm run lint
+npm run test
+npm run knip:production
+npm run build
+npm run perf:check
+npm run pwa:check
+npm run storybook:build
+npm run test:e2e
+```
+
+Also run the repository's design-specific Playwright tests, API contract checks and dependency-boundary checks.
+
+Add regression tests for every P0 issue and functional P1 issue.
+
+Perform browser testing in light and dark mode, including keyboard navigation, focus restoration, mobile layouts, 200% text enlargement and axe accessibility checks.
+
+Measure performance before and after:
+
+- JavaScript and CSS bundle size.
+- Initial page rendering.
+- LCP, INP and CLS.
+- React render counts.
+- Network request counts.
+- Large table and board rendering.
+- AI streaming responsiveness.
+- Browser memory consumption.
+
+Use measurements rather than speculative optimization claims.
+
+# REQUIRED FINAL REPORT
+
+Return:
+
+1. Issue ID and status.
+2. Root cause.
+3. Every affected file and updated line range.
+4. Implemented solution.
+5. Deleted and merged files.
+6. Removed dependencies, CSS recipes and redundant code.
+7. Before/after code line counts and bundle sizes.
+8. Test results and performance measurements.
+9. Remaining blockers and unresolved issues.
+10. Complete frontend/src file-review coverage report.
+
+Apply the fixes in small, logically separated commits. Do not introduce unrelated features or rewrite working modules unnecessarily.
