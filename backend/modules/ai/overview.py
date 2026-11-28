@@ -29,9 +29,7 @@ class AiOverviewService:
         )
         recent_runs = await list_scalars(
             self.ai.db,
-            select(AiRun)
-            .where(AiRun.user_id == user.id)
-            .order_by(AiRun.created_at.desc()),
+            select(AiRun).where(AiRun.user_id == user.id).order_by(AiRun.created_at.desc()),
             limit=10,
         )
         documents = []

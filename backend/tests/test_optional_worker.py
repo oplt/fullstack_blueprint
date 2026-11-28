@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+import pytest
+
 from backend.modules.ai.jobs import queue_evaluation_run
 from backend.modules.memory.jobs import queue_turn_memory_extraction
 from backend.modules.notifications.jobs import queue_email
@@ -61,6 +63,8 @@ def _unawaited_dispatch_calls() -> list[str]:
 
 
 class OptionalWorkerTests(TestCase):
+    pytestmark = pytest.mark.worker
+
     def test_async_dispatch_import_does_not_load_celery_app(self) -> None:
         subprocess.run(
             [

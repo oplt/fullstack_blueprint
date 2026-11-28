@@ -1,0 +1,30 @@
+{
+  "name": "frontend-test",
+  "generated_at": "2026-11-28T21:32:10.710685+00:00",
+  "stages": [
+    {
+      "target": "_frontend-unit",
+      "dependencies": [],
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 7.393
+    },
+    {
+      "target": "_frontend-compile",
+      "dependencies": [],
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 1.412
+    },
+    {
+      "target": "_frontend-e2e",
+      "dependencies": [
+        "_frontend-compile"
+      ],
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 45.061
+    }
+  ],
+  "passed": true
+}

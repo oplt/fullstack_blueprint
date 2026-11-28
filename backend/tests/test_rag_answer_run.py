@@ -3,6 +3,8 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from backend.modules.ai.contracts import AiProviderRequest, AiProviderResponse, AiUsage
 from backend.modules.ai.models import AiRun
 from backend.modules.ai.runs import AiRunService
@@ -170,6 +172,8 @@ class AiRunServiceRagAnswerTest(unittest.IsolatedAsyncioTestCase):
 
 
 class AiRunProviderContractTest(unittest.IsolatedAsyncioTestCase):
+    pytestmark = pytest.mark.ai_cost_controls
+
     async def test_generation_uses_canonical_request_and_usage_contract(self):
         service = AiRunService(AsyncMock())
         service.repo = MagicMock()

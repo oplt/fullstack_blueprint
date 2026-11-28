@@ -104,6 +104,7 @@ def test_signature_covers_exact_transmitted_bytes() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.worker_retries
 async def test_retry_schedule_applies_bounded_jitter(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "backend.modules.integrations.webhook_jobs._retry_jitter_factor", lambda: 1.1

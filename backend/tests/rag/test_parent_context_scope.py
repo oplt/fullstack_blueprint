@@ -8,6 +8,7 @@ from backend.modules.rag.domain import RetrievedChunk
 
 
 @pytest.mark.asyncio
+@pytest.mark.document_isolation
 async def test_parent_expansion_uses_the_callers_document_scope() -> None:
     repo = AsyncMock()
     child = SimpleNamespace(

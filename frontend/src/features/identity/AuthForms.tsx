@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, LoaderCircle } from "lucide-react";
@@ -233,8 +233,14 @@ function ForgotPasswordPanel({
 
 export function SignInForm() {
     const navigate = useNavigate();
-    const { setAuthenticated } = useAuth();
+    const { setAuthenticated, isAuthenticated } = useAuth();
     const forgotPanelId = useId();
+
+    // Navigate only after the auth state commits, so ProtectedRoute cannot see
+    // the previous anonymous identity and bounce the user back to the login page.
+    useEffect(() => {
+        if (isAuthenticated) navigate(ROUTES.dashboard, { replace: true });
+    }, [isAuthenticated, navigate]);
 
     const {
         register,
@@ -271,8 +277,6 @@ export function SignInForm() {
             });
 
             setAuthenticated(data.user);
-
-            navigate(ROUTES.dashboard);
         } catch (error) {
             setServerError(getQueryErrorMessage(error, "Sign in failed."));
         }

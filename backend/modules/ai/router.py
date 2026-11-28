@@ -23,6 +23,8 @@ from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 
 router = APIRouter()
+
+
 @router.get("/overview", response_model=AiModuleOverviewResponse)
 async def get_overview(
     db: AsyncSession = Depends(get_db),
@@ -44,6 +46,7 @@ async def get_overview(
 @router.get("/providers", response_model=list[AiProviderDescriptor])
 async def list_providers():
     return AiModelGateway.list_provider_descriptors()
+
 
 router.include_router(prompt_router)
 if settings.RAG_ENABLED:

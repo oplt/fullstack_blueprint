@@ -306,7 +306,7 @@
     }
   ],
   "statistics": {
-    "detectionDate": "2026-11-28T20:33:17.008Z",
+    "detectionDate": "2026-11-28T21:30:10.905Z",
     "formats": {
       "css": {
         "clones": 2,
@@ -324,38 +324,38 @@
         "clones": 4,
         "duplicatedLines": 33,
         "duplicatedTokens": 265,
-        "lines": 16737,
+        "lines": 16741,
         "newClones": 0,
         "newDuplicatedLines": 0,
-        "percentage": 0.197167951245743,
-        "percentageTokens": 0.25886743056980144,
+        "percentage": 0.1971208410489218,
+        "percentageTokens": 0.2587941170725991,
         "sources": 162,
-        "tokens": 102369
+        "tokens": 102398
       },
       "typescript": {
         "clones": 2,
         "duplicatedLines": 12,
         "duplicatedTokens": 113,
-        "lines": 8002,
+        "lines": 8043,
         "newClones": 0,
         "newDuplicatedLines": 0,
-        "percentage": 0.14996250937265682,
-        "percentageTokens": 0.22574265337515234,
+        "percentage": 0.14919806042521447,
+        "percentageTokens": 0.22476826988105186,
         "sources": 94,
-        "tokens": 50057
+        "tokens": 50274
       }
     },
     "total": {
       "clones": 8,
       "duplicatedLines": 60,
       "duplicatedTokens": 492,
-      "lines": 27362,
+      "lines": 27407,
       "newClones": 0,
       "newDuplicatedLines": 0,
-      "percentage": 0.21928221621226518,
-      "percentageTokens": 0.2694591101277192,
+      "percentage": 0.21892217316743898,
+      "percentageTokens": 0.2690965575330628,
       "sources": 257,
-      "tokens": 182588
+      "tokens": 182834
     }
   }
 }

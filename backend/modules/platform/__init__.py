@@ -71,6 +71,8 @@ def __getattr__(name: str) -> Any:
         module_name, attribute = _EXPORTS[name]
     except KeyError as exc:
         raise AttributeError(name) from exc
+    # Names are resolved through the static _EXPORTS allowlist above, not user input.
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
     value = getattr(import_module(module_name), attribute)
     globals()[name] = value
     return value

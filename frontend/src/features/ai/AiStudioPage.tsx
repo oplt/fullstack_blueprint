@@ -15,6 +15,7 @@ import { ReviewsEvaluationsPanel } from "./ReviewsEvaluationsPanel";
 import { RunPlaygroundPanel } from "./RunPlaygroundPanel";
 import { VersionBuilderPanel } from "./VersionBuilderPanel";
 import { useAiStudioView } from "./useAiStudioView";
+import { AiChatWindow } from "./workspace/AiChatWindow";
 
 type AiStudioModel = ReturnType<typeof useAiStudioView>;
 
@@ -120,6 +121,7 @@ export default function AiStudioPage() {
     return (
         <PageShell width="wide">
             <SettingsTabs />
+            <AiChatWindow speechEnabled={platform?.available_features?.includes("speech") === true || import.meta.env.VITE_STT_ENABLED === "true"} />
             <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
             <nav aria-label="AI Studio sections" className="mt-ui-md flex gap-ui-xs overflow-x-auto pb-1">
                 {sections.map(([id, label]) => (

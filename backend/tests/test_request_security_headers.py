@@ -59,6 +59,7 @@ async def test_safe_correlation_id_is_preserved() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.production
 async def test_production_public_rate_limit_cannot_be_disabled(monkeypatch) -> None:
     monkeypatch.setattr(public_rate_limit.settings, "APP_ENV", "production")
     monkeypatch.setattr(public_rate_limit.settings, "PUBLIC_RATE_LIMIT_REQUESTS", 0)

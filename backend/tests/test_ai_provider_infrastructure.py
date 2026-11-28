@@ -4,6 +4,8 @@ import asyncio
 import json
 import unittest
 
+import pytest
+
 from backend.modules.ai.contracts import (
     AiCapability,
     AiMessage,
@@ -20,6 +22,8 @@ from backend.modules.ai.streaming import AiStreamingService, sse_encode
 
 
 class AiRoutingTests(unittest.TestCase):
+    pytestmark = pytest.mark.provider_resilience
+
     def test_routing_is_deterministic_and_respects_capabilities(self) -> None:
         registry = ModelRegistry(
             (

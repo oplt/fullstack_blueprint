@@ -1,13 +1,32 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "scripts/**/*.{js,mjs,ts}"
+    "scripts/**/*.{js,mjs,ts}",
+    "e2e-design/**/*.{ts,tsx}"
   ],
   "project": [
     "src/**/*.{ts,tsx,js,jsx,css}",
-    "scripts/**/*.{js,mjs,ts}"
+    "scripts/**/*.{js,mjs,ts}",
+    "e2e-design/**/*.{ts,tsx}"
+  ],
+  "ignoreDependencies": [
+    "jscpd",
+    "lighthouse"
   ],
   "ignoreIssues": {
-    "src/lib/generated/**": ["files", "exports", "types"]
+    "src/lib/generated/**": ["files", "exports", "types"],
+    "src/components/ui/avatar.tsx": ["exports"],
+    "src/components/ui/calendar.tsx": ["exports"],
+    "src/components/ui/card.tsx": ["exports"],
+    "src/components/ui/field.tsx": ["exports"],
+    "src/components/ui/FileUploader.tsx": ["exports"],
+    "src/components/ui/pagination.tsx": ["exports"],
+    "src/components/ui/popover.tsx": ["exports"],
+    "src/features/calendar/calendarDisplay.ts": ["exports"],
+    "src/app/configuration.ts": ["types"],
+    "src/components/ui/ReadOnlyTable.tsx": ["types"],
+    "src/features/ai/evaluationsApi.ts": ["types"],
+    "src/features/ai/workspace/types.ts": ["types"],
+    "src/features/rag/api.ts": ["types"]
   }
 }

@@ -16,6 +16,7 @@ from backend.modules.rag.parsers.pdf import (
 )
 
 
+@pytest.mark.malformed_ingestion
 def test_parsed_document_limits_reject_page_character_and_unit_overages() -> None:
     config = SimpleNamespace(
         max_document_pages=2,

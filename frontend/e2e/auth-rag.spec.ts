@@ -4,10 +4,12 @@ import { test, expect } from "@playwright/test";
 const email = process.env.E2E_TEST_EMAIL;
 const password = process.env.E2E_TEST_PASSWORD;
 const apiBaseUrl = process.env.E2E_API_URL ?? "http://localhost:8000";
+const frontendOrigin = process.env.E2E_BASE_URL ?? "http://localhost:5173";
 
 async function createAuthenticatedContext(browser: import("@playwright/test").Browser) {
     const context = await browser.newContext();
     const signIn = await context.request.post(`${apiBaseUrl}/api/v1/auth/sign-in`, {
+        headers: { Origin: frontendOrigin },
         data: { email, password },
     });
     expect(signIn.ok()).toBeTruthy();
@@ -61,7 +63,7 @@ test.describe("authenticated AI flow", () => {
         const context = await createAuthenticatedContext(browser);
         const csrfToken = (await context.cookies()).find((cookie) => cookie.name === (process.env.E2E_CSRF_COOKIE ?? "blueprint_csrf"))?.value;
 
-        const headers = csrfToken ? { "X-CSRF-Token": csrfToken } : undefined;
+        const headers = csrfToken ? { "X-CSRF-Token": csrfToken, Origin: frontendOrigin } : undefined;
         const content = `Blueprint stores violet notebooks in the supply cabinet. Reference ${randomUUID()}.`;
         const upload = await context.request.post(`${apiBaseUrl}/api/v1/ai/documents`, {
             headers,
@@ -85,7 +87,7 @@ test.describe("authenticated AI flow", () => {
 
         const templateKey = `e2e_${Date.now()}`;
         const template = await context.request.post(`${apiBaseUrl}/api/v1/ai/prompts`, {
-            headers: csrfToken ? { "X-CSRF-Token": csrfToken } : undefined,
+            headers: csrfToken ? { "X-CSRF-Token": csrfToken, Origin: frontendOrigin } : undefined,
             data: {
                 key: templateKey,
                 name: "E2E Prompt",
@@ -98,7 +100,7 @@ test.describe("authenticated AI flow", () => {
         const version = await context.request.post(
             `${apiBaseUrl}/api/v1/ai/prompts/${templateId}/versions`,
             {
-                headers: csrfToken ? { "X-CSRF-Token": csrfToken } : undefined,
+                headers: csrfToken ? { "X-CSRF-Token": csrfToken, Origin: frontendOrigin } : undefined,
                 data: {
                     provider_key: "local",
                     model_name: "local-heuristic",
@@ -112,7 +114,7 @@ test.describe("authenticated AI flow", () => {
         expect(version.ok(), await version.text()).toBeTruthy();
 
         const run = await context.request.post(`${apiBaseUrl}/api/v1/agent/runs`, {
-            headers: csrfToken ? { "X-CSRF-Token": csrfToken } : undefined,
+            headers: csrfToken ? { "X-CSRF-Token": csrfToken, Origin: frontendOrigin } : undefined,
             data: {
                 prompt_template_key: templateKey,
                 variables: { question: "Say hello from e2e." },

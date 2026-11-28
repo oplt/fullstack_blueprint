@@ -166,6 +166,7 @@ async def store_chunk_embeddings_batch(
     await db.execute(
         statement,
         [
+            # The update binds the SQL literal text; PostgreSQL casts it to vector.
             {"embedding": vector_literal(embedding), "chunk_id": chunk_id}
             for chunk_id, embedding in indexable
         ],

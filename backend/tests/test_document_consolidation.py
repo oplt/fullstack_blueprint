@@ -35,9 +35,7 @@ class AiDocumentServiceDelegationTest(unittest.IsolatedAsyncioTestCase):
         self.user = SimpleNamespace(id="user-1")
 
     @patch("backend.modules.ai.document_service.settings")
-    async def test_list_documents_delegates_when_rag_enabled(
-        self, mock_settings
-    ):
+    async def test_list_documents_delegates_when_rag_enabled(self, mock_settings):
         mock_settings.RAG_ENABLED = True
         documents_port = AsyncMock()
         documents_port.list_documents = AsyncMock(
@@ -67,14 +65,10 @@ class AiDocumentServiceDelegationTest(unittest.IsolatedAsyncioTestCase):
 
         documents, _ = await service.list_documents(self.user)
         self.assertEqual(documents[0].id, "doc-1")
-        documents_port.list_documents.assert_awaited_once_with(
-            "user-1", limit=50, offset=0
-        )
+        documents_port.list_documents.assert_awaited_once_with("user-1", limit=50, offset=0)
 
     @patch("backend.modules.ai.document_service.settings")
-    async def test_retrieve_chunks_delegates_when_rag_enabled(
-        self, mock_settings
-    ):
+    async def test_retrieve_chunks_delegates_when_rag_enabled(self, mock_settings):
         mock_settings.RAG_ENABLED = True
         documents_port = AsyncMock()
         documents_port.retrieve_chunks = AsyncMock(

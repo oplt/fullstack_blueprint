@@ -294,6 +294,9 @@ class EmbeddingIndexService:
             f"AND {quote_ident('index_version_id')} = "
             f"{quote_literal(index.id)}"
         )
+        # DDL identifiers and literals are built from validated registry values
+        # through quote_ident/quote_literal; no request input reaches this string.
+        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
         await self.db.execute(text(ddl))
 
     # -- cost ---------------------------------------------------------------

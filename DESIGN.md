@@ -483,3 +483,7 @@ Keep exceptions narrow and review them when the affected implementation changes.
 - Don't use low-contrast decorative colors for essential text, status or control boundaries. Don't rely on color alone.
 - Don't duplicate reusable static design decisions in feature files, create unnecessary wrappers or move every structural Tailwind utility into CSS.
 - Don't compromise accessibility, responsive behavior or existing library interactions to achieve visual uniformity.
+
+## AI assistant composer
+
+The assistant uses an inline composer, an editable transcript, a centered live waveform, a teal circular send action, and a red circular stop action. The screenshot-specific dark surface (#252525), greeting (#171717), teal (#14958d; light theme #087d75), and stop red (#d82323) are scoped to the chat recipe in index.css; the application-wide primary and surface tokens remain unchanged. The recorder replaces the input temporarily and never sends a chat prompt automatically. Reuse existing typography, spacing, radii and shared buttons.

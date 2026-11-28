@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+import pytest
 from pydantic import BaseModel
 
 from backend.core import safe_http
@@ -68,6 +69,8 @@ class ScriptedProvider:
 
 
 class AgentToolTests(unittest.IsolatedAsyncioTestCase):
+    pytestmark = pytest.mark.tool_authorization
+
     async def test_runtime_rejects_tools_outside_the_definition_allowlist(self) -> None:
         registry = TypedToolRegistry()
 

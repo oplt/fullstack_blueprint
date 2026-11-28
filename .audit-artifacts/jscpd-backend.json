@@ -2282,18 +2282,18 @@
     },
     {
       "firstFile": {
-        "end": 342,
+        "end": 345,
         "endLoc": {
           "column": 29,
-          "line": 342,
-          "position": 13377
+          "line": 345,
+          "position": 13625
         },
         "name": "modules/rag/chunking.py",
-        "start": 332,
+        "start": 335,
         "startLoc": {
           "column": 19,
-          "line": 332,
-          "position": 13010
+          "line": 335,
+          "position": 13258
         }
       },
       "format": "python",
@@ -2302,18 +2302,18 @@
       "kind": "exact",
       "lines": 11,
       "secondFile": {
-        "end": 364,
+        "end": 367,
         "endLoc": {
           "column": 29,
-          "line": 364,
-          "position": 14092
+          "line": 367,
+          "position": 14340
         },
         "name": "modules/rag/chunking.py",
-        "start": 354,
+        "start": 357,
         "startLoc": {
           "column": 18,
-          "line": 354,
-          "position": 13725
+          "line": 357,
+          "position": 13973
         }
       },
       "tokens": 57
@@ -2662,18 +2662,18 @@
     },
     {
       "firstFile": {
-        "end": 212,
+        "end": 228,
         "endLoc": {
           "column": 50,
-          "line": 212,
-          "position": 8262
+          "line": 228,
+          "position": 8576
         },
         "name": "modules/rag/search_repository.py",
-        "start": 205,
+        "start": 221,
         "startLoc": {
           "column": 23,
-          "line": 205,
-          "position": 7946
+          "line": 221,
+          "position": 8260
         }
       },
       "format": "python",
@@ -2682,18 +2682,18 @@
       "kind": "exact",
       "lines": 8,
       "secondFile": {
-        "end": 408,
+        "end": 424,
         "endLoc": {
           "column": 50,
-          "line": 408,
-          "position": 16495
+          "line": 424,
+          "position": 16809
         },
         "name": "modules/rag/search_repository.py",
-        "start": 401,
+        "start": 417,
         "startLoc": {
           "column": 68,
-          "line": 401,
-          "position": 16179
+          "line": 417,
+          "position": 16493
         }
       },
       "tokens": 51
@@ -2738,32 +2738,32 @@
     }
   ],
   "statistics": {
-    "detectionDate": "2026-11-28T20:33:17.058Z",
+    "detectionDate": "2026-11-28T21:30:10.955Z",
     "formats": {
       "python": {
         "clones": 72,
         "duplicatedLines": 728,
         "duplicatedTokens": 4850,
-        "lines": 38383,
+        "lines": 38502,
         "newClones": 0,
         "newDuplicatedLines": 0,
-        "percentage": 1.8966730062788213,
-        "percentageTokens": 2.2084202282186016,
-        "sources": 235,
-        "tokens": 219614
+        "percentage": 1.8908108669679495,
+        "percentageTokens": 2.203844231380924,
+        "sources": 236,
+        "tokens": 220070
       }
     },
     "total": {
       "clones": 72,
       "duplicatedLines": 728,
       "duplicatedTokens": 4850,
-      "lines": 38383,
+      "lines": 38502,
       "newClones": 0,
       "newDuplicatedLines": 0,
-      "percentage": 1.8966730062788213,
-      "percentageTokens": 2.2084202282186016,
-      "sources": 235,
-      "tokens": 219614
+      "percentage": 1.8908108669679495,
+      "percentageTokens": 2.203844231380924,
+      "sources": 236,
+      "tokens": 220070
     }
   }
 }

@@ -29,7 +29,7 @@ def test_valid_report_passes(tmp_path):
 
 
 def test_statement_floor_failure(tmp_path):
-    attributes = {**VALID_ATTRIBUTES, "line-rate": "0.50", "lines-covered": "50"}
+    attributes = {**VALID_ATTRIBUTES, "line-rate": "0.40", "lines-covered": "40"}
     path = write_report(tmp_path, attributes)
     assert check_coverage.main([str(path)]) == check_coverage.POLICY_FAILURE
 

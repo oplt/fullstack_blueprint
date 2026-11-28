@@ -103,7 +103,7 @@ export function parseSseFrame(block: string): SseFrame | null {
     return { event, id, retry, data };
 }
 
-async function* readSseFrames(
+export async function* readSseFrames(
     response: Response,
     signal?: AbortSignal,
     onRetry?: (delay: number) => void,

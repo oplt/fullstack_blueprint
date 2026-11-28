@@ -92,6 +92,9 @@ _ENCODING_SHA256 = {
 def _cached_openai_count(cache_dir: str, encoding_name: str) -> Callable[[str], int] | None:
     # tiktoken fetches missing assets on demand. Only call it with a verified local cache.
     asset = f"https://openaipublic.blob.core.windows.net/encodings/{encoding_name}.tiktoken"
+    # Non-security cache key: tiktoken names its on-disk blob cache with SHA1 of
+    # the asset URL, so this must match to locate the verified local file.
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
     key = hashlib.sha1(asset.encode(), usedforsecurity=False).hexdigest()
     try:
         with (Path(cache_dir) / key).open("rb") as asset:

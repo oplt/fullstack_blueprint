@@ -2621,3 +2621,63 @@
         scroll-behavior: auto !important;
     }
 }
+
+/* Append to frontend/src/index.css; do not import as another stylesheet. */
+@layer components {
+    .ui-ai-chat {
+        --chat-accent: #087d75;
+        --chat-accent-ink: #fff;
+        --chat-stop: #d82323;
+        --chat-stop-ink: #fff;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-md);
+        margin-block: var(--space-lg);
+        padding: var(--space-lg);
+        border: 1px solid var(--border);
+        border-radius: var(--ui-radius-xl);
+        background: var(--card);
+        color: var(--card-foreground);
+    }
+    .dark .ui-ai-chat {
+        --chat-accent: #14958d;
+        --chat-accent-ink: #fff;
+        background: #252525;
+    }
+    .ui-ai-chat-greeting {
+        padding: var(--space-md);
+        border-radius: var(--ui-radius-lg);
+        background: var(--background);
+    }
+    .dark .ui-ai-chat-greeting { background: #171717; }
+    .ui-ai-chat-history { max-height: 32rem; overflow: auto; min-width: 0; }
+    .ui-ai-chat-composer {
+        min-width: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--ui-radius-xl);
+        padding: var(--space-sm);
+    }
+    .ui-ai-chat-composer:focus-within { border-color: var(--ring); }
+    .ui-ai-chat-composer [hidden] { display: none; }
+    .ui-ai-chat .ui-ai-chat-input {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        resize: vertical;
+    }
+    .ui-ai-chat .ui-ai-chat-send,
+    .ui-ai-chat .ui-ai-chat-stop { border-radius: var(--ui-radius-full); }
+    .ui-ai-chat .ui-ai-chat-send:not(:disabled) {
+        background: var(--chat-accent);
+        color: var(--chat-accent-ink);
+        border-color: transparent;
+    }
+    .ui-ai-chat .ui-ai-chat-stop:not(:disabled) {
+        background: var(--chat-stop);
+        color: var(--chat-stop-ink);
+        border-color: transparent;
+    }
+    .ui-ai-chat-record-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--chat-stop); }
+    .ui-ai-chat-waveform { min-height: 56px; max-width: 28rem; margin: var(--space-sm) auto; color: var(--chat-accent); }
+}

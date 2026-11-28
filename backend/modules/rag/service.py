@@ -260,9 +260,17 @@ class RagAiRetrieval:
     def documents(self) -> RagDocumentService:
         return RagDocumentService(self.db)
 
-    async def build(self, *, query: str, user_id: str, agent_id: str,
-                    run_id: str | None, project_id: str | None,
-                    document_ids: list[str] | None, top_k: int):
+    async def build(
+        self,
+        *,
+        query: str,
+        user_id: str,
+        agent_id: str,
+        run_id: str | None,
+        project_id: str | None,
+        document_ids: list[str] | None,
+        top_k: int,
+    ):
         from backend.modules.rag.prompt_context_service import PromptContextService  # noqa: PLC0415 - optional context builder
 
         return await PromptContextService(self.db).build(

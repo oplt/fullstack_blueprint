@@ -93,7 +93,12 @@ async function performRefresh(
     if (isRefreshStale(expectedGeneration)) return false;
     if (!skipInitialSessionProbe && (await hasActiveSession().catch(() => false))) return true;
     if (isRefreshStale(expectedGeneration)) return false;
-    if (initialCsrfToken !== readCookie(CSRF_COOKIE_NAME)) return false;
+    if (initialCsrfToken !== readCookie(CSRF_COOKIE_NAME)) {
+        // Another tab rotated the CSRF token while this tab waited for the
+        // refresh lock. Verify the shared session rather than failing the
+        // original request; a real logout still degrades to false here.
+        return await hasActiveSession().catch(() => false);
+    }
 
     const response = await request("/auth/refresh", { method: "POST" });
     const refreshed = response.ok;

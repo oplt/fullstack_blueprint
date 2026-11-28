@@ -9,6 +9,8 @@ from backend.core.middleware import public_rate_limit
 
 
 @pytest.mark.asyncio
+@pytest.mark.security
+@pytest.mark.csrf_cors
 async def test_cors_preflight_and_csrf_rejection_keep_security_and_correlation_headers(monkeypatch):
     async def increment(_key, _window):
         return 1, 60
@@ -16,7 +18,9 @@ async def test_cors_preflight_and_csrf_rejection_keep_security_and_correlation_h
     monkeypatch.setattr(public_rate_limit, "_increment_with_ttl", increment)
     origin = settings.allowed_origins[0]
     transport = httpx.ASGITransport(app=main.app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    # Use an allowed host so the disposable-service run (ALLOWED_HOSTS=localhost)
+    # exercises CORS/CSRF rather than being rejected by TrustedHostMiddleware.
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
         preflight = await client.options(
             "/api/v1/auth/logout",
             headers={

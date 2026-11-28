@@ -74,6 +74,7 @@ async def evaluation_db(monkeypatch):
             await engine.dispose()
 
 
+@pytest.mark.connection_leaks
 async def test_evaluation_releases_single_connection_for_external_waits(monkeypatch, evaluation_db):
     sessions, db, user, dataset_id, version_id = evaluation_db
     user_id = user.id

@@ -5,7 +5,20 @@ from __future__ import annotations
 import json
 import re
 
-from sqlalchemy import JSON, Numeric, and_, bindparam, case, cast, func, literal, or_, select, text
+from sqlalchemy import (
+    JSON,
+    Float,
+    Numeric,
+    and_,
+    bindparam,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import REGCONFIG
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -166,12 +179,15 @@ class RagSearchRepository:
             return None
 
         params = {
+            # asyncpg needs the textual vector literal for CAST(... AS VECTOR).
             "query_vec": vector_literal(query_embedding),
             "score_threshold": score_threshold,
             "top_k": top_k,
         }
         query_vector = cast(bindparam("query_vec"), RagChunk.embedding.type)
-        distance = RagChunk.embedding.op("<=>")(query_vector)
+        # The distance operator returns a scalar even though SQLAlchemy types the
+        # expression from its vector operand; keep the threshold a float bind.
+        distance = cast(RagChunk.embedding.op("<=>")(query_vector), Float)
         score = 1 - distance
         statement = (
             select(

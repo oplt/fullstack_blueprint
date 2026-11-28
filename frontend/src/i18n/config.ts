@@ -47,14 +47,36 @@ if (!i18n.isInitialized) {
     });
 }
 
+function readStoredLanguage(storage: Storage | undefined): string | null {
+    try {
+        return storage?.getItem(LANGUAGE_STORAGE_KEY) ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function writeStoredLanguage(storage: Storage | undefined, value: string | null): void {
+    try {
+        if (value === null) storage?.removeItem(LANGUAGE_STORAGE_KEY);
+        else storage?.setItem(LANGUAGE_STORAGE_KEY, value);
+    } catch {
+        /* storage is optional */
+    }
+}
+
 export async function setLanguage(
     language: SupportedLanguage,
     storage: Storage | undefined = languageStorage(),
 ): Promise<void> {
-    await i18n.changeLanguage(language);
+    // Persist the explicit choice before changing i18n. LanguageDocumentSync
+    // reacts to the language change and must see the stored preference, or it
+    // races to restore the deployment default and reverts the user's choice.
+    const previous = readStoredLanguage(storage);
+    writeStoredLanguage(storage, language);
     try {
-        storage?.setItem(LANGUAGE_STORAGE_KEY, language);
-    } catch {
-        /* storage is optional */
+        await i18n.changeLanguage(language);
+    } catch (error) {
+        writeStoredLanguage(storage, previous);
+        throw error;
     }
 }

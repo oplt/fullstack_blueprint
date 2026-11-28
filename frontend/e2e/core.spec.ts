@@ -5,6 +5,9 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     const email = `blueprint-${randomUUID()}@example.com`;
     const password = "Blueprint-test-password-28!";
     const apiBaseUrl = process.env.E2E_API_URL ?? "http://localhost:8000";
+    // Authenticated writes are cookie-based, so the API also requires the
+    // request Origin to match an allowed frontend origin (CSRF defense in depth).
+    const frontendOrigin = process.env.E2E_BASE_URL ?? "http://localhost:5173";
     const unexpectedErrors: string[] = [];
     page.on("pageerror", (error) => unexpectedErrors.push(error.message));
     page.on("response", (response) => {
@@ -31,7 +34,7 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     const csrfCookieName = process.env.E2E_CSRF_COOKIE ?? "blueprint_csrf";
     const csrfCookie = (await context.cookies(apiBaseUrl)).find(({ name }) => name === csrfCookieName);
     expect(csrfCookie).toBeDefined();
-    const csrfHeaders = { "X-CSRF-Token": csrfCookie?.value ?? "" };
+    const csrfHeaders = { "X-CSRF-Token": csrfCookie?.value ?? "", Origin: frontendOrigin };
     const organizationSlug = `workspace-${randomUUID()}`;
     const organization = await context.request.post(`${apiBaseUrl}/api/v1/organizations`, {
         data: { name: "Template workspace", slug: organizationSlug },
@@ -51,10 +54,12 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     expect(entitlement).toBeOK();
     await expect(entitlement.json()).resolves.toEqual({ key: "core_access", enabled: true });
 
-    await page.getByLabel(/^language$/i).selectOption("fr");
+    await page.getByRole("button", { name: "Language" }).click();
+    await page.getByRole("button", { name: "Français" }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe("fr");
-    await page.getByRole("combobox", { name: "Langue" }).selectOption("en");
-    await page.getByRole("combobox", { name: /^Theme:/ }).selectOption("dark");
+    await page.getByRole("button", { name: "Langue" }).click();
+    await page.getByRole("button", { name: "English" }).click();
+    await page.getByRole("button", { name: /^Theme:/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Open navigation menu" }).click();
@@ -63,7 +68,7 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await page.getByRole("button", { name: "New project" }).first().click();
     await page.getByLabel("Project name").fill("Blueprint example");
     await page.getByRole("button", { name: "Create Project", exact: true }).click();
-    await expect(page.getByText("Blueprint example", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
 
     await context.clearCookies({ name: process.env.E2E_ACCESS_COOKIE ?? "blueprint_access" });
     const refreshed = page.waitForResponse(
@@ -71,19 +76,21 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     );
     await page.reload();
     await refreshed;
-    await expect(page.getByText("Blueprint example", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
 
     await page.goto("/profile");
-    await expect(page.getByRole("tab", { name: "Profile" })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "AI Studio" })).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "Users" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Profile settings" })).toBeVisible();
     await page.goto("/ai");
-    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Feature unavailable" })).toBeVisible();
     await page.goto("/admin/users");
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await page.getByRole("button", { name: "Open navigation menu" }).click();
+    const logoutFinished = page.waitForResponse(
+        (response) => response.url().endsWith("/auth/logout") && response.ok()
+    );
     await page.getByRole("button", { name: "Sign out" }).click();
+    await logoutFinished;
     await expect(page).toHaveURL(/\/$/);
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/$/);

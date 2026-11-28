@@ -70,9 +70,17 @@ class RetrievalCapability(Protocol):
     @property
     def documents(self) -> DocumentPort: ...
 
-    async def build(self, *, query: str, user_id: str, agent_id: str,
-                    run_id: str | None, project_id: str | None,
-                    document_ids: list[str] | None, top_k: int) -> PromptContextResult: ...
+    async def build(
+        self,
+        *,
+        query: str,
+        user_id: str,
+        agent_id: str,
+        run_id: str | None,
+        project_id: str | None,
+        document_ids: list[str] | None,
+        top_k: int,
+    ) -> PromptContextResult: ...
 
 
 def configured_retrieval(db: AsyncSession) -> RetrievalCapability:
@@ -80,6 +88,8 @@ def configured_retrieval(db: AsyncSession) -> RetrievalCapability:
     if not settings.RAG_ENABLED or not target:
         raise HTTPException(status_code=503, detail="RAG is disabled")
     module, factory = target.split(":")
+    # Registry-controlled factory reference, never request input.
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
     return getattr(import_module(module), factory)(db)
 
 

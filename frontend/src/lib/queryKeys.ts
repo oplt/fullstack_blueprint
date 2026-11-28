@@ -1,4 +1,4 @@
-import type { QueryClient, QueryFilters } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryFilters } from "@tanstack/react-query";
 
 export type RagDocumentListParams = {
     projectId?: string;
@@ -122,6 +122,18 @@ const identityScopedQueries: QueryFilters = {
     },
 };
 
+function isAuthSessionQuery(query: Query): boolean {
+    const authKey = queryKeys.auth.me;
+    return query.queryKey.length === authKey.length && authKey.every((part, index) => part === query.queryKey[index]);
+}
+
+// Sign-in publishes the new identity into auth.me. Keep that query (and its
+// observer) alive while clearing the previous identity's data, otherwise the
+// subsequent setQueryData creates a fresh query the mounted observer never sees.
+const identityScopedQueriesExceptSession: QueryFilters = {
+    predicate: (query) => !isAuthSessionQuery(query) && Boolean(identityScopedQueries.predicate?.(query)),
+};
+
 export function clearUserSessionCache(queryClient: QueryClient): Promise<void> {
     const cancellation = queryClient.cancelQueries(identityScopedQueries);
     queryClient.removeQueries(identityScopedQueries);
@@ -131,5 +143,7 @@ export function clearUserSessionCache(queryClient: QueryClient): Promise<void> {
 
 /** Synchronous identity-transition variant used by sign-in handlers. */
 export function resetUserSessionCache(queryClient: QueryClient): void {
-    void clearUserSessionCache(queryClient);
+    void queryClient.cancelQueries(identityScopedQueries);
+    queryClient.removeQueries(identityScopedQueriesExceptSession);
+    queryClient.getMutationCache().clear();
 }

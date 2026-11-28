@@ -33,6 +33,7 @@ def _memory_item(*, memory_id: str, user_id: str, scope: AgentScope | None = Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.tenant_isolation
 async def test_agent_memory_metadata_cannot_change_owner_or_global_scope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -83,6 +84,7 @@ async def test_agent_memory_metadata_cannot_change_owner_or_global_scope(
 
 
 @pytest.mark.asyncio
+@pytest.mark.memory_isolation
 async def test_search_uses_registry_owner_instead_of_external_memory_metadata() -> None:
     service = object.__new__(MemoryService)
     service.registry_repo = SimpleNamespace(

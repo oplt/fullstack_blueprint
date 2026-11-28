@@ -188,9 +188,6 @@ def _span_ids(chunk: RetrievedChunk) -> set[str]:
 RAG_CONTEXT_HEADER = "## Relevant document context\n"
 
 
-
-
-
 class RagContextBuilder:
     def __init__(self, citation_service: CitationService | None = None):
         self.citations = citation_service or CitationService()

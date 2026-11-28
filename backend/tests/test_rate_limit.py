@@ -9,6 +9,7 @@ from backend.core import rate_limit
 
 
 @pytest.mark.asyncio
+@pytest.mark.rate_limits
 async def test_check_rate_limit_uses_atomic_increment_and_positive_retry_after(monkeypatch):
     client = AsyncMock()
     client.eval.return_value = [3, 0]

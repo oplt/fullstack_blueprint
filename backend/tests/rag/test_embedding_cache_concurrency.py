@@ -149,6 +149,7 @@ def test_malformed_cached_vector_is_replaced_by_provider_result(monkeypatch) -> 
     asyncio.run(run())
 
 
+@pytest.mark.embedding_compatibility
 def test_invalid_provider_vector_is_rejected_before_cache_write(monkeypatch) -> None:
     monkeypatch.setattr(settings, "CACHE_ENABLED", False)
 

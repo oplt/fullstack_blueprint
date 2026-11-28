@@ -42,6 +42,8 @@ def _request(path: str, headers: dict[str, str]) -> Request:
 
 
 @pytest.mark.asyncio
+@pytest.mark.security
+@pytest.mark.auth_security
 async def test_login_rejects_untrusted_origin_before_auth_handler() -> None:
     called = False
 
