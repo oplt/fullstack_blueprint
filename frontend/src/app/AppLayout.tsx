@@ -101,7 +101,7 @@ export function AppLayout() {
           <LanguageSelector compact />
           <ThemeSelector />
         </header>
-        <main id="main-content" tabIndex={-1} className={layoutContentClass(layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants))}><RouteErrorBoundary key={location.key}><Outlet /></RouteErrorBoundary></main>
+        <main id="main-content" tabIndex={-1} className={layoutContentClass(layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants))}><RouteErrorBoundary key={location.pathname}><Outlet /></RouteErrorBoundary></main>
       </div>
     </div>;
 }

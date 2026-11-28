@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useAuth } from "../features/identity/useAuth";
@@ -38,6 +38,33 @@ const AgentView = lazy(() =>
     import("../features/agents/AgentView").then((m) => ({ default: m.default }))
 );
 
+type ManagedRoute = {
+    path: string;
+    capability: CapabilityId;
+    feature?: string;
+    adminOnly?: boolean;
+    Component: LazyExoticComponent<ComponentType>;
+};
+
+/** Single source of truth for protected, capability-gated application routes. */
+const MANAGED_ROUTES: ManagedRoute[] = [
+    { path: ROUTES.dashboard, capability: "dashboard", Component: DashboardPage },
+    { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
+    { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
+    { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
+    { path: ROUTES.platform, capability: "platform", Component: PlatformPage },
+    { path: ROUTES.ai, capability: "ai", feature: "ai", Component: AiStudioPage },
+    { path: ROUTES.rag, capability: "rag", feature: "rag", Component: RagView },
+    { path: ROUTES.memory, capability: "memory", feature: "memory", Component: MemoryView },
+    { path: ROUTES.agent, capability: "agent", feature: "ai", Component: AgentView },
+    { path: ROUTES.observability, capability: "observability", feature: "observability", Component: ObservabilityPage },
+    { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
+    { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
+    { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
+    { path: ROUTES.adminPlatform, capability: "admin", adminOnly: true, Component: AdminPlatformPage },
+    { path: ROUTES.adminSettings, capability: "admin", adminOnly: true, Component: AdminSettingsPage },
+];
+
 function PageLoader() {
     return (
         <div className="flex flex-col gap-ui-lg p-ui-md md:p-ui-lg">
@@ -65,6 +92,18 @@ function NotFoundPage() {
     );
 }
 
+function UnavailablePage({ message }: { message: string }) {
+    return (
+        <div className="flex gap-ui-md items-center p-8" role="status">
+            <div className="min-w-0">
+                <h1>Feature unavailable</h1>
+                <p className="text-muted-foreground">{message}</p>
+            </div>
+            <Button render={<Link to={ROUTES.dashboard} />} type="button">Back to dashboard</Button>
+        </div>
+    );
+}
+
 function CapabilityPage({ feature, capability, children }: { feature?: string; capability: CapabilityId; children: React.ReactNode }) {
     const { data, isPending, isError, refetch } = usePlatformMetadata();
     const configuration = useApplicationConfiguration();
@@ -78,49 +117,39 @@ function CapabilityPage({ feature, capability, children }: { feature?: string; c
         );
     }
     const availability = capabilityAvailability(capability, configuration, serverStateFromPlatformMetadata(data));
-    const serverFeatureEnabled = !feature || data?.available_features?.includes(feature) === true;
-    return serverFeatureEnabled && availability.available
-        ? <SuspensePage>{children}</SuspensePage>
-        : <NotFoundPage />;
+    if (!availability.available) {
+        return <UnavailablePage message={availability.reasons[0] ?? "This feature is disabled for this deployment."} />;
+    }
+    if (feature && data?.available_features?.includes(feature) !== true) {
+        return <UnavailablePage message="This feature is not available in your current module pack." />;
+    }
+    return <SuspensePage>{children}</SuspensePage>;
 }
 
-function FeaturePage({ feature, capability, children }: { feature: string; capability: CapabilityId; children: React.ReactNode }) {
-    return <CapabilityPage feature={feature} capability={capability}>{children}</CapabilityPage>;
-}
-
-function AdminPage({
-    isReady,
-    isAuthenticated,
-    authStatus,
-    retryAuth,
-    isAdmin,
-    children,
-}: {
+type AuthState = {
     isReady: boolean;
     isAuthenticated: boolean;
     authStatus: "initializing" | "authenticated" | "anonymous" | "unavailable";
     retryAuth: () => Promise<unknown>;
     isAdmin: boolean;
-    children: React.ReactNode;
-}) {
-    return (
-        <CapabilityPage capability="admin">
-            <ProtectedRoute
-                isReady={isReady}
-                isAuthenticated={isAuthenticated}
-                authStatus={authStatus}
-                retryAuth={retryAuth}
-                isAdmin={isAdmin}
-                requireAdmin
-            >
-                {children}
-            </ProtectedRoute>
-        </CapabilityPage>
-    );
+};
+
+function ManagedRouteElement({ route, auth }: { route: ManagedRoute; auth: AuthState }) {
+    const page = <SuspensePage><route.Component /></SuspensePage>;
+    if (route.adminOnly) {
+        return (
+            <CapabilityPage capability="admin">
+                <ProtectedRoute isReady={auth.isReady} isAuthenticated={auth.isAuthenticated} authStatus={auth.authStatus} retryAuth={auth.retryAuth} isAdmin={auth.isAdmin} requireAdmin>
+                    {page}
+                </ProtectedRoute>
+            </CapabilityPage>
+        );
+    }
+    return <CapabilityPage feature={route.feature} capability={route.capability}>{page}</CapabilityPage>;
 }
 
 export function AppRouter() {
-    const { isReady, isAuthenticated, authStatus, retryAuth, isAdmin } = useAuth();
+    const auth = useAuth();
 
     return (
         <BrowserRouter>
@@ -131,67 +160,16 @@ export function AppRouter() {
 
                 <Route
                     element={
-                        <ProtectedRoute isReady={isReady} isAuthenticated={isAuthenticated} authStatus={authStatus} retryAuth={retryAuth}>
+                        <ProtectedRoute isReady={auth.isReady} isAuthenticated={auth.isAuthenticated} authStatus={auth.authStatus} retryAuth={auth.retryAuth}>
                             <Suspense fallback={<PageLoader />}>
                                 <AppLayout />
                             </Suspense>
                         </ProtectedRoute>
                     }
                 >
-                    <Route path={ROUTES.dashboard} element={<CapabilityPage capability="dashboard"><DashboardPage /></CapabilityPage>} />
-                    <Route path={ROUTES.calendar} element={<FeaturePage feature="calendar" capability="calendar"><CalendarPage /></FeaturePage>} />
-                    <Route path={ROUTES.projects} element={<CapabilityPage capability="projects"><ProjectsPage /></CapabilityPage>} />
-                    <Route path={ROUTES.project} element={<CapabilityPage capability="projects"><ProjectDetailPage /></CapabilityPage>} />
-                    <Route path={ROUTES.platform} element={<CapabilityPage capability="platform"><PlatformPage /></CapabilityPage>} />
-                    <Route path={ROUTES.ai} element={<FeaturePage feature="ai" capability="ai"><AiStudioPage /></FeaturePage>} />
-                    <Route path={ROUTES.rag} element={<FeaturePage feature="rag" capability="rag"><RagView /></FeaturePage>} />
-                    <Route path={ROUTES.memory} element={<FeaturePage feature="memory" capability="memory"><MemoryView /></FeaturePage>} />
-                    <Route path={ROUTES.agent} element={<FeaturePage feature="ai" capability="agent"><AgentView /></FeaturePage>} />
-                    <Route path={ROUTES.observability} element={<FeaturePage feature="observability" capability="observability"><ObservabilityPage /></FeaturePage>} />
-                    <Route path={ROUTES.profile} element={<CapabilityPage capability="profile"><ProfilePage /></CapabilityPage>} />
-                    <Route path={ROUTES.notifications} element={<CapabilityPage capability="notifications"><NotificationsPage /></CapabilityPage>} />
-                    <Route
-                        path={ROUTES.adminUsers}
-                        element={
-                            <AdminPage
-                                isReady={isReady}
-                                isAuthenticated={isAuthenticated}
-                                authStatus={authStatus}
-                                retryAuth={retryAuth}
-                                isAdmin={isAdmin}
-                            >
-                                <SuspensePage><AdminUsersPage /></SuspensePage>
-                            </AdminPage>
-                        }
-                    />
-                    <Route
-                        path={ROUTES.adminPlatform}
-                        element={
-                            <AdminPage
-                                isReady={isReady}
-                                isAuthenticated={isAuthenticated}
-                                authStatus={authStatus}
-                                retryAuth={retryAuth}
-                                isAdmin={isAdmin}
-                            >
-                                <SuspensePage><AdminPlatformPage /></SuspensePage>
-                            </AdminPage>
-                        }
-                    />
-                    <Route
-                        path={ROUTES.adminSettings}
-                        element={
-                            <AdminPage
-                                isReady={isReady}
-                                isAuthenticated={isAuthenticated}
-                                authStatus={authStatus}
-                                retryAuth={retryAuth}
-                                isAdmin={isAdmin}
-                            >
-                                <SuspensePage><AdminSettingsPage /></SuspensePage>
-                            </AdminPage>
-                        }
-                    />
+                    {MANAGED_ROUTES.map((route) => (
+                        <Route key={route.path} path={route.path} element={<ManagedRouteElement route={route} auth={auth} />} />
+                    ))}
                     <Route path={ROUTES.appRedirect} element={<Navigate to={ROUTES.dashboard} replace />} />
                 </Route>
 
