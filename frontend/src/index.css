@@ -479,9 +479,11 @@
   .ui-data-table-loading-body { @apply h-52 w-full; } .ui-data-table-sticky-header { @apply sticky top-0 z-(--z-sticky) bg-muted/95; }
   .ui-data-table-control-head { @apply w-10 px-ui-xs; } .ui-data-table-head { @apply relative text-foreground font-semibold; }
   .ui-data-table-sticky-head { @apply sticky left-0 z-(--z-sticky) bg-muted; }
-  .ui-data-table-sort { @apply inline-flex cursor-pointer select-none items-center gap-ui-xxs; }
+  .ui-data-table-sort { @apply inline-flex cursor-pointer select-none items-center gap-ui-xxs bg-transparent p-0 text-inherit; }
   .ui-data-table-sort > svg { @apply size-(--icon-size-sm); }
-  .ui-data-table-resize { @apply absolute right-0 top-0 h-full w-1 cursor-col-resize touch-none select-none hover:bg-primary; }
+  .ui-data-table-sort:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: var(--focus-ring-offset); }
+  .ui-data-table-resize { @apply absolute right-0 top-0 h-full w-1 cursor-col-resize touch-none select-none border-0 bg-transparent p-0 hover:bg-primary; }
+  .ui-data-table-resize:focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: -2px; }
   .ui-data-table-row { @apply border-b border-border hover:bg-muted/30; } .ui-data-table-row[data-selected="true"] { @apply bg-primary/10 hover:bg-primary/10; }
   .ui-data-table-control-cell { @apply px-ui-xs; } .ui-data-table-sticky-cell { @apply sticky left-0 bg-card; }
   .ui-data-table-expanded { @apply bg-muted/20 p-ui-sm; }
