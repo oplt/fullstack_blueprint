@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { CheckCircle2, Circle, Download, Hash, Workflow } from "lucide-react";
 import { ActivityTimeline } from "@/components/ui/ActivityTimeline";
 import { ComparisonCard } from "@/components/ui/ComparisonCard";
@@ -13,20 +13,46 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ArtifactPreview, HumanApprovalRequest, SourceCitations } from "../workspace/components";
 import type { AiArtifact, AiCitation } from "../workspace/types";
-import type { ActionContext, ActionDispatcher } from "./actionDispatcher";
+import type { ActionContext, ActionDispatcher, ActionResult } from "./actionDispatcher";
 import { GENERATIVE_COMPONENT_REGISTRY } from "./registry";
 import type { GenerativeAction, GenerativeComponent } from "./schemas";
 import { validateGenerativePayload } from "./validation";
 
 export type GenerativeUiRendererProps = { payload: unknown; onAction?: ActionDispatcher; context?: ActionContext; className?: string };
 type RendererProps = { component: GenerativeComponent; onAction?: ActionDispatcher; context: ActionContext };
+
+type ActionFeedback = { status: "idle" | "pending" | "success" | "denied" | "failed"; reason?: string };
+
+function useGenerativeAction(onAction?: ActionDispatcher) {
+    const [feedback, setFeedback] = useState<ActionFeedback>({ status: "idle" });
+    const run = useCallback(async (action: GenerativeAction, context: ActionContext) => {
+        if (!onAction) return;
+        setFeedback({ status: "pending" });
+        const result: ActionResult = await onAction(action, context);
+        if (result.status === "executed") setFeedback({ status: "success" });
+        else if (result.status === "denied") setFeedback({ status: "denied", reason: result.reason });
+        else setFeedback({ status: "failed", reason: result.reason });
+    }, [onAction]);
+    return { feedback, run };
+}
+
 function safeUrl(value?: string): string | undefined {
     if (!value) return undefined;
     try { const url = new URL(value, window.location.origin); return ["http:", "https:"].includes(url.protocol) ? url.href : undefined; } catch { return undefined; }
 }
+
+function ActionFeedbackMessage({ feedback }: { feedback: ActionFeedback }) {
+    if (feedback.status === "success") return <p role="status" className="text-body-md text-success">Action completed.</p>;
+    if (feedback.status === "failed") return <p role="alert" className="text-body-md text-destructive-deep">{feedback.reason ?? "Action failed."}</p>;
+    if (feedback.status === "denied") return <p role="status" className="text-body-md text-muted-foreground">{feedback.reason ?? "Action was not allowed."}</p>;
+    return null;
+}
+
 function ActionButton({ action, onAction, context, children }: { action?: GenerativeAction; onAction?: ActionDispatcher; context: ActionContext; children: ReactNode }) {
+    const { feedback, run } = useGenerativeAction(onAction);
     if (!action || !onAction) return null;
-    return <Button type="button" onClick={() => { void onAction(action, context); }}>{children}</Button>;
+    const pending = feedback.status === "pending";
+    return <div className="ui-generated-action"><Button type="button" disabled={pending} onClick={() => { void run(action, context); }}>{pending ? "Working…" : children}</Button><ActionFeedbackMessage feedback={feedback} /></div>;
 }
 function ChildComponents({ children, render }: { children?: unknown[]; render: (component: GenerativeComponent) => ReactNode }) {
     return <>{children?.map((child) => { const result = validateGenerativePayload({ version: 1, components: [child] }); return result.success ? <Fragment key={result.data.components[0].id}>{render(result.data.components[0])}</Fragment> : null; })}</>;
@@ -34,10 +60,12 @@ function ChildComponents({ children, render }: { children?: unknown[]; render: (
 function renderValue(value: unknown): string { return value == null ? "" : typeof value === "string" || typeof value === "number" ? String(value) : "[structured value]"; }
 function GeneratedForm({ component, onAction, context }: { component: Extract<GenerativeComponent, { type: "form" }>; onAction?: ActionDispatcher; context: ActionContext }) {
     const [values, setValues] = useState<Record<string, string>>({});
-    return <Card size="sm"><CardContent><form className="ui-generated-form" onSubmit={(event) => { event.preventDefault(); if (component.submitAction && onAction) void onAction({ ...component.submitAction, payload: { ...component.submitAction.payload, values } }, { ...context, componentId: component.id }); }}>
+    const { feedback, run } = useGenerativeAction(onAction);
+    return <Card size="sm"><CardContent><form className="ui-generated-form" onSubmit={(event) => { event.preventDefault(); if (component.submitAction) void run({ ...component.submitAction, payload: { ...component.submitAction.payload, values } }, { ...context, componentId: component.id }); }}>
         <h3 className="text-display-sm">{component.title}</h3>
         {component.fields.map((field) => <label key={field.id} className="ui-generated-field"><span>{field.label}{field.required ? " *" : ""}</span>{field.type === "textarea" ? <Textarea required={field.required} placeholder={field.placeholder} value={values[field.id] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [field.id]: event.target.value }))} /> : <Input required={field.required} type={field.type} placeholder={field.placeholder} value={values[field.id] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [field.id]: event.target.value }))} />}</label>)}
-        {component.submitAction && onAction ? <Button type="submit">{component.submitAction.label}</Button> : null}
+        {component.submitAction && onAction ? <Button type="submit" disabled={feedback.status === "pending"}>{feedback.status === "pending" ? "Submitting…" : component.submitAction.label}</Button> : null}
+        <ActionFeedbackMessage feedback={feedback} />
     </form></CardContent></Card>;
 }
 function GeneratedDataTable({ component }: { component: Extract<GenerativeComponent, { type: "data_table" }> }) {
@@ -67,6 +95,14 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
         default: return undefined;
     }
 }
+function GeneratedApproval({ component, onAction, context }: { component: Extract<GenerativeComponent, { type: "approval_request" }>; onAction?: ActionDispatcher; context: ActionContext }) {
+    const { feedback, run } = useGenerativeAction(onAction);
+    return <div className="ui-generated-group">
+        <HumanApprovalRequest title={component.title} description={component.description} actionLabel={component.actionLabel} onResolve={(approved) => { if (approved && onAction) void run(component.action, { ...context, componentId: component.id }); }} />
+        <ActionFeedbackMessage feedback={feedback} />
+    </div>;
+}
+
 function renderAction({ component, onAction, context }: RendererProps): ReactNode {
     switch (component.type) {
         case "citations": return <SourceCitations citations={component.citations as AiCitation[]} />;
@@ -75,7 +111,7 @@ function renderAction({ component, onAction, context }: RendererProps): ReactNod
             return <section className="ui-generated-group"><ArtifactPreview artifact={artifact} />{component.url && !url ? <p role="alert" className="text-body-md text-destructive-deep">Unsafe file URL was blocked.</p> : null}</section>;
         }
         case "form": return <GeneratedForm component={component} onAction={onAction} context={context} />;
-        case "approval_request": return <HumanApprovalRequest title={component.title} description={component.description} actionLabel={component.actionLabel} onResolve={(approved) => { if (approved && onAction) void onAction(component.action, { ...context, componentId: component.id }); }} />;
+        case "approval_request": return <GeneratedApproval component={component} onAction={onAction} context={context} />;
         case "artifact_card": {
             const artifact: AiArtifact = { id: component.id, title: component.title, contentType: component.contentType, content: component.content, url: safeUrl(component.url) };
             return <Card as="section" size="sm"><CardContent className="ui-generated-group"><div className="ui-generated-item-heading"><h3 className="text-display-sm">{component.title}</h3>{component.downloadAction ? <ActionButton action={component.downloadAction} onAction={onAction} context={{ ...context, componentId: component.id }}><Download aria-hidden="true" />Open</ActionButton> : null}</div><ArtifactPreview artifact={artifact} /></CardContent></Card>;
