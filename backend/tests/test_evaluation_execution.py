@@ -1,20 +1,40 @@
 from __future__ import annotations
 
+import asyncio
+import os
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
+import pytest_asyncio
+from sqlalchemy import delete, func, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from backend.core.db import session
+from backend.modules.ai import evaluations, jobs
 from backend.modules.ai.contracts import (
     AiProviderResponse,
     AiRunCompletedEvent,
     AiUsage,
 )
+from backend.modules.ai.gateway import AiModelGateway
+from backend.modules.ai.models import (
+    AiEvaluationCase,
+    AiEvaluationDataset,
+    AiEvaluationRun,
+    AiEvaluationRunItem,
+    AiPromptTemplate,
+    AiPromptVersion,
+    AiRun,
+)
 from backend.modules.ai.providers import LocalHeuristicProvider
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.schemas import AiStreamRequest
 from backend.modules.ai.stream_routes import stream_ai_run
+from backend.modules.identity.models import User
 
 
 @pytest.mark.asyncio
@@ -131,3 +151,230 @@ async def test_list_dataset_cases_keyset_orders_by_created_at_and_id() -> None:
     order_by = compiled.split("ORDER BY", 1)[1]
     assert "created_at" in order_by
     assert "id" in order_by
+
+
+# --------------------------------------------------------------------------- #
+# FIX-15: real PostgreSQL integration coverage for the evaluation pipeline.
+# --------------------------------------------------------------------------- #
+
+
+async def _seed_evaluation(db, user_id: str):
+    user = User(id=user_id, email=f"{user_id}@example.test", password_hash=user_id)
+    db.add(user)
+    await db.flush()
+    template = AiPromptTemplate(user_id=user_id, key=f"test-{user_id}", name="test")
+    dataset = AiEvaluationDataset(user_id=user_id, name="test")
+    db.add_all([template, dataset])
+    await db.flush()
+    version = AiPromptVersion(
+        prompt_template_id=template.id,
+        version_number=1,
+        model_name="test-model",
+        user_prompt_template="question",
+        system_prompt="original",
+    )
+    db.add(version)
+    cases = [
+        AiEvaluationCase(dataset_id=dataset.id, expected_output_text="answer") for _ in range(7)
+    ]
+    db.add_all(cases)
+    await db.commit()
+    return user, dataset.id, version.id, [case.id for case in cases]
+
+
+@pytest_asyncio.fixture
+async def evaluation_db(monkeypatch):
+    url = make_url(os.environ["DATABASE_URL"])
+    if url.port == 1 and url.database == "unused":
+        pytest.skip("Requires migrated disposable PostgreSQL")
+    engine = create_async_engine(url, pool_size=4, max_overflow=0, pool_timeout=5)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(session, "SessionLocal", sessions)
+    user_id = uuid4().hex
+    try:
+        async with sessions() as db:
+            user, dataset_id, version_id, case_ids = await _seed_evaluation(db, user_id)
+            yield sessions, db, user, dataset_id, version_id, case_ids
+    finally:
+        try:
+            async with sessions.begin() as cleanup:
+                await cleanup.execute(delete(User).where(User.id == user_id))
+        finally:
+            await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_concurrent_evaluation_claims_have_exactly_one_winner(evaluation_db):
+    """Two workers racing for the same queued run must not both execute it."""
+    sessions, db, user, dataset_id, version_id, _ = evaluation_db
+    run = await AiRepository(db).create_evaluation_run(
+        dataset_id=dataset_id,
+        prompt_version_id=version_id,
+        user_id=user.id,
+        status="queued",
+        total_cases=7,
+        passed_cases=0,
+        average_score=0,
+    )
+    await db.commit()
+    run_id = run.id
+
+    async def claim() -> bool:
+        async with sessions() as competing:
+            won = await AiRepository(competing).claim_evaluation_run(run_id)
+            await competing.commit()
+            return won
+
+    outcomes = await asyncio.gather(claim(), claim())
+    assert sorted(outcomes) == [False, True]
+    await db.refresh(run)
+    assert run.status == "running"
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_duplicate_evaluation_result_insertion_is_idempotent(evaluation_db):
+    """The unique constraint plus ON CONFLICT must not double-count outcomes."""
+    _sessions, db, user, dataset_id, version_id, case_ids = evaluation_db
+    repo = AiRepository(db)
+    run = await repo.create_evaluation_run(
+        dataset_id=dataset_id,
+        prompt_version_id=version_id,
+        user_id=user.id,
+        status="running",
+        total_cases=1,
+        passed_cases=0,
+        average_score=0,
+    )
+    ai_run = AiRun(id=uuid4().hex, user_id=user.id, provider_key="local", model_name="test-model")
+    db.add(ai_run)
+    await db.commit()
+    item = {
+        "evaluation_run_id": run.id,
+        "evaluation_case_id": case_ids[0],
+        "ai_run_id": ai_run.id,
+        "score": 1.0,
+        "passed": True,
+        "notes": "Exact text match",
+    }
+
+    assert len(await repo.create_evaluation_run_items_batch([item])) == 1
+    await db.commit()
+    assert await repo.create_evaluation_run_items_batch([item]) == []
+    await db.commit()
+
+    refreshed = await repo.get_evaluation_run_by_id(run.id)
+    assert refreshed is not None
+    assert (refreshed.attempted_cases, refreshed.successful_cases, refreshed.passed_cases) == (
+        1,
+        1,
+        1,
+    )
+    assert refreshed.average_score == 1.0
+    rows = await db.scalar(
+        select(func.count())
+        .select_from(AiEvaluationRunItem)
+        .where(AiEvaluationRunItem.evaluation_run_id == run.id)
+    )
+    assert rows == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_broker_publication_failure_marks_run_failed(evaluation_db, monkeypatch):
+    """A dispatch error must not leave the run stuck in ``queued``."""
+    _, db, user, dataset_id, version_id, _ = evaluation_db
+
+    async def unavailable(**_kwargs):
+        raise RuntimeError("broker unavailable")
+
+    monkeypatch.setattr(jobs, "queue_evaluation_run", unavailable)
+    service = evaluations.AiEvaluationService(db)
+    with pytest.raises(RuntimeError, match="broker unavailable"):
+        await service.queue_evaluation(user, dataset_id, version_id)
+
+    run = await db.scalar(select(AiEvaluationRun).where(AiEvaluationRun.user_id == user.id))
+    assert run is not None
+    assert run.status == "failed"
+    assert run.completed_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_redelivered_running_evaluation_is_not_reexecuted(evaluation_db, monkeypatch):
+    """A redelivered task cannot reclaim an already-running execution."""
+    _, db, user, dataset_id, version_id, _ = evaluation_db
+    run = await AiRepository(db).create_evaluation_run(
+        dataset_id=dataset_id,
+        prompt_version_id=version_id,
+        user_id=user.id,
+        status="running",
+        total_cases=7,
+        passed_cases=0,
+        average_score=0,
+    )
+    await db.commit()
+    calls: list = []
+
+    async def generate(_gateway, request):
+        calls.append(request)
+        return AiProviderResponse(provider_key="local", model=request.model, output_text="answer")
+
+    monkeypatch.setattr(AiModelGateway, "generate", generate)
+    await evaluations.AiEvaluationService(db).execute_evaluation_run(
+        evaluation_run_id=run.id,
+        user_id=user.id,
+        dataset_id=dataset_id,
+        prompt_version_id=version_id,
+    )
+    assert calls == []
+    await db.refresh(run)
+    assert run.status == "running"
+
+
+@pytest.mark.asyncio
+async def test_evaluation_pending_results_stay_bounded(monkeypatch):
+    """FIX-02: memory is O(page + workers + batch), never O(total cases)."""
+    batch_size, concurrency = 8, 4
+    monkeypatch.setattr(evaluations.settings, "AI_EVALUATION_CONCURRENCY", concurrency)
+    monkeypatch.setattr(evaluations, "_EVALUATION_PERSIST_BATCH", batch_size)
+
+    service = evaluations.AiEvaluationService(AsyncMock())
+    service.repo = AsyncMock()
+    run = SimpleNamespace(status="running", errored_cases=0, average_score=0.0, passed_cases=0)
+    service.repo.get_evaluation_run_by_id.return_value = run
+
+    total = 400
+    cases = [SimpleNamespace(id=str(index)) for index in range(total)]
+    pages = iter(
+        [
+            (cases[: total // 2], (datetime.now(UTC), "cursor")),
+            (cases[total // 2 :], None),
+        ]
+    )
+
+    async def load_page(_dataset_id, _after):
+        return next(pages)
+
+    async def execute(*, case, **_kwargs):
+        return evaluations._EvaluationCaseResult(case.id, f"run-{case.id}", 1.0, True, "")
+
+    peak_pending = 0
+
+    async def commit_results(_run_id, batch, pending):
+        nonlocal peak_pending
+        peak_pending = max(peak_pending, len(pending))
+        for item in batch:
+            pending.pop(item.case_id, None)
+
+    monkeypatch.setattr(evaluations, "_load_case_page", load_page)
+    monkeypatch.setattr(evaluations, "_commit_results", commit_results)
+    monkeypatch.setattr(service, "_execute_evaluation_case", execute)
+
+    await service._run_evaluation_cases(
+        prompt=SimpleNamespace(), dataset_id="dataset", evaluation_run_id="run"
+    )
+
+    assert run.status == "completed"
+    assert peak_pending <= (2 * batch_size) + concurrency

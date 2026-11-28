@@ -6,6 +6,7 @@
 export type CanonicalRunStatus =
     | "queued"
     | "running"
+    | "partially_failed"
     | "completed"
     | "failed"
     | "cancelled"
@@ -32,6 +33,7 @@ export function normalizeRunStatus(raw: string | null | undefined): CanonicalRun
     if (QUEUED.has(status)) return "queued";
     if (RUNNING.has(status)) return "running";
     if (COMPLETED.has(status)) return "completed";
+    if (status === "partially_failed") return "partially_failed";
     if (FAILED.has(status)) return "failed";
     if (CANCELLED.has(status)) return "cancelled";
     return "unknown";
@@ -45,6 +47,8 @@ export function runStatusLabel(raw: string | null | undefined): string {
             return "Running";
         case "completed":
             return "Completed";
+        case "partially_failed":
+            return "Partially failed";
         case "failed":
             return "Failed";
         case "cancelled":
@@ -59,6 +63,7 @@ export function runStatusTone(raw: string | null | undefined): RunStatusTone {
         case "queued":
             return "info";
         case "running":
+        case "partially_failed":
             return "warning";
         case "completed":
             return "success";

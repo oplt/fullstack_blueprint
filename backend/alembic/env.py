@@ -13,6 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from backend.core.audit import models as audit_models  # noqa: F401
 from backend.core.config import settings
 from backend.core.db.base import Base
 from backend.modules.ai import models as ai_models  # noqa: F401

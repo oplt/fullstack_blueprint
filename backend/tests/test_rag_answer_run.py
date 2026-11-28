@@ -68,16 +68,15 @@ class AiRunServiceRagAnswerTest(unittest.IsolatedAsyncioTestCase):
     async def test_shared_retrieved_context_stays_out_of_system_and_stored_prompts(self):
         service = AiRunService(AsyncMock())
         service._resolve_prompt_version = AsyncMock(
-            return_value=(
-                None,
-                SimpleNamespace(
-                    id="prompt",
-                    provider_key="local",
-                    model_name="model",
-                    response_format="text",
-                    system_prompt="System policy. {{retrieval_context}}",
-                    user_prompt_template="{{query}}",
-                ),
+            return_value=SimpleNamespace(
+                user_id="user-1",
+                template_id=None,
+                version_id="prompt",
+                provider_key="local",
+                model_name="model",
+                response_format="text",
+                system_prompt="System policy. {{retrieval_context}}",
+                user_prompt_template="{{query}}",
             )
         )
         service.repo = MagicMock()
@@ -189,7 +188,9 @@ class AiRunProviderContractTest(unittest.IsolatedAsyncioTestCase):
         service.providers.get.return_value = provider
         run = cast(
             AiRun,
-            SimpleNamespace(id="run-1", provider_key="local", model_name="model-v1"),
+            SimpleNamespace(
+                id="run-1", user_id="user-1", provider_key="local", model_name="model-v1"
+            ),
         )
         version = SimpleNamespace(
             model_name="model-v1",
@@ -198,10 +199,7 @@ class AiRunProviderContractTest(unittest.IsolatedAsyncioTestCase):
             input_cost_per_million=1,
             output_cost_per_million=2,
         )
-        user = User(id="user-1", email="a@example.com", password_hash="x")
-
         await service._finalize_run_generation(
-            user=user,
             run=run,
             version=version,
             rendered_system_prompt="system",

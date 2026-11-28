@@ -74,7 +74,6 @@ class RagAnswerRunService(AiRunService):
         )
         await self.db.flush()
         return await self._finalize_run_generation(
-            user=user,
             run=run,
             version=version,
             rendered_system_prompt=rendered_system_prompt,

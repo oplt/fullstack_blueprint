@@ -14,6 +14,10 @@ const baseRun: AiEvaluationRun = {
     prompt_version_id: "v1",
     status: "completed",
     total_cases: 5,
+    attempted_cases: 5,
+    successful_cases: 5,
+    errored_cases: 0,
+    cancelled_cases: 0,
     passed_cases: 5,
     average_score: 1,
     created_at: "2024-01-01T00:00:00Z",
@@ -91,7 +95,7 @@ describe("evaluation run polling", () => {
     });
 
     it("stops polling when all runs are terminal", () => {
-        expect(evaluationRunsPollInterval([run("completed"), run("failed")], now)).toBe(false);
+        expect(evaluationRunsPollInterval([run("completed"), run("partially_failed"), run("failed"), run("cancelled")], now)).toBe(false);
     });
 
     it("stops polling when there are no runs", () => {

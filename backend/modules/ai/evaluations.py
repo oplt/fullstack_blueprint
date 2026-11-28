@@ -4,14 +4,18 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from itertools import islice
+from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import HTTPException
 
 from backend.core.config import settings
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
-from backend.modules.ai.models import AiEvaluationRun, AiPromptTemplate, AiPromptVersion
-from backend.modules.ai.runs import AiRunService
+from backend.modules.ai.errors import AiProviderError
+from backend.modules.ai.models import AiEvaluationRun
+from backend.modules.ai.repository import AiRepository
+from backend.modules.ai.runs import AiRunService, ResolvedPrompt
 from backend.modules.ai.service import AiBaseService
 from backend.modules.identity.models import User
 from backend.modules.identity.repository import IdentityRepository
@@ -27,6 +31,7 @@ class _EvaluationCaseResult:
     score: float
     passed: bool
     notes: str
+    execution_issue: Literal["errored", "cancelled"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +49,74 @@ class _EvaluationCaseSnapshot:
     expected_chunk_ids_json: list[str]
     expected_output_text: str | None
     expected_output_json: dict | None
+
+
+async def _load_case_page(
+    dataset_id: str, after: tuple[datetime, str] | None
+) -> tuple[list[_EvaluationCaseSnapshot], tuple[datetime, str] | None]:
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker session factory
+
+    async with SessionLocal() as db:
+        rows = await AiRepository(db).list_dataset_cases_keyset(
+            dataset_id, limit=_EVALUATION_KEYSET_PAGE, after=after
+        )
+        snapshots = [
+            _EvaluationCaseSnapshot(
+                id=case.id,
+                input_variables_json=case.input_variables_json,
+                retrieval_query=case.retrieval_query,
+                document_ids_json=case.document_ids_json,
+                expected_chunk_ids_json=case.expected_chunk_ids_json,
+                expected_output_text=case.expected_output_text,
+                expected_output_json=case.expected_output_json,
+            )
+            for case in rows
+        ]
+        cursor = (
+            (rows[-1].created_at, rows[-1].id) if len(rows) == _EVALUATION_KEYSET_PAGE else None
+        )
+        return snapshots, cursor
+
+
+async def _commit_results(
+    run_id: str, batch: list[_EvaluationCaseResult], pending: dict[str, _EvaluationCaseResult]
+) -> None:
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker session factory
+
+    items = [
+        {
+            "evaluation_run_id": run_id,
+            "evaluation_case_id": result.case_id,
+            "ai_run_id": result.ai_run_id,
+            "score": result.score,
+            "passed": result.passed,
+            "notes": result.notes,
+            "execution_issue": result.execution_issue,
+        }
+        for result in batch
+    ]
+    async with SessionLocal() as db:
+        await AiRepository(db).create_evaluation_run_items_batch(items)
+        await db.commit()
+    for result in batch:
+        del pending[result.case_id]
+
+
+async def _persist_evaluation_results(
+    results: asyncio.Queue[_EvaluationCaseResult | None],
+    evaluation_run_id: str,
+    pending: dict[str, _EvaluationCaseResult],
+) -> None:
+    batch: list[_EvaluationCaseResult] = []
+    while True:
+        result = await results.get()
+        if result is not None:
+            batch.append(result)
+        if batch and (len(batch) == _EVALUATION_PERSIST_BATCH or result is None):
+            await _commit_results(evaluation_run_id, batch, pending)
+            batch.clear()
+        if result is None:
+            return
 
 
 def score_evaluation_case(
@@ -155,20 +228,18 @@ class AiEvaluationService(AiBaseService):
     async def _execute_evaluation_case(
         self,
         *,
-        user: User,
-        template: AiPromptTemplate,
-        version: AiPromptVersion,
+        prompt: ResolvedPrompt,
         dataset_id: str,
         case: _EvaluationCaseSnapshot,
+        ai_run_id: str,
     ) -> _EvaluationCaseResult:
         from backend.core.db.session import SessionLocal  # noqa: PLC0415 - avoids import cycle
 
         async with SessionLocal() as db:
             case_service = AiRunService(db)
-            ai_run = await case_service.run_prompt(
-                user,
-                prompt_template_key=template.key,
-                prompt_version_id=version.id,
+            ai_run = await case_service.run_resolved_prompt(
+                prompt,
+                run_id=ai_run_id,
                 variables=case.input_variables_json,
                 retrieval_query=case.retrieval_query,
                 document_ids=case.document_ids_json,
@@ -214,23 +285,24 @@ class AiEvaluationService(AiBaseService):
             passed_cases=0,
             average_score=0,
         )
+        evaluation_run_id = evaluation_run.id
+        user_id = user.id
         await self.db.commit()
-        await self.db.refresh(evaluation_run)
 
         from backend.modules.ai.jobs import queue_evaluation_run  # noqa: PLC0415 - avoids import cycle
 
         try:
             await queue_evaluation_run(
-                evaluation_run_id=evaluation_run.id,
-                user_id=user.id,
-                dataset_id=dataset.id,
-                prompt_version_id=version.id,
+                evaluation_run_id=evaluation_run_id,
+                user_id=user_id,
+                dataset_id=dataset_id,
+                prompt_version_id=prompt_version_id,
             )
         except Exception:
             # The run was already committed as "queued"; a broker failure must
             # not leave it stuck. Mark it failed and surface the error.
-            logger.exception("Failed to dispatch evaluation run %s", evaluation_run.id)
-            await self.repo.mark_evaluation_run_failed(evaluation_run.id)
+            logger.exception("Failed to dispatch evaluation run %s", evaluation_run_id)
+            await self.repo.mark_evaluation_run_failed(evaluation_run_id)
             await self.db.commit()
             raise
         return evaluation_run
@@ -243,34 +315,33 @@ class AiEvaluationService(AiBaseService):
         dataset_id: str,
         prompt_version_id: str,
     ) -> None:
+        claimed = False
         try:
             user = await IdentityRepository(self.db).get_user_by_id(user_id)
             if not user:
-                await self._mark_evaluation_run_failed(
+                await self._end_evaluation_run(
                     evaluation_run_id, notes="User not found for evaluation run"
                 )
                 return
 
             dataset = await self.repo.get_dataset_for_user(user_id, dataset_id)
             if not dataset:
-                await self._mark_evaluation_run_failed(
+                await self._end_evaluation_run(
                     evaluation_run_id, notes="Evaluation dataset not found"
                 )
                 return
             version = await self.repo.get_prompt_version(prompt_version_id)
             if not version:
-                await self._mark_evaluation_run_failed(
-                    evaluation_run_id, notes="Prompt version not found"
-                )
+                await self._end_evaluation_run(evaluation_run_id, notes="Prompt version not found")
                 return
             template = await self.repo.get_prompt_template_for_user(
                 user_id, version.prompt_template_id
             )
             if not template:
-                await self._mark_evaluation_run_failed(
-                    evaluation_run_id, notes="Prompt template not found"
-                )
+                await self._end_evaluation_run(evaluation_run_id, notes="Prompt template not found")
                 return
+
+            prompt = ResolvedPrompt.from_version(template, version)
 
             # Atomic claim: only one worker may transition queued -> running, so
             # duplicate Celery deliveries cannot execute the same run twice.
@@ -286,27 +357,27 @@ class AiEvaluationService(AiBaseService):
             evaluation_run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
             if evaluation_run is None:
                 return
-            evaluation_run.total_cases = await self.repo.count_dataset_cases(dataset.id)
+            evaluation_run.total_cases = await self.repo.count_dataset_cases(dataset_id)
             await self.db.commit()
 
             await self._run_evaluation_cases(
-                user=user,
-                template=template,
-                version=version,
-                dataset_id=dataset.id,
+                prompt=prompt,
+                dataset_id=dataset_id,
                 evaluation_run_id=evaluation_run_id,
             )
+        except asyncio.CancelledError:
+            if claimed:
+                await self._end_evaluation_run(evaluation_run_id, status="cancelled")
+            raise
         except Exception:
             logger.exception("AI evaluation run %s failed", evaluation_run_id)
-            await self._mark_evaluation_run_failed(evaluation_run_id)
+            await self._end_evaluation_run(evaluation_run_id)
             raise
 
-    async def _run_evaluation_cases(  # noqa: C901, PLR0915 - bounded worker pool
+    async def _run_evaluation_cases(  # noqa: C901 - bounded worker pool
         self,
         *,
-        user: User,
-        template: AiPromptTemplate,
-        version: AiPromptVersion,
+        prompt: ResolvedPrompt,
         dataset_id: str,
         evaluation_run_id: str,
     ) -> None:
@@ -314,31 +385,21 @@ class AiEvaluationService(AiBaseService):
         case_queue: asyncio.Queue[_EvaluationCaseSnapshot | None] = asyncio.Queue(
             maxsize=concurrency * 2
         )
-        result_queue: asyncio.Queue[_EvaluationCaseResult] = asyncio.Queue()
+        result_queue: asyncio.Queue[_EvaluationCaseResult | None] = asyncio.Queue(
+            maxsize=_EVALUATION_PERSIST_BATCH
+        )
+
+        # References only to uncommitted attempts (workers + queue + one batch).
+        pending: dict[str, _EvaluationCaseResult] = {}
 
         async def _produce() -> None:
             after: tuple[datetime, str] | None = None
             while True:
-                page = await self.repo.list_dataset_cases_keyset(
-                    dataset_id, limit=_EVALUATION_KEYSET_PAGE, after=after
-                )
-                if not page:
+                cases, after = await _load_case_page(dataset_id, after)
+                for case in cases:
+                    await case_queue.put(case)
+                if after is None:
                     break
-                for case in page:
-                    await case_queue.put(
-                        _EvaluationCaseSnapshot(
-                            id=case.id,
-                            input_variables_json=case.input_variables_json,
-                            retrieval_query=case.retrieval_query,
-                            document_ids_json=case.document_ids_json,
-                            expected_chunk_ids_json=case.expected_chunk_ids_json,
-                            expected_output_text=case.expected_output_text,
-                            expected_output_json=case.expected_output_json,
-                        )
-                    )
-                if len(page) < _EVALUATION_KEYSET_PAGE:
-                    break
-                after = (page[-1].created_at, page[-1].id)
             for _ in range(concurrency):
                 await case_queue.put(None)
 
@@ -348,80 +409,68 @@ class AiEvaluationService(AiBaseService):
                 try:
                     if case is None:
                         return
+                    ai_run_id = str(uuid4())
                     try:
                         result = await self._execute_evaluation_case(
-                            user=user,
-                            template=template,
-                            version=version,
-                            dataset_id=dataset_id,
-                            case=case,
+                            prompt=prompt, dataset_id=dataset_id, case=case, ai_run_id=ai_run_id
                         )
-                    except Exception:
-                        # The failed case's ai_run is already persisted by
-                        # run_prompt; skip it so one bad case cannot fail the run.
+                    except asyncio.CancelledError:
+                        pending[case.id] = _EvaluationCaseResult(
+                            case.id, ai_run_id, 0.0, False, "Execution interrupted", "cancelled"
+                        )
+                        raise
+                    except Exception as exc:
+                        provider = exc if isinstance(exc, AiProviderError) else exc.__cause__
+                        notes = (
+                            f"Provider error ({provider.kind.value})"
+                            if isinstance(provider, AiProviderError)
+                            else "Case execution failed"
+                        )
                         logger.warning(
-                            "Evaluation case %s failed and was skipped",
-                            case.id,
-                            exc_info=True,
+                            "Evaluation %s case %s: %s", evaluation_run_id, case.id, notes
                         )
-                        continue
+                        result = _EvaluationCaseResult(
+                            case.id, ai_run_id, 0.0, False, notes, "errored"
+                        )
+                    pending[case.id] = result
                     await result_queue.put(result)
                 finally:
                     case_queue.task_done()
 
-        async with asyncio.TaskGroup() as tg:
-            tg.create_task(_produce())
-            for _ in range(concurrency):
-                tg.create_task(_worker())
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(
+                    _persist_evaluation_results(result_queue, evaluation_run_id, pending)
+                )
+                tg.create_task(_produce())
+                workers = [tg.create_task(_worker()) for _ in range(concurrency)]
+                for worker in workers:
+                    await worker
+                await result_queue.put(None)
+        except (Exception, asyncio.CancelledError):
+            # All tasks have stopped. Flush finished and interrupted attempts,
+            # including a batch whose commit acknowledgement was interrupted.
+            while pending:
+                batch = list(islice(pending.values(), _EVALUATION_PERSIST_BATCH))
+                await _commit_results(evaluation_run_id, batch, pending)
+            raise
 
-        # All workers completed; drain results and persist in bounded batches.
-        passed = 0
-        score_sum = 0.0
-        score_count = 0
-        payloads: list[dict] = []
-        while not result_queue.empty():
-            result = result_queue.get_nowait()
-            passed += int(result.passed)
-            score_sum += result.score
-            score_count += 1
-            payloads.append(
-                {
-                    "evaluation_run_id": evaluation_run_id,
-                    "evaluation_case_id": result.case_id,
-                    "ai_run_id": result.ai_run_id,
-                    "score": result.score,
-                    "passed": result.passed,
-                    "notes": result.notes,
-                }
-            )
-            if len(payloads) >= _EVALUATION_PERSIST_BATCH:
-                await self.repo.create_evaluation_run_items_batch(payloads)
-                payloads.clear()
-                await self.db.commit()
-        if payloads:
-            await self.repo.create_evaluation_run_items_batch(payloads)
-            await self.db.commit()
+        await self._end_evaluation_run(evaluation_run_id, status="completed")
 
-        evaluation_run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
-        if evaluation_run is None:
-            return
-        evaluation_run.status = "completed"
-        evaluation_run.passed_cases = passed
-        evaluation_run.average_score = round(score_sum / score_count, 4) if score_count else 0.0
-        evaluation_run.completed_at = datetime.now(UTC)
-        await self.db.commit()
-
-    async def _mark_evaluation_run_failed(
-        self, evaluation_run_id: str, *, notes: str | None = None
+    async def _end_evaluation_run(
+        self, evaluation_run_id: str, *, status: str = "failed", notes: str | None = None
     ) -> None:
         if notes:
             logger.error("Evaluation run %s failed: %s", evaluation_run_id, notes)
         await self.db.rollback()
-        evaluation_run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
-        if evaluation_run is None or evaluation_run.status not in ("queued", "running"):
+        run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
+        if run is None or run.status not in ("queued", "running"):
             return
-        evaluation_run.status = "failed"
-        evaluation_run.completed_at = datetime.now(UTC)
+        if status == "completed" and run.errored_cases:
+            status = "partially_failed" if run.successful_cases else "failed"
+        run.status = status
+        run.average_score = round(run.average_score, 4)
+        run.completed_at = datetime.now(UTC)
         await self.db.commit()
 
     def _score_evaluation_case(

@@ -12,16 +12,17 @@ import type { AiStudioModel } from "./useAiStudioView";
 type Props = { model: AiStudioModel };
 
 function evaluationRunSummary(run: AiEvaluationRun): string {
-    switch (run.status) {
-        case "queued":
-            return `Queued (${run.total_cases} cases)...`;
-        case "running":
-            return `Running (${run.total_cases} cases)...`;
-        case "failed":
-            return "Evaluation failed";
-        case "completed":
-            return `${run.passed_cases}/${run.total_cases} passed, average score ${run.average_score}`;
-    }
+    if (run.status === "queued") return `Queued (${run.total_cases} cases)...`;
+    if (run.status === "running") return `${run.attempted_cases}/${run.total_cases} attempts recorded`;
+    if (!run.attempted_cases) return `No attempts recorded (${run.total_cases} planned cases)`;
+    return [
+        ...(run.attempted_cases !== run.total_cases ? [`${run.attempted_cases} attempts recorded for ${run.total_cases} planned cases`] : []),
+        `${run.passed_cases}/${run.attempted_cases} passed`,
+        `${run.successful_cases - run.passed_cases} assertion failures`,
+        `${run.errored_cases} execution errors`,
+        ...(run.cancelled_cases ? [`${run.cancelled_cases} interrupted`] : []),
+        `average score ${run.average_score}`,
+    ].join(", ");
 }
 
 export function EvaluationResults({ model }: Props) {

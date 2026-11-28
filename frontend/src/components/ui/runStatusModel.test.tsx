@@ -22,6 +22,8 @@ describe("runStatusModel", () => {
     it("exposes consistent labels and tones", () => {
         expect(runStatusLabel("pending")).toBe("Queued");
         expect(runStatusTone("running")).toBe("warning");
+        expect(runStatusLabel("partially_failed")).toBe("Partially failed");
+        expect(runStatusTone("partially_failed")).toBe("warning");
         expect(runStatusTone("completed")).toBe("success");
         expect(isActiveCanonicalStatus("queued")).toBe(true);
         expect(isActiveCanonicalStatus("completed")).toBe(false);

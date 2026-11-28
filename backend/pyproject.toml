@@ -124,8 +124,8 @@ allowed-confusables = ["ı"]
 
 [tool.ruff.lint.per-file-ignores]
 # Applied migration files are immutable history; their generated upgrade functions
-# retain their original shape and line lengths.
-"alembic/versions/*.py" = ["E501", "PLR0915"]
+# and Alembic-template typing retain their original shape and line lengths.
+"alembic/versions/*.py" = ["E501", "I001", "PLR0915", "UP007", "UP035"]
 "alembic/env.py" = ["E402"]
 # Assertions and numeric fixtures are intentional in test code.
 "**/tests/**/*.py" = ["S101", "PLR2004"]
@@ -177,6 +177,34 @@ faulthandler_timeout = 30
 testpaths = ["."]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    # A converted dispatch function that is called without ``await`` only
+    # surfaces as a garbage-collection warning. Fail the suite instead.
+    "error:coroutine .* was never awaited:RuntimeWarning",
+]
+markers = [
+    "integration: requires disposable services",
+    "migration: migration regression",
+    "worker: real worker regression",
+    "security: authorization and security regression",
+    "rag: AI and RAG regression",
+    "production: production configuration regression",
+    "tenant_isolation",
+    "auth_security",
+    "csrf_cors",
+    "rate_limits",
+    "connection_leaks",
+    "worker_retries",
+    "prompt_injection",
+    "tool_authorization",
+    "document_isolation",
+    "memory_isolation",
+    "malformed_ingestion",
+    "provider_resilience",
+    "embedding_compatibility",
+    "ai_cost_controls",
+    "answer_quality",
+]
 
 [tool.coverage.run]
 branch = true

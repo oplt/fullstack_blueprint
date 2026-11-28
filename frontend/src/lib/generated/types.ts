@@ -556,9 +556,10 @@ export type AiEvaluationDatasetUpdate = {
   };
 
 export type AiEvaluationRunItemResponse = {
-    "ai_run_id": string;
+    "ai_run_id": string | null;
     "evaluation_case_id": string;
     "notes": string | null;
+    "outcome": "passed" | "assertion_failed" | "errored" | "cancelled";
     "passed": boolean;
     "score": number;
   };
@@ -568,15 +569,19 @@ export type AiEvaluationRunRequest = {
   };
 
 export type AiEvaluationRunResponse = {
+    "attempted_cases": number;
     "average_score": number;
+    "cancelled_cases": number;
     "completed_at": string | null;
     "created_at": string;
     "dataset_id": string;
+    "errored_cases": number;
     "id": string;
     "items"?: Array<AiEvaluationRunItemResponse>;
     "passed_cases": number;
     "prompt_version_id": string;
-    "status": string;
+    "status": "queued" | "running" | "completed" | "partially_failed" | "failed" | "cancelled";
+    "successful_cases": number;
     "total_cases": number;
   };
 

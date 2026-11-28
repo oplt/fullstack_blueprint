@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, exists, func, or_, select, update
@@ -474,7 +475,9 @@ class AiRepository:
 
     async def get_evaluation_run_by_id(self, evaluation_run_id: str) -> AiEvaluationRun | None:
         result = await self.db.execute(
-            select(AiEvaluationRun).where(AiEvaluationRun.id == evaluation_run_id)
+            select(AiEvaluationRun)
+            .where(AiEvaluationRun.id == evaluation_run_id)
+            .execution_options(populate_existing=True)
         )
         return result.scalar_one_or_none()
 
@@ -509,23 +512,66 @@ class AiRepository:
         item = AiEvaluationRunItem(**kwargs)
         self.db.add(item)
         await self.db.flush()
+        await self._account_for_evaluation_items([item])
         return item
 
-    async def create_evaluation_run_items_batch(
-        self, items: list[dict]
-    ) -> list[str]:
+    async def create_evaluation_run_items_batch(self, items: list[dict]) -> list[str]:
         if not items:
             return []
+        # A failed attempt may have stopped before its allocated AI run was committed.
+        uncertain = {
+            item["ai_run_id"]
+            for item in items
+            if item.get("execution_issue") and item.get("ai_run_id")
+        }
+        existing = (
+            set(await self.db.scalars(select(AiRun.id).where(AiRun.id.in_(uncertain))))
+            if uncertain
+            else set()
+        )
+        missing = uncertain - existing
+        rows = [
+            {
+                **item,
+                "execution_issue": item.get("execution_issue"),
+                "ai_run_id": None if item.get("ai_run_id") in missing else item.get("ai_run_id"),
+            }
+            for item in items
+        ]
         statement = (
             insert(AiEvaluationRunItem)
-            .values(items)
-            .on_conflict_do_nothing(
-                constraint="uq_ai_evaluation_run_item_case",
-            )
-            .returning(AiEvaluationRunItem.id)
+            .values(rows)
+            .on_conflict_do_nothing(constraint="uq_ai_evaluation_run_item_case")
+            .returning(AiEvaluationRunItem)
         )
-        result = await self.db.execute(statement)
-        return [row[0] for row in result.all()]
+        inserted = list(await self.db.scalars(statement))
+        await self._account_for_evaluation_items(inserted)
+        return [item.id for item in inserted]
+
+    async def _account_for_evaluation_items(self, rows: list[AiEvaluationRunItem]) -> None:
+        """Update progress in the same transaction, counting only newly inserted outcomes."""
+        by_run = defaultdict(list)
+        for row in rows:
+            by_run[row.evaluation_run_id].append(row)
+        for run_id, added in by_run.items():
+            run = AiEvaluationRun
+            attempted = run.attempted_cases + len(added)
+            await self.db.execute(
+                update(run)
+                .where(run.id == run_id)
+                .values(
+                    attempted_cases=attempted,
+                    passed_cases=run.passed_cases + sum(row.passed for row in added),
+                    errored_cases=run.errored_cases
+                    + sum(row.execution_issue == "errored" for row in added),
+                    cancelled_cases=run.cancelled_cases
+                    + sum(row.execution_issue == "cancelled" for row in added),
+                    average_score=(
+                        run.average_score * run.attempted_cases + sum(row.score for row in added)
+                    )
+                    / attempted,
+                )
+            )
 
     async def list_evaluation_runs_for_user(
         self,

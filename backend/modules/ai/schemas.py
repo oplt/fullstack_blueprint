@@ -353,8 +353,11 @@ class AiEvaluationRunRequest(RequestModel):
 
 
 class AiEvaluationRunItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    outcome: Literal["passed", "assertion_failed", "errored", "cancelled"]
     evaluation_case_id: str
-    ai_run_id: str
+    ai_run_id: str | None
     score: float
     passed: bool
     notes: str | None
@@ -366,10 +369,27 @@ class AiEvaluationRunResponse(BaseModel):
     id: str
     dataset_id: str
     prompt_version_id: str
-    status: str
+    status: Literal["queued", "running", "completed", "partially_failed", "failed", "cancelled"] = (
+        Field(
+            description="Completed when all attempts were scored, partially failed for mixed "
+            "scored and errored attempts, failed for all errors or a job failure, "
+            "cancelled on interruption."
+        )
+    )
     total_cases: int
+    attempted_cases: int = Field(
+        description="Recorded attempts, including errors and cancellations."
+    )
+    successful_cases: int = Field(
+        description="Cases that produced a score, including assertion failures."
+    )
+    errored_cases: int
+    cancelled_cases: int
     passed_cases: int
-    average_score: float
+    average_score: float = Field(
+        description="Mean over all recorded attempts. Errors and cancellations "
+        "score zero. An empty run scores zero."
+    )
     created_at: datetime
     completed_at: datetime | None
     items: list[AiEvaluationRunItemResponse] = Field(default_factory=list)

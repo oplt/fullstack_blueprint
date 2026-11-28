@@ -4,6 +4,7 @@ from uuid import uuid4
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -506,6 +507,9 @@ class AiEvaluationRun(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String(32), default="completed")
     total_cases: Mapped[int] = mapped_column(Integer, default=0)
+    attempted_cases: Mapped[int] = mapped_column(Integer, server_default="0")
+    errored_cases: Mapped[int] = mapped_column(Integer, server_default="0")
+    cancelled_cases: Mapped[int] = mapped_column(Integer, server_default="0")
     passed_cases: Mapped[int] = mapped_column(Integer, default=0)
     average_score: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(
@@ -513,10 +517,20 @@ class AiEvaluationRun(Base):
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    @property
+    def successful_cases(self) -> int:
+        return self.attempted_cases - self.errored_cases - self.cancelled_cases
+
 
 class AiEvaluationRunItem(Base):
     __tablename__ = "ai_evaluation_run_items"
     __table_args__ = (
+        CheckConstraint(
+            "(execution_issue IS NULL AND ai_run_id IS NOT NULL) OR "
+            "(execution_issue IS NOT NULL AND execution_issue IN ('errored', 'cancelled') "
+            "AND NOT passed AND score = 0)",
+            name="ck_ai_evaluation_item_issue",
+        ),
         UniqueConstraint(
             "evaluation_run_id",
             "evaluation_case_id",
@@ -533,10 +547,15 @@ class AiEvaluationRunItem(Base):
         ForeignKey("ai_evaluation_cases.id", ondelete="CASCADE"),
         index=True,
     )
-    ai_run_id: Mapped[str] = mapped_column(
+    execution_issue: Mapped[str | None] = mapped_column(String(16))
+    ai_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("ai_runs.id", ondelete="CASCADE"),
         index=True,
     )
     score: Mapped[float] = mapped_column(Float, default=0.0)
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def outcome(self) -> str:
+        return self.execution_issue or ("passed" if self.passed else "assertion_failed")

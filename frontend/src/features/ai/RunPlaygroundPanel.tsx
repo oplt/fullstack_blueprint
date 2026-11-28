@@ -1,5 +1,5 @@
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import {
     Check,
     ClipboardCheck,
@@ -306,6 +306,26 @@ function RetrievalDocumentSelector({ m }: { m: AiStudioModel }) {
     );
 }
 
+function feedbackPendingState(m: AiStudioModel, run: AiRun) {
+    const reviewPending = m.createReviewMutation.isPending && m.createReviewMutation.variables === run.id;
+    const feedbackPending = m.createFeedbackMutation.isPending && m.createFeedbackMutation.variables?.runId === run.id;
+    return {
+        reviewPending,
+        feedbackPending,
+        positiveFeedbackPending: feedbackPending && m.createFeedbackMutation.variables?.rating === 1,
+        negativeFeedbackPending: feedbackPending && m.createFeedbackMutation.variables?.rating === -1,
+    };
+}
+
+function FeedbackButton({ pending, onClick, disabled, Icon, children }: { pending: boolean; onClick: () => void; disabled: boolean; Icon: typeof ClipboardCheck; children: ReactNode }) {
+    return (
+        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onClick}>
+            {pending ? <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" /> : <Icon className="size-(--icon-size-md)" aria-hidden="true" />}
+            {children}
+        </Button>
+    );
+}
+
 function RunFeedback({ m, run }: {
     m: AiStudioModel;
     run: AiRun;
@@ -319,105 +339,22 @@ function RunFeedback({ m, run }: {
         setCorrectionsById,
     } = m;
 
-    const reviewPending =
-        createReviewMutation.isPending &&
-        createReviewMutation.variables === run.id;
-
-    const feedbackPending =
-        createFeedbackMutation.isPending &&
-        createFeedbackMutation.variables?.runId === run.id;
-
-    const positiveFeedbackPending =
-        feedbackPending &&
-        createFeedbackMutation.variables?.rating === 1;
-
-    const negativeFeedbackPending =
-        feedbackPending &&
-        createFeedbackMutation.variables?.rating === -1;
+    const { reviewPending, feedbackPending, positiveFeedbackPending, negativeFeedbackPending } = feedbackPendingState(m, run);
 
     return (
         <div className="flex flex-col gap-ui-md border-t border-border pt-ui-md">
             <div className="flex flex-wrap items-center gap-ui-xs">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={createReviewMutation.isPending}
-                    onClick={() => createReviewMutation.mutate(run.id)}
-                >
-                    {reviewPending ? (
-                        <LoaderCircle
-                            className="size-(--icon-size-md) animate-spin"
-                            aria-hidden="true"
-                        />
-                    ) : (
-                        <ClipboardCheck
-                            className="size-(--icon-size-md)"
-                            aria-hidden="true"
-                        />
-                    )}
+                <FeedbackButton pending={reviewPending} onClick={() => createReviewMutation.mutate(run.id)} disabled={createReviewMutation.isPending} Icon={ClipboardCheck}>
+                    {reviewPending ? "Requesting review..." : "Request review"}
+                </FeedbackButton>
 
-                    {reviewPending
-                        ? "Requesting review..."
-                        : "Request review"}
-                </Button>
-
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={createFeedbackMutation.isPending}
-                    onClick={() =>
-                        createFeedbackMutation.mutate({
-                            runId: run.id,
-                            rating: 1,
-                            comment: feedbackCommentByRunId[run.id],
-                        })
-                    }
-                >
-                    {positiveFeedbackPending ? (
-                        <LoaderCircle
-                            className="size-(--icon-size-md) animate-spin"
-                            aria-hidden="true"
-                        />
-                    ) : (
-                        <ThumbsUp
-                            className="size-(--icon-size-md)"
-                            aria-hidden="true"
-                        />
-                    )}
-
+                <FeedbackButton pending={positiveFeedbackPending} onClick={() => createFeedbackMutation.mutate({ runId: run.id, rating: 1, comment: feedbackCommentByRunId[run.id] })} disabled={createFeedbackMutation.isPending} Icon={ThumbsUp}>
                     Thumbs up
-                </Button>
+                </FeedbackButton>
 
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={createFeedbackMutation.isPending}
-                    onClick={() =>
-                        createFeedbackMutation.mutate({
-                            runId: run.id,
-                            rating: -1,
-                            comment: feedbackCommentByRunId[run.id],
-                            corrected_output: correctionsById[run.id],
-                        })
-                    }
-                >
-                    {negativeFeedbackPending ? (
-                        <LoaderCircle
-                            className="size-(--icon-size-md) animate-spin"
-                            aria-hidden="true"
-                        />
-                    ) : (
-                        <ThumbsDown
-                            className="size-(--icon-size-md)"
-                            aria-hidden="true"
-                        />
-                    )}
-
+                <FeedbackButton pending={negativeFeedbackPending} onClick={() => createFeedbackMutation.mutate({ runId: run.id, rating: -1, comment: feedbackCommentByRunId[run.id], corrected_output: correctionsById[run.id] })} disabled={createFeedbackMutation.isPending} Icon={ThumbsDown}>
                     Thumbs down
-                </Button>
+                </FeedbackButton>
             </div>
 
             <div className="grid min-w-0 grid-cols-1 gap-ui-md lg:grid-cols-2">

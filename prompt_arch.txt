@@ -1,0 +1,425 @@
+Act as a senior software architect, Python performance engineer and PostgreSQL engineer.
+Do not repeat completed optimizations. Preserve the modular architecture, existing functionality, API contracts, security boundaries and lightweight nature of the blueprint.
+
+# P1 — Reliability, concurrency and performance
+
+## FIX-02 — Actually bound evaluation result memory
+
+File: `backend/modules/ai/evaluations.py:304-412`
+
+Problem:
+
+The case queue is bounded, but `result_queue` is unbounded.
+
+Results are consumed only after the entire TaskGroup finishes. Consequently, memory consumption still increases with total dataset size, and completed results are not persisted during execution.
+
+Solution:
+
+- Add a bounded result queue.
+- Add a dedicated result-consumer coroutine inside the existing TaskGroup.
+- Persist results incrementally in bounded batches.
+- Give the result consumer its own short-lived database sessions.
+- Maintain incremental counters instead of retaining completed results.
+- Ensure producer, workers and consumer terminate correctly.
+- Preserve completed batches when a later case fails.
+
+Do not simply add `maxsize` to the current result queue without a concurrent consumer, because that would cause a deadlock.
+
+Target memory complexity: O(page size + worker count + persistence batch size), rather than O(total evaluation cases).
+
+## FIX-03 — Release evaluation database connections during queue waits
+
+File: `backend/modules/ai/evaluations.py:319-343`
+
+Problem:
+
+The producer queries pages using `self.repo` and then awaits `case_queue.put()` repeatedly without closing or committing the read transaction.
+
+A database connection can remain checked out while the producer waits for slow LLM workers.
+
+Additionally, `queue_evaluation()` refreshes the committed evaluation record before awaiting broker publication, potentially opening another transaction unnecessarily.
+
+Solution:
+
+- Fetch each page using a short-lived database session.
+- Convert ORM records to lightweight snapshots.
+- Close the database session before awaiting queue capacity.
+- Avoid unnecessary post-commit refresh operations.
+- Snapshot user, template and prompt version data before launching concurrent workers.
+- Do not pass session-bound ORM objects between concurrent execution units.
+- Reuse already validated prompt configuration where safe.
+
+No evaluation coordinator should hold a database connection while waiting for queue capacity, provider responses or broker publication.
+
+## FIX-04 — Correct failed-case accounting
+
+File: `backend/modules/ai/evaluations.py:351-367, 405-412`
+
+Problem:
+
+Failed cases are logged and skipped. The evaluation is subsequently marked completed, while average score is calculated exclusively from successful executions.
+
+This can produce misleading evaluation results. An evaluation in which every case fails can still be marked completed.
+
+Solution:
+
+- Persist an explicit outcome for every attempted case.
+- Distinguish assertion failures from infrastructure or provider failures.
+- Track attempted, successful, passed and errored cases consistently.
+- Calculate scores according to a documented denominator.
+- Never silently exclude failed cases from evaluation statistics.
+- Define completed, partially failed, failed and cancelled semantics.
+- Extend response schemas and frontend status handling only where necessary.
+- Avoid requiring an AI run reference when failure occurs before an AI run is created.
+
+Add tests for partial failures, all cases failing and provider unavailability.
+
+## FIX-05 — Implement evaluation recovery and true idempotency
+
+Files:
+
+- `backend/modules/ai/evaluations.py`
+- `backend/modules/ai/repository.py:481-506`
+- `backend/modules/ai/jobs.py`
+- `backend/modules/ai/models.py`
+- `backend/workers/celery_app.py`
+
+Problem:
+
+The atomic queued-to-running claim prevents simultaneous execution, but a worker crash after claiming a run leaves it in the running state.
+
+Celery is configured with late acknowledgements and worker-loss redelivery. A redelivered task cannot reclaim a running evaluation.
+
+The unique result constraint also prevents duplicate result rows but does not prevent duplicate LLM calls during recovery.
+
+Solution:
+
+- Reuse existing RAG job recovery and claiming patterns where compatible.
+- Introduce execution leases or stale-job recovery using appropriate timestamps.
+- Ensure only the current execution owner can persist terminal state.
+- Resume from previously completed cases.
+- Check persisted case execution state before issuing another LLM request.
+- Make case-level result and usage persistence idempotent.
+- Explicitly handle `asyncio.CancelledError`.
+- Add bounded recovery attempts.
+- Validate the run, user, dataset and prompt version as one consistent execution scope.
+
+Do not claim exactly-once LLM execution unless the external provider supports reliable idempotency.
+
+## FIX-06 — Close the database-to-broker publication gap
+
+Files:
+
+- `backend/modules/ai/evaluations.py:194-236`
+- `backend/modules/ai/jobs.py`
+- `backend/modules/rag/ingestion.py`
+- Existing outbox infrastructure
+
+Problem:
+
+Evaluation records are committed before broker publication.
+
+A process crash between commit and dispatch can leave a permanently queued evaluation.
+
+Ambiguous publication failures can also mark an evaluation failed even though the broker accepted it.
+
+The repository already contains scheduled outbox publication infrastructure.
+
+Solution:
+
+- Reuse the existing transactional outbox.
+- Create the evaluation record and corresponding outbox event in the same transaction.
+- Publish asynchronously using the existing outbox dispatcher.
+- Use stable event identifiers.
+- Implement bounded retry and delivery recovery.
+- Apply the same approach to RAG indexing and cleanup operations where the same publication gap remains.
+- Avoid marking potentially delivered tasks failed solely because publication acknowledgement was lost.
+
+Do not introduce another scheduler, broker or task queue.
+
+## FIX-07 — Bound asynchronous broker publishing
+
+File: `backend/workers/async_dispatch.py:247-286`
+
+Problem:
+
+`asyncio.to_thread()` removes synchronous Celery communication from the event loop, but submissions are not explicitly bounded.
+
+Under high load or broker failure, pending publication operations can accumulate in the default executor and interfere with other blocking operations.
+
+Solution:
+
+- Reuse one bounded broker-publishing executor or equivalent bounded dispatcher.
+- Enforce maximum active and pending publication operations.
+- Configure actual broker connection, socket and publication retry limits.
+- Implement overload backpressure.
+- Preserve correlation IDs.
+- Ensure timed-out or cancelled callers do not prematurely release capacity while the underlying thread is still running.
+- Shut down publication resources safely.
+- Remove the misleading assumption that identical Celery task IDs guarantee idempotent publication.
+
+Do not create a new thread pool per request.
+
+## FIX-08 — Complete AI streaming lifecycle fixes
+
+Files:
+
+- `backend/modules/ai/stream_routes.py:88-155`
+- `backend/modules/ai/streaming.py:200-236`
+
+Problems:
+
+- Cancellation persistence still uses the original request session.
+- Failed events are emitted before failed-state persistence.
+- Database finalization errors can trigger another finalization attempt using a failed session.
+- Usage persistence is not demonstrably idempotent.
+- Total accumulated output size remains insufficiently protected.
+- Provider stream termination without a successful terminal event can be interpreted as completion.
+
+Solution:
+
+- Retain the existing provider-output fallback and success-event ordering fixes.
+- Finalize runs using short, independent transactions.
+- Persist terminal status before emitting the corresponding terminal event.
+- Implement bounded cancellation-safe cleanup.
+- Explicitly close upstream async generators.
+- Enforce total stream output limits.
+- Treat missing or invalid terminal events as failures.
+- Make terminal transitions conditional and idempotent.
+- Prevent duplicate usage records.
+- Distinguish provider failures from database failures.
+- Ensure already completed runs cannot be changed to cancelled merely because the client disconnects afterward.
+
+Prefer one shared finalization implementation for streaming and ordinary AI generation where their semantics are compatible.
+
+## FIX-09 — Add aggregate RAG concurrency control
+
+Files:
+
+- `backend/modules/rag/retrieval.py:675-759`
+- `backend/core/db/session.py`
+- RAG embedding and reranking services
+
+Problem:
+
+RAG branch and variant semaphores remain request-local.
+
+Concurrent requests multiply database, embedding and reranking workloads. The previous commit did not address this issue.
+
+Solution:
+
+- Introduce shared process-level resource budgets.
+- Limit aggregate database retrieval concurrency according to effective pool capacity.
+- Separately limit embedding requests and expensive reranking operations.
+- Preserve existing embedding batching and retrieval parallelism.
+- Avoid holding parent database sessions while waiting for child sessions.
+- Ensure independent branch sessions are released promptly.
+- Cancel and await all nested tasks when retrieval is terminated.
+- Scope shared async primitives to the appropriate API or worker event loop.
+- Account for replica and worker multiplication.
+
+Use existing configuration and runtime infrastructure. Do not introduce distributed scheduling unless load tests demonstrate that process-local limits are insufficient.
+
+## FIX-10 — Correct AI generation transaction failure handling
+
+File: `backend/modules/ai/runs.py:190-310`
+
+Problem:
+
+The initial commit before LLM generation fixes the main connection-retention issue.
+
+However, exceptions raised during usage-record persistence can leave the session in a failed transaction. The exception handler subsequently attempts another commit without first rolling back.
+
+Review creation and final persistence also occur outside the main exception-handling block.
+
+Solution:
+
+- Separate provider execution from result persistence.
+- Persist provider output, usage and review records in one short atomic transaction.
+- Roll back failed transactions before recovery.
+- Record terminal failures through a clean transaction.
+- Handle cancellation during both generation and persistence.
+- Snapshot required provider and prompt configuration before external execution.
+- Preserve caller-owned `commit=False` transaction semantics.
+- Audit remaining workflows using `commit=False` to identify avoidable external waits inside transactions.
+- Add stale-running-state recovery for interrupted requests.
+
+Avoid repeated provider execution when only database persistence needs to be retried.
+
+# P2 — Database performance and code simplification
+
+## FIX-11 — Consolidate and optimize prompt version resolution
+
+Files:
+
+- `backend/modules/ai/runs.py:38-77`
+- `backend/modules/ai/prompts.py:141-181`
+- `backend/modules/ai/repository.py:79-97`
+
+Problem:
+
+`_resolve_prompt_version()` is now duplicated in two services.
+
+Both implementations fetch up to 200 prompt versions and perform Python-side selection. The repository also executes an unnecessary COUNT query.
+
+An explicitly active version outside the first 200 records can be missed.
+
+Solution:
+
+- Move resolution into one shared repository or focused prompt-resolution method.
+- Retrieve the active version directly using its ID and template ownership.
+- If no valid active version exists, retrieve the latest published version using SQL ORDER BY and LIMIT 1.
+- Fall back to the latest available version where existing behavior requires it.
+- Preserve tenant and ownership validation.
+- Remove duplicated implementations.
+- Avoid loading entire version collections.
+
+## FIX-12 — Add appropriate keyset pagination indexes
+
+Files:
+
+- `backend/modules/ai/models.py:474-491`
+- `backend/modules/ai/repository.py:426-455`
+- Alembic migrations
+
+Problem:
+
+Evaluation cases are now retrieved using `dataset_id` filtering and `(created_at, id)` ordering, but the model declares only a dataset ID index.
+
+Solution:
+
+- Verify query plans with realistic datasets.
+- Add a composite index on `(dataset_id, created_at, id)` if justified.
+- Remove the old single-column index only if the composite index makes it redundant and query plans confirm this.
+- Define consistent dataset membership during evaluation.
+- Prevent newly added cases from extending an already running evaluation indefinitely.
+- Use a stable evaluation cutoff or dataset revision according to the required semantics.
+- Add deterministic ordering to remaining offset-based evaluation lists.
+
+Use incremental migrations.
+
+## FIX-13 — Complete unnecessary-query elimination
+
+Files:
+
+- `backend/modules/ai/overview.py`
+- `backend/modules/ai/repository.py`
+- `backend/modules/ai/prompts.py`
+- `backend/modules/ai/document_service.py`
+- `backend/core/pagination.py`
+
+Problems:
+
+The AI overview eliminates several COUNT queries, but the document-list call still calculates and discards its total.
+
+The overview also introduces direct SQL queries that duplicate existing repository responsibilities.
+
+Solution:
+
+- Keep query ownership within repositories.
+- Reuse `list_scalars()` for summary queries that do not require totals.
+- Add a count-free document summary query through the existing retrieval capability.
+- Remove unused repository and gateway initialization from overview services.
+- Replace version-list calls used only to select one record with targeted SQL queries.
+- Use projections for summary fields where API contracts permit.
+- Avoid loading large JSON and text fields unnecessarily.
+- Keep public pagination contracts unchanged.
+
+Do not introduce a generic repository abstraction.
+
+## FIX-14 — Verify asynchronous dispatch migration
+
+Files:
+
+- `backend/modules/ai/jobs.py`
+- `backend/modules/memory/jobs.py`
+- `backend/modules/notifications/jobs.py`
+- `backend/modules/rag/jobs.py`
+- `backend/workers/async_dispatch.py`
+- All associated callers and tests
+
+Problem:
+
+Several previously synchronous functions have been converted to asynchronous functions.
+
+The modified callers appear to await them correctly, but the complete repository-wide migration has not been verified.
+
+Solution:
+
+- Search every invocation of converted dispatch functions.
+- Ensure all asynchronous invocations are awaited.
+- Adapt synchronous callers through the existing worker runtime boundary.
+- Update test mocks to AsyncMock where required.
+- Treat unawaited coroutine warnings as test failures.
+- Remove obsolete synchronous forwarding functions where no longer required.
+- Verify queued, running and failed evaluation states across frontend polling, status badges and query invalidation.
+
+Do not add duplicate synchronous and asynchronous implementations.
+
+## FIX-15 — Add real integration tests and performance validation
+
+File: `backend/tests/test_evaluation_execution.py`
+
+Problem:
+
+The newly added tests verify mocked repository behavior and one streaming scenario, but they do not demonstrate production database concurrency, bounded memory or recovery correctness.
+
+Solution:
+
+Add real PostgreSQL integration tests for:
+
+- Alembic schema compatibility.
+- Concurrent atomic claims.
+- Duplicate result insertion.
+- Worker crash recovery.
+- Evaluation retries and resumption.
+- Failed-case accounting.
+- Queue saturation and backpressure.
+- Broker publication failures.
+- Cancellation during provider execution.
+- Database persistence failures.
+- Streaming cancellation and duplicate terminal events.
+- Database connection release during external requests.
+- Concurrent RAG retrieval.
+
+Establish before-and-after measurements for:
+
+- API p50, p95 and p99 latency.
+- CPU and peak RAM consumption.
+- Event-loop lag.
+- Database pool wait time.
+- Connection checkout duration.
+- Idle transactions.
+- SQL queries per request.
+- Evaluation throughput and memory consumption.
+- RAG retrieval latency.
+- Broker queue depth.
+
+Validate aggregate connection budgets across API replicas and Celery worker processes.
+
+Do not blindly increase workers, threads or database pool sizes.
+
+# Mandatory implementation constraints
+
+- Implement only remaining problems.
+- Preserve successful fixes from commit `5978a74`.
+- Reuse existing Redis, Celery, SQLAlchemy and outbox infrastructure.
+- Do not introduce unnecessary dependencies.
+- Prefer bounded concurrency and structured concurrency.
+- Reduce code duplication and unnecessary source lines.
+- Do not create excessive architectural layers.
+- Preserve tenant isolation and authorization.
+- Preserve `design.md`, `index.css`, shadcn/ui and Lucide conventions.
+- Never reset the database or regenerate applied migrations.
+- Run complete repository checks after implementation.
+
+Return only:
+
+1. Fixed issue IDs and modified files.
+2. Remaining unresolved issues.
+3. Added or removed dependencies.
+4. Source-line count changes.
+5. Migration requirements.
+6. Actual test results.
+7. Measured performance improvements.
+8. Remaining regression risks.

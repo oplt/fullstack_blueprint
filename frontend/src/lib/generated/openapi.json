@@ -1087,8 +1087,15 @@
       "AiEvaluationRunItemResponse": {
         "properties": {
           "ai_run_id": {
-            "title": "Ai Run Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Run Id"
           },
           "evaluation_case_id": {
             "title": "Evaluation Case Id",
@@ -1105,6 +1112,16 @@
             ],
             "title": "Notes"
           },
+          "outcome": {
+            "enum": [
+              "passed",
+              "assertion_failed",
+              "errored",
+              "cancelled"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
           "passed": {
             "title": "Passed",
             "type": "boolean"
@@ -1115,6 +1132,7 @@
           }
         },
         "required": [
+          "outcome",
           "evaluation_case_id",
           "ai_run_id",
           "score",
@@ -1140,9 +1158,19 @@
       },
       "AiEvaluationRunResponse": {
         "properties": {
+          "attempted_cases": {
+            "description": "Recorded attempts, including errors and cancellations.",
+            "title": "Attempted Cases",
+            "type": "integer"
+          },
           "average_score": {
+            "description": "Mean over all recorded attempts. Errors and cancellations score zero. An empty run scores zero.",
             "title": "Average Score",
             "type": "number"
+          },
+          "cancelled_cases": {
+            "title": "Cancelled Cases",
+            "type": "integer"
           },
           "completed_at": {
             "anyOf": [
@@ -1165,6 +1193,10 @@
             "title": "Dataset Id",
             "type": "string"
           },
+          "errored_cases": {
+            "title": "Errored Cases",
+            "type": "integer"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -1185,8 +1217,22 @@
             "type": "string"
           },
           "status": {
+            "description": "Completed when all attempts were scored, partially failed for mixed scored and errored attempts, failed for all errors or a job failure, cancelled on interruption.",
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "partially_failed",
+              "failed",
+              "cancelled"
+            ],
             "title": "Status",
             "type": "string"
+          },
+          "successful_cases": {
+            "description": "Cases that produced a score, including assertion failures.",
+            "title": "Successful Cases",
+            "type": "integer"
           },
           "total_cases": {
             "title": "Total Cases",
@@ -1199,6 +1245,10 @@
           "prompt_version_id",
           "status",
           "total_cases",
+          "attempted_cases",
+          "successful_cases",
+          "errored_cases",
+          "cancelled_cases",
           "passed_cases",
           "average_score",
           "created_at",

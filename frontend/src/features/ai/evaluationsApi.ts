@@ -1,3 +1,4 @@
+import type { AiEvaluationRunResponse } from "@/lib/generated/types";
 import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
 
 export type AiEvaluationDataset = {
@@ -21,28 +22,8 @@ export type AiEvaluationCase = {
     created_at: string;
 };
 
-type AiEvaluationRunItem = {
-    evaluation_case_id: string;
-    ai_run_id: string;
-    score: number;
-    passed: boolean;
-    notes: string | null;
-};
-
-export type AiEvaluationRunStatus = "queued" | "running" | "completed" | "failed";
-
-export type AiEvaluationRun = {
-    id: string;
-    dataset_id: string;
-    prompt_version_id: string;
-    status: AiEvaluationRunStatus;
-    total_cases: number;
-    passed_cases: number;
-    average_score: number;
-    created_at: string;
-    completed_at: string | null;
-    items: AiEvaluationRunItem[];
-};
+export type AiEvaluationRun = AiEvaluationRunResponse;
+export type AiEvaluationRunStatus = AiEvaluationRun["status"];
 
 export async function createAiDataset(payload: {
     name: string;

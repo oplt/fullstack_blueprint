@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import perf_counter
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NotRequired, TypedDict, Unpack
 
 from fastapi import HTTPException
 
@@ -20,6 +21,58 @@ from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion, AiRun
 from backend.modules.ai.prompts import _render_template
 from backend.modules.ai.service import AiBaseService
 from backend.modules.identity.models import User
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPrompt:
+    """Execution settings captured from a version and its owner-checked template."""
+
+    user_id: str
+    template_id: str
+    version_id: str
+    provider_key: str
+    model_name: str
+    response_format: str
+    system_prompt: str
+    user_prompt_template: str
+    temperature: float
+    input_cost_per_million: int
+    output_cost_per_million: int
+
+    @classmethod
+    def from_version(cls, template: AiPromptTemplate, version: AiPromptVersion) -> ResolvedPrompt:
+        return cls(
+            user_id=template.user_id,
+            template_id=template.id,
+            version_id=version.id,
+            provider_key=version.provider_key,
+            model_name=version.model_name,
+            response_format=version.response_format,
+            system_prompt=version.system_prompt,
+            user_prompt_template=version.user_prompt_template,
+            temperature=version.temperature,
+            input_cost_per_million=version.input_cost_per_million,
+            output_cost_per_million=version.output_cost_per_million,
+        )
+
+
+class _PromptRunOptions(TypedDict):
+    variables: dict[str, Any]
+    retrieval_query: str | None
+    document_ids: list[str]
+    top_k: int
+    review_required: bool
+    evaluation_dataset_id: NotRequired[str | None]
+    evaluation_case_id: NotRequired[str | None]
+    additional_system_context: NotRequired[str | None]
+    retrieved_chunk_ids: NotRequired[list[str] | None]
+    retrieval_degraded: NotRequired[bool]
+    memory_degraded: NotRequired[bool]
+    degradation_reason: NotRequired[str | None]
+    injection_chunks_filtered: NotRequired[int]
+    agent_id: NotRequired[str | None]
+    agent_run_id: NotRequired[str | None]
+    commit: NotRequired[bool]
 
 
 class AiRunService(AiBaseService):
@@ -41,7 +94,7 @@ class AiRunService(AiBaseService):
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,
-    ) -> tuple[AiPromptTemplate | None, AiPromptVersion]:
+    ) -> ResolvedPrompt:
         if prompt_version_id:
             version = await self.repo.get_prompt_version(prompt_version_id)
             if not version:
@@ -51,7 +104,7 @@ class AiRunService(AiBaseService):
             )
             if not template:
                 raise HTTPException(status_code=404, detail="Prompt template not found")
-            return template, version
+            return ResolvedPrompt.from_version(template, version)
         if not prompt_template_key:
             raise HTTPException(
                 status_code=422,
@@ -74,7 +127,7 @@ class AiRunService(AiBaseService):
             version = versions[0]
         if version is None:
             raise HTTPException(status_code=422, detail="This prompt template has no versions yet")
-        return template, version
+        return ResolvedPrompt.from_version(template, version)
 
     async def run_prompt(
         self,
@@ -82,6 +135,19 @@ class AiRunService(AiBaseService):
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,
+        **options: Unpack[_PromptRunOptions],
+    ) -> AiRun:
+        prompt = await self._resolve_prompt_version(
+            user,
+            prompt_template_key=prompt_template_key,
+            prompt_version_id=prompt_version_id,
+        )
+        return await self.run_resolved_prompt(prompt, **options)
+
+    async def run_resolved_prompt(
+        self,
+        prompt: ResolvedPrompt,
+        *,
         variables: dict[str, Any],
         retrieval_query: str | None,
         document_ids: list[str],
@@ -98,17 +164,13 @@ class AiRunService(AiBaseService):
         agent_id: str | None = None,
         agent_run_id: str | None = None,
         commit: bool = True,
-    ):
-        template, version = await self._resolve_prompt_version(
-            user,
-            prompt_template_key=prompt_template_key,
-            prompt_version_id=prompt_version_id,
-        )
+        run_id: str | None = None,
+    ) -> AiRun:
         resolved_chunk_ids = list(retrieved_chunk_ids or [])
         if retrieval_query and settings.RAG_ENABLED:
             context = await self.retrieval_capability().build(
                 query=retrieval_query,
-                user_id=user.id,
+                user_id=prompt.user_id,
                 agent_id="default",
                 run_id=None,
                 project_id=None,
@@ -133,8 +195,8 @@ class AiRunService(AiBaseService):
                 render_reference_data("untrusted_reference", supplied_context),
             )
         template_variables = {**variables, "retrieval_context": ""}
-        rendered_system_prompt = _render_template(version.system_prompt, template_variables)
-        stored_user_prompt = _render_template(version.user_prompt_template, template_variables)
+        rendered_system_prompt = _render_template(prompt.system_prompt, template_variables)
+        stored_user_prompt = _render_template(prompt.user_prompt_template, template_variables)
         rendered_user_prompt = stored_user_prompt
         if additional_system_context:
             rendered_system_prompt = (
@@ -142,17 +204,18 @@ class AiRunService(AiBaseService):
             )
             rendered_user_prompt = f"{stored_user_prompt}\n\n{additional_system_context}"
         run = await self.repo.create_run(
-            user_id=user.id,
-            prompt_template_id=template.id if template else None,
-            prompt_version_id=version.id,
+            id=run_id,
+            user_id=prompt.user_id,
+            prompt_template_id=prompt.template_id,
+            prompt_version_id=prompt.version_id,
             evaluation_dataset_id=evaluation_dataset_id,
             evaluation_case_id=evaluation_case_id,
             agent_id=agent_id,
             agent_run_id=agent_run_id,
-            provider_key=version.provider_key,
-            model_name=version.model_name,
+            provider_key=prompt.provider_key,
+            model_name=prompt.model_name,
             status="running",
-            response_format=version.response_format,
+            response_format=prompt.response_format,
             variables_json=variables,
             retrieval_query=retrieval_query,
             retrieved_chunk_ids_json=resolved_chunk_ids,
@@ -164,7 +227,7 @@ class AiRunService(AiBaseService):
                 {"role": "system", "content": rendered_system_prompt},
                 {"role": "user", "content": stored_user_prompt},
             ],
-            tenant_id=user.id,
+            tenant_id=prompt.user_id,
             data_region=None,
             input_hash=sha256(stored_user_prompt.encode()).hexdigest(),
             routing_policy_json={"source": "prompt_version", "deterministic": True},
@@ -173,9 +236,8 @@ class AiRunService(AiBaseService):
 
         await self.db.flush()
         return await self._finalize_run_generation(
-            user=user,
             run=run,
-            version=version,
+            version=prompt,
             rendered_system_prompt=rendered_system_prompt,
             rendered_user_prompt=rendered_user_prompt,
             review_required=review_required,
@@ -190,9 +252,8 @@ class AiRunService(AiBaseService):
     async def _finalize_run_generation(
         self,
         *,
-        user: User,
         run: AiRun,
-        version: AiPromptVersion | SimpleNamespace,
+        version: ResolvedPrompt | SimpleNamespace,
         rendered_system_prompt: str,
         rendered_user_prompt: str,
         review_required: bool,
@@ -243,8 +304,8 @@ class AiRunService(AiBaseService):
             run.completed_at = datetime.now(UTC)
             await self.repo.create_usage_record(
                 run_id=run.id,
-                user_id=user.id,
-                tenant_id=getattr(run, "tenant_id", None) or user.id,
+                user_id=run.user_id,
+                tenant_id=getattr(run, "tenant_id", None) or run.user_id,
                 provider_key=run.provider_key,
                 model_name=run.model_name,
                 input_tokens=result.usage.input_tokens,
@@ -300,7 +361,7 @@ class AiRunService(AiBaseService):
         if review_required:
             await self.repo.create_review(
                 run_id=run.id,
-                requested_by_user_id=user.id,
+                requested_by_user_id=run.user_id,
                 status="pending",
             )
 
