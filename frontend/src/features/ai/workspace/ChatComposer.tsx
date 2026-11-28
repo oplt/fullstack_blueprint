@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowUp, CirclePause, LoaderCircle, Mic, Paperclip, Play, Square, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
@@ -19,13 +20,25 @@ function duration(ms: number) {
     return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// eslint-disable-next-line complexity
 export function ChatComposer({ value, onChange, onSend, onStop, generating, speechEnabled }: Props) {
+    const { t } = useTranslation();
     const draft = useRef(value);
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    const [attachmentNotice, setAttachmentNotice] = useState("");
+    const [limitNotice, setLimitNotice] = useState("");
     const voice = useInlineVoice((text) => {
-        const next = [draft.current.trimEnd(), text].filter(Boolean).join(" ");
-        onChange(next.slice(0, MAX_PROMPT));
+        const combined = [draft.current.trimEnd(), text].filter(Boolean).join(" ");
+        if (combined.length > MAX_PROMPT) {
+            update(combined.slice(0, MAX_PROMPT));
+            setLimitNotice(
+                t("speech.limitReached", {
+                    defaultValue: "Your message is at the maximum length. Some transcribed text was not inserted.",
+                }),
+            );
+        } else {
+            update(combined);
+            setLimitNotice("");
+        }
         requestAnimationFrame(() => inputRef.current?.focus());
     });
     const recording = voice.status !== "idle";
@@ -40,8 +53,25 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
         if (recording || generating || !value.trim()) return;
         onSend(value.trim());
         draft.current = "";
-        setAttachmentNotice("");
+        setLimitNotice("");
     }
+
+    const recordHint = (() => {
+        switch (voice.status) {
+            case "paused":
+                return t("speech.paused", { defaultValue: "Paused" });
+            case "requesting":
+                return t("speech.requesting", { defaultValue: "Allow microphone access" });
+            case "transcribing":
+                return t("speech.transcribing", { defaultValue: "Transcribing…" });
+            case "stopping":
+                return t("speech.stopping", { defaultValue: "Finishing…" });
+            case "recorded":
+                return t("speech.recordingReady", { defaultValue: "Recording ready" });
+            default:
+                return t("speech.recording", { defaultValue: "Recording" });
+        }
+    })();
 
     return (
         <form className="ui-ai-chat-composer" onSubmit={submit}>
@@ -49,8 +79,8 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                 <Textarea
                     ref={inputRef}
                     className="ui-ai-chat-input"
-                    aria-label="AI message"
-                    placeholder="Ask anything or start speaking..."
+                    aria-label={t("ai.chat.inputLabel", { defaultValue: "AI message" })}
+                    placeholder={t("ai.chat.inputPlaceholder", { defaultValue: "Ask anything or start speaking..." })}
                     rows={2}
                     value={value}
                     maxLength={MAX_PROMPT}
@@ -64,15 +94,44 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                     }}
                 />
                 <div className="flex items-center justify-between gap-ui-xs">
-                    <Button type="button" variant="ghost" size="icon" aria-label="Attachments" title="Attachments are not supported by this chat endpoint" onClick={() => setAttachmentNotice("Use the AI Studio document panel for document uploads. This chat currently accepts text only.")}>
-                        <Paperclip />
-                    </Button>
+                    <div />
                     <div className="flex items-center gap-ui-xs">
-                        {speechEnabled && <Button type="button" variant="ghost" size="icon" aria-label="Record voice" disabled={generating} onClick={() => { draft.current = value; void voice.start(); }}><Mic /></Button>}
+                        {speechEnabled && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t("speech.record", { defaultValue: "Record voice" })}
+                                disabled={generating}
+                                onClick={() => {
+                                    draft.current = value;
+                                    void voice.start();
+                                }}
+                            >
+                                <Mic />
+                            </Button>
+                        )}
                         {generating ? (
-                            <Button type="button" variant="destructive" size="icon" className="ui-ai-chat-stop" aria-label="Stop response" onClick={onStop}><Square /></Button>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                size="icon"
+                                className="ui-ai-chat-stop"
+                                aria-label={t("ai.chat.stop", { defaultValue: "Stop response" })}
+                                onClick={onStop}
+                            >
+                                <Square />
+                            </Button>
                         ) : (
-                            <Button type="submit" size="icon" className="ui-ai-chat-send" aria-label="Send message" disabled={!value.trim()}><ArrowUp /></Button>
+                            <Button
+                                type="submit"
+                                size="icon"
+                                className="ui-ai-chat-send"
+                                aria-label={t("ai.chat.send", { defaultValue: "Send message" })}
+                                disabled={!value.trim()}
+                            >
+                                <ArrowUp />
+                            </Button>
                         )}
                     </div>
                 </div>
@@ -82,24 +141,75 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                 <div className="flex items-center justify-between gap-ui-xs">
                     <span className="flex items-center gap-ui-xs text-body-md" role="status">
                         <span className="ui-ai-chat-record-dot" aria-hidden="true" />
-                        {voice.status === "paused" ? "Paused" : voice.status === "requesting" ? "Allow microphone access" : voice.status === "transcribing" ? "Transcribing…" : voice.status === "stopping" ? "Finishing…" : "Recording"}
+                        {recordHint}
                     </span>
                     <span className="tabular-nums text-body-sm">{duration(voice.elapsedMs)}</span>
                 </div>
                 <div ref={voice.waveformRef} className="ui-ai-chat-waveform" aria-hidden="true" />
                 <div className="flex items-center justify-center gap-ui-md">
-                    <Button type="button" variant="ghost" size="icon" aria-label="Discard recording" onClick={voice.cancel}><Trash2 /></Button>
-                    <Button type="button" variant="destructive" size="icon" className="ui-ai-chat-stop" aria-label="Stop and transcribe" disabled={voice.status !== "recording" && voice.status !== "paused"} onClick={voice.stop}>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t("speech.discard", { defaultValue: "Discard recording" })}
+                        onClick={voice.cancel}
+                    >
+                        <Trash2 />
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        size="icon"
+                        className="ui-ai-chat-stop"
+                        aria-label={t("speech.stop", { defaultValue: "Stop and transcribe" })}
+                        disabled={voice.status !== "recording" && voice.status !== "paused"}
+                        onClick={voice.stop}
+                    >
                         {voice.status === "transcribing" ? <LoaderCircle className="animate-spin" /> : <Square />}
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" aria-label={voice.status === "paused" ? "Resume recording" : "Pause recording"} disabled={voice.status !== "recording" && voice.status !== "paused"} onClick={voice.togglePause}>
-                        {voice.status === "paused" ? <Play /> : <CirclePause />}
-                    </Button>
+                    {voice.canRetry ? (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={t("speech.retryTranscription", { defaultValue: "Retry transcription" })}
+                            onClick={voice.retry}
+                        >
+                            <RotateCcw />
+                        </Button>
+                    ) : (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={
+                                voice.status === "paused"
+                                    ? t("speech.resume", { defaultValue: "Resume recording" })
+                                    : t("speech.pause", { defaultValue: "Pause recording" })
+                            }
+                            disabled={voice.status !== "recording" && voice.status !== "paused"}
+                            onClick={voice.togglePause}
+                        >
+                            {voice.status === "paused" ? <Play /> : <CirclePause />}
+                        </Button>
+                    )}
                 </div>
-                <p className="text-center text-body-sm text-muted-foreground">Audio is sent to the configured transcription provider when stopped.</p>
+                <p className="text-center text-body-sm text-muted-foreground">
+                    {t("speech.hint", {
+                        defaultValue: "Audio is sent to the configured transcription provider when stopped.",
+                    })}
+                </p>
             </div>
-            {voice.error && <p role="alert" className="text-body-sm text-destructive-deep">{voice.error}</p>}
-            {attachmentNotice && <p role="status" className="text-body-sm text-muted-foreground">{attachmentNotice}</p>}
+            {voice.error && (
+                <p role="alert" className="text-body-sm text-destructive-deep">
+                    {voice.error}
+                </p>
+            )}
+            {limitNotice && (
+                <p role="status" className="text-body-sm text-muted-foreground">
+                    {limitNotice}
+                </p>
+            )}
         </form>
     );
 }

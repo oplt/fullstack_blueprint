@@ -21,6 +21,7 @@ class CapabilityDefinition:
     description: str
     dependencies: tuple[str, ...] = ()
     configuration_requirements: tuple[str, ...] = ()
+    required_settings: tuple[str, ...] = ()
     deployment_flag: str | None = None
     router: str | None = None
     ai_retrieval_factory: str | None = None
@@ -81,6 +82,8 @@ class CapabilityRegistry:
         if definition.deployment_flag is not None and not bool(
             getattr(settings, definition.deployment_flag, False)
         ):
+            return False
+        if any(not bool(getattr(settings, name, False)) for name in definition.required_settings):
             return False
         return all(
             self.deployment_enabled(dependency, settings) for dependency in definition.dependencies
@@ -236,6 +239,16 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
                 "mcp",
                 "temporal",
             ),
+        ),
+        CapabilityDefinition(
+            identifier="speech",
+            label="Speech transcription",
+            description="Short-form voice-to-text transcription for chat and text fields.",
+            dependencies=("ai",),
+            configuration_requirements=("STT_ENABLED", "OPENAI_API_KEY"),
+            deployment_flag="STT_ENABLED",
+            required_settings=("OPENAI_API_KEY",),
+            optional_integrations=("openai",),
         ),
         CapabilityDefinition(
             identifier="agents",

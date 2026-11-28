@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -85,13 +86,49 @@ async def stream_ai_run(
         metadata={"run_id": run.id, "user_id": current_user.id, "provider_key": provider.key},
     )
 
-    async def generate() -> AsyncIterator[str]:
-        text_parts: list[str] = []
-        last_sequence = 0
-        completed_output: str | None = None
-        terminal_event = None
-        try:
-            async for event in gateway.stream(provider_request):
+    return StreamingResponse(
+        _generate_stream(service, run, request, gateway, provider_request),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "X-AI-Stream-Protocol": "1",
+        },
+    )
+
+
+async def _cancel_stream(service, run, output_text):
+    async def cancel_run():
+        async with asyncio.timeout(5):
+            await service.complete_run(
+                run,
+                output_text=output_text,
+                input_tokens=run.input_tokens,
+                output_tokens=run.output_tokens,
+                provider_request_id=run.provider_request_id,
+                status="cancelled",
+                error_message="AI stream cancelled",
+            )
+
+    cleanup = asyncio.create_task(cancel_run())
+    try:
+        await asyncio.shield(cleanup)
+    finally:
+        if not cleanup.done():
+            cleanup.cancel()
+        await asyncio.gather(cleanup, return_exceptions=True)
+
+
+async def _generate_stream(service, run, request, gateway, provider_request) -> AsyncIterator[str]:
+    text_parts: list[str] = []
+    last_sequence = 0
+    completed_output: str | None = None
+    terminal_event = None
+    finalizing = False
+    try:
+        async with aclosing(gateway.stream(provider_request)) as upstream:
+            async for event in upstream:
                 if await request.is_disconnected():
                     raise asyncio.CancelledError
                 last_sequence = event.sequence
@@ -108,59 +145,47 @@ async def stream_ai_run(
                     terminal_event = event
                 else:
                     yield sse_encode(event)
-            # One canonical final output: the provider-completed response wins;
-            # fall back to accumulated text deltas only when it is absent.
-            output_text = completed_output or "".join(text_parts)
-            # Finalize the database record before emitting the terminal success
-            # event so clients never observe a completed run before persistence.
-            await service.complete_run(
-                run,
-                output_text=output_text,
-                input_tokens=run.input_tokens,
-                output_tokens=run.output_tokens,
-                provider_request_id=run.provider_request_id,
+        if terminal_event is None:
+            raise AiProviderError(
+                "Missing terminal event", kind=AiErrorKind.PROVIDER, provider_key=run.provider_key
             )
-            if terminal_event is not None:
-                yield sse_encode(terminal_event)
-        except asyncio.CancelledError:
-            await service.complete_run(
-                run,
-                output_text=completed_output or "".join(text_parts),
-                input_tokens=run.input_tokens,
-                output_tokens=run.output_tokens,
-                provider_request_id=run.provider_request_id,
-                status="cancelled",
-                error_message="AI stream cancelled",
-            )
+        # One canonical final output: the provider-completed response wins;
+        # fall back to accumulated text deltas only when it is absent.
+        output_text = completed_output or "".join(text_parts)
+        # Finalize the database record before emitting the terminal success
+        # event so clients never observe a completed run before persistence.
+        finalizing = True
+        await service.complete_run(
+            run,
+            output_text=output_text,
+            input_tokens=run.input_tokens,
+            output_tokens=run.output_tokens,
+            provider_request_id=run.provider_request_id,
+        )
+        if terminal_event is not None:
+            yield sse_encode(terminal_event)
+    except asyncio.CancelledError:
+        await _cancel_stream(service, run, completed_output or "".join(text_parts))
+        raise
+    except Exception as exc:
+        error_type = exc.kind.value if isinstance(exc, AiProviderError) else "provider"
+        safe_message = "AI provider execution failed"
+        if finalizing:
             raise
-        except Exception as exc:
-            error_type = exc.kind.value if isinstance(exc, AiProviderError) else "provider"
-            safe_message = "AI provider execution failed"
-            yield sse_encode(
-                AiRunFailedEvent(
-                    run_id=run.id,
-                    sequence=last_sequence + 1,
-                    error_type=error_type,
-                    message=safe_message,
-                )
+        await service.complete_run(
+            run,
+            output_text=completed_output or "".join(text_parts),
+            input_tokens=run.input_tokens,
+            output_tokens=run.output_tokens,
+            provider_request_id=run.provider_request_id,
+            status="failed",
+            error_message=safe_message,
+        )
+        yield sse_encode(
+            AiRunFailedEvent(
+                run_id=run.id,
+                sequence=last_sequence + 1,
+                error_type=error_type,
+                message=safe_message,
             )
-            await service.complete_run(
-                run,
-                output_text=completed_output or "".join(text_parts),
-                input_tokens=run.input_tokens,
-                output_tokens=run.output_tokens,
-                provider_request_id=run.provider_request_id,
-                status="failed",
-                error_message=safe_message,
-            )
-
-    return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-store",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-            "X-AI-Stream-Protocol": "1",
-        },
-    )
+        )

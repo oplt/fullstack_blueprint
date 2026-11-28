@@ -87,14 +87,23 @@ class PlatformConfigService:
 
         enabled_modules = set(config.enabled_modules)
 
+        resolved: dict[str, bool] = {}
+
+        def available(identifier: str) -> bool:
+            if identifier in resolved:
+                return resolved[identifier]
+            definition = CAPABILITY_REGISTRY.get(identifier)
+            result = CAPABILITY_REGISTRY.deployment_enabled(identifier, settings) and (
+                not definition.module_pack_managed or identifier in enabled_modules
+            )
+            result = result and all(available(dep) for dep in definition.dependencies)
+            resolved[identifier] = result
+            return result
+
         available_features = [
             definition.identifier
             for definition in CAPABILITY_REGISTRY.all()
-            if CAPABILITY_REGISTRY.deployment_enabled(
-                definition.identifier,
-                settings,
-            )
-            and (not definition.module_pack_managed or definition.identifier in enabled_modules)
+            if available(definition.identifier)
         ]
 
         return PlatformMetadataResponse(

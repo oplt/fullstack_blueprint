@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from backend.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
+from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.service import AiBaseService
 from backend.modules.identity.models import User
@@ -82,8 +82,7 @@ class AiPromptService(AiBaseService):
         template = await self.repo.get_prompt_template_for_user(user.id, template_id)
         if not template:
             raise HTTPException(status_code=404, detail="Prompt template not found")
-        versions, _ = await self.repo.list_prompt_versions(template.id, limit=1, offset=0)
-        next_version_number = (versions[0].version_number + 1) if versions else 1
+        next_version_number = await self.repo.latest_prompt_version_number(template.id) + 1
         version = await self.repo.create_prompt_version(
             prompt_template_id=template.id,
             version_number=next_version_number,
@@ -144,7 +143,7 @@ class AiPromptService(AiBaseService):
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,
-    ) -> tuple[AiPromptTemplate | None, AiPromptVersion]:
+    ) -> tuple[AiPromptTemplate, AiPromptVersion]:
         if prompt_version_id:
             version = await self.repo.get_prompt_version(prompt_version_id)
             if not version:
@@ -163,18 +162,7 @@ class AiPromptService(AiBaseService):
         template = await self.repo.get_prompt_template_by_key_for_user(user.id, prompt_template_key)
         if not template:
             raise HTTPException(status_code=404, detail="Prompt template not found")
-        versions, _ = await self.repo.list_prompt_versions(
-            template.id, limit=MAX_PAGE_LIMIT, offset=0
-        )
-        version = None
-        if template.active_version_id:
-            version = next(
-                (item for item in versions if item.id == template.active_version_id), None
-            )
-        if version is None:
-            version = next((item for item in versions if item.is_published), None)
-        if version is None and versions:
-            version = versions[0]
+        version = await self.repo.select_prompt_version(template)
         if version is None:
             raise HTTPException(status_code=422, detail="This prompt template has no versions yet")
         return template, version

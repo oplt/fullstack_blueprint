@@ -2679,5 +2679,5 @@
         border-color: transparent;
     }
     .ui-ai-chat-record-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--chat-stop); }
-    .ui-ai-chat-waveform { min-height: 56px; max-width: 28rem; margin: var(--space-sm) auto; color: var(--chat-accent); }
+    .ui-ai-chat-waveform { width: 100%; min-height: 56px; max-width: 28rem; margin: var(--space-sm) auto; color: var(--chat-accent); }
 }

@@ -83,6 +83,7 @@ function AiStudioPanels({ model, ragEnabled }: { model: AiStudioModel; ragEnable
     );
 }
 
+// eslint-disable-next-line complexity
 export default function AiStudioPage() {
     const m = useAiStudioView();
     const { data: platform } = usePlatformMetadata();
@@ -121,7 +122,7 @@ export default function AiStudioPage() {
     return (
         <PageShell width="wide">
             <SettingsTabs />
-            <AiChatWindow speechEnabled={platform?.available_features?.includes("speech") === true || import.meta.env.VITE_STT_ENABLED === "true"} />
+            <AiChatWindow speechEnabled={platform?.available_features?.includes("speech") === true} />
             <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
             <nav aria-label="AI Studio sections" className="mt-ui-md flex gap-ui-xs overflow-x-auto pb-1">
                 {sections.map(([id, label]) => (

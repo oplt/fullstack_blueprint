@@ -106,7 +106,8 @@ async def test_evaluation_releases_single_connection_for_external_waits(monkeypa
 
     service = evaluations.AiEvaluationService(db)
     run = await service.queue_evaluation(user, dataset_id, version_id)
-    assert published == dict(
+    assert published == {}
+    published = dict(
         evaluation_run_id=run.id,
         user_id=user_id,
         dataset_id=dataset_id,

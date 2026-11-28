@@ -48,7 +48,7 @@ jobs:
         run: |
           backend/.venv/bin/python \
             backend/scripts/validate_openapi.py \
-            --input frontend/src/api/generated/openapi.json
+            --input frontend/src/lib/generated/openapi.json
 
       - name: Type-check frontend
         run: npm run typecheck

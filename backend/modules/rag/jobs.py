@@ -124,3 +124,27 @@ async def queue_document_cleanup(
         job_name="rag-document-cleanup",
     )
     logger.info("Queued RAG cleanup document=%s user=%s", document_id, user_id)
+
+
+async def enqueue_rag_event(db, *, operation: str, document_id: str, **payload) -> None:
+    from backend.modules.events.domain import DomainEvent  # noqa: PLC0415
+    from backend.modules.events.service import OutboxService  # noqa: PLC0415
+
+    await OutboxService(db).enqueue(
+        DomainEvent(
+            event_type=f"rag.{operation}.queued.v1",
+            aggregate_type="rag_document",
+            aggregate_id=document_id,
+            producer="rag",
+            payload={"document_id": document_id, **payload},
+        )
+    )
+
+
+async def publish_rag_event(event) -> None:
+    if not settings.RAG_ENABLED:
+        raise RuntimeError("RAG is disabled")
+    if event.event_type == "rag.index.queued.v1":
+        await queue_document_indexing(**event.payload)
+    else:
+        await queue_document_cleanup(**event.payload)

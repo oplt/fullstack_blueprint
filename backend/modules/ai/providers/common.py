@@ -36,6 +36,12 @@ def _provider_http_client(base_url: str) -> httpx.AsyncClient:
     return client
 
 
+def provider_http_client(base_url: str) -> httpx.AsyncClient:
+    """Return the shared, per-loop provider HTTP client for a base URL."""
+
+    return _provider_http_client(base_url)
+
+
 async def close_ai_provider_http_clients() -> None:
     loop = asyncio.get_running_loop()
     keys = [key for key in _http_clients.copy() if key[0] is loop]

@@ -13,11 +13,9 @@ from backend.core.config import settings
 from backend.modules.ai.contracts import (
     AiHeartbeatEvent,
     AiProviderRequest,
-    AiProviderResponse,
     AiRunCompletedEvent,
     AiStreamEvent,
     AiTextDeltaEvent,
-    AiUsage,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.models import AiRun
@@ -45,32 +43,26 @@ class AiStreamingService:
         provider: BaseAiProvider,
         request: AiProviderRequest,
     ) -> AsyncIterator[AiStreamEvent]:
-        collected_text: list[str] = []
-        completed: AiRunCompletedEvent | None = None
-        sequence = 0
+        completed = False
         async for event in self._provider_events(provider, request):
-            sequence = event.sequence
-            if isinstance(event, AiTextDeltaEvent):
-                collected_text.append(event.delta)
-            if isinstance(event, AiRunCompletedEvent):
-                completed = event
-            yield event
-
-        if completed is None:
-            output_text = "".join(collected_text)
-            yield AiRunCompletedEvent(
-                run_id=request.metadata.get("run_id", request.provider_request_id),
-                sequence=sequence + 1,
-                response=AiProviderResponse(
+            if completed:
+                raise AiProviderError(
+                    "Provider sent events after terminal event",
+                    kind=AiErrorKind.PROVIDER,
                     provider_key=provider.key,
-                    model=request.model,
-                    output_text=output_text,
-                    usage=AiUsage(
-                        input_tokens=0,
-                        output_tokens=max(0, len(output_text.split())),
-                    ),
-                    provider_request_id=request.provider_request_id,
-                ),
+                )
+            if event.type == "run.failed":
+                raise AiProviderError(
+                    "Provider stream failed", kind=AiErrorKind.PROVIDER, provider_key=provider.key
+                )
+            if isinstance(event, AiRunCompletedEvent):
+                completed = True
+            yield event
+        if not completed:
+            raise AiProviderError(
+                "Provider stream ended without a successful terminal event",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider.key,
             )
 
     async def _provider_events(
@@ -208,29 +200,40 @@ class AiStreamService:
         status: str = "completed",
         error_message: str | None = None,
     ) -> None:
-        run.status = status
-        run.output_text = output_text
-        run.input_tokens = input_tokens
-        run.output_tokens = output_tokens
-        run.total_tokens = input_tokens + output_tokens
-        run.provider_request_id = provider_request_id
-        run.error_message = error_message
-        run.completed_at = datetime.now(UTC)
-        try:
-            spec = ModelRegistry().get(run.provider_key, run.model_name)
-            run.estimated_cost_micros = estimate_cost_micros(
-                spec, input_tokens=input_tokens, output_tokens=output_tokens
+        from sqlalchemy import select  # noqa: PLC0415
+
+        from backend.core.db.session import SessionLocal  # noqa: PLC0415 - independent finalization
+
+        run_id = run.id
+        async with SessionLocal() as db:
+            persisted = await db.scalar(select(AiRun).where(AiRun.id == run_id).with_for_update())
+            if persisted is None or persisted.status != "running":
+                return
+            run = persisted
+            repo = AiRepository(db)
+            run.status = status
+            run.output_text = output_text
+            run.input_tokens = input_tokens
+            run.output_tokens = output_tokens
+            run.total_tokens = input_tokens + output_tokens
+            run.provider_request_id = provider_request_id
+            run.error_message = error_message
+            run.completed_at = datetime.now(UTC)
+            try:
+                spec = ModelRegistry().get(run.provider_key, run.model_name)
+                run.estimated_cost_micros = estimate_cost_micros(
+                    spec, input_tokens=input_tokens, output_tokens=output_tokens
+                )
+            except Exception:
+                run.estimated_cost_micros = 0
+            await repo.create_usage_record(
+                run_id=run.id,
+                user_id=run.user_id,
+                tenant_id=run.tenant_id,
+                provider_key=run.provider_key,
+                model_name=run.model_name,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cost_micros=run.estimated_cost_micros,
             )
-        except Exception:
-            run.estimated_cost_micros = 0
-        await self.repo.create_usage_record(
-            run_id=run.id,
-            user_id=run.user_id,
-            tenant_id=run.tenant_id,
-            provider_key=run.provider_key,
-            model_name=run.model_name,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cost_micros=run.estimated_cost_micros,
-        )
-        await self.db.commit()
+            await db.commit()

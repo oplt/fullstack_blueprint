@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { transcribeAudio } from "../api";
+import { transcribeAudio } from "./api";
 
 export function useTranscription() {
     const controller = useRef<AbortController | null>(null);
@@ -10,10 +10,18 @@ export function useTranscription() {
         gcTime: 0,
     });
     const { reset } = mutation;
-    useEffect(() => () => {
+    useEffect(
+        () => () => {
+            controller.current?.abort();
+            reset();
+        },
+        [reset],
+    );
+
+    function cancel() {
         controller.current?.abort();
-        reset();
-    }, [reset]);
+        controller.current = null;
+    }
 
     async function transcribe(audio: Blob) {
         controller.current?.abort();
@@ -28,5 +36,5 @@ export function useTranscription() {
             reset();
         }
     }
-    return { transcribe, isPending: mutation.isPending };
+    return { transcribe, cancel, isPending: mutation.isPending };
 }

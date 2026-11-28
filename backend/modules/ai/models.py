@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -237,6 +238,7 @@ class AiArtifact(Base):
 
 class AiUsageRecord(Base):
     __tablename__ = "ai_usage_records"
+    __table_args__ = (UniqueConstraint("run_id", name="uq_ai_usage_record_run"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     run_id: Mapped[str] = mapped_column(ForeignKey("ai_runs.id", ondelete="CASCADE"), index=True)
@@ -474,6 +476,7 @@ class AiEvaluationDataset(Base):
 
 class AiEvaluationCase(Base):
     __tablename__ = "ai_evaluation_cases"
+    __table_args__ = (Index("ix_ai_evaluation_cases_keyset", "dataset_id", "created_at", "id"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     dataset_id: Mapped[str] = mapped_column(
@@ -505,6 +508,9 @@ class AiEvaluationRun(Base):
         index=True,
     )
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    execution_owner: Mapped[str | None] = mapped_column(String(36))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    execution_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     status: Mapped[str] = mapped_column(String(32), default="completed")
     total_cases: Mapped[int] = mapped_column(Integer, default=0)
     attempted_cases: Mapped[int] = mapped_column(Integer, server_default="0")

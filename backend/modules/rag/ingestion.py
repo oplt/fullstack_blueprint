@@ -28,7 +28,7 @@ from backend.modules.rag.domain import (
     ParsedDocument,
 )
 from backend.modules.rag.embeddings import EmbeddingService
-from backend.modules.rag.jobs import queue_document_cleanup, queue_document_indexing
+from backend.modules.rag.jobs import enqueue_rag_event
 from backend.modules.rag.parsing import DocumentParserService
 from backend.modules.rag.policies import RagPolicyService
 from backend.modules.rag.repository import RagRepository
@@ -202,6 +202,9 @@ class DocumentIngestionService:
                 user_id=user_id,
                 project_id=project_id,
             )
+            await enqueue_rag_event(
+                self.db, operation="index", document_id=document.id, user_id=user_id, job_id=job.id
+            )
             await self.db.commit()
             await self.db.refresh(document)
             await self.db.refresh(job)
@@ -234,6 +237,9 @@ class DocumentIngestionService:
             document_id=document.id,
             user_id=user_id,
             project_id=project_id,
+        )
+        await enqueue_rag_event(
+            self.db, operation="index", document_id=document.id, user_id=user_id, job_id=job.id
         )
         await self.db.commit()
         await self.db.refresh(document)
@@ -304,19 +310,19 @@ class DocumentIngestionService:
                 job.status == IngestionJobStatus.PENDING.value
                 or self.repo.is_ingestion_job_expired(job, lease_seconds=_LEASE_SECONDS)
             )
+            if should_dispatch:
+                await enqueue_rag_event(
+                    self.db,
+                    operation="index",
+                    document_id=document_id,
+                    user_id=owner_id,
+                    job_id=queued_job_id,
+                )
             await self.db.commit()
         except BaseException:
             await self.db.rollback()
             raise
 
-        # Dispatch is deliberately outside the DB transaction. A durable
-        # outbox dispatcher is needed to close the commit-to-publish gap.
-        if should_dispatch:
-            await queue_document_indexing(
-                document_id=document_id,
-                user_id=owner_id,
-                job_id=queued_job_id,
-            )
         await self.db.refresh(job)
         return job
 
@@ -757,16 +763,18 @@ class DocumentIngestionService:
             )
             await self.repo.soft_delete_document(document)
             await self.repo.cancel_active_ingestion_jobs(document_id)
+            await enqueue_rag_event(
+                self.db,
+                operation="cleanup",
+                document_id=document_id,
+                user_id=owner_id,
+                storage_path=storage_path,
+            )
             await self.db.commit()
         except BaseException:
             await self.db.rollback()
             raise
         await self._invalidate_cache(user_id=owner_id, project_id=project_id)
-        await queue_document_cleanup(
-            document_id=document_id,
-            user_id=owner_id,
-            storage_path=storage_path,
-        )
 
     async def cleanup_deleted_document(
         self,

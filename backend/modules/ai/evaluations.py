@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import islice
 from typing import Any, Literal
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi import HTTPException
 
@@ -22,6 +23,9 @@ from backend.modules.identity.repository import IdentityRepository
 
 _EVALUATION_KEYSET_PAGE = 200
 _EVALUATION_PERSIST_BATCH = 200
+_execution: ContextVar[tuple[str, str, datetime] | None] = ContextVar(
+    "evaluation_execution", default=None
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,8 +61,13 @@ async def _load_case_page(
     from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker session factory
 
     async with SessionLocal() as db:
+        execution = _execution.get()
         rows = await AiRepository(db).list_dataset_cases_keyset(
-            dataset_id, limit=_EVALUATION_KEYSET_PAGE, after=after
+            dataset_id,
+            limit=_EVALUATION_KEYSET_PAGE,
+            after=after,
+            evaluation_run_id=execution[0] if execution else None,
+            cutoff=execution[2] if execution else None,
         )
         snapshots = [
             _EvaluationCaseSnapshot(
@@ -96,7 +105,11 @@ async def _commit_results(
         for result in batch
     ]
     async with SessionLocal() as db:
-        await AiRepository(db).create_evaluation_run_items_batch(items)
+        repo = AiRepository(db)
+        execution = _execution.get()
+        if execution and not await repo.owns_evaluation_run(run_id, execution[1]):
+            raise RuntimeError("Evaluation execution lease lost")
+        await repo.create_evaluation_run_items_batch(items)
         await db.commit()
     for result in batch:
         del pending[result.case_id]
@@ -237,6 +250,26 @@ class AiEvaluationService(AiBaseService):
 
         async with SessionLocal() as db:
             case_service = AiRunService(db)
+            execution = _execution.get()
+            if execution and not await case_service.repo.owns_evaluation_run(
+                execution[0], execution[1]
+            ):
+                raise RuntimeError("Evaluation execution lease lost")
+            await db.commit()
+            existing = await case_service.repo.get_run_for_user(prompt.user_id, ai_run_id)
+            await db.rollback()
+            if existing is not None:
+                # A persisted attempt is never blindly replayed at the provider.
+                await db.refresh(existing)
+                if existing.status != "completed":
+                    raise RuntimeError("Previous provider attempt has an uncertain outcome")
+                score, passed, notes = self._score_evaluation_case(
+                    existing.output_text,
+                    existing.output_json,
+                    existing.retrieved_chunk_ids_json,
+                    case,
+                )
+                return _EvaluationCaseResult(case.id, existing.id, score, passed, notes)
             ai_run = await case_service.run_resolved_prompt(
                 prompt,
                 run_id=ai_run_id,
@@ -285,27 +318,28 @@ class AiEvaluationService(AiBaseService):
             passed_cases=0,
             average_score=0,
         )
-        evaluation_run_id = evaluation_run.id
-        user_id = user.id
+        from backend.modules.ai.jobs import enqueue_evaluation_event  # noqa: PLC0415
+
+        await enqueue_evaluation_event(self.db, evaluation_run)
         await self.db.commit()
-
-        from backend.modules.ai.jobs import queue_evaluation_run  # noqa: PLC0415 - avoids import cycle
-
-        try:
-            await queue_evaluation_run(
-                evaluation_run_id=evaluation_run_id,
-                user_id=user_id,
-                dataset_id=dataset_id,
-                prompt_version_id=prompt_version_id,
-            )
-        except Exception:
-            # The run was already committed as "queued"; a broker failure must
-            # not leave it stuck. Mark it failed and surface the error.
-            logger.exception("Failed to dispatch evaluation run %s", evaluation_run_id)
-            await self.repo.mark_evaluation_run_failed(evaluation_run_id)
-            await self.db.commit()
-            raise
         return evaluation_run
+
+    async def _execution_prompt(self, user_id, dataset_id, prompt_version_id) -> ResolvedPrompt:
+        user = await IdentityRepository(self.db).get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User not found for evaluation run")
+
+        dataset = await self.repo.get_dataset_for_user(user_id, dataset_id)
+        if not dataset:
+            raise ValueError("Evaluation dataset not found")
+        version = await self.repo.get_prompt_version(prompt_version_id)
+        if not version:
+            raise ValueError("Prompt version not found")
+        template = await self.repo.get_prompt_template_for_user(user_id, version.prompt_template_id)
+        if not template:
+            raise ValueError("Prompt template not found")
+
+        return ResolvedPrompt.from_version(template, version)
 
     async def execute_evaluation_run(
         self,
@@ -316,48 +350,28 @@ class AiEvaluationService(AiBaseService):
         prompt_version_id: str,
     ) -> None:
         claimed = False
+        owner = str(uuid4())
+        token = None
         try:
-            user = await IdentityRepository(self.db).get_user_by_id(user_id)
-            if not user:
-                await self._end_evaluation_run(
-                    evaluation_run_id, notes="User not found for evaluation run"
-                )
+            execution_run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
+            if execution_run is None or (
+                execution_run.user_id,
+                execution_run.dataset_id,
+                execution_run.prompt_version_id,
+            ) != (user_id, dataset_id, prompt_version_id):
                 return
-
-            dataset = await self.repo.get_dataset_for_user(user_id, dataset_id)
-            if not dataset:
-                await self._end_evaluation_run(
-                    evaluation_run_id, notes="Evaluation dataset not found"
-                )
-                return
-            version = await self.repo.get_prompt_version(prompt_version_id)
-            if not version:
-                await self._end_evaluation_run(evaluation_run_id, notes="Prompt version not found")
-                return
-            template = await self.repo.get_prompt_template_for_user(
-                user_id, version.prompt_template_id
-            )
-            if not template:
-                await self._end_evaluation_run(evaluation_run_id, notes="Prompt template not found")
-                return
-
-            prompt = ResolvedPrompt.from_version(template, version)
+            token = _execution.set((evaluation_run_id, owner, execution_run.created_at))
+            prompt = await self._execution_prompt(user_id, dataset_id, prompt_version_id)
 
             # Atomic claim: only one worker may transition queued -> running, so
             # duplicate Celery deliveries cannot execute the same run twice.
-            claimed = await self.repo.claim_evaluation_run(evaluation_run_id)
+            claimed = await self.repo.claim_evaluation_run(evaluation_run_id, owner=owner)
             if not claimed:
                 logger.info(
                     "Evaluation run %s already claimed/executed; skipping",
                     evaluation_run_id,
                 )
                 return
-            await self.db.commit()
-
-            evaluation_run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
-            if evaluation_run is None:
-                return
-            evaluation_run.total_cases = await self.repo.count_dataset_cases(dataset_id)
             await self.db.commit()
 
             await self._run_evaluation_cases(
@@ -371,8 +385,12 @@ class AiEvaluationService(AiBaseService):
             raise
         except Exception:
             logger.exception("AI evaluation run %s failed", evaluation_run_id)
-            await self._end_evaluation_run(evaluation_run_id)
+            if claimed:
+                await self._end_evaluation_run(evaluation_run_id)
             raise
+        finally:
+            if token is not None:
+                _execution.reset(token)
 
     async def _run_evaluation_cases(  # noqa: C901 - bounded worker pool
         self,
@@ -409,7 +427,9 @@ class AiEvaluationService(AiBaseService):
                 try:
                     if case is None:
                         return
-                    ai_run_id = str(uuid4())
+                    ai_run_id = str(
+                        uuid5(NAMESPACE_URL, f"evaluation:{evaluation_run_id}:{case.id}")
+                    )
                     try:
                         result = await self._execute_evaluation_case(
                             prompt=prompt, dataset_id=dataset_id, case=case, ai_run_id=ai_run_id
@@ -463,6 +483,10 @@ class AiEvaluationService(AiBaseService):
         if notes:
             logger.error("Evaluation run %s failed: %s", evaluation_run_id, notes)
         await self.db.rollback()
+        execution = _execution.get()
+        if execution and not await self.repo.owns_evaluation_run(evaluation_run_id, execution[1]):
+            await self.db.rollback()
+            return
         run = await self.repo.get_evaluation_run_by_id(evaluation_run_id)
         if run is None or run.status not in ("queued", "running"):
             return

@@ -24,7 +24,6 @@ from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.models import (
     AiEvaluationCase,
     AiEvaluationDataset,
-    AiEvaluationRun,
     AiEvaluationRunItem,
     AiPromptTemplate,
     AiPromptVersion,
@@ -34,6 +33,7 @@ from backend.modules.ai.providers import LocalHeuristicProvider
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.schemas import AiStreamRequest
 from backend.modules.ai.stream_routes import stream_ai_run
+from backend.modules.events.models import OutboxEvent
 from backend.modules.identity.models import User
 
 
@@ -282,22 +282,16 @@ async def test_duplicate_evaluation_result_insertion_is_idempotent(evaluation_db
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_broker_publication_failure_marks_run_failed(evaluation_db, monkeypatch):
-    """A dispatch error must not leave the run stuck in ``queued``."""
+async def test_broker_unavailability_leaves_durable_outbox_event(evaluation_db, monkeypatch):
+    """Queueing commits the run and event without contacting the broker."""
     _, db, user, dataset_id, version_id, _ = evaluation_db
-
-    async def unavailable(**_kwargs):
-        raise RuntimeError("broker unavailable")
-
-    monkeypatch.setattr(jobs, "queue_evaluation_run", unavailable)
-    service = evaluations.AiEvaluationService(db)
-    with pytest.raises(RuntimeError, match="broker unavailable"):
-        await service.queue_evaluation(user, dataset_id, version_id)
-
-    run = await db.scalar(select(AiEvaluationRun).where(AiEvaluationRun.user_id == user.id))
-    assert run is not None
-    assert run.status == "failed"
-    assert run.completed_at is not None
+    publish = AsyncMock(side_effect=RuntimeError("broker unavailable"))
+    monkeypatch.setattr(jobs, "queue_evaluation_run", publish)
+    run = await evaluations.AiEvaluationService(db).queue_evaluation(user, dataset_id, version_id)
+    publish.assert_not_awaited()
+    event = await db.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id == run.id))
+    assert event is not None and event.status == "pending"
+    assert run.status == "queued" and run.completed_at is None
 
 
 @pytest.mark.asyncio

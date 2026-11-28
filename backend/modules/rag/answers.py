@@ -140,6 +140,9 @@ class RagAnswerService:
         if document_ids is not None:
             filters["document_ids"] = document_ids
 
+        if commit:
+            await self.db.commit()
+
         outcome = await self.retrieval.retrieve(
             RetrievalRequest(
                 query=query,

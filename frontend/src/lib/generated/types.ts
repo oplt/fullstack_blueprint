@@ -46,6 +46,9 @@ export type ApiPaths = {
   "/api/v1/agent/workflow-runs/{workflow_id}/resume": {
     post: {"operationId":"resume_agent_workflow_api_v1_agent_workflow_runs__workflow_id__resume_post","tags":["agent"]};
   };
+  "/api/v1/ai/audio/transcriptions": {
+    post: {"operationId":"transcribe_audio_api_v1_ai_audio_transcriptions_post","tags":["ai","speech"]};
+  };
   "/api/v1/ai/documents": {
     get: {"operationId":"list_documents_api_v1_ai_documents_get","tags":["ai"]};
     post: {"operationId":"create_document_api_v1_ai_documents_post","tags":["ai"]};
@@ -864,6 +867,10 @@ export type AuthUserResponse = {
     "is_admin"?: boolean;
     "is_verified": boolean;
     "mfa_enabled"?: boolean;
+  };
+
+export type Body_transcribe_audio_api_v1_ai_audio_transcriptions_post = {
+    "file": string;
   };
 
 export type Body_upload_avatar_api_v1_profile_avatar_post = {
@@ -1853,6 +1860,12 @@ export type SubscriptionPlanUpdate = {
 
 export type SubscriptionSelectionRequest = {
     "plan_code": string;
+  };
+
+export type TranscriptionResponse = {
+    "model": string;
+    "provider": string;
+    "text": string;
   };
 
 export type UserDirectoryResponse = {

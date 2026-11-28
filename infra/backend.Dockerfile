@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:0.10 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.9 AS uv
 FROM python:3.14-slim AS builder
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1
@@ -15,6 +15,9 @@ ENV LOG_TO_FILE=false \
     LOG_TO_CONSOLE=true \
     LOG_FORMAT=json \
     PYTHONUNBUFFERED=1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/backend/.venv /app/backend/.venv
 COPY backend /app/backend
 RUN groupadd --gid 10001 blueprint && useradd --uid 10001 --gid 10001 --create-home blueprint && chown 10001:10001 /app

@@ -15,6 +15,8 @@ from backend.modules.identity.models import User
 
 
 class DocumentPort(Protocol):
+    async def list_document_summary(self, user_id: str) -> list[Any]: ...
+
     async def list_documents(
         self,
         user_id: str,

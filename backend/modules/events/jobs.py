@@ -11,6 +11,13 @@ def publish_outbox_events_sync(*, limit: int = 100) -> int:
     from backend.modules.events.service import OutboxService  # noqa: PLC0415 - avoids import cycle
 
     async def _run() -> int:
+        from backend.core.config import settings  # noqa: PLC0415
+
+        if settings.AI_ENABLED:
+            from backend.modules.ai.jobs import recover_evaluations  # noqa: PLC0415
+
+            async with SessionLocal() as recovery_db:
+                await recover_evaluations(recovery_db)
         async with SessionLocal() as db:
             return await OutboxService(db).publish_pending(build_event_handlers(), limit=limit)
 

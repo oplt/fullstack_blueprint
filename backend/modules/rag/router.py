@@ -31,7 +31,6 @@ from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.domain import RetrievalOutcome, RetrievalRequest
-from backend.modules.rag.jobs import queue_document_indexing
 from backend.modules.rag.retrieval import RetrievalService
 from backend.modules.rag.schemas import (
     RagAskRequest,
@@ -96,11 +95,6 @@ async def upload_document(
         content_type=file.content_type or "application/octet-stream",
         project_id=project_id,
         upload=file,
-    )
-    await queue_document_indexing(
-        document_id=document.id,
-        user_id=current_user.id,
-        job_id=job.id,
     )
     return RagDocumentUploadResponse(
         document=_document_to_response(document),

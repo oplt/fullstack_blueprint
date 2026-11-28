@@ -404,3 +404,6 @@ test-results/
 
 /reports/audit/
 
+# Generated validation artifacts (may contain environment-specific data)
+/.audit-artifacts/
+

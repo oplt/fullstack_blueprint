@@ -3025,6 +3025,20 @@
         "title": "AuthUserResponse",
         "type": "object"
       },
+      "Body_transcribe_audio_api_v1_ai_audio_transcriptions_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_transcribe_audio_api_v1_ai_audio_transcriptions_post",
+        "type": "object"
+      },
       "Body_upload_avatar_api_v1_profile_avatar_post": {
         "properties": {
           "file": {
@@ -8917,6 +8931,29 @@
         "title": "SubscriptionSelectionRequest",
         "type": "object"
       },
+      "TranscriptionResponse": {
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "provider",
+          "model"
+        ],
+        "title": "TranscriptionResponse",
+        "type": "object"
+      },
       "UserDirectoryResponse": {
         "properties": {
           "email": {
@@ -10354,6 +10391,66 @@
         "summary": "Resume Agent Workflow",
         "tags": [
           "agent"
+        ]
+      }
+    },
+    "/api/v1/ai/audio/transcriptions": {
+      "post": {
+        "operationId": "transcribe_audio_api_v1_ai_audio_transcriptions_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_transcribe_audio_api_v1_ai_audio_transcriptions_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transcribe Audio",
+        "tags": [
+          "ai",
+          "speech"
         ]
       }
     },

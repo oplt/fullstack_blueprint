@@ -4,7 +4,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import MemoryItem, MemorySearchRequest
@@ -50,6 +50,13 @@ class PromptContextService:
         memory: MemoryService | None = None,
         memory_config: MemoryConfig | None = None,
     ) -> None:
+        bind = db.bind if isinstance(db, AsyncSession) else None
+        self._sessions = (
+            async_sessionmaker(bind, expire_on_commit=False)
+            if isinstance(bind, AsyncEngine)
+            else None
+        )
+        self._owns_memory = memory is None
         self.rag_config = rag_config or RagConfig.from_settings()
         self.memory_config = memory_config or MemoryConfig.from_settings()
         self.retrieval = RetrievalService(db, self.rag_config)
@@ -138,15 +145,15 @@ class PromptContextService:
         filters: dict | None = None
         if document_ids is not None:
             filters = {"document_ids": document_ids, "owner_scoped": True}
-        return await self.retrieval.retrieve(
-            RetrievalRequest(
-                query=query,
-                user_id=user_id,
-                project_id=project_id,
-                top_k=top_k,
-                filters=filters,
-            )
+        request = RetrievalRequest(
+            query=query, user_id=user_id, project_id=project_id, top_k=top_k, filters=filters
         )
+        if self._sessions is not None:
+            async with self._sessions() as db:
+                outcome = await RetrievalService(db, self.rag_config).retrieve(request)
+                await db.commit()
+                return outcome
+        return await self.retrieval.retrieve(request)
 
     async def _recall_memory(
         self,
@@ -162,15 +169,15 @@ class PromptContextService:
             return "", [], False
         if not self.memory_config.mem0_configured:
             return "", [], True
-        return await self.memory.recall_for_prompt(
-            MemorySearchRequest(
-                user_id=user_id,
-                agent_id=agent_id,
-                query=query,
-                run_id=run_id,
-                project_id=project_id,
-            )
+        request = MemorySearchRequest(
+            user_id=user_id, agent_id=agent_id, query=query, run_id=run_id, project_id=project_id
         )
+        if self._sessions is not None and self._owns_memory:
+            async with self._sessions() as db:
+                result = await MemoryService(db).recall_for_prompt(request)
+                await db.commit()
+                return result
+        return await self.memory.recall_for_prompt(request)
 
     @staticmethod
     def _normalize_retrieval(result: object, *, user_id: str) -> RetrievalOutcome:

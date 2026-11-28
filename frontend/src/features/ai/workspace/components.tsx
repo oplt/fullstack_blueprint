@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Check, Copy, ExternalLink, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { CodeViewer } from "../../../components/ui/CodeViewer";
@@ -95,7 +95,7 @@ function MessageActions({
     );
 }
 
-function MessageBubble({
+const MessageBubble = memo(function MessageBubble({
     message,
     onRetry,
     onRegenerate,
@@ -126,7 +126,7 @@ function MessageBubble({
             ) : null}
         </article>
     );
-}
+});
 
 function MessageContent({ message }: { message: AiMessage }) {
     return (

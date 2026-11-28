@@ -11,14 +11,14 @@ from typing import Any, NotRequired, TypedDict, Unpack
 from fastapi import HTTPException
 
 from backend.core.config import settings
-from backend.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
+from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.prompt_context import RAG_UNTRUSTED_CONTEXT_RULE, render_reference_data
 from backend.modules.ai import metrics
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest
 from backend.modules.ai.document_service import RetrievalCapability, configured_retrieval
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion, AiRun
-from backend.modules.ai.prompts import _render_template
+from backend.modules.ai.prompts import AiPromptService, _render_template
 from backend.modules.ai.service import AiBaseService
 from backend.modules.identity.models import User
 
@@ -95,38 +95,9 @@ class AiRunService(AiBaseService):
         prompt_template_key: str | None,
         prompt_version_id: str | None,
     ) -> ResolvedPrompt:
-        if prompt_version_id:
-            version = await self.repo.get_prompt_version(prompt_version_id)
-            if not version:
-                raise HTTPException(status_code=404, detail="Prompt version not found")
-            template = await self.repo.get_prompt_template_for_user(
-                user.id, version.prompt_template_id
-            )
-            if not template:
-                raise HTTPException(status_code=404, detail="Prompt template not found")
-            return ResolvedPrompt.from_version(template, version)
-        if not prompt_template_key:
-            raise HTTPException(
-                status_code=422,
-                detail="prompt_template_key or prompt_version_id is required",
-            )
-        template = await self.repo.get_prompt_template_by_key_for_user(user.id, prompt_template_key)
-        if not template:
-            raise HTTPException(status_code=404, detail="Prompt template not found")
-        versions, _ = await self.repo.list_prompt_versions(
-            template.id, limit=MAX_PAGE_LIMIT, offset=0
+        template, version = await AiPromptService(self.db)._resolve_prompt_version(
+            user, prompt_template_key=prompt_template_key, prompt_version_id=prompt_version_id
         )
-        version = None
-        if template.active_version_id:
-            version = next(
-                (item for item in versions if item.id == template.active_version_id), None
-            )
-        if version is None:
-            version = next((item for item in versions if item.is_published), None)
-        if version is None and versions:
-            version = versions[0]
-        if version is None:
-            raise HTTPException(status_code=422, detail="This prompt template has no versions yet")
         return ResolvedPrompt.from_version(template, version)
 
     async def run_prompt(
@@ -168,6 +139,8 @@ class AiRunService(AiBaseService):
     ) -> AiRun:
         resolved_chunk_ids = list(retrieved_chunk_ids or [])
         if retrieval_query and settings.RAG_ENABLED:
+            if commit:
+                await self.db.commit()
             context = await self.retrieval_capability().build(
                 query=retrieval_query,
                 user_id=prompt.user_id,
@@ -261,6 +234,7 @@ class AiRunService(AiBaseService):
         output_capture: list[str | None] | None = None,
     ) -> AiRun:
         started = perf_counter()
+        run_id, user_id = run.id, run.user_id
         if commit:
             # Persist the initial "running" state and release the checked-out
             # database connection before the external provider call so a slow
@@ -280,6 +254,11 @@ class AiRunService(AiBaseService):
                     metadata={"provider_key": run.provider_key, "run_id": run.id},
                 )
             )
+            if commit:
+                persisted = await self.repo.lock_running_run(user_id, run_id)
+                if persisted is None:
+                    raise HTTPException(status_code=409, detail="AI run already finalized")
+                run = persisted
             latency_ms = int((perf_counter() - started) * 1000)
             metrics.ai_run_latency_ms.observe(latency_ms)
             run.status = "completed"
@@ -312,8 +291,23 @@ class AiRunService(AiBaseService):
                 output_tokens=result.usage.output_tokens,
                 cost_micros=run.estimated_cost_micros,
             )
+            if review_required:
+                await self.repo.create_review(
+                    run_id=run.id,
+                    requested_by_user_id=run.user_id,
+                    status="pending",
+                )
+
+            if commit:
+                await self.db.commit()
         except asyncio.CancelledError:
             metrics.ai_run_failed_total.inc()
+            if commit:
+                await self.db.rollback()
+                persisted = await self.repo.lock_running_run(user_id, run_id)
+                if persisted is None or persisted.status != "running":
+                    raise
+                run = persisted
             run.status = "cancelled"
             run.error_message = "AI generation cancelled"
             run.completed_at = datetime.now(UTC)
@@ -322,6 +316,12 @@ class AiRunService(AiBaseService):
             raise
         except AiProviderError as exc:
             metrics.ai_run_failed_total.inc()
+            if commit:
+                await self.db.rollback()
+                persisted = await self.repo.lock_running_run(user_id, run_id)
+                if persisted is None or persisted.status != "running":
+                    raise
+                run = persisted
             run.status = "cancelled" if exc.kind == AiErrorKind.CANCELLED else "failed"
             run.error_message = str(exc)
             run.provider_request_id = exc.provider_request_id
@@ -343,6 +343,12 @@ class AiRunService(AiBaseService):
             raise HTTPException(status_code=status_code, detail=str(exc)) from exc
         except HTTPException as exc:
             metrics.ai_run_failed_total.inc()
+            if commit:
+                await self.db.rollback()
+                persisted = await self.repo.lock_running_run(user_id, run_id)
+                if persisted is None or persisted.status != "running":
+                    raise
+                run = persisted
             run.status = "failed"
             run.error_message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
             run.completed_at = datetime.now(UTC)
@@ -351,6 +357,12 @@ class AiRunService(AiBaseService):
             raise
         except Exception as exc:
             metrics.ai_run_failed_total.inc()
+            if commit:
+                await self.db.rollback()
+                persisted = await self.repo.lock_running_run(user_id, run_id)
+                if persisted is None or persisted.status != "running":
+                    raise
+                run = persisted
             run.status = "failed"
             run.error_message = "AI provider execution failed"
             run.completed_at = datetime.now(UTC)
@@ -358,16 +370,6 @@ class AiRunService(AiBaseService):
                 await self.db.commit()
             raise HTTPException(status_code=502, detail="AI provider execution failed") from exc
 
-        if review_required:
-            await self.repo.create_review(
-                run_id=run.id,
-                requested_by_user_id=run.user_id,
-                status="pending",
-            )
-
-        if commit:
-            await self.db.commit()
-            await self.db.refresh(run)
         return run
 
     async def list_runs(

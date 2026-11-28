@@ -18,3 +18,17 @@ async def enforce_ai_generation_rate_limit(
         settings.AI_RATE_LIMIT_REQUESTS,
         settings.AI_RATE_LIMIT_WINDOW_SECONDS,
     )
+
+
+async def enforce_speech_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    """Dedicated speech budget so voice input cannot consume the text allowance."""
+
+    if not settings.STT_ENABLED or settings.STT_RATE_LIMIT_REQUESTS <= 0:
+        return
+    await check_rate_limit(
+        f"rate_limit:stt:{current_user.id}",
+        settings.STT_RATE_LIMIT_REQUESTS,
+        settings.STT_RATE_LIMIT_WINDOW_SECONDS,
+    )

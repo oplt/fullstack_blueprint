@@ -14,7 +14,6 @@ from backend.modules.rag.answers import RagAnswerService
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.domain import DocumentStatus, RetrievalRequest
 from backend.modules.rag.ingestion import DocumentIngestionService
-from backend.modules.rag.jobs import queue_document_indexing
 from backend.modules.rag.models import RagDocument
 from backend.modules.rag.repository import RagRepository
 from backend.modules.rag.retrieval import RetrievalService
@@ -127,6 +126,10 @@ class RagDocumentService:
         self.ingestion = DocumentIngestionService(db, self.config)
         self.retrieval = RetrievalService(db, self.config)
 
+    async def list_document_summary(self, user_id: str) -> list[AiDocumentView]:
+        documents = await self.repo.list_document_summary(user_id)
+        return [rag_document_to_ai_view(doc) for doc in documents]
+
     async def list_documents(
         self,
         user_id: str,
@@ -158,7 +161,7 @@ class RagDocumentService:
     ) -> AiDocumentView:
         payload = content.encode("utf-8")
         resolved_filename = filename or _filename_for_text(title, content_type)
-        document, job, _raw_content = await self.ingestion.upload_document(
+        document, _job, _raw_content = await self.ingestion.upload_document(
             user_id=user_id,
             filename=resolved_filename,
             content=payload,
@@ -168,11 +171,6 @@ class RagDocumentService:
                 "title": title,
                 "description": description,
             },
-        )
-        await queue_document_indexing(
-            document_id=document.id,
-            user_id=user_id,
-            job_id=job.id,
         )
         return rag_document_to_ai_view(document)
 
@@ -184,7 +182,7 @@ class RagDocumentService:
         description: str | None,
     ) -> AiDocumentView:
         title = file.filename or "Untitled document"
-        document, job, _raw_content = await self.ingestion.upload_document(
+        document, _job, _raw_content = await self.ingestion.upload_document(
             user_id=user_id,
             filename=file.filename or "upload.bin",
             content_type=file.content_type or "application/octet-stream",
@@ -193,11 +191,6 @@ class RagDocumentService:
                 "description": description,
             },
             upload=file,
-        )
-        await queue_document_indexing(
-            document_id=document.id,
-            user_id=user_id,
-            job_id=job.id,
         )
         return rag_document_to_ai_view(document)
 
@@ -216,6 +209,7 @@ class RagDocumentService:
         if len(allowed) != len(document_ids):
             raise HTTPException(status_code=404, detail="One or more documents were not found")
 
+        await self.db.commit()
         outcome = await self.retrieval.retrieve(
             RetrievalRequest(
                 query=query,

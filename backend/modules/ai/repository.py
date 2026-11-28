@@ -1,11 +1,12 @@
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.pagination import DEFAULT_PAGE_LIMIT, paginate_scalars
+from backend.core.pagination import DEFAULT_PAGE_LIMIT, list_scalars, paginate_scalars
 from backend.modules.ai.models import (
     AiAgentDefinition,
     AiArtifact,
@@ -29,6 +30,8 @@ from backend.modules.ai.models import (
     AiWorkflowCheckpoint,
     AiWorkflowRun,
 )
+
+MAX_EVALUATION_ATTEMPTS = 3
 
 
 class AiRepository:
@@ -77,6 +80,36 @@ class AiRepository:
         await self.db.flush()
         return template
 
+    async def overview_summaries(self, user_id: str):
+        templates = await list_scalars(
+            self.db,
+            select(AiPromptTemplate)
+            .where(AiPromptTemplate.user_id == user_id)
+            .order_by(AiPromptTemplate.updated_at.desc()),
+            limit=DEFAULT_PAGE_LIMIT,
+        )
+        runs = await list_scalars(
+            self.db,
+            select(AiRun).where(AiRun.user_id == user_id).order_by(AiRun.created_at.desc()),
+            limit=10,
+        )
+        datasets = await list_scalars(
+            self.db,
+            select(AiEvaluationDataset)
+            .where(AiEvaluationDataset.user_id == user_id)
+            .order_by(AiEvaluationDataset.updated_at.desc()),
+            limit=DEFAULT_PAGE_LIMIT,
+        )
+        return templates, runs, datasets
+
+    async def latest_prompt_version_number(self, template_id: str) -> int:
+        number = await self.db.scalar(
+            select(func.max(AiPromptVersion.version_number)).where(
+                AiPromptVersion.prompt_template_id == template_id
+            )
+        )
+        return number or 0
+
     async def list_prompt_versions(
         self,
         template_id: str,
@@ -90,6 +123,19 @@ class AiRepository:
             .order_by(AiPromptVersion.version_number.desc())
         )
         return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)
+
+    async def select_prompt_version(self, template: AiPromptTemplate) -> AiPromptVersion | None:
+        """Resolve within one template, without paging or counting its versions."""
+        stmt = select(AiPromptVersion).where(AiPromptVersion.prompt_template_id == template.id)
+        if template.active_version_id:
+            active = await self.db.scalar(
+                stmt.where(AiPromptVersion.id == template.active_version_id)
+            )
+            if active is not None:
+                return active
+        latest = stmt.order_by(AiPromptVersion.version_number.desc()).limit(1)
+        published = await self.db.scalar(latest.where(AiPromptVersion.is_published.is_(True)))
+        return published if published is not None else await self.db.scalar(latest)
 
     async def get_prompt_version(self, version_id: str) -> AiPromptVersion | None:
         result = await self.db.execute(
@@ -157,9 +203,16 @@ class AiRepository:
         return artifact
 
     async def create_usage_record(self, **kwargs) -> AiUsageRecord:
-        usage = AiUsageRecord(**kwargs)
-        self.db.add(usage)
-        await self.db.flush()
+        await self.db.execute(
+            insert(AiUsageRecord)
+            .values(**kwargs)
+            .on_conflict_do_nothing(constraint="uq_ai_usage_record_run")
+        )
+        usage = await self.db.scalar(
+            select(AiUsageRecord).where(AiUsageRecord.run_id == kwargs["run_id"])
+        )
+        if usage is None:
+            raise RuntimeError("Usage record was not persisted")
         return usage
 
     async def create_agent_definition(self, **kwargs) -> AiAgentDefinition:
@@ -282,6 +335,25 @@ class AiRepository:
             select(AiToolExecution).where(AiToolExecution.idempotency_key == idempotency_key)
         )
         return result.scalar_one_or_none()
+
+    async def lock_running_run(self, user_id: str, run_id: str) -> AiRun | None:
+        return await self.db.scalar(
+            select(AiRun)
+            .where(AiRun.id == run_id, AiRun.user_id == user_id, AiRun.status == "running")
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    async def expire_stale_runs(self, cutoff: datetime) -> None:
+        await self.db.execute(
+            update(AiRun)
+            .where(AiRun.status == "running", AiRun.created_at < cutoff)
+            .values(
+                status="failed",
+                error_message="AI execution interrupted",
+                completed_at=datetime.now(UTC),
+            )
+        )
 
     async def get_run_for_user(self, user_id: str, run_id: str) -> AiRun | None:
         result = await self.db.execute(
@@ -412,7 +484,7 @@ class AiRepository:
         stmt = (
             select(AiEvaluationCase)
             .where(AiEvaluationCase.dataset_id == dataset_id)
-            .order_by(AiEvaluationCase.created_at.asc())
+            .order_by(AiEvaluationCase.created_at.asc(), AiEvaluationCase.id.asc())
         )
         return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)
 
@@ -430,6 +502,8 @@ class AiRepository:
         *,
         limit: int,
         after: tuple[datetime, str] | None = None,
+        evaluation_run_id: str | None = None,
+        cutoff: datetime | None = None,
     ) -> list[AiEvaluationCase]:
         """Deterministic keyset page ordered by ``(created_at, id)``.
 
@@ -437,6 +511,17 @@ class AiRepository:
         makes pagination stable even when timestamps collide.
         """
         stmt = select(AiEvaluationCase).where(AiEvaluationCase.dataset_id == dataset_id)
+        if cutoff is not None:
+            stmt = stmt.where(AiEvaluationCase.created_at <= cutoff)
+        if evaluation_run_id is not None:
+            stmt = stmt.where(
+                ~exists(
+                    select(AiEvaluationRunItem.id).where(
+                        AiEvaluationRunItem.evaluation_run_id == evaluation_run_id,
+                        AiEvaluationRunItem.evaluation_case_id == AiEvaluationCase.id,
+                    )
+                )
+            )
         if after is not None:
             after_created_at, after_id = after
             stmt = stmt.where(
@@ -481,22 +566,48 @@ class AiRepository:
         )
         return result.scalar_one_or_none()
 
-    async def claim_evaluation_run(self, evaluation_run_id: str) -> bool:
-        """Atomically claim a queued evaluation for this worker.
-
-        Returns ``True`` only for the caller that won the conditional update,
-        so duplicate Celery deliveries cannot execute the same run twice.
-        """
+    async def claim_evaluation_run(
+        self, evaluation_run_id: str, *, owner: str | None = None
+    ) -> bool:
+        now = datetime.now(UTC)
         result = await self.db.execute(
             update(AiEvaluationRun)
             .where(
                 AiEvaluationRun.id == evaluation_run_id,
-                AiEvaluationRun.status == "queued",
+                AiEvaluationRun.execution_attempts < MAX_EVALUATION_ATTEMPTS,
+                or_(
+                    AiEvaluationRun.status == "queued",
+                    and_(
+                        AiEvaluationRun.status == "running", AiEvaluationRun.lease_expires_at < now
+                    ),
+                ),
             )
-            .values(status="running")
+            .values(
+                status="running",
+                execution_owner=owner or str(uuid4()),
+                lease_expires_at=now + timedelta(minutes=5),
+                execution_attempts=AiEvaluationRun.execution_attempts + 1,
+            )
             .returning(AiEvaluationRun.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def owns_evaluation_run(self, run_id: str, owner: str) -> bool:
+        run = await self.db.scalar(
+            select(AiEvaluationRun)
+            .where(
+                AiEvaluationRun.id == run_id,
+                AiEvaluationRun.execution_owner == owner,
+                AiEvaluationRun.status == "running",
+                AiEvaluationRun.lease_expires_at > datetime.now(UTC),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if run is None:
+            return False
+        run.lease_expires_at = datetime.now(UTC) + timedelta(minutes=5)
+        return True
 
     async def mark_evaluation_run_failed(self, evaluation_run_id: str) -> None:
         await self.db.execute(
@@ -583,6 +694,6 @@ class AiRepository:
         stmt = (
             select(AiEvaluationRun)
             .where(AiEvaluationRun.user_id == user_id)
-            .order_by(AiEvaluationRun.created_at.desc())
+            .order_by(AiEvaluationRun.created_at.desc(), AiEvaluationRun.id.desc())
         )
         return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)

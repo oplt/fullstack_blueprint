@@ -9,7 +9,7 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.vector_search import store_chunk_embeddings_batch
-from backend.core.pagination import DEFAULT_PAGE_LIMIT, paginate_scalars
+from backend.core.pagination import DEFAULT_PAGE_LIMIT, list_scalars, paginate_scalars
 from backend.modules.rag.domain import DocumentStatus, IngestionErrorCode, IngestionJobStatus
 from backend.modules.rag.models import (
     RagChunk,
@@ -131,6 +131,15 @@ class RagRepository:
             stmt = stmt.where(RagDocument.project_id.is_(None))
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def list_document_summary(self, user_id: str) -> list[RagDocument]:
+        return await list_scalars(
+            self.db,
+            select(RagDocument)
+            .where(*_owned_document_scope(user_id), RagDocument.deleted_at.is_(None))
+            .order_by(RagDocument.created_at.desc()),
+            limit=DEFAULT_PAGE_LIMIT,
+        )
 
     async def list_documents_for_user(
         self,

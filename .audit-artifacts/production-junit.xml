@@ -1,1 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="0" skipped="0" tests="1" time="1.004" timestamp="2026-11-28T22:31:14.955331+01:00" hostname="polat"><testcase classname="tests.test_request_security_headers" name="test_production_public_rate_limit_cannot_be_disabled" time="0.002" /></testsuite></testsuites>

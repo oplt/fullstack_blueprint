@@ -1,6 +1,7 @@
 import pytest
 
 from backend.core.config import settings
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 from backend.modules.platform import PlatformConfigService
 
 
@@ -32,3 +33,19 @@ def test_module_pack_excludes_deployment_disabled_modules(
         "api_keys",
         "feature_flags",
     ]
+
+
+def test_speech_capability_requires_ai_stt_and_provider_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-key")
+    assert CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    assert not CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "AI_ENABLED", False)
+    assert not CAPABILITY_REGISTRY.deployment_enabled("speech", settings)

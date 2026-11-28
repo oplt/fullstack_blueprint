@@ -18,6 +18,7 @@ from backend.modules.ai.schemas import (
     _prompt_template_to_response,
     run_to_response,
 )
+from backend.modules.ai.speech.router import router as speech_router
 from backend.modules.ai.stream_routes import router as stream_router
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
@@ -55,3 +56,4 @@ router.include_router(run_router)
 router.include_router(stream_router)
 router.include_router(review_router)
 router.include_router(evaluation_router)
+router.include_router(speech_router)

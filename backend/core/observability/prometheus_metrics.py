@@ -112,3 +112,39 @@ webhook_delivery_failures_total = Counter(
     "webhook_delivery_failures_total",
     "Webhook delivery attempts that did not succeed",
 )
+
+# Speech-to-text (no user, transcript, or filename labels).
+stt_requests_total = Counter(
+    "stt_requests_total",
+    "Speech transcription requests",
+    ["status"],
+)
+stt_request_duration_seconds = Histogram(
+    "stt_request_duration_seconds",
+    "End-to-end speech transcription duration",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0),
+)
+stt_provider_duration_seconds = Histogram(
+    "stt_provider_duration_seconds",
+    "Speech provider request duration",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0),
+)
+stt_audio_duration_seconds = Histogram(
+    "stt_audio_duration_seconds",
+    "Validated audio duration per transcription",
+    buckets=(0.5, 1.0, 2.5, 5.0, 10.0, 20.0, 30.0, 45.0, 60.0),
+)
+stt_audio_size_bytes = Histogram(
+    "stt_audio_size_bytes",
+    "Uploaded audio size in bytes",
+    buckets=(16_384, 65_536, 262_144, 1_048_576, 2_097_152, 5_242_880),
+)
+stt_active_requests = Gauge(
+    "stt_active_requests",
+    "Speech transcriptions currently processing",
+)
+stt_errors_total = Counter(
+    "stt_errors_total",
+    "Speech transcription errors by application status code",
+    ["kind"],
+)

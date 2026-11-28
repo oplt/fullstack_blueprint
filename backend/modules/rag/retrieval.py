@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from backend.core.config import settings
 from backend.core.vectors import can_index_embedding
 from backend.modules.rag import telemetry as metrics
+from backend.modules.rag.concurrency import resource_budget
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.context import expand_parent_chunks, select_context_chunks
 from backend.modules.rag.contracts import RerankerPort, build_reranker
@@ -378,7 +379,7 @@ class RetrievalService:
     @asynccontextmanager
     async def _database_branch(self):
         if self._branch_session_factory is not None:
-            async with self._branch_session_factory() as branch_db:
+            async with resource_budget("database"), self._branch_session_factory() as branch_db:
                 yield branch_db
             return
 
@@ -754,10 +755,13 @@ class RetrievalService:
             except BaseException:
                 for task in variant_tasks:
                     task.cancel()
+                for task in embedding_tasks.values():
+                    task.cancel()
                 if embedding_batch_task is not None:
                     embedding_batch_task.cancel()
                 await asyncio.gather(
                     *variant_tasks,
+                    *embedding_tasks.values(),
                     *([embedding_batch_task] if embedding_batch_task is not None else []),
                     return_exceptions=True,
                 )
@@ -856,13 +860,14 @@ class RetrievalService:
             rerank_state = {"status": "skipped", "applied": "noop:v1", "candidate_count": 0}
             if filtered and plan.rerank_depth:
                 rerank_started = perf_counter()
-                rerank_result = await apply_rerank_policy(
-                    self.ranker,
-                    query,
-                    filtered,
-                    depth=plan.rerank_depth,
-                    timeout_seconds=getattr(self.config, "rerank_timeout_seconds", 2.0),
-                )
+                async with resource_budget("reranking"):
+                    rerank_result = await apply_rerank_policy(
+                        self.ranker,
+                        query,
+                        filtered,
+                        depth=plan.rerank_depth,
+                        timeout_seconds=getattr(self.config, "rerank_timeout_seconds", 2.0),
+                    )
                 metrics.rag_rerank_latency_ms.observe((perf_counter() - rerank_started) * 1000)
                 filtered = rerank_result.chunks
                 rerank_state["candidate_count"] = rerank_result.candidate_count

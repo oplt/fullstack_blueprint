@@ -16,6 +16,15 @@ if ttl < 0 then
 end
 return {count, ttl}
 """
+_INCREMENT_AMOUNT_WITH_TTL = """
+local count = redis.call('INCRBY', KEYS[1], ARGV[2])
+local ttl = redis.call('TTL', KEYS[1])
+if ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+    ttl = redis.call('TTL', KEYS[1])
+end
+return {count, ttl}
+"""
 
 
 async def _increment_with_ttl(key: str, window_seconds: int) -> tuple[int, int]:
@@ -85,6 +94,24 @@ async def increment_rate_limit(key: str, window_seconds: int) -> int:
         if not settings.RATE_LIMIT_FAIL_OPEN:
             raise _service_unavailable() from None
         logger.warning("rate limit increment skipped (redis unavailable)")
+        return 0
+
+
+async def increment_rate_limit_amount(key: str, amount: int, window_seconds: int) -> int:
+    """Add a non-negative amount to a usage counter, returning the new total."""
+    if window_seconds <= 0 or not key:
+        raise ValueError("rate limit key and positive window are required")
+    if amount < 0:
+        raise ValueError("rate limit amount must not be negative")
+    try:
+        count, _ = await get_redis_client().eval(
+            _INCREMENT_AMOUNT_WITH_TTL, 1, key, window_seconds, amount
+        )
+        return int(count)
+    except Exception:
+        if not settings.RATE_LIMIT_FAIL_OPEN:
+            raise _service_unavailable() from None
+        logger.warning("rate limit amount increment skipped (redis unavailable)")
         return 0
 
 

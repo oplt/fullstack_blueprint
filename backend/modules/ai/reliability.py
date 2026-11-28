@@ -91,14 +91,16 @@ async def execute_provider_call[T](
     model: str,
     operation: Callable[[], Awaitable[T]],
     timeout_seconds: float | None = None,
+    retry_attempts: int | None = None,
 ) -> T:
     breaker_key = f"{provider_key}:{model}"
     _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
+    attempts = settings.AI_RETRY_MAX_ATTEMPTS if retry_attempts is None else max(1, retry_attempts)
 
     async def guarded() -> T:
         try:
             async with asyncio.timeout(timeout_seconds or settings.AI_REQUEST_TIMEOUT_SECONDS):
-                result = await RetryPolicy(settings.AI_RETRY_MAX_ATTEMPTS).run(operation)
+                result = await RetryPolicy(attempts).run(operation)
         except asyncio.CancelledError:
             raise AiProviderError(
                 "AI request cancelled",

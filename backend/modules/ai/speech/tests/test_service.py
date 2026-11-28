@@ -5,6 +5,7 @@ import pytest
 from fastapi import UploadFile
 
 from backend.core.config import settings
+from backend.modules.ai.speech.media import AudioInfo
 from backend.modules.ai.speech.providers.base import SpeechError
 from backend.modules.ai.speech.schemas import TranscriptionResponse
 from backend.modules.ai.speech.service import SpeechService
@@ -17,11 +18,13 @@ async def test_transcription(monkeypatch):
     provider.transcribe.return_value = TranscriptionResponse(
         text="hello", provider="test", model="test"
     )
+    inspector = AsyncMock(return_value=AudioInfo(1.5, "opus", 1, 48_000))
     content = b"\x1a\x45\xdf\xa3sample"
     file = UploadFile(BytesIO(content), filename="untrusted.txt")
     try:
-        result = await SpeechService(provider).transcribe(file)
+        result = await SpeechService(provider, inspector).transcribe(file)
         assert result.text == "hello"
+        inspector.assert_awaited_once_with(content, "recording.webm")
         provider.transcribe.assert_awaited_once_with(content, "recording.webm", "audio/webm")
     finally:
         await file.close()

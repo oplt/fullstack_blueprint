@@ -19,6 +19,12 @@ from backend.core.observability.logging import get_correlation_id
 
 logger = logging.getLogger(__name__)
 
+_BROKER_WORKERS = 4
+_BROKER_PENDING = 16
+_broker_executor: ThreadPoolExecutor | None = None
+_broker_slots: BoundedSemaphore | None = None
+_broker_lock = Lock()
+
 _eager_warning_logged = False
 _eager_executor: ThreadPoolExecutor | None = None
 _eager_slots: BoundedSemaphore | None = None
@@ -138,6 +144,12 @@ def run_async_in_sync_context[T](coro: Coroutine[Any, Any, T]) -> T:
 
 
 def shutdown_background_runtime() -> None:
+    global _broker_executor, _broker_slots  # noqa: PLW0603 - process-lifetime executor
+    with _broker_lock:
+        broker, _broker_executor = _broker_executor, None
+        _broker_slots = None
+    if broker is not None:
+        broker.shutdown(wait=True)
     global _eager_executor, _eager_slots, _worker_runtime  # noqa: PLW0603 - process-lifetime runtime
     with _eager_lock:
         executor, _eager_executor = _eager_executor, None
@@ -231,17 +243,34 @@ def _apply_celery(
     task_id: str | None,
     job_name: str,
 ) -> str | None:
-    """Publish one Celery task, treating duplicate task_id as idempotent."""
-    try:
-        result = celery_task.apply_async(**apply_kwargs)
-    except Exception as exc:
-        # Celery raises on duplicate task_id when the prior task still exists —
-        # treat as successful idempotent republish of the same identity.
-        if task_id and "Duplicate" in type(exc).__name__:
-            logger.info("idempotent celery republish task_id=%s job=%s", task_id, job_name)
-            return task_id
-        raise
+    """Publish once; task identity does not deduplicate broker deliveries."""
+    logger.debug("Publishing celery task_id=%s job=%s", task_id, job_name)
+    result = celery_task.apply_async(**apply_kwargs)
     return str(result.id)
+
+
+def _submit_publication(
+    celery_task: Any, apply_kwargs: dict[str, Any], *, task_id: str | None, job_name: str
+) -> Future:
+    global _broker_executor, _broker_slots  # noqa: PLW0603 - process-lifetime executor
+    with _broker_lock:
+        if _broker_executor is None:
+            _broker_executor = ThreadPoolExecutor(
+                max_workers=_BROKER_WORKERS, thread_name_prefix="broker-publish"
+            )
+            _broker_slots = BoundedSemaphore(_BROKER_PENDING)
+        slots = _broker_slots
+        if slots is None or not slots.acquire(blocking=False):
+            raise RuntimeError("Broker publication capacity exhausted; retry shortly")
+        try:
+            future = _broker_executor.submit(
+                _apply_celery, celery_task, apply_kwargs, task_id=task_id, job_name=job_name
+            )
+        except BaseException:
+            slots.release()
+            raise
+        future.add_done_callback(lambda _: slots.release())
+        return future
 
 
 async def dispatch_background_job(
@@ -280,9 +309,8 @@ async def dispatch_background_job(
     }
     if task_id:
         apply_kwargs["task_id"] = task_id
-    return await asyncio.to_thread(
-        _apply_celery, celery_task, apply_kwargs, task_id=task_id, job_name=job_name
-    )
+    future = _submit_publication(celery_task, apply_kwargs, task_id=task_id, job_name=job_name)
+    return await asyncio.wrap_future(future)
 
 
 def log_eager_mode_startup_warning() -> None:
