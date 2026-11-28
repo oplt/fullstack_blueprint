@@ -13,7 +13,8 @@ type Props = { workspace: Workspace };
 export function MemoryListPanel({workspace}: Props) {
     const {
         listQuery,
-        searchResults,
+        searchResultsQuery,
+        isSearching,
         displayItems,
         setSelectedId,
         setConfirmDelete,
@@ -21,18 +22,20 @@ export function MemoryListPanel({workspace}: Props) {
         pageSize,
         setOffset
     } = workspace;
+    const loading = isSearching ? searchResultsQuery.isLoading : listQuery.isLoading;
+    const isError = isSearching ? searchResultsQuery.isError : listQuery.isError;
     return (
         <SectionCard title="Memory list"
                      description="Browse or search results. Destructive actions require confirmation.">
-            {listQuery.isError && !searchResults ? (
+            {isError ? (
                 <QueryErrorAlert
-                    error={listQuery.error}
+                    error={isSearching ? searchResultsQuery.error : listQuery.error}
                     fallback="Failed to load memories. Memory service may be disabled."
-                    onRetry={() => void listQuery.refetch()}
+                    onRetry={() => void (isSearching ? searchResultsQuery.refetch() : listQuery.refetch())}
                 />
             ) : (
                 <QueryBoundary
-                    isLoading={listQuery.isLoading && !searchResults}
+                    isLoading={loading}
                     isError={false}
                 >
                     {displayItems.length === 0 ? (
@@ -95,7 +98,7 @@ export function MemoryListPanel({workspace}: Props) {
                             </table>
                         </div>
                     )}
-                    {!searchResults ? (
+                    {!isSearching ? (
                         <PaginationControls count={listQuery.data?.total ?? 0} page={Math.floor(offset / pageSize)}
                                             rowsPerPage={pageSize} onPageChange={(page) => setOffset(page * pageSize)}/>
                     ) : null}

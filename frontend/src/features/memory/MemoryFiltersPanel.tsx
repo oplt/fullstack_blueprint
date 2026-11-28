@@ -8,7 +8,7 @@ type Workspace = ReturnType<typeof useMemoryWorkspace>;
 type Props = { workspace: Workspace };
 
 export function MemoryFiltersPanel({ workspace }: Props) {
-    const { memoryLevel, setMemoryLevel, setOffset, setSearchResults, projectId, setProjectId, projects, agentId, setAgentId, searchQuery, setSearchQuery, searchMutation, searchResults } = workspace;
+    const { memoryLevel, setMemoryLevel, setOffset, clearSearch, projectId, setProjectId, projects, agentId, setAgentId, searchQuery, setSearchQuery, searchResultsQuery, submitSearch, searchCriteria } = workspace;
     return (
                 <SectionCard title="Filters & search" description="Scope by level, project, and agent.">
                     <div className="flex gap-ui-md">
@@ -20,7 +20,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                                 onChange={(e: any) => {
                                     setMemoryLevel(e.target.value);
                                     setOffset(0);
-                                    setSearchResults(null);
+                                    clearSearch();
                                 }}>
                                 <option value="">All levels</option>
                                 {MEMORY_LEVELS.map((level) => (
@@ -36,7 +36,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                                 onChange={(e: any) => {
                                     setProjectId(e.target.value);
                                     setOffset(0);
-                                    setSearchResults(null);
+                                    clearSearch();
                                 }}>
                                 <option value="">All projects</option>
                                 {projects.map((project) => (
@@ -51,7 +51,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                                 onChange={(e: any) => {
                                     setAgentId(e.target.value);
                                     setOffset(0);
-                                    setSearchResults(null);
+                                    clearSearch();
                                 }} />
                         </div>
                         <div className="flex flex-col sm:flex-row gap-ui-xs">
@@ -61,13 +61,13 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                                 onChange={(e: any) => setSearchQuery(e.target.value)} />
                             <Button
                                 variant="default"
-                                disabled={!searchQuery.trim() || searchMutation.isPending}
-                                onClick={() => searchMutation.mutate()}
+                                disabled={!searchQuery.trim() || searchResultsQuery.isLoading}
+                                onClick={submitSearch}
                                 type="button"
                             ><Search />Search
                                                             </Button>
-                            {searchResults ? (
-                                <Button variant="outline" onClick={() => setSearchResults(null)} type="button">
+                            {searchCriteria ? (
+                                <Button variant="outline" onClick={clearSearch} type="button">
                                     Clear search
                                 </Button>
                             ) : null}

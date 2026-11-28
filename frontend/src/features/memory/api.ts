@@ -57,14 +57,17 @@ export async function listMemories(options: {
     return apiFetch(`${BASE}?${search}`, { signal: options.signal });
 }
 
-export async function searchMemories(payload: {
-    query: string;
-    agent_id?: string;
-    run_id?: string;
-    project_id?: string;
-    memory_levels?: string[];
-    limit?: number;
-}): Promise<MemoryItem[]> {
+export async function searchMemories(
+    payload: {
+        query: string;
+        agent_id?: string;
+        run_id?: string;
+        project_id?: string;
+        memory_levels?: string[];
+        limit?: number;
+    },
+    options?: ApiRequestOptions
+): Promise<MemoryItem[]> {
     return apiFetch(`${BASE}/search`, {
         method: "POST",
         body: JSON.stringify({
@@ -72,6 +75,7 @@ export async function searchMemories(payload: {
             limit: 10,
             ...payload,
         }),
+        signal: options?.signal,
     });
 }
 
