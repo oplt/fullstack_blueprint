@@ -14,6 +14,8 @@ describe("semantic class merging", () => {
     });
 
     it("keeps typography, semantic colors and contextual font weight distinct", () => {
-        expect(cn("text-body-sm", "font-medium", "text-destructive-deep")).toBe("text-body-sm font-medium text-destructive-deep");
+        expect(cn("text-body-sm", "font-medium", "text-destructive-deep")).toBe(
+            "text-body-sm font-medium text-destructive-deep",
+        );
     });
 });

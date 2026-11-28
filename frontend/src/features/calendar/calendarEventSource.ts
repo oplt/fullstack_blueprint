@@ -19,11 +19,8 @@ function previousPlainDate(isoDate: string): string {
 }
 
 export function toFullCalendarEvent(item: CalendarItem): EventInput {
-    const color = item.type === "task"
-        ? "var(--success)"
-        : item.type === "appointment"
-            ? "var(--warning)"
-            : "var(--primary)";
+    const color =
+        item.type === "task" ? "var(--success)" : item.type === "appointment" ? "var(--warning)" : "var(--primary)";
 
     return {
         id: `${item.source}:${item.id}`,

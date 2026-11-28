@@ -6,7 +6,11 @@ const LANGUAGE_STORAGE_KEY = "fullstack-blueprint.language";
 
 function languageStorage(): Storage | undefined {
     if (typeof window === "undefined") return undefined;
-    try { return window.localStorage; } catch { return undefined; }
+    try {
+        return window.localStorage;
+    } catch {
+        return undefined;
+    }
 }
 
 function browserLanguage(): SupportedLanguage {
@@ -18,7 +22,8 @@ function browserLanguage(): SupportedLanguage {
 
 export function readLanguage(storage: Storage | undefined = languageStorage()): SupportedLanguage {
     try {
-        const stored = storage?.getItem(LANGUAGE_STORAGE_KEY)?.toLowerCase().split("-")[0] as SupportedLanguage | undefined;
+        const stored = storage?.getItem(LANGUAGE_STORAGE_KEY)?.toLowerCase().split("-")[0] as
+            SupportedLanguage | undefined;
         return stored && supportedLanguages.includes(stored) ? stored : browserLanguage();
     } catch {
         return browserLanguage();
@@ -42,7 +47,14 @@ if (!i18n.isInitialized) {
     });
 }
 
-export async function setLanguage(language: SupportedLanguage, storage: Storage | undefined = languageStorage()): Promise<void> {
+export async function setLanguage(
+    language: SupportedLanguage,
+    storage: Storage | undefined = languageStorage(),
+): Promise<void> {
     await i18n.changeLanguage(language);
-    try { storage?.setItem(LANGUAGE_STORAGE_KEY, language); } catch { /* storage is optional */ }
+    try {
+        storage?.setItem(LANGUAGE_STORAGE_KEY, language);
+    } catch {
+        /* storage is optional */
+    }
 }

@@ -22,10 +22,12 @@ const calendarItem = {
 
 describe("calendar event source", () => {
     it("converts FullCalendar's exclusive end to the API's inclusive end", () => {
-        expect(toInclusiveCalendarRange({
-            startStr: "2026-07-01T00:00:00+02:00",
-            endStr: "2026-08-01T00:00:00+02:00",
-        })).toEqual({ start: "2026-07-01", end: "2026-07-31" });
+        expect(
+            toInclusiveCalendarRange({
+                startStr: "2026-07-01T00:00:00+02:00",
+                endStr: "2026-08-01T00:00:00+02:00",
+            }),
+        ).toEqual({ start: "2026-07-01", end: "2026-07-31" });
     });
 
     it("keeps date-only items all-day in FullCalendar", () => {

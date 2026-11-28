@@ -14,7 +14,7 @@ describe("DisabledWithReason", () => {
         wrap(
             <DisabledWithReason>
                 <Button>Train</Button>
-            </DisabledWithReason>
+            </DisabledWithReason>,
         );
         expect(screen.getByRole("button", { name: "Train" })).toBeEnabled();
     });
@@ -24,14 +24,12 @@ describe("DisabledWithReason", () => {
         wrap(
             <DisabledWithReason reason="Select a training dataset snapshot before training.">
                 <Button disabled>Train classifier</Button>
-            </DisabledWithReason>
+            </DisabledWithReason>,
         );
 
         const button = screen.getByRole("button", { name: "Train classifier" });
         expect(button).toBeDisabled();
         await user.hover(button.parentElement!);
-        expect(
-            await screen.findByText("Select a training dataset snapshot before training.")
-        ).toBeInTheDocument();
+        expect(await screen.findByText("Select a training dataset snapshot before training.")).toBeInTheDocument();
     });
 });

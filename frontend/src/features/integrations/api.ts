@@ -75,7 +75,7 @@ export async function updateWebhook(
         description: string | null;
         events: string[];
         is_active: boolean;
-    }>
+    }>,
 ): Promise<WebhookEndpoint> {
     return apiFetch(`/platform/webhooks/${webhookId}`, {
         method: "PATCH",

@@ -35,12 +35,30 @@ export default function AgentView() {
     const [elapsedMs, setElapsedMs] = useState(0);
 
     const {
-        projectsQuery, documentsQuery, templates, providers,
-        selectedTemplate, runsQuery, selectedRunQuery, runMutation,
+        projectsQuery,
+        documentsQuery,
+        templates,
+        providers,
+        selectedTemplate,
+        runsQuery,
+        selectedRunQuery,
+        runMutation,
     } = useAgentWorkspace({
-        agentId, projectId, userMessage, promptTemplateKey, retrievalQuery,
-        selectedDocumentIds, topK, selectedRunId, ragEnabled, activeTab: tab, setTab,
-        setRunStartedAt, setElapsedMs, setSelectedRunId, projectsEnabled,
+        agentId,
+        projectId,
+        userMessage,
+        promptTemplateKey,
+        retrievalQuery,
+        selectedDocumentIds,
+        topK,
+        selectedRunId,
+        ragEnabled,
+        activeTab: tab,
+        setTab,
+        setRunStartedAt,
+        setElapsedMs,
+        setSelectedRunId,
+        projectsEnabled,
     });
 
     useEffect(() => {
@@ -53,15 +71,10 @@ export default function AgentView() {
 
     const history = runsQuery.data?.items ?? [];
     const selectedRun = selectedRunQuery.data ?? null;
-    const traceSteps = useMemo(
-        () => (selectedRun ? buildAgentTraceSteps(selectedRun) : []),
-        [selectedRun]
-    );
+    const traceSteps = useMemo(() => (selectedRun ? buildAgentTraceSteps(selectedRun) : []), [selectedRun]);
 
     function toggleDocument(id: string) {
-        setSelectedDocumentIds((ids) =>
-            ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
-        );
+        setSelectedDocumentIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
     }
 
     return (
@@ -86,57 +99,59 @@ export default function AgentView() {
                 className="mt-ui-md"
             >
                 <TabsPanel value="configure">
-                <AgentConfigurationPanel
-                    active={tab === "configure"}
-                    agentId={agentId}
-                    setAgentId={setAgentId}
-                    projectId={projectId}
-                    setProjectId={setProjectId}
-                    userMessage={userMessage}
-                    setUserMessage={setUserMessage}
-                    promptTemplateKey={promptTemplateKey}
-                    setPromptTemplateKey={setPromptTemplateKey}
-                    retrievalQuery={retrievalQuery}
-                    setRetrievalQuery={setRetrievalQuery}
-                    selectedDocumentIds={selectedDocumentIds}
-                    toggleDocument={toggleDocument}
-                    clearSelectedDocuments={() => setSelectedDocumentIds([])}
-                    topK={topK}
-                    setTopK={setTopK}
-                    ragEnabled={ragEnabled}
-                    projectsEnabled={projectsEnabled}
-                    projectsQuery={projectsQuery}
-                    documentsQuery={documentsQuery}
-                    templates={templates}
-                    providers={providers}
-                    selectedTemplate={selectedTemplate}
-                    onContinue={() => setTab("run")}
-                />
+                    <AgentConfigurationPanel
+                        active={tab === "configure"}
+                        agentId={agentId}
+                        setAgentId={setAgentId}
+                        projectId={projectId}
+                        setProjectId={setProjectId}
+                        userMessage={userMessage}
+                        setUserMessage={setUserMessage}
+                        promptTemplateKey={promptTemplateKey}
+                        setPromptTemplateKey={setPromptTemplateKey}
+                        retrievalQuery={retrievalQuery}
+                        setRetrievalQuery={setRetrievalQuery}
+                        selectedDocumentIds={selectedDocumentIds}
+                        toggleDocument={toggleDocument}
+                        clearSelectedDocuments={() => setSelectedDocumentIds([])}
+                        topK={topK}
+                        setTopK={setTopK}
+                        ragEnabled={ragEnabled}
+                        projectsEnabled={projectsEnabled}
+                        projectsQuery={projectsQuery}
+                        documentsQuery={documentsQuery}
+                        templates={templates}
+                        providers={providers}
+                        selectedTemplate={selectedTemplate}
+                        onContinue={() => setTab("run")}
+                    />
                 </TabsPanel>
                 <TabsPanel value="run">
-                <AgentRunPanel
-                    active={tab === "run"}
-                    history={history}
-                    runsQuery={runsQuery}
-                    runMutation={runMutation}
-                    selectedRun={selectedRun}
-                    selectedRunId={selectedRunId}
-                    setSelectedRunId={setSelectedRunId}
-                    setTab={setTab}
-                    userMessage={userMessage}
-                    elapsedMs={elapsedMs}
-                />
+                    <AgentRunPanel
+                        active={tab === "run"}
+                        history={history}
+                        runsQuery={runsQuery}
+                        runMutation={runMutation}
+                        selectedRun={selectedRun}
+                        selectedRunId={selectedRunId}
+                        setSelectedRunId={setSelectedRunId}
+                        setTab={setTab}
+                        userMessage={userMessage}
+                        elapsedMs={elapsedMs}
+                    />
                 </TabsPanel>
                 {(["trace", "sources", "output"] as const).map((detailTab) => (
                     <TabsPanel key={detailTab} value={detailTab}>
-                        {tab === detailTab ? <AgentRunDetails
-                    tab={detailTab}
-                    selectedRunId={selectedRunId}
-                    selectedRunQuery={selectedRunQuery}
-                    selectedRun={selectedRun}
-                    traceSteps={traceSteps}
-                    setTab={setTab}
-                /> : null}
+                        {tab === detailTab ? (
+                            <AgentRunDetails
+                                tab={detailTab}
+                                selectedRunId={selectedRunId}
+                                selectedRunQuery={selectedRunQuery}
+                                selectedRun={selectedRun}
+                                traceSteps={traceSteps}
+                                setTab={setTab}
+                            />
+                        ) : null}
                     </TabsPanel>
                 ))}
             </PageTabs>

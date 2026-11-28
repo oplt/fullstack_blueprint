@@ -1,4 +1,8 @@
-import { formatDate as formatLocalizedDate, formatDateTime as formatLocalizedDateTime, formatNumber } from "../i18n/formatters";
+import {
+    formatDate as formatLocalizedDate,
+    formatDateTime as formatLocalizedDateTime,
+    formatNumber,
+} from "../i18n/formatters";
 
 export function formatCurrency(priceCents: number, currency = "USD") {
     return formatNumber(priceCents / 100, {

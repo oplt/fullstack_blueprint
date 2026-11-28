@@ -31,9 +31,7 @@ export async function getPreferences(options?: ApiRequestOptions): Promise<Notif
     return apiFetch("/notifications/preferences", options);
 }
 
-export async function updatePreferences(
-    payload: Partial<NotificationPreferences>
-): Promise<NotificationPreferences> {
+export async function updatePreferences(payload: Partial<NotificationPreferences>): Promise<NotificationPreferences> {
     return apiFetch("/notifications/preferences", {
         method: "PUT",
         body: JSON.stringify(payload),

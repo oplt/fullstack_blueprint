@@ -1,4 +1,6 @@
-import { Button } from "@/components/ui/button";import { FormField } from "@/components/ui/form-field";import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -33,22 +35,57 @@ type ResetFormProps = {
     onSubmit: (values: Values) => void;
 };
 
-function ResetPasswordForm({ done, serverError, token, register, handleSubmit, errors, isSubmitting, onSubmit }: ResetFormProps) {
+function ResetPasswordForm({
+    done,
+    serverError,
+    token,
+    register,
+    handleSubmit,
+    errors,
+    isSubmitting,
+    onSubmit,
+}: ResetFormProps) {
     if (done) {
         return (
             <div className="flex flex-col gap-ui-md">
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Password reset successfully.</div>
-                <Button variant="default" render={<RouterLink to="/" />} type="button">Return to sign in</Button>
+                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    Password reset successfully.
+                </div>
+                <Button variant="default" render={<RouterLink to="/" />} type="button">
+                    Return to sign in
+                </Button>
             </div>
         );
     }
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-ui-md">
-            {serverError && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{serverError}</div>}
-            {!token && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">No reset token found. Please use the link from your email.</div>}
-            <FormField label="New password" type="password" {...register("password")} error={!!errors.password} description={errors.password?.message} />
-            <FormField label="Confirm new password" type="password" {...register("confirm_password")} error={!!errors.confirm_password} description={errors.confirm_password?.message} />
-            <Button type="submit" variant="default" disabled={isSubmitting || !token}>{isSubmitting ? "Resetting..." : "Reset password"}</Button>
+            {serverError && (
+                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    {serverError}
+                </div>
+            )}
+            {!token && (
+                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    No reset token found. Please use the link from your email.
+                </div>
+            )}
+            <FormField
+                label="New password"
+                type="password"
+                {...register("password")}
+                error={!!errors.password}
+                description={errors.password?.message}
+            />
+            <FormField
+                label="Confirm new password"
+                type="password"
+                {...register("confirm_password")}
+                error={!!errors.confirm_password}
+                description={errors.confirm_password?.message}
+            />
+            <Button type="submit" variant="default" disabled={isSubmitting || !token}>
+                {isSubmitting ? "Resetting..." : "Reset password"}
+            </Button>
         </form>
     );
 }
@@ -102,18 +139,23 @@ export default function ResetPasswordPage() {
         >
             <div className="flex flex-col gap-ui-lg">
                 <div>
-                    <span className="text-primary">
-                        Reset password
-                    </span>
-                    <h1 className="mt-1" >
-                        Choose a new password
-                    </h1>
+                    <span className="text-primary">Reset password</span>
+                    <h1 className="mt-1">Choose a new password</h1>
                     <span className="mt-ui-xs text-muted-foreground">
                         Use a secure password that you have not used elsewhere.
                     </span>
                 </div>
 
-                <ResetPasswordForm done={done} serverError={serverError} token={token} register={register} handleSubmit={handleSubmit} errors={errors} isSubmitting={isSubmitting} onSubmit={onSubmit} />
+                <ResetPasswordForm
+                    done={done}
+                    serverError={serverError}
+                    token={token}
+                    register={register}
+                    handleSubmit={handleSubmit}
+                    errors={errors}
+                    isSubmitting={isSubmitting}
+                    onSubmit={onSubmit}
+                />
             </div>
         </AuthShell>
     );

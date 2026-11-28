@@ -9,7 +9,7 @@ describe("QueryBoundary", () => {
         render(
             <QueryBoundary isLoading={false} isError={false}>
                 <div>Loaded content</div>
-            </QueryBoundary>
+            </QueryBoundary>,
         );
 
         expect(screen.getByText("Loaded content")).toBeInTheDocument();
@@ -27,7 +27,7 @@ describe("QueryBoundary", () => {
                 onRetry={onRetry}
             >
                 <div>Loaded content</div>
-            </QueryBoundary>
+            </QueryBoundary>,
         );
 
         expect(screen.getByText("Network down")).toBeInTheDocument();
@@ -39,7 +39,7 @@ describe("QueryBoundary", () => {
         render(
             <QueryBoundary isEmpty emptyFallback={<div>No records</div>}>
                 <div>Loaded content</div>
-            </QueryBoundary>
+            </QueryBoundary>,
         );
 
         expect(screen.getByText("No records")).toBeInTheDocument();
@@ -49,7 +49,7 @@ describe("QueryBoundary", () => {
         render(
             <QueryBoundary isEmpty>
                 <div>Loaded content</div>
-            </QueryBoundary>
+            </QueryBoundary>,
         );
 
         expect(screen.getByText(/Nothing to show yet/i)).toBeInTheDocument();
@@ -60,7 +60,7 @@ describe("QueryBoundary", () => {
         const { container } = render(
             <QueryBoundary isLoading>
                 <div>Loaded content</div>
-            </QueryBoundary>
+            </QueryBoundary>,
         );
 
         expect(container.querySelector('[aria-busy="true"]')).toBeTruthy();

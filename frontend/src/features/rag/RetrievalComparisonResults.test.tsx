@@ -11,22 +11,40 @@ const result = {
     document_count: 1,
     index_revision_ids: ["revision-1"],
     baseline: {
-        chunks: [{
-            chunk_id: "chunk-1", document_id: "doc-1", content: "Clause excerpt",
-            score: 0.03, filename: "policy.pdf", chunk_index: 0, rank: 1,
-            index_revision_id: "revision-1", retrieval_sources: ["dense", "lexical"],
-        }],
+        chunks: [
+            {
+                chunk_id: "chunk-1",
+                document_id: "doc-1",
+                content: "Clause excerpt",
+                score: 0.03,
+                filename: "policy.pdf",
+                chunk_index: 0,
+                rank: 1,
+                index_revision_id: "revision-1",
+                retrieval_sources: ["dense", "lexical"],
+            },
+        ],
         diagnostics: { score_kind: "rrf", cache: "bypassed", dense_candidates: 1, lexical_candidates: 1 },
-        degraded: false, no_matches: false,
+        degraded: false,
+        no_matches: false,
     },
     candidate: {
-        chunks: [{
-            chunk_id: "chunk-1", document_id: "doc-1", content: "Clause excerpt",
-            score: 0.87, filename: "policy.pdf", chunk_index: 0, rank: 1,
-            index_revision_id: "revision-1", retrieval_sources: ["lexical"],
-        }],
+        chunks: [
+            {
+                chunk_id: "chunk-1",
+                document_id: "doc-1",
+                content: "Clause excerpt",
+                score: 0.87,
+                filename: "policy.pdf",
+                chunk_index: 0,
+                rank: 1,
+                index_revision_id: "revision-1",
+                retrieval_sources: ["lexical"],
+            },
+        ],
         diagnostics: { score_kind: "cosine", cache: "bypassed", dense_candidates: 1, lexical_candidates: 1 },
-        degraded: false, no_matches: false,
+        degraded: false,
+        no_matches: false,
     },
 } as unknown as RagCompareResponse;
 

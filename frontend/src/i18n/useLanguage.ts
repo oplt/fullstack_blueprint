@@ -5,7 +5,7 @@ import type { SupportedLanguage } from "./resources";
 
 export function useLanguage() {
     const { i18n, t } = useTranslation();
-    const language = ((i18n.resolvedLanguage ?? i18n.language ?? "en").split("-")[0]) as SupportedLanguage;
+    const language = (i18n.resolvedLanguage ?? i18n.language ?? "en").split("-")[0] as SupportedLanguage;
     const direction = languageDirection(language);
     useEffect(() => {
         document.documentElement.lang = language;

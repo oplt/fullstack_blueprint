@@ -13,10 +13,8 @@ import { AdminUsersDirectory } from "./AdminUsersDirectory";
 
 export default function AdminUsersPage() {
     const isMobile = useIsMobile();
-    const {
-        search, setSearch, page, setPage, users, usersQuery, statusMutation,
-        activeCount, verifiedCount,
-    } = useAdminUsers();
+    const { search, setSearch, page, setPage, users, usersQuery, statusMutation, activeCount, verifiedCount } =
+        useAdminUsers();
     const { data, isLoading, isError, error, refetch } = usersQuery;
 
     return (

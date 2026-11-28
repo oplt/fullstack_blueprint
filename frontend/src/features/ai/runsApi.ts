@@ -56,7 +56,7 @@ export async function createAiRun(payload: {
 
 export async function createAiFeedback(
     runId: string,
-    payload: { rating: -1 | 1; comment?: string; corrected_output?: string }
+    payload: { rating: -1 | 1; comment?: string; corrected_output?: string },
 ): Promise<AiFeedback> {
     return apiFetch(`/ai/runs/${runId}/feedback`, {
         method: "POST",

@@ -4,8 +4,16 @@ import { jobPollInterval } from "../../lib/queryTiming";
 import type { AiEvaluationRun } from "./evaluationsApi";
 import { z } from "zod";
 
-export function parseJsonObject(value: string, fallback: Record<string, unknown> = {}) { if (!value.trim()) return fallback; const parsed = JSON.parse(value); if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") throw new Error("JSON payload must be an object."); return parsed as Record<string, unknown>; }
-export function formatCostMicros(micros: number) { return formatCurrency(micros / 10000, "USD"); }
+export function parseJsonObject(value: string, fallback: Record<string, unknown> = {}) {
+    if (!value.trim()) return fallback;
+    const parsed = JSON.parse(value);
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== "object")
+        throw new Error("JSON payload must be an object.");
+    return parsed as Record<string, unknown>;
+}
+export function formatCostMicros(micros: number) {
+    return formatCurrency(micros / 10000, "USD");
+}
 
 export function evaluationRunsPollInterval(runs: AiEvaluationRun[] | undefined, nowMs = Date.now()): number | false {
     const active = (runs ?? []).filter((run) => isActiveCanonicalStatus(run.status));
@@ -61,7 +69,10 @@ export const datasetCaseDraftSchema = z.object({
         try {
             parseJsonObject(value);
         } catch (error) {
-            context.addIssue({ code: "custom", message: error instanceof Error ? error.message : "Invalid JSON object." });
+            context.addIssue({
+                code: "custom",
+                message: error instanceof Error ? error.message : "Invalid JSON object.",
+            });
         }
     }),
     notes: z.string(),

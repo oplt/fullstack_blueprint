@@ -37,7 +37,7 @@ export async function updateAdminEmailTemplate(
         html_template: string;
         text_template: string | null;
         is_active: boolean;
-    }>
+    }>,
 ): Promise<EmailTemplate> {
     return apiFetch(`/platform/admin/email-templates/${templateId}`, {
         method: "PATCH",

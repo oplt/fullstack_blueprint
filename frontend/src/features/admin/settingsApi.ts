@@ -34,9 +34,7 @@ export async function getConfigSettings(options?: ApiRequestOptions): Promise<Co
     return apiFetch("/settings/config", options);
 }
 
-export async function updateConfigSettings(
-    payload: ConfigSettingsUpdateRequest
-): Promise<ConfigSettingsResponse> {
+export async function updateConfigSettings(payload: ConfigSettingsUpdateRequest): Promise<ConfigSettingsResponse> {
     return apiFetch("/settings/config", {
         method: "PUT",
         body: JSON.stringify(payload),
@@ -63,7 +61,7 @@ export async function updateDatabaseSetting(
     payload: {
         value?: string;
         description?: string | null;
-    }
+    },
 ): Promise<DatabaseSetting> {
     return apiFetch(`/settings/database/${settingId}`, {
         method: "PATCH",

@@ -13,7 +13,9 @@ if (typeof window !== "undefined") {
 ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
         <AppProviders>
-            <RouteErrorBoundary><AppRouter /></RouteErrorBoundary>
+            <RouteErrorBoundary>
+                <AppRouter />
+            </RouteErrorBoundary>
         </AppProviders>
-    </React.StrictMode>
+    </React.StrictMode>,
 );

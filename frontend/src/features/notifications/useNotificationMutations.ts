@@ -17,8 +17,10 @@ export function useNotificationMutations() {
         onMutate: async (id) => {
             await queryClient.cancelQueries({ queryKey: queryKeys.notifications.all });
             const previous = queryClient.getQueryData<Notification[]>(queryKeys.notifications.all);
-            queryClient.setQueryData<Notification[]>(queryKeys.notifications.all,
-                (old) => old?.map((item) => item.id === id ? { ...item, is_read: true } : item) ?? []);
+            queryClient.setQueryData<Notification[]>(
+                queryKeys.notifications.all,
+                (old) => old?.map((item) => (item.id === id ? { ...item, is_read: true } : item)) ?? [],
+            );
             return { previous };
         },
         onError: (error, _id, context) => {
@@ -32,8 +34,10 @@ export function useNotificationMutations() {
         onMutate: async () => {
             await queryClient.cancelQueries({ queryKey: queryKeys.notifications.all });
             const previous = queryClient.getQueryData<Notification[]>(queryKeys.notifications.all);
-            queryClient.setQueryData<Notification[]>(queryKeys.notifications.all,
-                (old) => old?.map((item) => ({ ...item, is_read: true })) ?? []);
+            queryClient.setQueryData<Notification[]>(
+                queryKeys.notifications.all,
+                (old) => old?.map((item) => ({ ...item, is_read: true })) ?? [],
+            );
             return { previous };
         },
         onError: (error, _variables, context) => {

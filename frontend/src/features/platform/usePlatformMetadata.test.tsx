@@ -11,7 +11,9 @@ it("reuses pending public metadata when consumers remount", async () => {
     const client = new QueryClient();
     const metadata = { app_name: "Fullstack Blueprint" };
     let finishRequest = () => {};
-    const pending = new Promise<void>(resolve => { finishRequest = resolve; });
+    const pending = new Promise<void>((resolve) => {
+        finishRequest = resolve;
+    });
     const fetchMock = vi.fn(async () => {
         await pending;
         return new Response(JSON.stringify(metadata), {

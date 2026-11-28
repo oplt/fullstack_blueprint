@@ -23,11 +23,14 @@ function matchesRule(pathname: string, rule: LayoutRule): boolean {
     return pathname === rule.path || pathname.startsWith(`${rule.path}/`);
 }
 
-export function layoutVariantForPath(pathname: string, overrides: Partial<Record<CapabilityId, LayoutVariant>> = {}): LayoutVariant {
+export function layoutVariantForPath(
+    pathname: string,
+    overrides: Partial<Record<CapabilityId, LayoutVariant>> = {},
+): LayoutVariant {
     if (pathname === "/") return "public-marketing";
     const rule = rules.find((candidate) => matchesRule(pathname, candidate));
     if (!rule) return "saas-dashboard";
-    return rule.capability ? overrides[rule.capability] ?? rule.variant : rule.variant;
+    return rule.capability ? (overrides[rule.capability] ?? rule.variant) : rule.variant;
 }
 
 export function layoutContentClass(variant: LayoutVariant): string {

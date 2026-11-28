@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-    askRag, deleteRagDocument, getRagDocument, getRagIngestionJob, indexRagDocument,
-    listRagChunks, listRagDocuments, listRagQueries,
-    uploadRagDocument, type RagAskResult, type RagIngestionJob,
+    askRag,
+    deleteRagDocument,
+    getRagDocument,
+    getRagIngestionJob,
+    indexRagDocument,
+    listRagChunks,
+    listRagDocuments,
+    listRagQueries,
+    uploadRagDocument,
+    type RagAskResult,
+    type RagIngestionJob,
 } from "@/features/rag/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { jobPollInterval } from "../../lib/queryTiming";
@@ -165,7 +173,7 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     const selectedDocument = selectedDocumentQuery.data ?? null;
     const indexingParams = useMemo(
         () => indexingParamsFromChunkMeta(chunksQuery.data?.items?.[0]?.metadata),
-        [chunksQuery.data?.items]
+        [chunksQuery.data?.items],
     );
     const askEval = useMemo(() => (askResult ? summarizeRagAsk(askResult) : null), [askResult]);
     const projectNameById = useMemo(() => {
@@ -193,11 +201,35 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     }, [client, jobQueries]);
 
     return {
-        projectId, selectProject, docOffset, setDocOffset, selectedDocumentId,
-        selectDocument, chunkOffset, setChunkOffset, activeJobs,
-        askQuery, setAskQuery, askResult, historyOffset, setHistoryOffset, projectsEnabled, projectsQuery,
-        documentsQuery, selectedDocumentQuery, chunksQuery, jobQueries, historyQuery, uploadMutation,
-        indexMutation, deleteMutation, askMutation, documents,
-        selectedDocument, indexingParams, askEval, projectNameById,
+        projectId,
+        selectProject,
+        docOffset,
+        setDocOffset,
+        selectedDocumentId,
+        selectDocument,
+        chunkOffset,
+        setChunkOffset,
+        activeJobs,
+        askQuery,
+        setAskQuery,
+        askResult,
+        historyOffset,
+        setHistoryOffset,
+        projectsEnabled,
+        projectsQuery,
+        documentsQuery,
+        selectedDocumentQuery,
+        chunksQuery,
+        jobQueries,
+        historyQuery,
+        uploadMutation,
+        indexMutation,
+        deleteMutation,
+        askMutation,
+        documents,
+        selectedDocument,
+        indexingParams,
+        askEval,
+        projectNameById,
     };
 }

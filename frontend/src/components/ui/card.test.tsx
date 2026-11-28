@@ -33,19 +33,31 @@ describe("card sizing and heading semantics", () => {
         expect(standard).toHaveAttribute("data-size", "default");
         expect(standard).toHaveClass("ui-card", "ui-section-card");
 
-        rerender(<SectionCard title="Pricing" titleAs="h3" size="lg">Content</SectionCard>);
+        rerender(
+            <SectionCard title="Pricing" titleAs="h3" size="lg">
+                Content
+            </SectionCard>,
+        );
         const large = screen.getByRole("heading", { level: 3, name: "Pricing" }).closest("section");
         expect(large).toHaveAttribute("data-size", "lg");
         expect(large).toHaveClass("ui-section-card");
 
-        rerender(<SectionCard title="Dense" compact>Content</SectionCard>);
+        rerender(
+            <SectionCard title="Dense" compact>
+                Content
+            </SectionCard>,
+        );
         const dense = screen.getByRole("heading", { name: "Dense" }).closest("section");
         expect(dense).toHaveAttribute("data-size", "sm");
         expect(dense).toHaveClass("ui-section-card");
     });
 
     it("preserves flat section cards and action-only headers", () => {
-        render(<SectionCard variant="flat" action={<span>Action</span>}>Content</SectionCard>);
+        render(
+            <SectionCard variant="flat" action={<span>Action</span>}>
+                Content
+            </SectionCard>,
+        );
         expect(screen.getByText("Action").closest("section")).toHaveAttribute("data-variant", "flat");
         expect(screen.getByText("Content")).toBeInTheDocument();
     });

@@ -32,7 +32,9 @@ describe("minimal dashboard capability gates", () => {
         expect(screen.getByText("Projects snapshot")).toBeInTheDocument();
         expect(listProjects).toHaveBeenCalledOnce();
         expect(getNotifications).not.toHaveBeenCalled();
-        await waitFor(() => expect(client.getQueryCache().find({ queryKey: queryKeys.projects.all })?.state.fetchStatus).toBe("idle"));
+        await waitFor(() =>
+            expect(client.getQueryCache().find({ queryKey: queryKeys.projects.all })?.state.fetchStatus).toBe("idle"),
+        );
         expect(client.getQueryCache().find({ queryKey: queryKeys.notifications.all })?.state.fetchStatus).toBe("idle");
         client.clear();
     });

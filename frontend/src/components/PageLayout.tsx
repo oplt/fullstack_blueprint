@@ -22,7 +22,9 @@ type PageShellProps = {
 export function PageShell({ children, width = "default", dense = false, className }: PageShellProps) {
     return (
         <div className={cn("page-shell", dense && "page-shell--dense", className)}>
-            <div className="page-shell__content" data-width={width}>{children}</div>
+            <div className="page-shell__content" data-width={width}>
+                {children}
+            </div>
         </div>
     );
 }
@@ -45,7 +47,9 @@ function HeaderActions({ primaryAction, secondaryActions, actions, overflowItems
     if (!primaryAction && !secondaryActions && !actions && !overflowItems.length) return null;
     return (
         <div className="ui-page-header-actions">
-            {secondaryActions}{actions}{primaryAction}
+            {secondaryActions}
+            {actions}
+            {primaryAction}
             {overflowItems.length > 0 && (
                 <DropdownMenu>
                     <DropdownMenuTrigger render={<Button variant="ghost" aria-label="More actions" />}>
@@ -89,13 +93,43 @@ export function PageHeader(props: PageHeaderProps) {
 }
 
 type PageTabItem<T extends string = string> = { value: T; label: ReactNode; disabled?: boolean };
-type PageTabsProps<T extends string = string> = { value: T; onChange: (value: T) => void; tabs: PageTabItem<T>[]; ariaLabel?: string; className?: string; children?: ReactNode };
+type PageTabsProps<T extends string = string> = {
+    value: T;
+    onChange: (value: T) => void;
+    tabs: PageTabItem<T>[];
+    ariaLabel?: string;
+    className?: string;
+    children?: ReactNode;
+};
 
-export function PageTabs<T extends string = string>({ value, onChange, tabs, ariaLabel = "Page sections", className, children }: PageTabsProps<T>) {
+export function PageTabs<T extends string = string>({
+    value,
+    onChange,
+    tabs,
+    ariaLabel = "Page sections",
+    className,
+    children,
+}: PageTabsProps<T>) {
     return (
-        <Tabs value={value} onValueChange={(nextValue) => { const nextTab = tabs.find((tab) => tab.value === nextValue); if (nextTab && !nextTab.disabled) onChange(nextTab.value); }} className={cn("ui-page-tabs", className)}>
+        <Tabs
+            value={value}
+            onValueChange={(nextValue) => {
+                const nextTab = tabs.find((tab) => tab.value === nextValue);
+                if (nextTab && !nextTab.disabled) onChange(nextTab.value);
+            }}
+            className={cn("ui-page-tabs", className)}
+        >
             <TabsList variant="line" aria-label={ariaLabel} className="ui-page-tabs-list">
-                {tabs.map((tab) => <TabsTrigger key={tab.value} value={tab.value} disabled={tab.disabled} className="ui-page-tabs-trigger">{tab.label}</TabsTrigger>)}
+                {tabs.map((tab) => (
+                    <TabsTrigger
+                        key={tab.value}
+                        value={tab.value}
+                        disabled={tab.disabled}
+                        className="ui-page-tabs-trigger"
+                    >
+                        {tab.label}
+                    </TabsTrigger>
+                ))}
             </TabsList>
             {children}
         </Tabs>

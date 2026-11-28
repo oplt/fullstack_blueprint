@@ -4,7 +4,9 @@ import { languageDirection, readLanguage, setLanguage } from "./config";
 import { i18nInstance } from "./config";
 
 describe("internationalization foundation", () => {
-    beforeEach(async () => { await setLanguage("en"); });
+    beforeEach(async () => {
+        await setLanguage("en");
+    });
 
     it("detects supported persisted languages and falls back safely", () => {
         const storage = { getItem: () => "fr-FR" } as unknown as Storage;

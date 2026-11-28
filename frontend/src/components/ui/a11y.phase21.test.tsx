@@ -12,11 +12,7 @@ function wrap(ui: React.ReactElement) {
     const client = new QueryClient({
         defaultOptions: { queries: { retry: false } },
     });
-    return render(
-        <QueryClientProvider client={client}>
-            {ui}
-        </QueryClientProvider>
-    );
+    return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
 describe("a11y helpers", () => {
@@ -35,7 +31,7 @@ describe("SkipToContentLink", () => {
             <>
                 <SkipToContentLink />
                 <main id="main-content">Page</main>
-            </>
+            </>,
         );
         const link = screen.getByRole("link", { name: "Skip to main content" });
         expect(link).toHaveAttribute("href", "#main-content");
@@ -59,7 +55,7 @@ describe("AdvancedSettings ids", () => {
             <>
                 <AdvancedSettings title="First">a</AdvancedSettings>
                 <AdvancedSettings title="Second">b</AdvancedSettings>
-            </>
+            </>,
         );
         const headers = screen.getAllByRole("button");
         const ids = headers.map((el) => el.getAttribute("id"));

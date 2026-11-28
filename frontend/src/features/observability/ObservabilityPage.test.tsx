@@ -5,10 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ObservabilityPage from "./ObservabilityPage";
 import { getObservabilityLinks, getObservabilityStatus } from "./api";
-import type {
-    ObservabilityLinks,
-    ObservabilityStatus,
-} from "./types";
+import type { ObservabilityLinks, ObservabilityStatus } from "./types";
 import { useAuth } from "../identity/useAuth";
 
 vi.mock("../identity/useAuth", () => ({
@@ -68,7 +65,7 @@ function renderPage() {
             <MemoryRouter initialEntries={["/observability"]}>
                 <ObservabilityPage />
             </MemoryRouter>
-        </QueryClientProvider>
+        </QueryClientProvider>,
     );
 }
 
@@ -125,7 +122,7 @@ describe("ObservabilityPage", () => {
         expect(open).toHaveBeenCalledWith(
             expect.stringContaining("http://localhost:3001/d/api/backend-api"),
             "_blank",
-            "noopener,noreferrer"
+            "noopener,noreferrer",
         );
     });
 });

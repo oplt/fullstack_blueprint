@@ -1,9 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import {
-    CalendarCheck,
-    CalendarDays,
-    ListChecks,
-} from "lucide-react";
+import { CalendarCheck, CalendarDays, ListChecks } from "lucide-react";
 import type { CalendarItem, CalendarItemType } from "./api";
 import { EmptyState } from "../../components/Feedback";
 import { humanizeKey } from "@/lib/formatters";
@@ -58,9 +54,7 @@ export function DayItems({
                         <h3>{item.title}</h3>
                     </div>
                     <ItemBadges item={item} />
-                    {item.description ? (
-                        <p className="text-muted-foreground">{item.description}</p>
-                    ) : null}
+                    {item.description ? <p className="text-muted-foreground">{item.description}</p> : null}
                 </article>
             ))}
         </div>

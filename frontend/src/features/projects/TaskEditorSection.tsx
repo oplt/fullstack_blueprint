@@ -22,9 +22,24 @@ function submitLabel(m: ProjectDetailModel): string {
 function TaskFormActions({ m }: { m: ProjectDetailModel }) {
     return (
         <div className="flex flex-row gap-ui-sm">
-            <Button variant="default" onClick={m.submit} disabled={m.createMutation.isPending || m.updateMutation.isPending} type="button">{submitLabel(m)}</Button>
+            <Button
+                variant="default"
+                onClick={m.submit}
+                disabled={m.createMutation.isPending || m.updateMutation.isPending}
+                type="button"
+            >
+                {submitLabel(m)}
+            </Button>
             {m.selectedTask && (
-                <Button variant="destructive" onClick={() => m.deleteMutation.mutate({ taskId: m.selectedTask!.id })} disabled={m.deleteMutation.isPending} type="button"><Trash2 />{m.deleteMutation.isPending ? "Deleting..." : "Delete"}</Button>
+                <Button
+                    variant="destructive"
+                    onClick={() => m.deleteMutation.mutate({ taskId: m.selectedTask!.id })}
+                    disabled={m.deleteMutation.isPending}
+                    type="button"
+                >
+                    <Trash2 />
+                    {m.deleteMutation.isPending ? "Deleting..." : "Delete"}
+                </Button>
             )}
         </div>
     );
@@ -38,15 +53,25 @@ function AssigneeField({ m }: { m: ProjectDetailModel }) {
                 as="select"
                 {...m.taskForm.register("assignee_id")}
                 error={m.usersQuery.isError}
-                description={m.usersQuery.isError ? getQueryErrorMessage(m.usersQuery.error, "Failed to load user directory.") : undefined}
+                description={
+                    m.usersQuery.isError
+                        ? getQueryErrorMessage(m.usersQuery.error, "Failed to load user directory.")
+                        : undefined
+                }
             >
                 <option value="">Unassigned</option>
                 {(m.usersQuery.data ?? []).map((u) => (
-                    <option key={u.id} value={u.id}>{u.full_name || u.email}</option>
+                    <option key={u.id} value={u.id}>
+                        {u.full_name || u.email}
+                    </option>
                 ))}
             </FormField>
             {m.usersQuery.isError && (
-                <QueryErrorAlert error={m.usersQuery.error} fallback="Failed to load assignee directory." onRetry={() => void m.usersQuery.refetch()} />
+                <QueryErrorAlert
+                    error={m.usersQuery.error}
+                    fallback="Failed to load assignee directory."
+                    onRetry={() => void m.usersQuery.refetch()}
+                />
             )}
         </>
     );
@@ -71,19 +96,19 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
             />
             <FormField label="Status" as="select" {...m.taskForm.register("status")}>
                 {TASK_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
+                    <option key={o.value} value={o.value}>
+                        {o.label}
+                    </option>
                 ))}
             </FormField>
             <FormField label="Priority" as="select" {...m.taskForm.register("priority")}>
                 {TASK_PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
+                    <option key={o.value} value={o.value}>
+                        {o.label}
+                    </option>
                 ))}
             </FormField>
-            <FormField
-                label="Due date"
-                type="date"
-                {...m.taskForm.register("due_date")}
-            />
+            <FormField label="Due date" type="date" {...m.taskForm.register("due_date")} />
             <AssigneeField m={m} />
             {m.selectedTask && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
@@ -91,7 +116,11 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                     {formatDateTime(m.selectedTask.updated_at)}.
                 </div>
             )}
-            {m.taskError && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{m.taskError}</div>}
+            {m.taskError && (
+                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    {m.taskError}
+                </div>
+            )}
             <TaskFormActions m={m} />
         </div>
     );

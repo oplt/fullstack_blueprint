@@ -95,7 +95,12 @@ describe("evaluation run polling", () => {
     });
 
     it("stops polling when all runs are terminal", () => {
-        expect(evaluationRunsPollInterval([run("completed"), run("partially_failed"), run("failed"), run("cancelled")], now)).toBe(false);
+        expect(
+            evaluationRunsPollInterval(
+                [run("completed"), run("partially_failed"), run("failed"), run("cancelled")],
+                now,
+            ),
+        ).toBe(false);
     });
 
     it("stops polling when there are no runs", () => {

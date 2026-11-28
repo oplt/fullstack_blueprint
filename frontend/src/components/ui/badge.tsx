@@ -18,7 +18,12 @@ const badgeVariants = cva("ui-badge", {
     defaultVariants: { variant: "default" },
 });
 
-function Badge({ className, variant, render, ...props }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+function Badge({
+    className,
+    variant,
+    render,
+    ...props
+}: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
     return useRender({
         defaultTagName: "span",
         props: mergeProps({ className: cn(badgeVariants({ variant }), className) }, props),

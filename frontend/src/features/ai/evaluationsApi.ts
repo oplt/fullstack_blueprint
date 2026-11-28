@@ -25,10 +25,7 @@ export type AiEvaluationCase = {
 export type AiEvaluationRun = AiEvaluationRunResponse;
 export type AiEvaluationRunStatus = AiEvaluationRun["status"];
 
-export async function createAiDataset(payload: {
-    name: string;
-    description?: string;
-}): Promise<AiEvaluationDataset> {
+export async function createAiDataset(payload: { name: string; description?: string }): Promise<AiEvaluationDataset> {
     return apiFetch("/ai/evaluation-datasets", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -49,7 +46,7 @@ export async function createAiDatasetCase(
         expected_output_text?: string | null;
         expected_output_json?: Record<string, unknown> | null;
         notes?: string | null;
-    }
+    },
 ): Promise<AiEvaluationCase> {
     return apiFetch(`/ai/evaluation-datasets/${datasetId}/cases`, {
         method: "POST",
@@ -61,10 +58,7 @@ export async function listAiEvaluationRuns(options?: ApiRequestOptions): Promise
     return apiFetchItems<AiEvaluationRun>("/ai/evaluation-runs", options);
 }
 
-export async function runAiEvaluation(
-    datasetId: string,
-    promptVersionId: string
-): Promise<AiEvaluationRun> {
+export async function runAiEvaluation(datasetId: string, promptVersionId: string): Promise<AiEvaluationRun> {
     return apiFetch(`/ai/evaluation-datasets/${datasetId}/run`, {
         method: "POST",
         body: JSON.stringify({ prompt_version_id: promptVersionId }),

@@ -6,7 +6,10 @@ import { createApplicationConfiguration } from "./configuration";
 const paths = (isAdmin: boolean, hasUserPlatformModule: boolean, features: string[]) => {
     const configuration = createApplicationConfiguration();
     return getVisibleSettingsTabs({
-        isAdmin, hasUserPlatformModule, features, configuration,
+        isAdmin,
+        hasUserPlatformModule,
+        features,
+        configuration,
         server: { availableFeatures: features },
     }).map((tab) => tab.path);
 };
@@ -29,11 +32,7 @@ describe("settings tab visibility", () => {
 
     it("shows all admin tabs only to admins", () => {
         const adminPaths = paths(true, true, ["ai"]);
-        expect(adminPaths).toEqual(expect.arrayContaining([
-            "/admin/settings",
-            "/admin/users",
-            "/admin/platform",
-        ]));
+        expect(adminPaths).toEqual(expect.arrayContaining(["/admin/settings", "/admin/users", "/admin/platform"]));
         expect(paths(false, true, ["ai"]).some((path) => path.startsWith("/admin/"))).toBe(false);
     });
 });

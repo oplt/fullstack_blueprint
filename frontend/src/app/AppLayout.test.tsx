@@ -15,11 +15,21 @@ it("keeps the shell operable when storage is blocked and labels its collapsed an
     const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
     client.setQueryData(queryKeys.projects.all, []);
     const setMode = vi.fn();
-    const denied = () => { throw new DOMException("Blocked", "SecurityError"); };
+    const denied = () => {
+        throw new DOMException("Blocked", "SecurityError");
+    };
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(denied);
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(denied);
     try {
-        render(<QueryClientProvider client={client}><ColorModeContext.Provider value={{ colorMode: "system", resolvedMode: "dark", setColorMode: setMode }}><MemoryRouter initialEntries={["/dashboard"]}><AppLayout /></MemoryRouter></ColorModeContext.Provider></QueryClientProvider>);
+        render(
+            <QueryClientProvider client={client}>
+                <ColorModeContext.Provider value={{ colorMode: "system", resolvedMode: "dark", setColorMode: setMode }}>
+                    <MemoryRouter initialEntries={["/dashboard"]}>
+                        <AppLayout />
+                    </MemoryRouter>
+                </ColorModeContext.Provider>
+            </QueryClientProvider>,
+        );
         await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
         expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
         const nav = screen.getByRole("navigation", { name: "Main navigation" });
@@ -37,5 +47,8 @@ it("keeps the shell operable when storage is blocked and labels its collapsed an
         expect(sheet).toHaveAccessibleDescription("Workspace");
         await user.click(within(sheet).getByRole("link", { name: "Dashboard" }));
         expect(screen.queryByRole("dialog")).toBeNull();
-    } finally { vi.restoreAllMocks(); client.clear(); }
+    } finally {
+        vi.restoreAllMocks();
+        client.clear();
+    }
 });

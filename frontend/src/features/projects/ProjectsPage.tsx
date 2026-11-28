@@ -9,12 +9,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
-import {
-    Plus,
-    CirclePlus,
-    FolderOpen,
-    ArrowRight,
-} from "lucide-react";
+import { Plus, CirclePlus, FolderOpen, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { projectPath } from "../../app/routes";
 import { createProject, listProjects, type Project } from "@/features/projects/api";
@@ -51,7 +46,8 @@ function CreateProjectForm({ coreDomainSingular, register, handleSubmit, errors,
                 placeholder={`Acme ${coreDomainSingular}`}
                 {...register("name")}
                 error={!!errors.name}
-                description={errors.name?.message} />
+                description={errors.name?.message}
+            />
             <FormField
                 label="Description"
                 placeholder={`What is this ${coreDomainSingular.toLowerCase()} for?`}
@@ -59,13 +55,21 @@ function CreateProjectForm({ coreDomainSingular, register, handleSubmit, errors,
                 error={!!errors.description}
                 description={errors.description?.message}
                 as="textarea"
-                rows={4} />
+                rows={4}
+            />
             {mutation.isError && (
-                <Alert variant="destructive"><AlertDescription>
-                    {mutation.error instanceof Error ? mutation.error.message : `Failed to create ${coreDomainSingular.toLowerCase()}.`}
-                </AlertDescription></Alert>
+                <Alert variant="destructive">
+                    <AlertDescription>
+                        {mutation.error instanceof Error
+                            ? mutation.error.message
+                            : `Failed to create ${coreDomainSingular.toLowerCase()}.`}
+                    </AlertDescription>
+                </Alert>
             )}
-            <Button type="submit" variant="default" disabled={mutation.isPending}><CirclePlus />{mutation.isPending ? "Creating..." : `Create ${coreDomainSingular}`}</Button>
+            <Button type="submit" variant="default" disabled={mutation.isPending}>
+                <CirclePlus />
+                {mutation.isPending ? "Creating..." : `Create ${coreDomainSingular}`}
+            </Button>
         </form>
     );
 }
@@ -75,14 +79,25 @@ export default function ProjectsPage() {
     const queryClient = useQueryClient();
     const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
     const { data: platformMetadata } = usePlatformMetadata();
-    const { data: projectsPage, isLoading, isError, error, refetch } = useQuery({
+    const {
+        data: projectsPage,
+        isLoading,
+        isError,
+        error,
+        refetch,
+    } = useQuery({
         queryKey: queryKeys.projects.all,
         queryFn: ({ signal }) => listProjects({ signal }),
         staleTime: QUERY_STALE_TIMES.projects,
     });
     const projects = projectsPage?.items ?? [];
     const form = useForm<ProjectValues>({ resolver: zodResolver(projectSchema) });
-    const { register, handleSubmit, reset, formState: { errors, isDirty } } = form;
+    const {
+        register,
+        handleSubmit,
+        reset,
+        formState: { errors, isDirty },
+    } = form;
 
     const mutation = useMutation({
         mutationFn: (values: ProjectValues) => createProject(values),
@@ -120,7 +135,9 @@ export default function ProjectsPage() {
                 title={`Your ${coreDomainPlural}`}
                 description={`Browse the current ${coreDomainPlural.toLowerCase()} and scan for missing descriptions or naming gaps.`}
                 action={
-                    <Button variant="default" onClick={openCreateDrawer} type="button"><Plus />New {coreDomainSingular.toLowerCase()}
+                    <Button variant="default" onClick={openCreateDrawer} type="button">
+                        <Plus />
+                        New {coreDomainSingular.toLowerCase()}
                     </Button>
                 }
             >
@@ -144,11 +161,9 @@ export default function ProjectsPage() {
                             title={`No ${coreDomainPlural.toLowerCase()} yet`}
                             description={`Create the first ${coreDomainSingular.toLowerCase()} to give the workspace structure and momentum.`}
                             action={
-                                <Button
-                                    variant="default"
-                                    onClick={openCreateDrawer}
-                                    type="button"
-                                ><Plus />New {coreDomainSingular.toLowerCase()}
+                                <Button variant="default" onClick={openCreateDrawer} type="button">
+                                    <Plus />
+                                    New {coreDomainSingular.toLowerCase()}
                                 </Button>
                             }
                         />
@@ -178,7 +193,10 @@ export default function ProjectsPage() {
                                         onClick={() => navigate(projectPath(project.id))}
                                         type="button"
                                         className="shrink-0"
-                                    >Open workspace<ArrowRight /></Button>
+                                    >
+                                        Open workspace
+                                        <ArrowRight />
+                                    </Button>
                                 </CardContent>
                             </Card>
                         ))}

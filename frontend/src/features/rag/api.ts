@@ -127,21 +127,20 @@ export type RagQueryHistoryItem = {
     created_at: string;
 };
 
-export async function listRagDocuments(options: {
-    projectId?: string;
-    limit?: number;
-    offset?: number;
-    signal?: AbortSignal;
-} = {}): Promise<Paginated<RagDocument>> {
+export async function listRagDocuments(
+    options: {
+        projectId?: string;
+        limit?: number;
+        offset?: number;
+        signal?: AbortSignal;
+    } = {},
+): Promise<Paginated<RagDocument>> {
     const search = paginationParams(options);
     if (options.projectId) search.set("project_id", options.projectId);
     return apiFetch(`${BASE}/documents?${search}`, { signal: options.signal });
 }
 
-export async function uploadRagDocument(
-    file: File,
-    projectId?: string
-): Promise<RagDocumentUpload> {
+export async function uploadRagDocument(file: File, projectId?: string): Promise<RagDocumentUpload> {
     const form = new FormData();
     form.append("file", file);
     if (projectId) form.append("project_id", projectId);
@@ -166,17 +165,14 @@ export async function indexRagDocument(documentId: string): Promise<RagIngestion
 
 export async function listRagChunks(
     documentId: string,
-    options: { limit?: number; offset?: number; contentMode?: "snippet" | "full"; signal?: AbortSignal } = {}
+    options: { limit?: number; offset?: number; contentMode?: "snippet" | "full"; signal?: AbortSignal } = {},
 ): Promise<Paginated<RagChunk>> {
     const search = paginationParams(options);
     search.set("content_mode", options.contentMode ?? "snippet");
     return apiFetch(`${BASE}/documents/${encodeURIComponent(documentId)}/chunks?${search}`, { signal: options.signal });
 }
 
-export function compareRagRetrieval(
-    payload: RagCompareRequest,
-    signal: AbortSignal,
-): Promise<RagCompareResponse> {
+export function compareRagRetrieval(payload: RagCompareRequest, signal: AbortSignal): Promise<RagCompareResponse> {
     return apiFetch(`${BASE}/retrieve/compare`, {
         method: "POST",
         body: JSON.stringify(payload),
@@ -197,11 +193,13 @@ export async function askRag(payload: {
     });
 }
 
-export async function listRagQueries(options: {
-    limit?: number;
-    offset?: number;
-    signal?: AbortSignal;
-} = {}): Promise<Paginated<RagQueryHistoryItem>> {
+export async function listRagQueries(
+    options: {
+        limit?: number;
+        offset?: number;
+        signal?: AbortSignal;
+    } = {},
+): Promise<Paginated<RagQueryHistoryItem>> {
     const search = new URLSearchParams();
     search.set("limit", String(options.limit ?? 20));
     search.set("offset", String(options.offset ?? 0));

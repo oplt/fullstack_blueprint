@@ -1,8 +1,17 @@
 import type { GrafanaUrlContext, ObservabilityStatus, ObservabilityStatusItem } from "./types";
 
 export type HealthKey =
-    | "api" | "frontend" | "database" | "cache" | "workers" | "backgroundJobs"
-    | "errorRate" | "requestLatency" | "prometheus" | "grafana" | "tempo";
+    | "api"
+    | "frontend"
+    | "database"
+    | "cache"
+    | "workers"
+    | "backgroundJobs"
+    | "errorRate"
+    | "requestLatency"
+    | "prometheus"
+    | "grafana"
+    | "tempo";
 
 export const SERVICES = ["backend", "frontend", "worker"];
 export const ENVIRONMENTS = ["local", "development", "staging", "production"];
@@ -28,14 +37,17 @@ const HEALTH_FIELDS: Array<[HealthKey, keyof ObservabilityStatus]> = [
 ];
 
 export function buildHealthItems(status?: ObservabilityStatus): Record<HealthKey, ObservabilityStatusItem | undefined> {
-    return Object.fromEntries(
-        HEALTH_FIELDS.map(([key, field]) => [key, status?.[field]])
-    ) as Record<HealthKey, ObservabilityStatusItem | undefined>;
+    return Object.fromEntries(HEALTH_FIELDS.map(([key, field]) => [key, status?.[field]])) as Record<
+        HealthKey,
+        ObservabilityStatusItem | undefined
+    >;
 }
 
 export function metricFor(item?: ObservabilityStatusItem) {
-    return item?.value ??
-        (item?.queue_depth !== undefined && item.queue_depth !== null ? `${item.queue_depth} queued` : null);
+    return (
+        item?.value ??
+        (item?.queue_depth !== undefined && item.queue_depth !== null ? `${item.queue_depth} queued` : null)
+    );
 }
 
 export function fallbackItem(detail: string): ObservabilityStatusItem {

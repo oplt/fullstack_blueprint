@@ -1,4 +1,3 @@
-
 import { useId, type ReactNode } from "react";
 import {
     Check,
@@ -14,12 +13,7 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormField } from "@/components/ui/form-field";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -30,39 +24,34 @@ import { JsonBlock } from "../../components/JsonBlock";
 import { SectionCard } from "../../components/Section";
 import { formatDateTime } from "@/lib/formatters";
 
-import {
-    aiRunDraftSchema,
-    firstSchemaError,
-    formatCostMicros,
-    parseJsonObject,
-} from "./studioUtils";
+import { aiRunDraftSchema, firstSchemaError, formatCostMicros, parseJsonObject } from "./studioUtils";
 
 import type { AiStudioModel } from "./useAiStudioView";
 
 type AiRun = AiStudioModel["recentRuns"][number];
 
-type BadgeVariant =
-    | "default"
-    | "secondary"
-    | "outline"
-    | "destructive"
-    | "success"
-    | "warning"
-    | "information";
+type BadgeVariant = "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "information";
 
 function formatStatus(status: string): string {
     const normalized = status.replace(/[_-]+/g, " ").trim();
 
-    return normalized
-        ? normalized.charAt(0).toUpperCase() + normalized.slice(1)
-        : "Unknown";
+    return normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : "Unknown";
 }
 
 const STATUS_VARIANTS: Record<string, BadgeVariant> = {
-    completed: "success", success: "success", succeeded: "success", approved: "success",
-    failed: "destructive", error: "destructive", rejected: "destructive",
-    pending: "warning", queued: "warning", changes_requested: "warning", pending_review: "warning",
-    running: "information", processing: "information",
+    completed: "success",
+    success: "success",
+    succeeded: "success",
+    approved: "success",
+    failed: "destructive",
+    error: "destructive",
+    rejected: "destructive",
+    pending: "warning",
+    queued: "warning",
+    changes_requested: "warning",
+    pending_review: "warning",
+    running: "information",
+    processing: "information",
 };
 
 function getStatusVariant(status: string): BadgeVariant {
@@ -70,11 +59,7 @@ function getStatusVariant(status: string): BadgeVariant {
 }
 
 function RunStatusBadge({ status }: { status: string }) {
-    return (
-        <Badge variant={getStatusVariant(status)}>
-            {formatStatus(status)}
-        </Badge>
-    );
+    return <Badge variant={getStatusVariant(status)}>{formatStatus(status)}</Badge>;
 }
 
 function RunDegradationNotice({ run }: { run: AiRun }) {
@@ -85,28 +70,15 @@ function RunDegradationNotice({ run }: { run: AiRun }) {
     return (
         <div className="flex flex-col gap-ui-xs rounded-lg border border-warning/30 bg-warning-soft p-ui-sm">
             <div className="flex flex-wrap items-center gap-ui-xs">
-                <TriangleAlert
-                    className="size-(--icon-size-md) shrink-0 text-warning-deep"
-                    aria-hidden="true"
-                />
+                <TriangleAlert className="size-(--icon-size-md) shrink-0 text-warning-deep" aria-hidden="true" />
 
-                {run.retrieval_degraded && (
-                    <Badge variant="warning">
-                        Retrieval degraded
-                    </Badge>
-                )}
+                {run.retrieval_degraded && <Badge variant="warning">Retrieval degraded</Badge>}
 
-                {run.memory_degraded && (
-                    <Badge variant="warning">
-                        Memory degraded
-                    </Badge>
-                )}
+                {run.memory_degraded && <Badge variant="warning">Memory degraded</Badge>}
             </div>
 
             {run.degradation_reason && (
-                <p className="break-words text-body-md text-muted-foreground">
-                    {run.degradation_reason}
-                </p>
+                <p className="break-words text-body-md text-muted-foreground">{run.degradation_reason}</p>
             )}
         </div>
     );
@@ -121,14 +93,9 @@ function RunOutput({ run }: { run: AiRun }) {
                 role="alert"
                 className="flex items-start gap-ui-xs rounded-lg border border-destructive/30 bg-destructive-soft p-ui-sm text-body-md text-destructive-deep"
             >
-                <TriangleAlert
-                    className="mt-0.5 size-(--icon-size-md) shrink-0"
-                    aria-hidden="true"
-                />
+                <TriangleAlert className="mt-0.5 size-(--icon-size-md) shrink-0" aria-hidden="true" />
 
-                <p className="min-w-0 break-words">
-                    {run.error_message}
-                </p>
+                <p className="min-w-0 break-words">{run.error_message}</p>
             </div>
         );
     }
@@ -152,18 +119,13 @@ function RunOutput({ run }: { run: AiRun }) {
                 </>
             ) : (
                 <p className="text-body-md text-muted-foreground">
-                    {run.output_json
-                        ? "Structured JSON output available below."
-                        : "No output available."}
+                    {run.output_json ? "Structured JSON output available below." : "No output available."}
                 </p>
             )}
 
             {run.output_json && (
                 <AdvancedSettings title="Raw JSON">
-                    <JsonBlock
-                        data={run.output_json}
-                        maxHeight={240}
-                    />
+                    <JsonBlock data={run.output_json} maxHeight={240} />
                 </AdvancedSettings>
             )}
         </div>
@@ -174,54 +136,34 @@ function RunMetrics({ run }: { run: AiRun }) {
     return (
         <dl className="grid grid-cols-2 gap-ui-sm rounded-lg bg-muted/40 p-ui-sm sm:grid-cols-4">
             <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">
-                    Input tokens
-                </dt>
+                <dt className="text-body-sm text-muted-foreground">Input tokens</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">
-                    {run.input_tokens.toLocaleString()}
-                </dd>
+                <dd className="text-body-md font-medium tabular-nums">{run.input_tokens.toLocaleString()}</dd>
             </div>
 
             <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">
-                    Output tokens
-                </dt>
+                <dt className="text-body-sm text-muted-foreground">Output tokens</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">
-                    {run.output_tokens.toLocaleString()}
-                </dd>
+                <dd className="text-body-md font-medium tabular-nums">{run.output_tokens.toLocaleString()}</dd>
             </div>
 
             <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">
-                    Total tokens
-                </dt>
+                <dt className="text-body-sm text-muted-foreground">Total tokens</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">
-                    {run.total_tokens.toLocaleString()}
-                </dd>
+                <dd className="text-body-md font-medium tabular-nums">{run.total_tokens.toLocaleString()}</dd>
             </div>
 
             <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">
-                    Estimated cost
-                </dt>
+                <dt className="text-body-sm text-muted-foreground">Estimated cost</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">
-                    {formatCostMicros(run.estimated_cost_micros)}
-                </dd>
+                <dd className="text-body-md font-medium tabular-nums">{formatCostMicros(run.estimated_cost_micros)}</dd>
             </div>
 
             {run.latency_ms !== null && (
                 <div className="min-w-0 flex flex-col gap-ui-xxs">
-                    <dt className="text-body-sm text-muted-foreground">
-                        Latency
-                    </dt>
+                    <dt className="text-body-sm text-muted-foreground">Latency</dt>
 
-                    <dd className="text-body-md font-medium tabular-nums">
-                        {run.latency_ms.toLocaleString()} ms
-                    </dd>
+                    <dd className="text-body-md font-medium tabular-nums">{run.latency_ms.toLocaleString()} ms</dd>
                 </div>
             )}
         </dl>
@@ -229,42 +171,24 @@ function RunMetrics({ run }: { run: AiRun }) {
 }
 
 function RetrievalDocumentSelector({ m }: { m: AiStudioModel }) {
-    const {
-        documents,
-        selectedDocumentIds,
-        toggleDocument,
-        createRunMutation,
-    } = m;
+    const { documents, selectedDocumentIds, toggleDocument, createRunMutation } = m;
 
-    const selectedCount = documents.filter((document) =>
-        selectedDocumentIds.includes(document.id),
-    ).length;
+    const selectedCount = documents.filter((document) => selectedDocumentIds.includes(document.id)).length;
 
     return (
-        <fieldset
-            disabled={createRunMutation.isPending}
-            className="min-w-0 flex flex-col gap-ui-sm"
-        >
-            <legend className="text-body-md font-medium">
-                Retrieval documents
-            </legend>
+        <fieldset disabled={createRunMutation.isPending} className="min-w-0 flex flex-col gap-ui-sm">
+            <legend className="text-body-md font-medium">Retrieval documents</legend>
 
             <div className="flex flex-wrap items-center justify-between gap-ui-xs">
-                <p className="text-body-md text-muted-foreground">
-                    Select documents to include as retrieval context.
-                </p>
+                <p className="text-body-md text-muted-foreground">Select documents to include as retrieval context.</p>
 
-                <Badge variant="secondary">
-                    {selectedCount} selected
-                </Badge>
+                <Badge variant="secondary">{selectedCount} selected</Badge>
             </div>
 
             {documents.length > 0 ? (
                 <div className="flex flex-wrap gap-ui-xs">
                     {documents.map((document) => {
-                        const selected = selectedDocumentIds.includes(
-                            document.id,
-                        );
+                        const selected = selectedDocumentIds.includes(document.id);
 
                         return (
                             <Button
@@ -278,28 +202,19 @@ function RetrievalDocumentSelector({ m }: { m: AiStudioModel }) {
                                 className="h-auto max-w-full justify-start py-1.5"
                             >
                                 {selected ? (
-                                    <Check
-                                        className="size-(--icon-size-compact) shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <Check className="size-(--icon-size-compact) shrink-0" aria-hidden="true" />
                                 ) : (
-                                    <FileText
-                                        className="size-(--icon-size-compact) shrink-0"
-                                        aria-hidden="true"
-                                    />
+                                    <FileText className="size-(--icon-size-compact) shrink-0" aria-hidden="true" />
                                 )}
 
-                                <span className="min-w-0 break-words">
-                                    {document.title}
-                                </span>
+                                <span className="min-w-0 break-words">{document.title}</span>
                             </Button>
                         );
                     })}
                 </div>
             ) : (
                 <p className="rounded-lg border border-dashed border-border p-ui-sm text-body-md text-muted-foreground">
-                    No retrieval documents are available.
-                    You can still execute a prompt without selecting documents.
+                    No retrieval documents are available. You can still execute a prompt without selecting documents.
                 </p>
             )}
         </fieldset>
@@ -317,19 +232,32 @@ function feedbackPendingState(m: AiStudioModel, run: AiRun) {
     };
 }
 
-function FeedbackButton({ pending, onClick, disabled, Icon, children }: { pending: boolean; onClick: () => void; disabled: boolean; Icon: typeof ClipboardCheck; children: ReactNode }) {
+function FeedbackButton({
+    pending,
+    onClick,
+    disabled,
+    Icon,
+    children,
+}: {
+    pending: boolean;
+    onClick: () => void;
+    disabled: boolean;
+    Icon: typeof ClipboardCheck;
+    children: ReactNode;
+}) {
     return (
         <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onClick}>
-            {pending ? <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" /> : <Icon className="size-(--icon-size-md)" aria-hidden="true" />}
+            {pending ? (
+                <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />
+            ) : (
+                <Icon className="size-(--icon-size-md)" aria-hidden="true" />
+            )}
             {children}
         </Button>
     );
 }
 
-function RunFeedback({ m, run }: {
-    m: AiStudioModel;
-    run: AiRun;
-}) {
+function RunFeedback({ m, run }: { m: AiStudioModel; run: AiRun }) {
     const {
         createReviewMutation,
         createFeedbackMutation,
@@ -339,20 +267,51 @@ function RunFeedback({ m, run }: {
         setCorrectionsById,
     } = m;
 
-    const { reviewPending, feedbackPending, positiveFeedbackPending, negativeFeedbackPending } = feedbackPendingState(m, run);
+    const { reviewPending, feedbackPending, positiveFeedbackPending, negativeFeedbackPending } = feedbackPendingState(
+        m,
+        run,
+    );
 
     return (
         <div className="flex flex-col gap-ui-md border-t border-border pt-ui-md">
             <div className="flex flex-wrap items-center gap-ui-xs">
-                <FeedbackButton pending={reviewPending} onClick={() => createReviewMutation.mutate(run.id)} disabled={createReviewMutation.isPending} Icon={ClipboardCheck}>
+                <FeedbackButton
+                    pending={reviewPending}
+                    onClick={() => createReviewMutation.mutate(run.id)}
+                    disabled={createReviewMutation.isPending}
+                    Icon={ClipboardCheck}
+                >
                     {reviewPending ? "Requesting review..." : "Request review"}
                 </FeedbackButton>
 
-                <FeedbackButton pending={positiveFeedbackPending} onClick={() => createFeedbackMutation.mutate({ runId: run.id, rating: 1, comment: feedbackCommentByRunId[run.id] })} disabled={createFeedbackMutation.isPending} Icon={ThumbsUp}>
+                <FeedbackButton
+                    pending={positiveFeedbackPending}
+                    onClick={() =>
+                        createFeedbackMutation.mutate({
+                            runId: run.id,
+                            rating: 1,
+                            comment: feedbackCommentByRunId[run.id],
+                        })
+                    }
+                    disabled={createFeedbackMutation.isPending}
+                    Icon={ThumbsUp}
+                >
                     Thumbs up
                 </FeedbackButton>
 
-                <FeedbackButton pending={negativeFeedbackPending} onClick={() => createFeedbackMutation.mutate({ runId: run.id, rating: -1, comment: feedbackCommentByRunId[run.id], corrected_output: correctionsById[run.id] })} disabled={createFeedbackMutation.isPending} Icon={ThumbsDown}>
+                <FeedbackButton
+                    pending={negativeFeedbackPending}
+                    onClick={() =>
+                        createFeedbackMutation.mutate({
+                            runId: run.id,
+                            rating: -1,
+                            comment: feedbackCommentByRunId[run.id],
+                            corrected_output: correctionsById[run.id],
+                        })
+                    }
+                    disabled={createFeedbackMutation.isPending}
+                    Icon={ThumbsDown}
+                >
                     Thumbs down
                 </FeedbackButton>
             </div>
@@ -396,10 +355,7 @@ function RunFeedback({ m, run }: {
     );
 }
 
-function RecentRunCard({ m, run }: {
-    m: AiStudioModel;
-    run: AiRun;
-}) {
+function RecentRunCard({ m, run }: { m: AiStudioModel; run: AiRun }) {
     return (
         <Card size="sm" className="min-w-0">
             <CardHeader>
@@ -409,20 +365,14 @@ function RecentRunCard({ m, run }: {
                             {run.provider_key}/{run.model_name}
                         </CardTitle>
 
-                        <p className="text-body-sm text-muted-foreground">
-                            {formatDateTime(run.created_at)}
-                        </p>
+                        <p className="text-body-sm text-muted-foreground">{formatDateTime(run.created_at)}</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-ui-xs">
                         <RunStatusBadge status={run.status} />
 
                         {run.review_status && (
-                            <Badge
-                                variant={getStatusVariant(
-                                    run.review_status,
-                                )}
-                            >
+                            <Badge variant={getStatusVariant(run.review_status)}>
                                 Review: {formatStatus(run.review_status)}
                             </Badge>
                         )}
@@ -436,16 +386,9 @@ function RecentRunCard({ m, run }: {
                 {run.injection_chunks_filtered > 0 && (
                     <div className="flex flex-wrap items-center gap-ui-xs">
                         <Badge variant="warning">
-                            <TriangleAlert
-                                className="mr-1 size-(--icon-size-sm)"
-                                aria-hidden="true"
-                            />
-
+                            <TriangleAlert className="mr-1 size-(--icon-size-sm)" aria-hidden="true" />
                             {run.injection_chunks_filtered} suspicious{" "}
-                            {run.injection_chunks_filtered === 1
-                                ? "chunk"
-                                : "chunks"}{" "}
-                            filtered
+                            {run.injection_chunks_filtered === 1 ? "chunk" : "chunks"} filtered
                         </Badge>
                     </div>
                 )}
@@ -476,9 +419,7 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
 
     const isRunning = createRunMutation.isPending;
 
-    const hasValidTemplate = templateKeyOptions.some(
-        (template) => template.key === runForm.prompt_template_key,
-    );
+    const hasValidTemplate = templateKeyOptions.some((template) => template.key === runForm.prompt_template_key);
 
     function handleRun() {
         if (isRunning) {
@@ -516,19 +457,14 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
             return;
         }
 
-        const availableDocumentIds = new Set(
-            documents.map((document) => document.id),
-        );
+        const availableDocumentIds = new Set(documents.map((document) => document.id));
 
-        const validDocumentIds = selectedDocumentIds.filter(
-            (documentId) => availableDocumentIds.has(documentId),
-        );
+        const validDocumentIds = selectedDocumentIds.filter((documentId) => availableDocumentIds.has(documentId));
 
         createRunMutation.mutate({
             prompt_template_key: result.data.prompt_template_key,
             variables: parseJsonObject(result.data.variables_json),
-            retrieval_query:
-                result.data.retrieval_query.trim() || undefined,
+            retrieval_query: result.data.retrieval_query.trim() || undefined,
             document_ids: validDocumentIds,
             top_k: topK,
             review_required: result.data.review_required,
@@ -554,10 +490,7 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
                             as="select"
                             label="Prompt template"
                             value={runForm.prompt_template_key}
-                            disabled={
-                                isRunning ||
-                                templateKeyOptions.length === 0
-                            }
+                            disabled={isRunning || templateKeyOptions.length === 0}
                             required
                             onChange={(event) => {
                                 const value = event.currentTarget.value;
@@ -575,10 +508,7 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
                             </option>
 
                             {templateKeyOptions.map((template) => (
-                                <option
-                                    key={template.id}
-                                    value={template.key}
-                                >
+                                <option key={template.id} value={template.key}>
                                     {template.name} ({template.key})
                                 </option>
                             ))}
@@ -645,14 +575,9 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
 
                     <div className="flex items-start justify-between gap-ui-md rounded-lg border border-border p-ui-md">
                         <div className="min-w-0 flex flex-col gap-ui-xxs">
-                            <Label htmlFor={reviewRequiredId}>
-                                Require human review
-                            </Label>
+                            <Label htmlFor={reviewRequiredId}>Require human review</Label>
 
-                            <p
-                                id={`${reviewRequiredId}-description`}
-                                className="text-body-md text-muted-foreground"
-                            >
+                            <p id={`${reviewRequiredId}-description`} className="text-body-md text-muted-foreground">
                                 Route the generated output for human review.
                             </p>
                         </div>
@@ -679,15 +604,9 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
                             className="w-full sm:w-auto"
                         >
                             {isRunning ? (
-                                <LoaderCircle
-                                    className="size-(--icon-size-md) animate-spin"
-                                    aria-hidden="true"
-                                />
+                                <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />
                             ) : (
-                                <PlayCircle
-                                    className="size-(--icon-size-md)"
-                                    aria-hidden="true"
-                                />
+                                <PlayCircle className="size-(--icon-size-md)" aria-hidden="true" />
                             )}
 
                             {isRunning ? "Running..." : "Run prompt"}
@@ -700,23 +619,15 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
                     className="flex min-w-0 flex-col gap-ui-md border-t border-border pt-ui-lg"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-ui-xs">
-                        <h3 className="text-body-lg font-semibold">
-                            Recent runs
-                        </h3>
+                        <h3 className="text-body-lg font-semibold">Recent runs</h3>
 
-                        <Badge variant="secondary">
-                            {recentRuns.length}
-                        </Badge>
+                        <Badge variant="secondary">{recentRuns.length}</Badge>
                     </div>
 
                     {recentRuns.length > 0 ? (
                         <div className="grid min-w-0 grid-cols-1 gap-ui-md">
                             {recentRuns.map((run) => (
-                                <RecentRunCard
-                                    key={run.id}
-                                    m={m}
-                                    run={run}
-                                />
+                                <RecentRunCard key={run.id} m={m} run={run} />
                             ))}
                         </div>
                     ) : (

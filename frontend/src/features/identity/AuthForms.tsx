@@ -1,4 +1,3 @@
-
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -12,11 +11,7 @@ import { Label } from "@/components/ui/label";
 import { ROUTES } from "../../app/routes";
 import { cn } from "@/lib/utils";
 
-import {
-    forgotPassword,
-    signIn,
-    signUp,
-} from "@/features/identity/authApi";
+import { forgotPassword, signIn, signUp } from "@/features/identity/authApi";
 
 import { useAuth } from "./useAuth";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
@@ -30,12 +25,19 @@ import {
     type SignUpValues,
 } from "./authSchemas";
 
-type PasswordFieldProps = Omit<Extract<
-    ComponentProps<typeof FormField>,
-    { as?: "input" }
->, "as">;
+type PasswordFieldProps = Omit<Extract<ComponentProps<typeof FormField>, { as?: "input" }>, "as">;
 
-function PasswordToggle({ showPassword, controlId, disabled, onToggle }: { showPassword: boolean; controlId: string; disabled?: boolean; onToggle: () => void }) {
+function PasswordToggle({
+    showPassword,
+    controlId,
+    disabled,
+    onToggle,
+}: {
+    showPassword: boolean;
+    controlId: string;
+    disabled?: boolean;
+    onToggle: () => void;
+}) {
     return (
         <Button
             type="button"
@@ -48,47 +50,42 @@ function PasswordToggle({ showPassword, controlId, disabled, onToggle }: { showP
             onMouseDown={(event) => event.preventDefault()}
             className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
         >
-            {showPassword ? <EyeOff className="size-(--icon-size-md)" aria-hidden="true" /> : <Eye className="size-(--icon-size-md)" aria-hidden="true" />}
+            {showPassword ? (
+                <EyeOff className="size-(--icon-size-md)" aria-hidden="true" />
+            ) : (
+                <Eye className="size-(--icon-size-md)" aria-hidden="true" />
+            )}
         </Button>
     );
 }
 
 function FieldDescription({ id, description, error }: { id: string; description: ReactNode; error?: boolean }) {
-    return <p id={id} className={cn("text-body-sm leading-relaxed", error ? "text-destructive-deep" : "text-muted-foreground")}>{description}</p>;
+    return (
+        <p
+            id={id}
+            className={cn("text-body-sm leading-relaxed", error ? "text-destructive-deep" : "text-muted-foreground")}
+        >
+            {description}
+        </p>
+    );
 }
 
 function PasswordField(props: PasswordFieldProps) {
     const [showPassword, setShowPassword] = useState(false);
     const generatedId = useId();
 
-    const {
-        label,
-        description,
-        error,
-        id,
-        className,
-        disabled,
-        ...inputProps
-    } = props;
+    const { label, description, error, id, className, disabled, ...inputProps } = props;
 
     const controlId = id ?? generatedId;
     const descriptionId = `${controlId}-description`;
 
     const describedBy =
-        [
-            inputProps["aria-describedby"],
-            description ? descriptionId : undefined,
-        ]
-            .filter(Boolean)
-            .join(" ") || undefined;
+        [inputProps["aria-describedby"], description ? descriptionId : undefined].filter(Boolean).join(" ") ||
+        undefined;
 
     return (
         <div className="flex w-full min-w-0 flex-col gap-ui-xs">
-            {label && (
-                <Label htmlFor={controlId}>
-                    {label}
-                </Label>
-            )}
+            {label && <Label htmlFor={controlId}>{label}</Label>}
 
             <div className="relative w-full min-w-0">
                 <Input
@@ -96,9 +93,7 @@ function PasswordField(props: PasswordFieldProps) {
                     id={controlId}
                     type={showPassword ? "text" : "password"}
                     disabled={disabled}
-                    aria-invalid={
-                        error || inputProps["aria-invalid"]
-                    }
+                    aria-invalid={error || inputProps["aria-invalid"]}
                     aria-describedby={describedBy}
                     className={cn("w-full pr-12", className)}
                 />
@@ -111,9 +106,7 @@ function PasswordField(props: PasswordFieldProps) {
                 />
             </div>
 
-            {description && (
-                <FieldDescription id={descriptionId} description={description} error={error} />
-            )}
+            {description && <FieldDescription id={descriptionId} description={description} error={error} />}
         </div>
     );
 }
@@ -180,7 +173,15 @@ type ForgotPanelProps = {
     onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
 };
 
-function ForgotPasswordPanel({ forgotPanelId, forgotDone, forgotError, isSubmittingForgot, registerForgot, forgotErrors, onSubmit }: ForgotPanelProps) {
+function ForgotPasswordPanel({
+    forgotPanelId,
+    forgotDone,
+    forgotError,
+    isSubmittingForgot,
+    registerForgot,
+    forgotErrors,
+    onSubmit,
+}: ForgotPanelProps) {
     return (
         <section
             id={forgotPanelId}
@@ -188,20 +189,15 @@ function ForgotPasswordPanel({ forgotPanelId, forgotDone, forgotError, isSubmitt
             className="flex w-full min-w-0 flex-col gap-ui-md rounded-lg border border-border bg-muted/30 p-ui-md"
         >
             <div className="flex flex-col gap-ui-xxs">
-                <h3 className="text-body-lg font-semibold">
-                    Reset your password
-                </h3>
+                <h3 className="text-body-lg font-semibold">Reset your password</h3>
 
                 <p className="text-body-md leading-relaxed text-muted-foreground">
-                    Enter your email address and we will
-                    send a reset link if an account exists.
+                    Enter your email address and we will send a reset link if an account exists.
                 </p>
             </div>
 
             {forgotDone && (
-                <AuthSuccess
-                    message="If that email exists, a reset link has been sent. Check your inbox."
-                />
+                <AuthSuccess message="If that email exists, a reset link has been sent. Check your inbox." />
             )}
 
             <AuthError message={forgotError} />
@@ -223,17 +219,9 @@ function ForgotPasswordPanel({ forgotPanelId, forgotDone, forgotError, isSubmitt
                     description={forgotErrors.email?.message}
                 />
 
-                <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={isSubmittingForgot}
-                    className="w-full"
-                >
+                <Button type="submit" variant="outline" disabled={isSubmittingForgot} className="w-full">
                     {isSubmittingForgot && (
-                        <LoaderCircle
-                            className="size-(--icon-size-md) animate-spin"
-                            aria-hidden="true"
-                        />
+                        <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />
                     )}
 
                     {isSubmittingForgot ? "Sending..." : "Send reset link"}
@@ -252,10 +240,7 @@ export function SignInForm() {
         register,
         handleSubmit,
         getValues,
-        formState: {
-            errors,
-            isSubmitting,
-        },
+        formState: { errors, isSubmitting },
     } = useForm<SignInValues>({
         resolver: zodResolver(signInSchema),
     });
@@ -264,10 +249,7 @@ export function SignInForm() {
         register: registerForgot,
         handleSubmit: handleForgotSubmit,
         reset: resetForgot,
-        formState: {
-            errors: forgotErrors,
-            isSubmitting: isSubmittingForgot,
-        },
+        formState: { errors: forgotErrors, isSubmitting: isSubmittingForgot },
     } = useForm<ForgotPasswordValues>({
         resolver: zodResolver(emailSchema),
     });
@@ -292,15 +274,11 @@ export function SignInForm() {
 
             navigate(ROUTES.dashboard);
         } catch (error) {
-            setServerError(
-                getQueryErrorMessage(error, "Sign in failed."),
-            );
+            setServerError(getQueryErrorMessage(error, "Sign in failed."));
         }
     }
 
-    async function onForgotPasswordSubmit(
-        values: ForgotPasswordValues,
-    ) {
+    async function onForgotPasswordSubmit(values: ForgotPasswordValues) {
         setForgotError("");
         setForgotDone(false);
 
@@ -308,9 +286,7 @@ export function SignInForm() {
             await forgotPassword(values);
             setForgotDone(true);
         } catch (error) {
-            setForgotError(
-                getQueryErrorMessage(error, "Request failed."),
-            );
+            setForgotError(getQueryErrorMessage(error, "Request failed."));
         }
     }
 
@@ -363,28 +339,13 @@ export function SignInForm() {
                     disabled={isSubmitting}
                     {...register("mfa_code")}
                     error={!!errors.mfa_code}
-                    description={
-                        errors.mfa_code?.message ||
-                        "Required for accounts with MFA enabled."
-                    }
+                    description={errors.mfa_code?.message || "Required for accounts with MFA enabled."}
                 />
 
-                <Button
-                    type="submit"
-                    variant="default"
-                    disabled={isSubmitting}
-                    className="mt-ui-xs w-full"
-                >
-                    {isSubmitting && (
-                        <LoaderCircle
-                            className="size-(--icon-size-md) animate-spin"
-                            aria-hidden="true"
-                        />
-                    )}
+                <Button type="submit" variant="default" disabled={isSubmitting} className="mt-ui-xs w-full">
+                    {isSubmitting && <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />}
 
-                    {isSubmitting
-                        ? "Signing in..."
-                        : "Sign in"}
+                    {isSubmitting ? "Signing in..." : "Sign in"}
                 </Button>
             </form>
 
@@ -397,9 +358,7 @@ export function SignInForm() {
                 aria-controls={forgotPanelId}
                 className="w-full text-body-md"
             >
-                {forgotOpen
-                    ? "Hide password reset"
-                    : "Forgot password?"}
+                {forgotOpen ? "Hide password reset" : "Forgot password?"}
             </Button>
 
             {forgotOpen && (
@@ -421,16 +380,11 @@ type SignUpFormProps = {
     onSuccess: (message: string) => void;
 };
 
-export function SignUpForm({
-    onSuccess,
-}: SignUpFormProps) {
+export function SignUpForm({ onSuccess }: SignUpFormProps) {
     const {
         register,
         handleSubmit,
-        formState: {
-            errors,
-            isSubmitting,
-        },
+        formState: { errors, isSubmitting },
     } = useForm<SignUpValues>({
         resolver: zodResolver(signUpSchema),
     });
@@ -441,20 +395,16 @@ export function SignUpForm({
         setServerError("");
 
         try {
-            const adminInviteCode =
-                values.admin_invite_code?.trim();
+            const adminInviteCode = values.admin_invite_code?.trim();
 
             const result = await signUp({
                 ...values,
-                admin_invite_code:
-                    adminInviteCode || undefined,
+                admin_invite_code: adminInviteCode || undefined,
             });
 
             onSuccess(result.detail);
         } catch (error) {
-            setServerError(
-                getQueryErrorMessage(error, "Sign up failed."),
-            );
+            setServerError(getQueryErrorMessage(error, "Sign up failed."));
         }
     }
 
@@ -504,27 +454,14 @@ export function SignUpForm({
                     {...register("admin_invite_code")}
                     error={!!errors.admin_invite_code}
                     description={
-                        errors.admin_invite_code?.message ||
-                        "Optional. Required only for admin registrations."
+                        errors.admin_invite_code?.message || "Optional. Required only for admin registrations."
                     }
                 />
 
-                <Button
-                    type="submit"
-                    variant="default"
-                    disabled={isSubmitting}
-                    className="mt-ui-xs w-full"
-                >
-                    {isSubmitting && (
-                        <LoaderCircle
-                            className="size-(--icon-size-md) animate-spin"
-                            aria-hidden="true"
-                        />
-                    )}
+                <Button type="submit" variant="default" disabled={isSubmitting} className="mt-ui-xs w-full">
+                    {isSubmitting && <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />}
 
-                    {isSubmitting
-                        ? "Creating account..."
-                        : "Create account"}
+                    {isSubmitting ? "Creating account..." : "Create account"}
                 </Button>
             </form>
         </div>

@@ -16,21 +16,23 @@ type Draft = RagCompareRequest["draft"];
 type Format = NonNullable<NonNullable<RagCompareRequest["metadata_filter"]>["formats"]>[number];
 type WorkspaceDocument = Props["workspace"]["documents"][number];
 
-const modes = [["hybrid", "Hybrid"], ["dense", "Vector"], ["lexical", "Keyword"]] as const;
+const modes = [
+    ["hybrid", "Hybrid"],
+    ["dense", "Vector"],
+    ["lexical", "Keyword"],
+] as const;
 const formats = ["text", "markdown", "pdf", "docx", "csv", "xlsx"] as const;
 
 function optionalNumber(value: string) {
     return value === "" ? undefined : Number(value);
 }
 
-function scopeIsReady(
-    workspace: Props["workspace"],
-    chooseDocuments: boolean,
-    documentIds: string[],
-) {
+function scopeIsReady(workspace: Props["workspace"], chooseDocuments: boolean, documentIds: string[]) {
     if (chooseDocuments) {
-        return documentIds.length > 0 && documentIds.every((id) =>
-            workspace.documents.some((doc) => doc.id === id && doc.status === "indexed"));
+        return (
+            documentIds.length > 0 &&
+            documentIds.every((id) => workspace.documents.some((doc) => doc.id === id && doc.status === "indexed"))
+        );
     }
     return !workspace.selectedDocumentId || workspace.selectedDocument?.status === "indexed";
 }
@@ -67,18 +69,45 @@ function ModeAndOutputFields({
 }) {
     return (
         <FormGrid columns="4">
-            <FormField as="select" label="Baseline search" value={baselineMode}
-                onChange={(event) => onBaselineMode(event.currentTarget.value as Mode)}>
-                {modes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            <FormField
+                as="select"
+                label="Baseline search"
+                value={baselineMode}
+                onChange={(event) => onBaselineMode(event.currentTarget.value as Mode)}
+            >
+                {modes.map(([value, label]) => (
+                    <option key={value} value={value}>
+                        {label}
+                    </option>
+                ))}
             </FormField>
-            <FormField as="select" label="Draft search" value={draftMode}
-                onChange={(event) => onDraftMode(event.currentTarget.value as Mode)}>
-                {modes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            <FormField
+                as="select"
+                label="Draft search"
+                value={draftMode}
+                onChange={(event) => onDraftMode(event.currentTarget.value as Mode)}
+            >
+                {modes.map(([value, label]) => (
+                    <option key={value} value={value}>
+                        {label}
+                    </option>
+                ))}
             </FormField>
-            <FormField type="number" label="Top results" min={1} max={20} required
-                value={topN} onChange={(event) => onTopN(event.currentTarget.value)} />
-            <FormField as="select" label="Document scope" value={chooseDocuments ? "pick" : "workspace"}
-                onChange={(event) => onChooseDocuments(event.currentTarget.value === "pick")}>
+            <FormField
+                type="number"
+                label="Top results"
+                min={1}
+                max={20}
+                required
+                value={topN}
+                onChange={(event) => onTopN(event.currentTarget.value)}
+            />
+            <FormField
+                as="select"
+                label="Document scope"
+                value={chooseDocuments ? "pick" : "workspace"}
+                onChange={(event) => onChooseDocuments(event.currentTarget.value === "pick")}
+            >
                 <option value="workspace">
                     {workspace.selectedDocumentId ? "Selected workspace document" : "All indexed in current scope"}
                 </option>
@@ -109,12 +138,14 @@ function SelectedDocumentScope({
                     <legend>Indexed documents on the current page</legend>
                     {indexedDocuments.map((doc: WorkspaceDocument) => (
                         <Label className="flex items-center gap-ui-xs" key={doc.id}>
-                            <Checkbox checked={documentIds.includes(doc.id)}
+                            <Checkbox
+                                checked={documentIds.includes(doc.id)}
                                 onCheckedChange={(checked) => {
-                                    onDocumentIds((ids) => checked
-                                        ? [...ids, doc.id]
-                                        : ids.filter((id) => id !== doc.id));
-                                }} />
+                                    onDocumentIds((ids) =>
+                                        checked ? [...ids, doc.id] : ids.filter((id) => id !== doc.id),
+                                    );
+                                }}
+                            />
                             {doc.original_filename}
                         </Label>
                     ))}
@@ -156,43 +187,78 @@ function RankingAndFilters({
         <details className="grid rounded-lg border border-border p-ui-sm">
             <summary className="cursor-pointer">Ranking and filters</summary>
             <FormGrid columns="3" className="mt-ui-sm">
-                <FormField type="number" label="Draft minimum cosine" min={-1} max={1} step={0.01}
-                    placeholder="Configured value" value={draft.min_cosine ?? ""}
+                <FormField
+                    type="number"
+                    label="Draft minimum cosine"
+                    min={-1}
+                    max={1}
+                    step={0.01}
+                    placeholder="Configured value"
+                    value={draft.min_cosine ?? ""}
                     description="Exclude vector matches below this cosine score (−1 to 1); keyword search and displayed RRF scores are unaffected."
                     onChange={(event) => {
                         const minCosine = optionalNumber(event.currentTarget.value);
                         onDraft((current) => ({ ...current, min_cosine: minCosine }));
-                    }} />
-                <FormField type="number" label="Draft candidate pool" min={1} max={256}
-                    placeholder="Configured value" value={draft.candidate_pool ?? ""}
+                    }}
+                />
+                <FormField
+                    type="number"
+                    label="Draft candidate pool"
+                    min={1}
+                    max={256}
+                    placeholder="Configured value"
+                    value={draft.candidate_pool ?? ""}
                     description="Per search branch before ranking."
                     onChange={(event) => {
                         const candidatePool = optionalNumber(event.currentTarget.value);
                         onDraft((current) => ({ ...current, candidate_pool: candidatePool }));
-                    }} />
-                <FormField type="number" label="Draft RRF rank constant" min={1} max={256}
-                    placeholder="Configured value" value={draft.rrf_k ?? ""}
+                    }}
+                />
+                <FormField
+                    type="number"
+                    label="Draft RRF rank constant"
+                    min={1}
+                    max={256}
+                    placeholder="Configured value"
+                    value={draft.rrf_k ?? ""}
                     description="Applies when rank lists are fused."
                     onChange={(event) => {
                         const rrfK = optionalNumber(event.currentTarget.value);
                         onDraft((current) => ({ ...current, rrf_k: rrfK }));
-                    }} />
-                <FormField as="select" label="Draft reranker" value={draft.reranker ?? "configured"}
+                    }}
+                />
+                <FormField
+                    as="select"
+                    label="Draft reranker"
+                    value={draft.reranker ?? "configured"}
                     onChange={(event) => {
                         const reranker = event.currentTarget.value as Draft["reranker"];
                         onDraft((current) => ({ ...current, reranker }));
-                    }}>
+                    }}
+                >
                     <option value="configured">Configured model</option>
                     <option value="none">Off</option>
                     <option value="heuristic">Unicode overlap</option>
                 </FormField>
-                <FormField as="select" label="Source format" value={format}
-                    onChange={(event) => onFormat(event.currentTarget.value as Format | "")}>
+                <FormField
+                    as="select"
+                    label="Source format"
+                    value={format}
+                    onChange={(event) => onFormat(event.currentTarget.value as Format | "")}
+                >
                     <option value="">All formats</option>
-                    {formats.map((value) => <option key={value} value={value}>{value}</option>)}
+                    {formats.map((value) => (
+                        <option key={value} value={value}>
+                            {value}
+                        </option>
+                    ))}
                 </FormField>
-                <FormField as="select" label="Source language" value={language}
-                    onChange={(event) => onLanguage(event.currentTarget.value)}>
+                <FormField
+                    as="select"
+                    label="Source language"
+                    value={language}
+                    onChange={(event) => onLanguage(event.currentTarget.value)}
+                >
                     <option value="">All languages</option>
                     <option value="en">English</option>
                     <option value="nl">Dutch</option>
@@ -205,11 +271,7 @@ function RankingAndFilters({
     );
 }
 
-function ComparisonStatus({
-    state,
-}: {
-    state: ReturnType<typeof useRetrievalComparison>["state"];
-}) {
+function ComparisonStatus({ state }: { state: ReturnType<typeof useRetrievalComparison>["state"] }) {
     return (
         <>
             {state.status === "running" && <p role="status">Running baseline and draft searches.</p>}
@@ -233,8 +295,11 @@ function RetrievalComparisonForm({ workspace }: Props) {
     const comparison = useRetrievalComparison();
     const running = comparison.state.status === "running";
     const ready = scopeIsReady(workspace, chooseDocuments, documentIds);
-    const scopedIds = chooseDocuments ? documentIds
-        : workspace.selectedDocumentId ? [workspace.selectedDocumentId] : undefined;
+    const scopedIds = chooseDocuments
+        ? documentIds
+        : workspace.selectedDocumentId
+          ? [workspace.selectedDocumentId]
+          : undefined;
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -246,10 +311,13 @@ function RetrievalComparisonForm({ workspace }: Props) {
             top_k: Number(topN),
             baseline_mode: baselineMode,
             retrieval_mode: draftMode,
-            metadata_filter: format || language ? {
-                formats: format ? [format] : undefined,
-                languages: language ? [language] : undefined,
-            } : undefined,
+            metadata_filter:
+                format || language
+                    ? {
+                          formats: format ? [format] : undefined,
+                          languages: language ? [language] : undefined,
+                      }
+                    : undefined,
             draft,
         });
     }
@@ -261,8 +329,15 @@ function RetrievalComparisonForm({ workspace }: Props) {
         >
             <div className="grid gap-ui-lg">
                 <form className="grid gap-ui-md" onSubmit={submit}>
-                    <FormField as="textarea" label="Query" rows={2} maxLength={4000} required
-                        value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+                    <FormField
+                        as="textarea"
+                        label="Query"
+                        rows={2}
+                        maxLength={4000}
+                        required
+                        value={query}
+                        onChange={(event) => setQuery(event.currentTarget.value)}
+                    />
                     <ModeAndOutputFields
                         baselineMode={baselineMode}
                         draftMode={draftMode}
@@ -293,7 +368,11 @@ function RetrievalComparisonForm({ workspace }: Props) {
                         <Button type="submit" disabled={!query.trim() || !ready || running}>
                             {running ? "Comparing…" : "Compare retrieval"}
                         </Button>
-                        {running && <Button type="button" variant="outline" onClick={comparison.cancel}>Cancel</Button>}
+                        {running && (
+                            <Button type="button" variant="outline" onClick={comparison.cancel}>
+                                Cancel
+                            </Button>
+                        )}
                     </div>
                 </form>
                 <ComparisonStatus state={comparison.state} />

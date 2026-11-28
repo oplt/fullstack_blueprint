@@ -20,7 +20,12 @@ const retrievalSourceLabels: Record<string, string> = {
 
 function sourceSummary(hit?: RagRetrievedChunkResponse) {
     const sources = hit?.retrieval_sources ?? [];
-    return sources.map((source) => retrievalSourceLabels[source]).filter(Boolean).join(" + ") || null;
+    return (
+        sources
+            .map((source) => retrievalSourceLabels[source])
+            .filter(Boolean)
+            .join(" + ") || null
+    );
 }
 
 function branchSummary(
@@ -33,21 +38,27 @@ function branchSummary(
 }
 
 function vectorDiagnostic(info?: RagRetrievalDiagnostics | null): [string, string] {
-    return ["Vector", branchSummary(
-        info?.dense_candidates,
-        info?.dense_pool,
-        info?.branch_status?.dense_branch,
-        info?.stage_timings_ms?.dense_work,
-    )];
+    return [
+        "Vector",
+        branchSummary(
+            info?.dense_candidates,
+            info?.dense_pool,
+            info?.branch_status?.dense_branch,
+            info?.stage_timings_ms?.dense_work,
+        ),
+    ];
 }
 
 function keywordDiagnostic(info?: RagRetrievalDiagnostics | null): [string, string] {
-    return ["Keyword", branchSummary(
-        info?.lexical_candidates,
-        info?.lexical_pool,
-        info?.branch_status?.lexical_branch,
-        info?.stage_timings_ms?.lexical_work,
-    )];
+    return [
+        "Keyword",
+        branchSummary(
+            info?.lexical_candidates,
+            info?.lexical_pool,
+            info?.branch_status?.lexical_branch,
+            info?.stage_timings_ms?.lexical_work,
+        ),
+    ];
 }
 
 function rerankerDiagnostic(run: RagRetrieveResponse): [string, string] {
@@ -118,7 +129,9 @@ function Rank({ hit }: { hit?: RagRetrievedChunkResponse }) {
         <span className="tabular-nums">
             #{hit.rank} <span className="text-muted-foreground">({hit.score.toFixed(3)})</span>
         </span>
-    ) : <span aria-label="Absent">—</span>;
+    ) : (
+        <span aria-label="Absent">—</span>
+    );
 }
 
 function SourceProvenance({ match }: { match: Match }) {
@@ -136,7 +149,12 @@ function SourceProvenance({ match }: { match: Match }) {
 
 function Excerpt({ content }: { content: string }) {
     const snippet = content.slice(0, 280);
-    return <p>{snippet}{content.length > snippet.length && "…"}</p>;
+    return (
+        <p>
+            {snippet}
+            {content.length > snippet.length && "…"}
+        </p>
+    );
 }
 
 function ComparisonRow({ rowKey, match }: { rowKey: string; match: Match }) {
@@ -148,26 +166,25 @@ function ComparisonRow({ rowKey, match }: { rowKey: string; match: Match }) {
             <td className="max-w-prose p-ui-xs">
                 <div className="grid gap-ui-xs">
                     <p className="font-medium">
-                        {chunk.filename}{chunk.page_number != null && ` · page ${chunk.page_number}`}
+                        {chunk.filename}
+                        {chunk.page_number != null && ` · page ${chunk.page_number}`}
                     </p>
                     <SourceProvenance match={match} />
                     <Excerpt content={chunk.content} />
                     <CitationPreview citation={{ ...chunk, snippet }} />
                 </div>
             </td>
-            <td className="whitespace-nowrap p-ui-xs"><Rank hit={match.baseline} /></td>
-            <td className="whitespace-nowrap p-ui-xs"><Rank hit={match.candidate} /></td>
+            <td className="whitespace-nowrap p-ui-xs">
+                <Rank hit={match.baseline} />
+            </td>
+            <td className="whitespace-nowrap p-ui-xs">
+                <Rank hit={match.candidate} />
+            </td>
         </tr>
     );
 }
 
-function ComparisonTable({
-    result,
-    matches,
-}: {
-    result: RagCompareResponse;
-    matches: Map<string, Match>;
-}) {
+function ComparisonTable({ result, matches }: { result: RagCompareResponse; matches: Map<string, Match> }) {
     return (
         <div className="overflow-x-auto">
             <table className="w-full text-body-md">
@@ -176,12 +193,20 @@ function ComparisonTable({
                 </caption>
                 <thead>
                     <tr className="border-b border-border">
-                        <th scope="col" className="p-ui-xs text-left">Source</th>
                         <th scope="col" className="p-ui-xs text-left">
-                            Baseline <span className="block font-normal">{scoreLabels[result.baseline.diagnostics?.score_kind ?? "none"]}</span>
+                            Source
                         </th>
                         <th scope="col" className="p-ui-xs text-left">
-                            Draft <span className="block font-normal">{scoreLabels[result.candidate.diagnostics?.score_kind ?? "none"]}</span>
+                            Baseline{" "}
+                            <span className="block font-normal">
+                                {scoreLabels[result.baseline.diagnostics?.score_kind ?? "none"]}
+                            </span>
+                        </th>
+                        <th scope="col" className="p-ui-xs text-left">
+                            Draft{" "}
+                            <span className="block font-normal">
+                                {scoreLabels[result.candidate.diagnostics?.score_kind ?? "none"]}
+                            </span>
                         </th>
                     </tr>
                 </thead>

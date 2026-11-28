@@ -10,7 +10,10 @@ export function SettingsTabs() {
 
     const activePath = getActiveSettingsTab(location.pathname, tabs)?.path ?? tabs[0].path;
     return (
-        <nav aria-label={t("navigation.settings")} className="mb-ui-md w-full min-w-0 overflow-x-auto border-b border-border">
+        <nav
+            aria-label={t("navigation.settings")}
+            className="mb-ui-md w-full min-w-0 overflow-x-auto border-b border-border"
+        >
             <div className="flex w-fit items-center gap-ui-xxs">
                 {tabs.map((item) => {
                     const active = item.path === activePath;

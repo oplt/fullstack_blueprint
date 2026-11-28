@@ -58,7 +58,7 @@ export async function updatePromptTemplate(
         description: string | null;
         is_active: boolean;
         active_version_id: string | null;
-    }>
+    }>,
 ): Promise<AiPromptTemplate> {
     return apiFetch(`/ai/prompts/${templateId}`, {
         method: "PATCH",
@@ -80,7 +80,7 @@ export async function createPromptVersion(
         is_published: boolean;
         input_cost_per_million: number;
         output_cost_per_million: number;
-    }
+    },
 ): Promise<AiPromptVersion> {
     return apiFetch(`/ai/prompts/${templateId}/versions`, {
         method: "POST",
@@ -94,7 +94,7 @@ export async function updatePromptVersion(
     payload: Partial<{
         is_published: boolean;
         rollout_percentage: number;
-    }>
+    }>,
 ): Promise<AiPromptVersion> {
     return apiFetch(`/ai/prompts/${templateId}/versions/${versionId}`, {
         method: "PATCH",

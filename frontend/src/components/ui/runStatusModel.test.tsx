@@ -54,7 +54,7 @@ describe("RunStatusPanel", () => {
                 completedAt="2026-09-10T00:00:02Z"
                 errorMessage="Worker crashed"
                 onRetry={onRetry}
-            />
+            />,
         );
         expect(screen.getByText("Failed")).toBeInTheDocument();
         expect(screen.getByText("embedding")).toBeInTheDocument();

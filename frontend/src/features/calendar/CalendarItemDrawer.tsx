@@ -12,9 +12,7 @@ export function CalendarItemDrawer({ m }: { m: DashboardCalendarModel }) {
                 <h2 className="font-semibold">
                     {m.selectedDateKey ? formatDateOnly(m.selectedDateKey) : "Select a day"}
                 </h2>
-                <p className="text-muted-foreground">
-                    Add an event, appointment, or a real task due on this day.
-                </p>
+                <p className="text-muted-foreground">Add an event, appointment, or a real task due on this day.</p>
             </div>
             <section aria-label="Day agenda">
                 <h3 className="mb-ui-xs font-medium">Day agenda</h3>
@@ -25,7 +23,9 @@ export function CalendarItemDrawer({ m }: { m: DashboardCalendarModel }) {
                         onRetry={() => void m.selectedItemsQuery.refetch()}
                     />
                 ) : m.selectedItemsQuery.isLoading ? (
-                    <p role="status" className="text-body-md text-muted-foreground">Loading agenda…</p>
+                    <p role="status" className="text-body-md text-muted-foreground">
+                        Loading agenda…
+                    </p>
                 ) : (
                     <DayItems
                         items={items}

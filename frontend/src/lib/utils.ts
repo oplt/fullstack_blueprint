@@ -6,15 +6,43 @@ import { extendTailwindMerge } from "tailwind-merge";
 const merge = extendTailwindMerge({
     extend: {
         classGroups: {
-            "font-size": [{ text: [
-                "display-xl", "display-lg", "display-md", "display-sm",
-                "page-title", "body-lg", "body-md", "body-sm", "label-sm",
-                "button-lg", "button-md", "mono-eyebrow", "code",
-                "title-lg", "title-md", "title-sm", "caption",
-            ] }],
+            "font-size": [
+                {
+                    text: [
+                        "display-xl",
+                        "display-lg",
+                        "display-md",
+                        "display-sm",
+                        "page-title",
+                        "body-lg",
+                        "body-md",
+                        "body-sm",
+                        "label-sm",
+                        "button-lg",
+                        "button-md",
+                        "mono-eyebrow",
+                        "code",
+                        "title-lg",
+                        "title-md",
+                        "title-sm",
+                        "caption",
+                    ],
+                },
+            ],
         },
         theme: {
-            spacing: ["ui-xxs", "ui-xs", "ui-sm", "ui-md", "ui-lg", "ui-xl", "ui-xxl", "ui-3xl", "ui-4xl", "ui-section"],
+            spacing: [
+                "ui-xxs",
+                "ui-xs",
+                "ui-sm",
+                "ui-md",
+                "ui-lg",
+                "ui-xl",
+                "ui-xxl",
+                "ui-3xl",
+                "ui-4xl",
+                "ui-section",
+            ],
         },
     },
 });

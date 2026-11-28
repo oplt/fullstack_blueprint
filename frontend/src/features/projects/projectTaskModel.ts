@@ -12,19 +12,41 @@ export const projectTaskSchema = z.object({
 });
 export type TaskDraft = z.infer<typeof projectTaskSchema>;
 export type TaskView = "board" | "list";
-export const EMPTY_TASK_DRAFT: TaskDraft = { title: "", description: "", status: "backlog", priority: "medium", due_date: "", assignee_id: "" };
+export const EMPTY_TASK_DRAFT: TaskDraft = {
+    title: "",
+    description: "",
+    status: "backlog",
+    priority: "medium",
+    due_date: "",
+    assignee_id: "",
+};
 export const TASK_STATUS_OPTIONS: Array<{ value: ProjectTaskStatus; label: string }> = [
-    { value: "backlog", label: "Backlog" }, { value: "todo", label: "Todo" },
-    { value: "in_progress", label: "In progress" }, { value: "review", label: "Review" }, { value: "done", label: "Done" },
+    { value: "backlog", label: "Backlog" },
+    { value: "todo", label: "Todo" },
+    { value: "in_progress", label: "In progress" },
+    { value: "review", label: "Review" },
+    { value: "done", label: "Done" },
 ];
-export const TASK_PRIORITY_OPTIONS = PROJECT_TASK_PRIORITIES.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }));
+export const TASK_PRIORITY_OPTIONS = PROJECT_TASK_PRIORITIES.map((value) => ({
+    value,
+    label: value[0].toUpperCase() + value.slice(1),
+}));
 export function sortTasks(tasks: ProjectTask[]) {
     const order: Record<ProjectTaskStatus, number> = { backlog: 0, todo: 1, in_progress: 2, review: 3, done: 4 };
-    return [...tasks].sort((a, b) => order[a.status] - order[b.status] || a.position - b.position || a.created_at.localeCompare(b.created_at));
+    return [...tasks].sort(
+        (a, b) =>
+            order[a.status] - order[b.status] || a.position - b.position || a.created_at.localeCompare(b.created_at),
+    );
 }
 export function taskToDraft(task: ProjectTask): TaskDraft {
-    return { title: task.title, description: task.description ?? "", status: task.status, priority: task.priority,
-        due_date: task.due_date ?? "", assignee_id: task.assignee?.id ?? "" };
+    return {
+        title: task.title,
+        description: task.description ?? "",
+        status: task.status,
+        priority: task.priority,
+        due_date: task.due_date ?? "",
+        assignee_id: task.assignee?.id ?? "",
+    };
 }
 
 /** Optimistic preview of moving one task within the loaded collection. */

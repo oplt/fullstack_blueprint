@@ -4,7 +4,10 @@ export type ActionContext = { conversationId?: string; componentId?: string };
 export type ActionResult = { status: "executed"; value?: unknown } | { status: "denied" | "failed"; reason: string };
 export type ActionDispatcher = (action: GenerativeAction, context?: ActionContext) => Promise<ActionResult>;
 
-async function guardedStep(check: () => boolean | Promise<boolean>, deniedReason: string): Promise<ActionResult | null> {
+async function guardedStep(
+    check: () => boolean | Promise<boolean>,
+    deniedReason: string,
+): Promise<ActionResult | null> {
     try {
         if (await check()) return null;
         return { status: "denied", reason: deniedReason };
@@ -27,7 +30,10 @@ export function createGenerativeActionDispatcher(options: {
         if (authorization) return authorization;
 
         if (action.requiresConfirmation) {
-            const confirmation = await guardedStep(() => options.confirm?.(action, context) ?? false, "Action was not confirmed.");
+            const confirmation = await guardedStep(
+                () => options.confirm?.(action, context) ?? false,
+                "Action was not confirmed.",
+            );
             if (confirmation) return confirmation;
         }
 

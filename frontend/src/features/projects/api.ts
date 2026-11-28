@@ -38,17 +38,17 @@ export async function getProject(projectId: string, options?: ApiRequestOptions)
     return apiFetch(`/projects/${projectId}`, options);
 }
 
-export async function createProject(payload: {
-    name: string;
-    description?: string;
-}): Promise<Project> {
+export async function createProject(payload: { name: string; description?: string }): Promise<Project> {
     return apiFetch("/projects", {
         method: "POST",
         body: JSON.stringify(payload),
     });
 }
 
-export async function listProjectTasks(projectId: string, options?: ApiRequestOptions): Promise<Paginated<ProjectTask>> {
+export async function listProjectTasks(
+    projectId: string,
+    options?: ApiRequestOptions,
+): Promise<Paginated<ProjectTask>> {
     return apiFetch<Paginated<ProjectTask>>(`/projects/${projectId}/tasks`, options);
 }
 
@@ -61,7 +61,7 @@ export async function createProjectTask(
         priority: ProjectTaskPriority;
         due_date?: string | null;
         assignee_id?: string | null;
-    }
+    },
 ): Promise<ProjectTask> {
     return apiFetch(`/projects/${projectId}/tasks`, {
         method: "POST",
@@ -79,7 +79,7 @@ export async function updateProjectTask(
         priority: ProjectTaskPriority;
         due_date: string | null;
         assignee_id: string | null;
-    }>
+    }>,
 ): Promise<ProjectTask> {
     return apiFetch(`/projects/${projectId}/tasks/${taskId}`, {
         method: "PATCH",
@@ -99,7 +99,7 @@ export async function moveProjectTask(
         task_id: string;
         status: ProjectTaskStatus;
         before_task_id?: string | null;
-    }
+    },
 ): Promise<ProjectTask[]> {
     return apiFetch(`/projects/${projectId}/tasks/move`, {
         method: "PUT",

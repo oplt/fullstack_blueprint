@@ -29,7 +29,7 @@ describe("PageHeader", () => {
                     </button>
                 }
                 overflowItems={[{ id: "export", label: "Export", onClick: onOverflow }]}
-            />
+            />,
         );
 
         expect(screen.getByRole("heading", { name: "Documents" })).toBeInTheDocument();
@@ -65,9 +65,7 @@ describe("KeyValueList", () => {
     });
 
     it("renders label/value pairs", () => {
-        wrap(
-            <KeyValueList items={[{ key: "confidence", label: "Confidence", value: "0.81" }]} />
-        );
+        wrap(<KeyValueList items={[{ key: "confidence", label: "Confidence", value: "0.81" }]} />);
         expect(screen.getByText("Confidence")).toBeInTheDocument();
         expect(screen.getByText("0.81")).toBeInTheDocument();
     });
@@ -79,7 +77,7 @@ describe("AdvancedSettings", () => {
         wrap(
             <AdvancedSettings>
                 <div>Secret options</div>
-            </AdvancedSettings>
+            </AdvancedSettings>,
         );
         expect(screen.getByText("Advanced settings")).toBeInTheDocument();
         expect(screen.getByText("Secret options")).not.toBeVisible();
@@ -94,13 +92,13 @@ describe("grids", () => {
             <MetricGrid>
                 <div>A</div>
                 <div>B</div>
-            </MetricGrid>
+            </MetricGrid>,
         );
         expect(container.textContent).toContain("A");
         wrap(
             <ResponsiveCardGrid columns={3}>
                 <div>C</div>
-            </ResponsiveCardGrid>
+            </ResponsiveCardGrid>,
         );
         expect(screen.getByText("C")).toBeInTheDocument();
         expect(screen.getByText("C").parentElement).toHaveClass("responsive-card-grid");

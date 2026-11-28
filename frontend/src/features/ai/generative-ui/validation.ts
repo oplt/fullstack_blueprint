@@ -6,7 +6,12 @@ export type GenerativeValidationResult = { success: true; data: GenerativePayloa
 
 const utf8Bytes = (value: string): number => new TextEncoder().encode(value).length;
 
-function parseComponent(input: unknown, depth: number, count: { value: number }, seenIds: Set<string>): GenerativeComponent {
+function parseComponent(
+    input: unknown,
+    depth: number,
+    count: { value: number },
+    seenIds: Set<string>,
+): GenerativeComponent {
     if (depth > GENERATIVE_UI_LIMITS.maxDepth) throw new Error("Generative UI nesting limit exceeded.");
     count.value += 1;
     if (count.value > GENERATIVE_UI_LIMITS.maxNodes) throw new Error("Generative UI node limit exceeded.");
@@ -16,7 +21,8 @@ function parseComponent(input: unknown, depth: number, count: { value: number },
     if (seenIds.has(component.id)) throw new Error("Duplicate generative UI component id.");
     seenIds.add(component.id);
     if (component.children) {
-        if (component.children.length > GENERATIVE_UI_LIMITS.maxChildren) throw new Error("Generative UI child limit exceeded.");
+        if (component.children.length > GENERATIVE_UI_LIMITS.maxChildren)
+            throw new Error("Generative UI child limit exceeded.");
         component.children = component.children.map((child) => parseComponent(child, depth + 1, count, seenIds));
     }
     if (component.type === "structured_report") {
@@ -31,7 +37,8 @@ function parseComponent(input: unknown, depth: number, count: { value: number },
 export function validateGenerativePayload(input: unknown): GenerativeValidationResult {
     try {
         const bytes = utf8Bytes(JSON.stringify(input));
-        if (bytes > GENERATIVE_UI_LIMITS.maxBytes) return { success: false, error: "Generative UI payload is too large." };
+        if (bytes > GENERATIVE_UI_LIMITS.maxBytes)
+            return { success: false, error: "Generative UI payload is too large." };
         const root = generativePayloadSchema.safeParse(input);
         if (!root.success) return { success: false, error: "Generative UI payload has an invalid shape." };
         const count = { value: 0 };
@@ -39,6 +46,9 @@ export function validateGenerativePayload(input: unknown): GenerativeValidationR
         const components = root.data.components.map((component) => parseComponent(component, 0, count, seenIds));
         return { success: true, data: { version: 1, components } };
     } catch (error) {
-        return { success: false, error: error instanceof Error ? error.message : "Generative UI payload was rejected." };
+        return {
+            success: false,
+            error: error instanceof Error ? error.message : "Generative UI payload was rejected.",
+        };
     }
 }

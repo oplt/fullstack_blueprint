@@ -10,7 +10,13 @@ import { useAiStudioForms } from "./useAiStudioForms";
 import { evaluationRunsPollInterval } from "./studioUtils";
 import { useAiPromptAssetMutations } from "./useAiPromptAssetMutations";
 import { useAiRunEvaluationMutations } from "./useAiRunEvaluationMutations";
-const EMPTY_OVERVIEW: AiOverview = { providers: [], prompt_templates: [], recent_runs: [], documents: [], datasets: [] };
+const EMPTY_OVERVIEW: AiOverview = {
+    providers: [],
+    prompt_templates: [],
+    recent_runs: [],
+    documents: [],
+    datasets: [],
+};
 
 export function useAiStudioView() {
     const forms = useAiStudioForms();
@@ -92,9 +98,42 @@ export function useAiStudioView() {
     const promptAssetMutations = useAiPromptAssetMutations(forms);
     const runEvaluationMutations = useAiRunEvaluationMutations(forms);
 
-    return { overview, isLoading, isError, error, refetch, reviews, reviewsLoading, reviewsIsError, reviewsError, refetchReviews, evaluationRuns, evaluationRunsLoading, evaluationRunsIsError, evaluationRunsError, refetchEvaluationRuns,
+    return {
+        overview,
+        isLoading,
+        isError,
+        error,
+        refetch,
+        reviews,
+        reviewsLoading,
+        reviewsIsError,
+        reviewsError,
+        refetchReviews,
+        evaluationRuns,
+        evaluationRunsLoading,
+        evaluationRunsIsError,
+        evaluationRunsError,
+        refetchEvaluationRuns,
         ...forms,
-        promptTemplates, documents, datasets, recentRuns, providers, selectedTemplateVersions, versionsLoading, versionsIsError, versionsError, refetchVersions, selectedDatasetCases, datasetCasesLoading, datasetCasesIsError, datasetCasesError, refetchDatasetCases, templateKeyOptions,
-        ...promptAssetMutations, ...runEvaluationMutations, notify };
+        promptTemplates,
+        documents,
+        datasets,
+        recentRuns,
+        providers,
+        selectedTemplateVersions,
+        versionsLoading,
+        versionsIsError,
+        versionsError,
+        refetchVersions,
+        selectedDatasetCases,
+        datasetCasesLoading,
+        datasetCasesIsError,
+        datasetCasesError,
+        refetchDatasetCases,
+        templateKeyOptions,
+        ...promptAssetMutations,
+        ...runEvaluationMutations,
+        notify,
+    };
 }
 export type AiStudioModel = ReturnType<typeof useAiStudioView>;

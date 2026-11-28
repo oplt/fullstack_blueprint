@@ -11,9 +11,7 @@ import { capabilityAvailability, serverStateFromPlatformMetadata } from "../lib/
 import { useApplicationConfiguration } from "./configuration";
 import type { CapabilityId } from "@/app/configuration";
 
-const AppLayout = lazy(() =>
-    import("./AppLayout").then((module) => ({ default: module.AppLayout }))
-);
+const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
 const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage"));
 const CalendarPage = lazy(() => import("../features/calendar/CalendarPage"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
@@ -28,15 +26,9 @@ const AdminUsersPage = lazy(() => import("../features/admin/AdminUsersPage"));
 const AdminPlatformPage = lazy(() => import("../features/admin/AdminPlatformPage"));
 const AdminSettingsPage = lazy(() => import("../features/admin/AdminSettingsPage"));
 const AiStudioPage = lazy(() => import("../features/ai/AiStudioPage"));
-const RagView = lazy(() =>
-    import("../features/rag/RagView").then((m) => ({ default: m.default }))
-);
-const MemoryView = lazy(() =>
-    import("../features/memory/MemoryView").then((m) => ({ default: m.default }))
-);
-const AgentView = lazy(() =>
-    import("../features/agents/AgentView").then((m) => ({ default: m.default }))
-);
+const RagView = lazy(() => import("../features/rag/RagView").then((m) => ({ default: m.default })));
+const MemoryView = lazy(() => import("../features/memory/MemoryView").then((m) => ({ default: m.default })));
+const AgentView = lazy(() => import("../features/agents/AgentView").then((m) => ({ default: m.default })));
 
 type ManagedRoute = {
     path: string;
@@ -85,9 +77,11 @@ function SuspensePage({ children }: { children: React.ReactNode }) {
 
 function NotFoundPage() {
     return (
-        <div className="flex gap-ui-md items-center p-8" >
+        <div className="flex gap-ui-md items-center p-8">
             <h1>Page not found</h1>
-            <Button render={<Link to={ROUTES.home} />} type="button">Back to home</Button>
+            <Button render={<Link to={ROUTES.home} />} type="button">
+                Back to home
+            </Button>
         </div>
     );
 }
@@ -99,20 +93,32 @@ function UnavailablePage({ message }: { message: string }) {
                 <h1>Feature unavailable</h1>
                 <p className="text-muted-foreground">{message}</p>
             </div>
-            <Button render={<Link to={ROUTES.dashboard} />} type="button">Back to dashboard</Button>
+            <Button render={<Link to={ROUTES.dashboard} />} type="button">
+                Back to dashboard
+            </Button>
         </div>
     );
 }
 
-function CapabilityPage({ feature, capability, children }: { feature?: string; capability: CapabilityId; children: React.ReactNode }) {
+function CapabilityPage({
+    feature,
+    capability,
+    children,
+}: {
+    feature?: string;
+    capability: CapabilityId;
+    children: React.ReactNode;
+}) {
     const { data, isPending, isError, refetch } = usePlatformMetadata();
     const configuration = useApplicationConfiguration();
     if (isPending) return <PageLoader />;
     if (isError) {
         return (
-            <div className="flex gap-ui-md items-center p-8" >
+            <div className="flex gap-ui-md items-center p-8">
                 <span role="alert">Could not load application settings.</span>
-                <Button onClick={() => void refetch()} type="button">Retry</Button>
+                <Button onClick={() => void refetch()} type="button">
+                    Retry
+                </Button>
             </div>
         );
     }
@@ -135,17 +141,32 @@ type AuthState = {
 };
 
 function ManagedRouteElement({ route, auth }: { route: ManagedRoute; auth: AuthState }) {
-    const page = <SuspensePage><route.Component /></SuspensePage>;
+    const page = (
+        <SuspensePage>
+            <route.Component />
+        </SuspensePage>
+    );
     if (route.adminOnly) {
         return (
             <CapabilityPage capability="admin">
-                <ProtectedRoute isReady={auth.isReady} isAuthenticated={auth.isAuthenticated} authStatus={auth.authStatus} retryAuth={auth.retryAuth} isAdmin={auth.isAdmin} requireAdmin>
+                <ProtectedRoute
+                    isReady={auth.isReady}
+                    isAuthenticated={auth.isAuthenticated}
+                    authStatus={auth.authStatus}
+                    retryAuth={auth.retryAuth}
+                    isAdmin={auth.isAdmin}
+                    requireAdmin
+                >
                     {page}
                 </ProtectedRoute>
             </CapabilityPage>
         );
     }
-    return <CapabilityPage feature={route.feature} capability={route.capability}>{page}</CapabilityPage>;
+    return (
+        <CapabilityPage feature={route.feature} capability={route.capability}>
+            {page}
+        </CapabilityPage>
+    );
 }
 
 export function AppRouter() {
@@ -155,12 +176,31 @@ export function AppRouter() {
         <BrowserRouter>
             <Routes>
                 <Route path={ROUTES.home} element={<AuthHomePage />} />
-                <Route path={ROUTES.resetPassword} element={<SuspensePage><ResetPasswordPage /></SuspensePage>} />
-                <Route path={ROUTES.verifyEmail} element={<SuspensePage><VerifyEmailPage /></SuspensePage>} />
+                <Route
+                    path={ROUTES.resetPassword}
+                    element={
+                        <SuspensePage>
+                            <ResetPasswordPage />
+                        </SuspensePage>
+                    }
+                />
+                <Route
+                    path={ROUTES.verifyEmail}
+                    element={
+                        <SuspensePage>
+                            <VerifyEmailPage />
+                        </SuspensePage>
+                    }
+                />
 
                 <Route
                     element={
-                        <ProtectedRoute isReady={auth.isReady} isAuthenticated={auth.isAuthenticated} authStatus={auth.authStatus} retryAuth={auth.retryAuth}>
+                        <ProtectedRoute
+                            isReady={auth.isReady}
+                            isAuthenticated={auth.isAuthenticated}
+                            authStatus={auth.authStatus}
+                            retryAuth={auth.retryAuth}
+                        >
                             <Suspense fallback={<PageLoader />}>
                                 <AppLayout />
                             </Suspense>
@@ -168,7 +208,11 @@ export function AppRouter() {
                     }
                 >
                     {MANAGED_ROUTES.map((route) => (
-                        <Route key={route.path} path={route.path} element={<ManagedRouteElement route={route} auth={auth} />} />
+                        <Route
+                            key={route.path}
+                            path={route.path}
+                            element={<ManagedRouteElement route={route} auth={auth} />}
+                        />
                     ))}
                     <Route path={ROUTES.appRedirect} element={<Navigate to={ROUTES.dashboard} replace />} />
                 </Route>

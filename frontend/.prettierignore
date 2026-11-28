@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+storybook-static/
+playwright-report/
+test-results/
+.vite/
+public/mockServiceWorker.js
+
+# Generated OpenAPI artifacts are owned by the API contract generator.
+src/api/generated/
+src/lib/generated/
+
+# Lockfile is maintained by npm, not Prettier.
+package-lock.json

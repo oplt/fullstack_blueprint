@@ -30,7 +30,11 @@ export function AgentRunDetails({ tab, selectedRunId, selectedRunQuery, selected
                     icon={<Bot />}
                     title="No run selected"
                     description="Run an agent or pick a history item on the Run tab."
-                    action={<Button variant="default" onClick={() => setTab("run")} type="button">Open Run</Button>}
+                    action={
+                        <Button variant="default" onClick={() => setTab("run")} type="button">
+                            Open Run
+                        </Button>
+                    }
                 />
             </SectionCard>
         );
@@ -43,9 +47,13 @@ export function AgentRunDetails({ tab, selectedRunId, selectedRunQuery, selected
             onRetry={() => void selectedRunQuery.refetch()}
         >
             {selectedRun ? (
-                tab === "trace" ? <AgentTraceDetails run={selectedRun} traceSteps={traceSteps} />
-                    : tab === "sources" ? <AgentSourcesDetails run={selectedRun} />
-                        : <AgentOutputDetails run={selectedRun} setTab={setTab} />
+                tab === "trace" ? (
+                    <AgentTraceDetails run={selectedRun} traceSteps={traceSteps} />
+                ) : tab === "sources" ? (
+                    <AgentSourcesDetails run={selectedRun} />
+                ) : (
+                    <AgentOutputDetails run={selectedRun} setTab={setTab} />
+                )
             ) : null}
         </QueryBoundary>
     );

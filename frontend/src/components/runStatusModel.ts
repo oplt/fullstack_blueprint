@@ -4,25 +4,12 @@
  */
 
 export type CanonicalRunStatus =
-    | "queued"
-    | "running"
-    | "partially_failed"
-    | "completed"
-    | "failed"
-    | "cancelled"
-    | "unknown";
+    "queued" | "running" | "partially_failed" | "completed" | "failed" | "cancelled" | "unknown";
 
 export type RunStatusTone = "default" | "info" | "success" | "warning" | "error";
 
 const QUEUED = new Set(["queued", "pending", "created", "uploaded"]);
-const RUNNING = new Set([
-    "running",
-    "processing",
-    "in_progress",
-    "in-progress",
-    "started",
-    "active",
-]);
+const RUNNING = new Set(["running", "processing", "in_progress", "in-progress", "started", "active"]);
 const COMPLETED = new Set(["completed", "complete", "success", "succeeded", "indexed", "done"]);
 const FAILED = new Set(["failed", "error", "errored"]);
 const CANCELLED = new Set(["cancelled", "canceled"]);
@@ -107,7 +94,7 @@ export function runDurationMs(options: {
     const start = Date.parse(startRaw);
     if (!Number.isFinite(start)) return null;
     const endRaw = options.completedAt;
-    const end = endRaw ? Date.parse(endRaw) : options.nowMs ?? Date.now();
+    const end = endRaw ? Date.parse(endRaw) : (options.nowMs ?? Date.now());
     if (!Number.isFinite(end) || end < start) return null;
     return end - start;
 }

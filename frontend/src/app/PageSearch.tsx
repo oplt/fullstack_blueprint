@@ -30,9 +30,7 @@ function isSearchShortcut(event: KeyboardEvent): boolean {
 
     if (
         event.target instanceof Element &&
-        event.target.closest(
-            "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]",
-        )
+        event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]")
     ) {
         return false;
     }
@@ -156,10 +154,16 @@ export function PageSearch({ pages }: PageSearchProps) {
                             const Icon = page.icon;
                             return (
                                 <ComboboxItem key={page.path} value={page}>
-                                    <Icon className="size-(--icon-size-md) shrink-0 text-muted-foreground" aria-hidden="true" />
+                                    <Icon
+                                        className="size-(--icon-size-md) shrink-0 text-muted-foreground"
+                                        aria-hidden="true"
+                                    />
                                     <span className="min-w-0 flex-1 truncate">{page.label}</span>
                                     {page.path === highlightedPath ? (
-                                        <CornerDownLeft className="size-(--icon-size-compact) shrink-0 text-muted-foreground" aria-hidden="true" />
+                                        <CornerDownLeft
+                                            className="size-(--icon-size-compact) shrink-0 text-muted-foreground"
+                                            aria-hidden="true"
+                                        />
                                     ) : null}
                                 </ComboboxItem>
                             );

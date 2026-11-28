@@ -7,7 +7,11 @@ export type ResponsiveCardColumns = 2 | 3 | 4;
 type ResponsiveCardGridProps = { children: ReactNode; columns?: ResponsiveCardColumns; className?: string };
 
 export function ResponsiveCardGrid({ children, columns = 3, className }: ResponsiveCardGridProps) {
-    return <div className={cn("responsive-card-grid", className)} data-columns={columns}>{children}</div>;
+    return (
+        <div className={cn("responsive-card-grid", className)} data-columns={columns}>
+            {children}
+        </div>
+    );
 }
 
 type SectionCardProps = {
@@ -27,18 +31,35 @@ type HeaderProps = Pick<SectionCardProps, "title" | "description" | "action" | "
 
 function SectionCardHeader({ title, description, action, titleAs = "h2" }: HeaderProps) {
     if (!title && !description && !action) return null;
-    return <CardHeader className="ui-section-card-header">
-        {(title || description) && <div className="min-w-0 flex-1">
-            {title && <CardTitle as={titleAs}>{title}</CardTitle>}
-            {description && <CardDescription>{description}</CardDescription>}
-        </div>}
-        {action && <div className="shrink-0">{action}</div>}
-    </CardHeader>;
+    return (
+        <CardHeader className="ui-section-card-header">
+            {(title || description) && (
+                <div className="min-w-0 flex-1">
+                    {title && <CardTitle as={titleAs}>{title}</CardTitle>}
+                    {description && <CardDescription>{description}</CardDescription>}
+                </div>
+            )}
+            {action && <div className="shrink-0">{action}</div>}
+        </CardHeader>
+    );
 }
 
-export function SectionCard({ title, description, action, children, variant = "default", size = "default", compact = false, titleAs, className, contentClassName }: SectionCardProps) {
-    return <Card as="section" size={compact ? "sm" : size} variant={variant} className={cn("ui-section-card", className)}>
-        <SectionCardHeader title={title} description={description} action={action} titleAs={titleAs} />
-        <CardContent className={cn("ui-section-card-content", contentClassName)}>{children}</CardContent>
-    </Card>;
+export function SectionCard({
+    title,
+    description,
+    action,
+    children,
+    variant = "default",
+    size = "default",
+    compact = false,
+    titleAs,
+    className,
+    contentClassName,
+}: SectionCardProps) {
+    return (
+        <Card as="section" size={compact ? "sm" : size} variant={variant} className={cn("ui-section-card", className)}>
+            <SectionCardHeader title={title} description={description} action={action} titleAs={titleAs} />
+            <CardContent className={cn("ui-section-card-content", contentClassName)}>{children}</CardContent>
+        </Card>
+    );
 }

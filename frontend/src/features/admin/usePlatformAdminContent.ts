@@ -3,10 +3,27 @@ import type { EmailTemplate } from "@/features/notifications/emailTemplatesApi";
 import type { FeatureFlag } from "@/features/admin/featureFlagsApi";
 import type { PlatformConfig } from "@/features/platform/api";
 import type { SubscriptionPlan } from "@/features/billing/api";
-import { buildConfigDraft, buildFlagDrafts, buildPlanDrafts, buildTemplateDrafts, reconcileConfigDraft, reconcileRecordDrafts } from "./platformAdminModel";
-import { EMPTY_NEW_FLAG, EMPTY_NEW_PLAN, EMPTY_NEW_TEMPLATE, usePlatformAdminMutations } from "./usePlatformAdminMutations";
+import {
+    buildConfigDraft,
+    buildFlagDrafts,
+    buildPlanDrafts,
+    buildTemplateDrafts,
+    reconcileConfigDraft,
+    reconcileRecordDrafts,
+} from "./platformAdminModel";
+import {
+    EMPTY_NEW_FLAG,
+    EMPTY_NEW_PLAN,
+    EMPTY_NEW_TEMPLATE,
+    usePlatformAdminMutations,
+} from "./usePlatformAdminMutations";
 
-export function usePlatformAdminContent(config: PlatformConfig, plans: SubscriptionPlan[], flags: FeatureFlag[], templates: EmailTemplate[]) {
+export function usePlatformAdminContent(
+    config: PlatformConfig,
+    plans: SubscriptionPlan[],
+    flags: FeatureFlag[],
+    templates: EmailTemplate[],
+) {
     const [configDraft, setConfigDraft] = useState(() => buildConfigDraft(config));
     const [planDrafts, setPlanDrafts] = useState(() => buildPlanDrafts(plans));
     const [flagDrafts, setFlagDrafts] = useState(() => buildFlagDrafts(flags));
@@ -20,7 +37,9 @@ export function usePlatformAdminContent(config: PlatformConfig, plans: Subscript
     const [prevConfig, setPrevConfig] = useState(config);
     if (config !== prevConfig) {
         setPrevConfig(config);
-        setConfigDraft((current) => reconcileConfigDraft(current, buildConfigDraft(prevConfig), buildConfigDraft(config)));
+        setConfigDraft((current) =>
+            reconcileConfigDraft(current, buildConfigDraft(prevConfig), buildConfigDraft(config)),
+        );
     }
     const [prevPlans, setPrevPlans] = useState(plans);
     if (plans !== prevPlans) {
@@ -35,12 +54,28 @@ export function usePlatformAdminContent(config: PlatformConfig, plans: Subscript
     const [prevTemplates, setPrevTemplates] = useState(templates);
     if (templates !== prevTemplates) {
         setPrevTemplates(templates);
-        setTemplateDrafts((current) => reconcileRecordDrafts(current, buildTemplateDrafts(prevTemplates), buildTemplateDrafts(templates)));
+        setTemplateDrafts((current) =>
+            reconcileRecordDrafts(current, buildTemplateDrafts(prevTemplates), buildTemplateDrafts(templates)),
+        );
     }
 
-    return { configDraft, setConfigDraft, planDrafts, setPlanDrafts, flagDrafts, setFlagDrafts,
-        templateDrafts, setTemplateDrafts, newPlan, setNewPlan, newFlag, setNewFlag,
-        newTemplate, setNewTemplate, ...mutations };
+    return {
+        configDraft,
+        setConfigDraft,
+        planDrafts,
+        setPlanDrafts,
+        flagDrafts,
+        setFlagDrafts,
+        templateDrafts,
+        setTemplateDrafts,
+        newPlan,
+        setNewPlan,
+        newFlag,
+        setNewFlag,
+        newTemplate,
+        setNewTemplate,
+        ...mutations,
+    };
 }
 
 export type PlatformAdminModel = ReturnType<typeof usePlatformAdminContent>;

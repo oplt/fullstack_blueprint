@@ -15,11 +15,7 @@ type ProjectFlowSectionProps = {
     onSelectTask: (task: ProjectTask) => void;
 };
 
-export function ProjectFlowSection({
-    model: m,
-    onNewTask,
-    onSelectTask,
-}: ProjectFlowSectionProps) {
+export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: ProjectFlowSectionProps) {
     const loading = m.tasksQuery.isLoading;
     const empty = m.orderedTasks.length === 0;
 
@@ -40,7 +36,8 @@ export function ProjectFlowSection({
                 description="Use New task to add the first item to this project flow."
                 action={
                     <Button variant="default" onClick={onNewTask} type="button">
-                        <Plus />New task
+                        <Plus />
+                        New task
                     </Button>
                 }
             />
@@ -52,9 +49,7 @@ export function ProjectFlowSection({
             <div className="overflow-x-auto overscroll-x-contain pb-ui-xs">
                 <div className="grid min-w-[1280px] grid-cols-[repeat(5,minmax(240px,1fr))] gap-ui-sm">
                     {TASK_STATUS_OPTIONS.map((option) => {
-                        const tasks = m.orderedTasks.filter(
-                            (task) => task.status === option.value,
-                        );
+                        const tasks = m.orderedTasks.filter((task) => task.status === option.value);
                         return (
                             <div
                                 key={option.value}
@@ -103,7 +98,8 @@ export function ProjectFlowSection({
             description="Switch between a sortable Kanban board and a detailed list view."
             action={
                 <Button variant="default" size="sm" onClick={onNewTask} type="button">
-                    <Plus />New task
+                    <Plus />
+                    New task
                 </Button>
             }
         >
@@ -118,11 +114,13 @@ export function ProjectFlowSection({
                     <TabsTrigger value="board">Board</TabsTrigger>
                     <TabsTrigger value="list">List</TabsTrigger>
                 </TabsList>
-                <TabsPanel value="board">
-                    {loading ? renderLoading() : empty ? renderEmpty() : renderBoard()}
-                </TabsPanel>
+                <TabsPanel value="board">{loading ? renderLoading() : empty ? renderEmpty() : renderBoard()}</TabsPanel>
                 <TabsPanel value="list">
-                    {loading ? renderLoading() : empty ? renderEmpty() : (
+                    {loading ? (
+                        renderLoading()
+                    ) : empty ? (
+                        renderEmpty()
+                    ) : (
                         <div className="flex flex-col gap-ui-sm">
                             {m.orderedTasks.map((task) => (
                                 <TaskListCard

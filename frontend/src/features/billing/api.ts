@@ -69,7 +69,7 @@ export async function updateAdminPlan(
         is_active: boolean;
         is_default: boolean;
         features: string[];
-    }>
+    }>,
 ): Promise<SubscriptionPlan> {
     return apiFetch(`/platform/admin/plans/${planId}`, {
         method: "PATCH",

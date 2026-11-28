@@ -13,11 +13,13 @@ describe("query retries", () => {
     ] as const)("makes the expected attempts for %s", async (_description, error, attempts) => {
         const queryFn = vi.fn().mockRejectedValue(error);
 
-        await expect(queryClient.fetchQuery({
-            queryKey: ["test"],
-            queryFn,
-            retryDelay: 0,
-        })).rejects.toBe(error);
+        await expect(
+            queryClient.fetchQuery({
+                queryKey: ["test"],
+                queryFn,
+                retryDelay: 0,
+            }),
+        ).rejects.toBe(error);
 
         expect(queryFn).toHaveBeenCalledTimes(attempts);
     });

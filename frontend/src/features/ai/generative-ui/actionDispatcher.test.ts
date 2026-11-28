@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createGenerativeActionDispatcher } from "./actionDispatcher";
 
-const action = { actionId: "approve-1", label: "Approve", kind: "approve" as const, payload: {}, requiresConfirmation: true };
+const action = {
+    actionId: "approve-1",
+    label: "Approve",
+    kind: "approve" as const,
+    payload: {},
+    requiresConfirmation: true,
+};
 
 describe("generative action dispatcher", () => {
     it("requires authorization and explicit confirmation before execution", async () => {

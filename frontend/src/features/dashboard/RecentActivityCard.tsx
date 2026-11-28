@@ -27,7 +27,11 @@ export function RecentActivityCard({ enabled, notifications, isLoading, isError,
             title="Recent activity"
             description="The latest notifications and alerts across your account."
             contentClassName="flex min-h-0 flex-col"
-            action={<Button variant="ghost" onClick={() => navigate(ROUTES.notifications)} type="button">Open all</Button>}
+            action={
+                <Button variant="ghost" onClick={() => navigate(ROUTES.notifications)} type="button">
+                    Open all
+                </Button>
+            }
         >
             <QueryBoundary
                 isLoading={isLoading}

@@ -66,6 +66,7 @@ dev = [
     "pypdf",
     "python-docx",
     "vulture>=2.16",
+    "defusedxml>=0.7.1",
 ]
 pdf = ["pymupdf>=1.24", "pypdf"]
 pdf-ocr = ["pymupdf>=1.24", "pypdf", "pillow>=10", "pytesseract>=0.3.13"]
@@ -90,6 +91,7 @@ exclude = [
 
 [tool.ruff]
 line-length = 100
+target-version = "py312"
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -131,7 +133,9 @@ allowed-confusables = ["ı"]
 "**/tests/**/*.py" = ["S101", "PLR2004"]
 # These commands produce their documented stdout output as part of the CLI interface.
 "scripts/check_architecture.py" = ["T201"]
-"scripts/check_coverage.py" = ["T201", "S314"]  # CLI stdout; local coverage.xml report
+"scripts/check_coverage.py" = ["T201"]  # CLI stdout; local coverage.xml report
+# CLI stdout; subprocess runs repo-controlled make stage targets, never user input.
+"scripts/run_stage_matrix.py" = ["T201", "S603"]
 "scripts/check_db.py" = ["T201"]
 "scripts/validate_openapi.py" = ["T201"]
 "tests/rag/chunking_experiments.py" = ["T201"]
@@ -166,11 +170,13 @@ dev = [
     "opentelemetry-instrumentation-fastapi>=0.66b2",
     "deptry>=0.25.1",
     "pylint>=4.1.4",
+    "defusedxml>=0.7.1",
 ]
 
 [tool.uv]
 package = true
 default-groups = ["dev"]
+required-version = ">=0.13.9"
 
 [tool.pytest.ini_options]
 faulthandler_timeout = 30
@@ -209,6 +215,7 @@ markers = [
 [tool.coverage.run]
 branch = true
 source = ["backend"]
+relative_files = true
 
 omit = [
     "*/alembic/*",
@@ -240,7 +247,7 @@ exclude = [
     "alembic/versions",
 ]
 extraPaths = [".."]
-pythonVersion = "3.14"
+pythonVersion = "3.12"
 typeCheckingMode = "standard"
 reportMissingTypeStubs = "none"
 reportUnknownMemberType = "none"

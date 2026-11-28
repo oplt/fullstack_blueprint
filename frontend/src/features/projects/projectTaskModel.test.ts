@@ -39,11 +39,13 @@ describe("moveTaskInList", () => {
 
 describe("moveProjectTask", () => {
     it("sends the server-side move payload", async () => {
-        const fetchMock = vi.fn(async () => new Response(JSON.stringify([]), { headers: { "Content-Type": "application/json" } }));
+        const fetchMock = vi.fn(
+            async () => new Response(JSON.stringify([]), { headers: { "Content-Type": "application/json" } }),
+        );
         vi.stubGlobal("fetch", fetchMock);
         try {
             await moveProjectTask("p1", { task_id: "t1", status: "review", before_task_id: "t2" });
-            const [, init] = (fetchMock.mock.calls[0] as unknown) as [unknown, RequestInit | undefined];
+            const [, init] = fetchMock.mock.calls[0] as unknown as [unknown, RequestInit | undefined];
             expect(String(init?.method)).toBe("PUT");
             expect(JSON.parse(String(init?.body))).toEqual({ task_id: "t1", status: "review", before_task_id: "t2" });
         } finally {

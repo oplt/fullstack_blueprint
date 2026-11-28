@@ -9,29 +9,29 @@ describe("apiFetchItems", () => {
 
     it("returns items without changing request behavior", async () => {
         const fetchMock = vi.fn().mockResolvedValue(
-            new Response(
-                JSON.stringify({ items: [{ id: "item-1" }], total: 1, limit: 50, offset: 0 }),
-                { status: 200, headers: { "Content-Type": "application/json" } }
-            )
+            new Response(JSON.stringify({ items: [{ id: "item-1" }], total: 1, limit: 50, offset: 0 }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            }),
         );
         vi.stubGlobal("fetch", fetchMock);
 
         const items = await apiFetchItems<{ id: string }>("/items");
 
         expect(items).toEqual([{ id: "item-1" }]);
-        expect(fetchMock).toHaveBeenCalledWith(
-            "/api/v1/items",
-            expect.objectContaining({ credentials: "include" })
-        );
+        expect(fetchMock).toHaveBeenCalledWith("/api/v1/items", expect.objectContaining({ credentials: "include" }));
     });
 
     it("normalizes FastAPI validation errors with status and field messages", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-            new Response(JSON.stringify({ detail: [{ loc: ["body", "email"], msg: "Invalid email" }] }), {
-                status: 422,
-                headers: { "Content-Type": "application/json", "X-Correlation-ID": "corr-1" },
-            })
-        ));
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(
+                new Response(JSON.stringify({ detail: [{ loc: ["body", "email"], msg: "Invalid email" }] }), {
+                    status: 422,
+                    headers: { "Content-Type": "application/json", "X-Correlation-ID": "corr-1" },
+                }),
+            ),
+        );
 
         await expect(apiFetch("/auth/sign-in", { method: "POST", body: "{}" })).rejects.toMatchObject({
             status: 422,
@@ -47,17 +47,21 @@ describe("apiFetchItems", () => {
     });
 
     it("returns successful non-JSON response bodies as text", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-            new Response("ready", { headers: { "Content-Type": "text/plain" } })
-        ));
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(new Response("ready", { headers: { "Content-Type": "text/plain" } })),
+        );
 
         await expect(apiFetch<string>("/health/live")).resolves.toBe("ready");
     });
 
     it("passes abort signals through without converting cancellation into an API error", async () => {
-        const fetchMock = vi.fn((_url: string, options: RequestInit) => new Promise<Response>((_resolve, reject) => {
-            options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
-        }));
+        const fetchMock = vi.fn(
+            (_url: string, options: RequestInit) =>
+                new Promise<Response>((_resolve, reject) => {
+                    options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+                }),
+        );
         vi.stubGlobal("fetch", fetchMock);
         const controller = new AbortController();
         const request = apiFetch("/projects", { signal: controller.signal });
@@ -108,7 +112,7 @@ describe("apiFetchItems", () => {
         expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/auth/refresh"))).toHaveLength(1);
     });
 
-    it.each(["sign-in", "sign-up", "refresh"])("preserves a 401 on /auth/%s without recovery", async route => {
+    it.each(["sign-in", "sign-up", "refresh"])("preserves a 401 on /auth/%s without recovery", async (route) => {
         const fetchMock = vi.fn().mockResolvedValue(new Response('{"detail":"denied"}', { status: 401 }));
         vi.stubGlobal("fetch", fetchMock);
         await expect(apiFetch("/auth/" + route)).rejects.toMatchObject({ status: 401, message: "denied" });
@@ -128,7 +132,8 @@ describe("apiFetchItems", () => {
 
     it("refreshes an expired session during bootstrap when the CSRF cookie exists", async () => {
         document.cookie = "blueprint_csrf=token; Path=/";
-        const fetchMock = vi.fn()
+        const fetchMock = vi
+            .fn()
             .mockResolvedValueOnce(new Response(null, { status: 401 }))
             .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(Response.json({ id: "user-1" }));
@@ -144,7 +149,8 @@ describe("apiFetchItems", () => {
 
     it("does not probe /auth/me again before refreshing an expired bootstrap session", async () => {
         document.cookie = "blueprint_csrf=token; Path=/";
-        const fetchMock = vi.fn()
+        const fetchMock = vi
+            .fn()
             .mockResolvedValueOnce(new Response(null, { status: 401 }))
             .mockResolvedValueOnce(new Response(null, { status: 204 }))
             .mockResolvedValueOnce(Response.json({ id: "user-1" }));
@@ -163,12 +169,16 @@ describe("apiFetchItems", () => {
     });
 
     it("preserves multipart boundaries and the original error when refresh fails", async () => {
-        const fetchMock = vi.fn()
+        const fetchMock = vi
+            .fn()
             .mockResolvedValueOnce(new Response('{"detail":"expired"}', { status: 401 }))
             .mockRejectedValueOnce(new Error("offline"));
         vi.stubGlobal("fetch", fetchMock);
         const body = new FormData();
-        await expect(apiFetch("/upload", { method: "POST", body })).rejects.toMatchObject({ status: 401, message: "expired" });
+        await expect(apiFetch("/upload", { method: "POST", body })).rejects.toMatchObject({
+            status: 401,
+            message: "expired",
+        });
         expect(fetchMock.mock.calls[0][1].headers.has("Content-Type")).toBe(false);
         expect(fetchMock.mock.calls[0][1].body).toBe(body);
     });
@@ -176,11 +186,13 @@ describe("apiFetchItems", () => {
     it("does not replay a consumed request stream", async () => {
         const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
         vi.stubGlobal("fetch", fetchMock);
-        await expect(apiFetchStream("/upload", { method: "POST", body: new ReadableStream() })).rejects.toMatchObject({ status: 401 });
+        await expect(apiFetchStream("/upload", { method: "POST", body: new ReadableStream() })).rejects.toMatchObject({
+            status: 401,
+        });
         expect(fetchMock).toHaveBeenCalledOnce();
     });
 
-    it.each(["bad%zz", "%0A"])("handles an invalid csrf cookie (%s) using the server response", async cookie => {
+    it.each(["bad%zz", "%0A"])("handles an invalid csrf cookie (%s) using the server response", async (cookie) => {
         document.cookie = "blueprint_csrf=" + cookie;
         const fetchMock = vi.fn().mockResolvedValue(new Response('{"detail":"Invalid CSRF token"}', { status: 403 }));
         vi.stubGlobal("fetch", fetchMock);
@@ -205,7 +217,9 @@ describe("apiFetchItems", () => {
         const pending = new Set(["/api/v1/projects", "/api/v1/notifications"]);
         let sessionActive = false;
         let releaseFirst = () => {};
-        const first = new Promise<void>(resolve => { releaseFirst = resolve; });
+        const first = new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+        });
         vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
             if (pending.delete(url)) return new Response(null, { status: 401 });
             if (url.endsWith("/auth/me")) {
@@ -223,7 +237,10 @@ describe("apiFetchItems", () => {
         try {
             const requests = Promise.all([apiFetch("/projects"), otherTab.apiFetch("/notifications")]);
             await vi.waitFor(() => expect(acquire).toHaveBeenCalledTimes(2));
-            expect(acquire.mock.calls.map(([name]) => name)).toEqual(["blueprint-auth-refresh", "blueprint-auth-refresh"]);
+            expect(acquire.mock.calls.map(([name]) => name)).toEqual([
+                "blueprint-auth-refresh",
+                "blueprint-auth-refresh",
+            ]);
             expect(rotations).toEqual(["token0"]);
             releaseFirst();
             await requests;
@@ -236,7 +253,9 @@ describe("apiFetchItems", () => {
 
     it("keeps a shared refresh alive when one waiting request is aborted", async () => {
         let releaseRefresh = () => {};
-        const refreshBarrier = new Promise<void>(resolve => { releaseRefresh = resolve; });
+        const refreshBarrier = new Promise<void>((resolve) => {
+            releaseRefresh = resolve;
+        });
         let refreshStarted = false;
         const initialRequests = new Set(["/api/v1/projects", "/api/v1/notifications"]);
         vi.stubGlobal("fetch", async (url: string) => {
@@ -276,7 +295,9 @@ describe("apiFetchItems", () => {
             },
         });
         let releaseRefresh = () => {};
-        const refreshBarrier = new Promise<void>(resolve => { releaseRefresh = resolve; });
+        const refreshBarrier = new Promise<void>((resolve) => {
+            releaseRefresh = resolve;
+        });
         let refreshStarted = false;
         let projectCalls = 0;
         vi.stubGlobal("fetch", async (url: string) => {
@@ -315,7 +336,9 @@ describe("apiFetchItems", () => {
         let meRequests = 0;
         let refreshRequests = 0;
         let releaseRefreshes = () => {};
-        const refreshBarrier = new Promise<void>(resolve => { releaseRefreshes = resolve; });
+        const refreshBarrier = new Promise<void>((resolve) => {
+            releaseRefreshes = resolve;
+        });
         vi.stubGlobal("fetch", async (url: string) => {
             if (initialRequests.delete(url)) return new Response(null, { status: 401 });
             if (url.endsWith("/auth/me")) {
@@ -340,10 +363,10 @@ describe("apiFetchItems", () => {
         });
         document.cookie = "blueprint_csrf=token0";
 
-        await expect(Promise.all([
-            apiFetch("/projects"),
-            otherTab.apiFetch("/notifications"),
-        ])).resolves.toEqual([{ ok: true }, { ok: true }]);
+        await expect(Promise.all([apiFetch("/projects"), otherTab.apiFetch("/notifications")])).resolves.toEqual([
+            { ok: true },
+            { ok: true },
+        ]);
         expect(refreshRequests).toBe(2);
         expect(sessionActive).toBe(true);
         releaseRefreshes();

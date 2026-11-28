@@ -1,11 +1,5 @@
 import { Button } from "@/components/ui/button";
-import {
-    ArrowLeft,
-    ClipboardCheck,
-    Calendar,
-    ListChecks,
-    Kanban,
-} from "lucide-react";
+import { ArrowLeft, ClipboardCheck, Calendar, ListChecks, Kanban } from "lucide-react";
 import { ROUTES } from "../../app/routes";
 import { PageShell } from "../../components/PageLayout";
 import { MetricGrid, StatCard, StatCardSkeletonGrid } from "../../components/Metrics";
@@ -43,34 +37,23 @@ export default function ProjectDetailPage() {
     }
 
     const done = m.orderedTasks.filter((task) => task.status === "done").length;
-    const flight = m.orderedTasks.filter((task) =>
-        ["todo", "in_progress", "review"].includes(task.status)
-    ).length;
+    const flight = m.orderedTasks.filter((task) => ["todo", "in_progress", "review"].includes(task.status)).length;
     const overdue = m.orderedTasks.filter(
-        (task) =>
-            task.status !== "done" &&
-            task.due_date &&
-            new Date(`${task.due_date}T23:59:59`) < new Date()
+        (task) => task.status !== "done" && task.due_date && new Date(`${task.due_date}T23:59:59`) < new Date(),
     ).length;
 
     return (
         <PageShell width="wide">
-            <div className="flex flex-row gap-ui-xs mb-ui-md" >
-                <Button
-                    variant="outline"
-                    onClick={() => m.navigate(ROUTES.projects)}
-                    type="button"
-                ><ArrowLeft />Back to projects
-                                    </Button>
+            <div className="flex flex-row gap-ui-xs mb-ui-md">
+                <Button variant="outline" onClick={() => m.navigate(ROUTES.projects)} type="button">
+                    <ArrowLeft />
+                    Back to projects
+                </Button>
             </div>
 
-            <h1 className="mb-ui-xs" >
-                {m.projectQuery.data.name}
-            </h1>
+            <h1 className="mb-ui-xs">{m.projectQuery.data.name}</h1>
             {m.projectQuery.data.description && (
-                <span  className="text-muted-foreground mb-ui-md">
-                    {m.projectQuery.data.description}
-                </span>
+                <span className="text-muted-foreground mb-ui-md">{m.projectQuery.data.description}</span>
             )}
             <MetricGrid>
                 <StatCard
@@ -103,12 +86,10 @@ export default function ProjectDetailPage() {
             </MetricGrid>
 
             {(m.projectQuery.error || m.tasksQuery.error) && (
-                <div
-                    role="alert"
-                    className="rounded-lg border border-border p-ui-sm text-body-md mb-ui-md">
+                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md mb-ui-md">
                     {getQueryErrorMessage(
                         m.projectQuery.error ?? m.tasksQuery.error,
-                        "Failed to load project workspace."
+                        "Failed to load project workspace.",
                     )}
                 </div>
             )}

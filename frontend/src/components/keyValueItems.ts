@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 import { helpTermIdForKey } from "@/lib/helpText";
 
-export type KeyValueItem = { key: string; label: ReactNode; value: ReactNode; description?: ReactNode; helpTermId?: string };
+export type KeyValueItem = {
+    key: string;
+    label: ReactNode;
+    value: ReactNode;
+    description?: ReactNode;
+    helpTermId?: string;
+};
 
 function formatPrimitive(value: unknown): string {
     if (value == null) return "—";
@@ -19,7 +25,7 @@ function formatPrimitive(value: unknown): string {
 /** Flatten a shallow metrics object into KeyValueItems (skips nested objects/arrays). */
 export function keyValueItemsFromRecord(
     record: Record<string, unknown> | null | undefined,
-    options?: { maxItems?: number }
+    options?: { maxItems?: number },
 ): KeyValueItem[] {
     if (!record) return [];
     const maxItems = options?.maxItems ?? 40;

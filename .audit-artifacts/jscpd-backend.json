@@ -78,18 +78,18 @@
     },
     {
       "firstFile": {
-        "end": 55,
+        "end": 56,
         "endLoc": {
           "column": 5,
-          "line": 55,
-          "position": 1574
+          "line": 56,
+          "position": 1618
         },
         "name": "core/features.py",
-        "start": 38,
+        "start": 39,
         "startLoc": {
           "column": 4,
-          "line": 38,
-          "position": 1132
+          "line": 39,
+          "position": 1176
         }
       },
       "format": "python",
@@ -104,7 +104,7 @@
           "line": 45,
           "position": 978
         },
-        "name": "modules/admin/platform/schemas.py",
+        "name": "modules/platform/schemas.py",
         "start": 28,
         "startLoc": {
           "column": 4,
@@ -113,690 +113,6 @@
         }
       },
       "tokens": 70
-    },
-    {
-      "firstFile": {
-        "end": 7,
-        "endLoc": {
-          "column": 27,
-          "line": 7,
-          "position": 289
-        },
-        "name": "modules/admin/config_routes.py",
-        "start": 1,
-        "startLoc": {
-          "column": 0,
-          "line": 1,
-          "position": 0
-        }
-      },
-      "format": "python",
-      "fragment": "from fastapi import APIRouter, Depends, Request\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.audit import log_request_audit_event\nfrom backend.core.db.dependencies import get_db\nfrom backend.modules.admin.dependencies import get_admin_user\nfrom backend.modules.admin.platform.schemas import (",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 7,
-      "secondFile": {
-        "end": 7,
-        "endLoc": {
-          "column": 27,
-          "line": 7,
-          "position": 289
-        },
-        "name": "modules/admin/feature_routes.py",
-        "start": 1,
-        "startLoc": {
-          "column": 0,
-          "line": 1,
-          "position": 0
-        }
-      },
-      "tokens": 51
-    },
-    {
-      "firstFile": {
-        "end": 7,
-        "endLoc": {
-          "column": 52,
-          "line": 7,
-          "position": 314
-        },
-        "name": "modules/admin/config_routes.py",
-        "start": 1,
-        "startLoc": {
-          "column": 0,
-          "line": 1,
-          "position": 0
-        }
-      },
-      "format": "python",
-      "fragment": "from fastapi import APIRouter, Depends, Request\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.audit import log_request_audit_event\nfrom backend.core.db.dependencies import get_db\nfrom backend.modules.admin.dependencies import get_admin_user\nfrom backend.modules.admin.platform.schemas import (",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 7,
-      "secondFile": {
-        "end": 7,
-        "endLoc": {
-          "column": 52,
-          "line": 7,
-          "position": 314
-        },
-        "name": "modules/notifications/template_routes.py",
-        "start": 1,
-        "startLoc": {
-          "column": 0,
-          "line": 1,
-          "position": 0
-        }
-      },
-      "tokens": 56
-    },
-    {
-      "firstFile": {
-        "end": 27,
-        "endLoc": {
-          "column": 16,
-          "line": 27,
-          "position": 752
-        },
-        "name": "modules/admin/env_file_store.py",
-        "start": 22,
-        "startLoc": {
-          "column": 13,
-          "line": 22,
-          "position": 500
-        }
-      },
-      "format": "python",
-      "fragment": "    ) -> None:\n        self.path.parent.mkdir(parents=True, exist_ok=True)\n        with self.lock_path.open(\"a+\", encoding=\"utf-8\") as lock_file:\n            os.chmod(self.lock_path, 0o600)\n            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)\n            try:",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 6,
-      "secondFile": {
-        "end": 42,
-        "endLoc": {
-          "column": 16,
-          "line": 42,
-          "position": 1371
-        },
-        "name": "modules/admin/env_file_store.py",
-        "start": 37,
-        "startLoc": {
-          "column": 23,
-          "line": 37,
-          "position": 1119
-        }
-      },
-      "tokens": 60
-    },
-    {
-      "firstFile": {
-        "end": 32,
-        "endLoc": {
-          "column": 5,
-          "line": 32,
-          "position": 1263
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 21,
-        "startLoc": {
-          "column": 71,
-          "line": 21,
-          "position": 955
-        }
-      },
-      "format": "python",
-      "fragment": "    features_json: Mapped[list[str]] = mapped_column(JSON, default=list)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass UserSubscription(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 12,
-      "secondFile": {
-        "end": 58,
-        "endLoc": {
-          "column": 5,
-          "line": 58,
-          "position": 2339
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 47,
-        "startLoc": {
-          "column": 4,
-          "line": 47,
-          "position": 2031
-        }
-      },
-      "tokens": 68
-    },
-    {
-      "firstFile": {
-        "end": 32,
-        "endLoc": {
-          "column": 5,
-          "line": 32,
-          "position": 1263
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 21,
-        "startLoc": {
-          "column": 71,
-          "line": 21,
-          "position": 955
-        }
-      },
-      "format": "python",
-      "fragment": "    features_json: Mapped[list[str]] = mapped_column(JSON, default=list)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass UserSubscription(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 12,
-      "secondFile": {
-        "end": 48,
-        "endLoc": {
-          "column": 5,
-          "line": 48,
-          "position": 1382
-        },
-        "name": "modules/ai/models.py",
-        "start": 37,
-        "startLoc": {
-          "column": 4,
-          "line": 37,
-          "position": 1074
-        }
-      },
-      "tokens": 68
-    },
-    {
-      "firstFile": {
-        "end": 32,
-        "endLoc": {
-          "column": 5,
-          "line": 32,
-          "position": 1263
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 21,
-        "startLoc": {
-          "column": 71,
-          "line": 21,
-          "position": 955
-        }
-      },
-      "format": "python",
-      "fragment": "    features_json: Mapped[list[str]] = mapped_column(JSON, default=list)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass UserSubscription(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 12,
-      "secondFile": {
-        "end": 155,
-        "endLoc": {
-          "column": 5,
-          "line": 155,
-          "position": 6949
-        },
-        "name": "modules/ai/models.py",
-        "start": 144,
-        "startLoc": {
-          "column": 66,
-          "line": 144,
-          "position": 6641
-        }
-      },
-      "tokens": 68
-    },
-    {
-      "firstFile": {
-        "end": 29,
-        "endLoc": {
-          "column": 5,
-          "line": 29,
-          "position": 1255
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 21,
-        "startLoc": {
-          "column": 71,
-          "line": 21,
-          "position": 955
-        }
-      },
-      "format": "python",
-      "fragment": "    features_json: Mapped[list[str]] = mapped_column(JSON, default=list)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 9,
-      "secondFile": {
-        "end": 65,
-        "endLoc": {
-          "column": 5,
-          "line": 65,
-          "position": 2565
-        },
-        "name": "modules/projects/models.py",
-        "start": 57,
-        "startLoc": {
-          "column": 60,
-          "line": 57,
-          "position": 2265
-        }
-      },
-      "tokens": 67
-    },
-    {
-      "firstFile": {
-        "end": 32,
-        "endLoc": {
-          "column": 5,
-          "line": 32,
-          "position": 1263
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 23,
-        "startLoc": {
-          "column": 40,
-          "line": 23,
-          "position": 1047
-        }
-      },
-      "format": "python",
-      "fragment": "        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass UserSubscription(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 10,
-      "secondFile": {
-        "end": 440,
-        "endLoc": {
-          "column": 5,
-          "line": 440,
-          "position": 20294
-        },
-        "name": "modules/ai/models.py",
-        "start": 431,
-        "startLoc": {
-          "column": 40,
-          "line": 431,
-          "position": 20078
-        }
-      },
-      "tokens": 50
-    },
-    {
-      "firstFile": {
-        "end": 32,
-        "endLoc": {
-          "column": 5,
-          "line": 32,
-          "position": 1263
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 23,
-        "startLoc": {
-          "column": 40,
-          "line": 23,
-          "position": 1047
-        }
-      },
-      "format": "python",
-      "fragment": "        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass UserSubscription(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 10,
-      "secondFile": {
-        "end": 474,
-        "endLoc": {
-          "column": 5,
-          "line": 474,
-          "position": 21677
-        },
-        "name": "modules/ai/models.py",
-        "start": 465,
-        "startLoc": {
-          "column": 40,
-          "line": 465,
-          "position": 21461
-        }
-      },
-      "tokens": 50
-    },
-    {
-      "firstFile": {
-        "end": 58,
-        "endLoc": {
-          "column": 5,
-          "line": 58,
-          "position": 2339
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 45,
-        "startLoc": {
-          "column": 22,
-          "line": 45,
-          "position": 1937
-        }
-      },
-      "format": "python",
-      "fragment": "    current_period_end: Mapped[datetime | None] = mapped_column(\n        DateTime(timezone=True), nullable=True\n    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass ApiKey(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 14,
-      "secondFile": {
-        "end": 87,
-        "endLoc": {
-          "column": 5,
-          "line": 87,
-          "position": 3952
-        },
-        "name": "modules/capabilities/models.py",
-        "start": 76,
-        "startLoc": {
-          "column": 14,
-          "line": 76,
-          "position": 3564
-        }
-      },
-      "tokens": 88
-    },
-    {
-      "firstFile": {
-        "end": 54,
-        "endLoc": {
-          "column": 43,
-          "line": 54,
-          "position": 2325
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 45,
-        "startLoc": {
-          "column": 22,
-          "line": 45,
-          "position": 1937
-        }
-      },
-      "format": "python",
-      "fragment": "    current_period_end: Mapped[datetime | None] = mapped_column(\n        DateTime(timezone=True), nullable=True\n    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 10,
-      "secondFile": {
-        "end": 289,
-        "endLoc": {
-          "column": 43,
-          "line": 289,
-          "position": 13460
-        },
-        "name": "modules/rag/models.py",
-        "start": 282,
-        "startLoc": {
-          "column": 15,
-          "line": 282,
-          "position": 13086
-        }
-      },
-      "tokens": 86
-    },
-    {
-      "firstFile": {
-        "end": 58,
-        "endLoc": {
-          "column": 5,
-          "line": 58,
-          "position": 2339
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 46,
-        "startLoc": {
-          "column": 31,
-          "line": 46,
-          "position": 2011
-        }
-      },
-      "format": "python",
-      "fragment": "        DateTime(timezone=True), nullable=True\n    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass ApiKey(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 13,
-      "secondFile": {
-        "end": 102,
-        "endLoc": {
-          "column": 5,
-          "line": 102,
-          "position": 4603
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 91,
-        "startLoc": {
-          "column": 68,
-          "line": 91,
-          "position": 4280
-        }
-      },
-      "tokens": 72
-    },
-    {
-      "firstFile": {
-        "end": 58,
-        "endLoc": {
-          "column": 5,
-          "line": 58,
-          "position": 2339
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 46,
-        "startLoc": {
-          "column": 41,
-          "line": 46,
-          "position": 2021
-        }
-      },
-      "format": "python",
-      "fragment": "        DateTime(timezone=True), nullable=True\n    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass ApiKey(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 13,
-      "secondFile": {
-        "end": 284,
-        "endLoc": {
-          "column": 5,
-          "line": 284,
-          "position": 13236
-        },
-        "name": "modules/ai/models.py",
-        "start": 273,
-        "startLoc": {
-          "column": 60,
-          "line": 273,
-          "position": 12923
-        }
-      },
-      "tokens": 70
-    },
-    {
-      "firstFile": {
-        "end": 55,
-        "endLoc": {
-          "column": 5,
-          "line": 55,
-          "position": 2331
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 46,
-        "startLoc": {
-          "column": 31,
-          "line": 46,
-          "position": 2011
-        }
-      },
-      "format": "python",
-      "fragment": "        DateTime(timezone=True), nullable=True\n    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 10,
-      "secondFile": {
-        "end": 311,
-        "endLoc": {
-          "column": 5,
-          "line": 311,
-          "position": 14793
-        },
-        "name": "modules/ai/models.py",
-        "start": 303,
-        "startLoc": {
-          "column": 55,
-          "line": 303,
-          "position": 14478
-        }
-      },
-      "tokens": 71
-    },
-    {
-      "firstFile": {
-        "end": 55,
-        "endLoc": {
-          "column": 5,
-          "line": 55,
-          "position": 2331
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 46,
-        "startLoc": {
-          "column": 41,
-          "line": 46,
-          "position": 2021
-        }
-      },
-      "format": "python",
-      "fragment": "        DateTime(timezone=True), nullable=True\n    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 10,
-      "secondFile": {
-        "end": 61,
-        "endLoc": {
-          "column": 5,
-          "line": 61,
-          "position": 3336
-        },
-        "name": "modules/memory/models.py",
-        "start": 53,
-        "startLoc": {
-          "column": 75,
-          "line": 53,
-          "position": 3031
-        }
-      },
-      "tokens": 69
-    },
-    {
-      "firstFile": {
-        "end": 80,
-        "endLoc": {
-          "column": 5,
-          "line": 80,
-          "position": 3536
-        },
-        "name": "modules/admin/platform/models.py",
-        "start": 73,
-        "startLoc": {
-          "column": 16,
-          "line": 73,
-          "position": 3228
-        }
-      },
-      "format": "python",
-      "fragment": "    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n\n\nclass WebhookEndpoint(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 8,
-      "secondFile": {
-        "end": 80,
-        "endLoc": {
-          "column": 14,
-          "line": 80,
-          "position": 3783
-        },
-        "name": "modules/capabilities/models.py",
-        "start": 75,
-        "startLoc": {
-          "column": 19,
-          "line": 75,
-          "position": 3468
-        }
-      },
-      "tokens": 70
-    },
-    {
-      "firstFile": {
-        "end": 22,
-        "endLoc": {
-          "column": 37,
-          "line": 22,
-          "position": 599
-        },
-        "name": "modules/admin/platform/platform_read_port.py",
-        "start": 14,
-        "startLoc": {
-          "column": 4,
-          "line": 14,
-          "position": 352
-        }
-      },
-      "format": "python",
-      "fragment": "    async def render_email_template(\n        self,\n        *,\n        key: str,\n        context: dict[str, str],\n        fallback_subject: str,\n        fallback_html: str,\n        fallback_text: str | None = None,\n    ) -> tuple[str, str, str | None]: ...",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 9,
-      "secondFile": {
-        "end": 42,
-        "endLoc": {
-          "column": 37,
-          "line": 42,
-          "position": 1168
-        },
-        "name": "modules/admin/platform/platform_read_port.py",
-        "start": 34,
-        "startLoc": {
-          "column": 4,
-          "line": 34,
-          "position": 921
-        }
-      },
-      "tokens": 51
-    },
-    {
-      "firstFile": {
-        "end": 22,
-        "endLoc": {
-          "column": 37,
-          "line": 22,
-          "position": 599
-        },
-        "name": "modules/admin/platform/platform_read_port.py",
-        "start": 14,
-        "startLoc": {
-          "column": 4,
-          "line": 14,
-          "position": 352
-        }
-      },
-      "format": "python",
-      "fragment": "    async def render_email_template(\n        self,\n        *,\n        key: str,\n        context: dict[str, str],\n        fallback_subject: str,\n        fallback_html: str,\n        fallback_text: str | None = None,\n    ) -> tuple[str, str, str | None]: ...",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 9,
-      "secondFile": {
-        "end": 62,
-        "endLoc": {
-          "column": 37,
-          "line": 62,
-          "position": 2409
-        },
-        "name": "modules/notifications/templates.py",
-        "start": 54,
-        "startLoc": {
-          "column": 4,
-          "line": 54,
-          "position": 2162
-        }
-      },
-      "tokens": 51
     },
     {
       "firstFile": {
@@ -820,18 +136,18 @@
       "kind": "exact",
       "lines": 9,
       "secondFile": {
-        "end": 176,
+        "end": 178,
         "endLoc": {
           "column": 5,
-          "line": 176,
-          "position": 5945
+          "line": 178,
+          "position": 5981
         },
         "name": "modules/ai/schemas.py",
-        "start": 168,
+        "start": 170,
         "startLoc": {
           "column": 62,
-          "line": 168,
-          "position": 5655
+          "line": 170,
+          "position": 5691
         }
       },
       "tokens": 87
@@ -876,56 +192,18 @@
     },
     {
       "firstFile": {
-        "end": 49,
-        "endLoc": {
-          "column": 30,
-          "line": 49,
-          "position": 1517
-        },
-        "name": "modules/agents/service.py",
-        "start": 39,
-        "startLoc": {
-          "column": 30,
-          "line": 39,
-          "position": 1235
-        }
-      },
-      "format": "python",
-      "fragment": "    async def run_agent_prompt(\n        self,\n        user: User,\n        *,\n        prompt_template_key: str | None,\n        prompt_version_id: str | None,\n        variables: dict[str, Any],\n        retrieval_query: str | None,\n        document_ids: list[str],\n        top_k: int,\n        review_required: bool,",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 11,
-      "secondFile": {
-        "end": 40,
-        "endLoc": {
-          "column": 30,
-          "line": 40,
-          "position": 1467
-        },
-        "name": "modules/ai/runs.py",
-        "start": 30,
-        "startLoc": {
-          "column": 24,
-          "line": 30,
-          "position": 1185
-        }
-      },
-      "tokens": 51
-    },
-    {
-      "firstFile": {
         "end": 316,
         "endLoc": {
           "column": 63,
           "line": 316,
-          "position": 13785
+          "position": 13806
         },
         "name": "modules/agents/workflow.py",
         "start": 307,
         "startLoc": {
           "column": 40,
           "line": 307,
-          "position": 13263
+          "position": 13284
         }
       },
       "format": "python",
@@ -934,36 +212,74 @@
       "kind": "exact",
       "lines": 10,
       "secondFile": {
-        "end": 31,
+        "end": 420,
         "endLoc": {
           "column": 51,
-          "line": 31,
-          "position": 999
+          "line": 420,
+          "position": 12811
         },
-        "name": "modules/ai/serializers.py",
-        "start": 22,
+        "name": "modules/ai/schemas.py",
+        "start": 411,
         "startLoc": {
           "column": 34,
-          "line": 22,
-          "position": 585
+          "line": 411,
+          "position": 12397
         }
       },
       "tokens": 55
     },
     {
       "firstFile": {
-        "end": 143,
+        "end": 38,
+        "endLoc": {
+          "column": 8,
+          "line": 38,
+          "position": 1054
+        },
+        "name": "modules/ai/document_service.py",
+        "start": 28,
+        "startLoc": {
+          "column": 4,
+          "line": 28,
+          "position": 784
+        }
+      },
+      "format": "python",
+      "fragment": "    async def create_from_text(\n        self,\n        *,\n        user_id: str,\n        title: str,\n        description: str | None,\n        content: str,\n        content_type: str,\n        filename: str | None = None,\n        metadata: dict[str, Any] | None = None,\n    ) -> Any: ...",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 158,
+        "endLoc": {
+          "column": 8,
+          "line": 158,
+          "position": 5170
+        },
+        "name": "modules/rag/service.py",
+        "start": 148,
+        "startLoc": {
+          "column": 4,
+          "line": 148,
+          "position": 4900
+        }
+      },
+      "tokens": 54
+    },
+    {
+      "firstFile": {
+        "end": 276,
         "endLoc": {
           "column": 84,
-          "line": 143,
-          "position": 5549
+          "line": 276,
+          "position": 10154
         },
         "name": "modules/ai/evaluations.py",
-        "start": 138,
+        "start": 271,
         "startLoc": {
           "column": 8,
-          "line": 138,
-          "position": 5167
+          "line": 271,
+          "position": 9772
         }
       },
       "format": "python",
@@ -976,32 +292,32 @@
         "endLoc": {
           "column": 88,
           "line": 156,
-          "position": 6444
+          "position": 6439
         },
         "name": "modules/ai/prompts.py",
         "start": 149,
         "startLoc": {
           "column": 12,
           "line": 149,
-          "position": 6012
+          "position": 6007
         }
       },
       "tokens": 58
     },
     {
       "firstFile": {
-        "end": 48,
+        "end": 49,
         "endLoc": {
           "column": 5,
-          "line": 48,
-          "position": 1382
+          "line": 49,
+          "position": 1403
         },
         "name": "modules/ai/models.py",
-        "start": 36,
+        "start": 37,
         "startLoc": {
           "column": 16,
-          "line": 36,
-          "position": 1063
+          "line": 37,
+          "position": 1084
         }
       },
       "format": "python",
@@ -1028,18 +344,322 @@
     },
     {
       "firstFile": {
-        "end": 137,
+        "end": 49,
         "endLoc": {
           "column": 5,
-          "line": 137,
-          "position": 6159
+          "line": 49,
+          "position": 1403
         },
         "name": "modules/ai/models.py",
-        "start": 130,
+        "start": 38,
+        "startLoc": {
+          "column": 4,
+          "line": 38,
+          "position": 1095
+        }
+      },
+      "format": "python",
+      "fragment": "    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 156,
+        "endLoc": {
+          "column": 5,
+          "line": 156,
+          "position": 6970
+        },
+        "name": "modules/ai/models.py",
+        "start": 145,
+        "startLoc": {
+          "column": 66,
+          "line": 145,
+          "position": 6662
+        }
+      },
+      "tokens": 68
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1403
+        },
+        "name": "modules/ai/models.py",
+        "start": 38,
+        "startLoc": {
+          "column": 4,
+          "line": 38,
+          "position": 1095
+        }
+      },
+      "format": "python",
+      "fragment": "    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 285,
+        "endLoc": {
+          "column": 5,
+          "line": 285,
+          "position": 13257
+        },
+        "name": "modules/ai/models.py",
+        "start": 274,
+        "startLoc": {
+          "column": 65,
+          "line": 274,
+          "position": 12949
+        }
+      },
+      "tokens": 68
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1403
+        },
+        "name": "modules/ai/models.py",
+        "start": 38,
+        "startLoc": {
+          "column": 4,
+          "line": 38,
+          "position": 1095
+        }
+      },
+      "format": "python",
+      "fragment": "    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 32,
+        "endLoc": {
+          "column": 5,
+          "line": 32,
+          "position": 1263
+        },
+        "name": "modules/platform/models.py",
+        "start": 21,
+        "startLoc": {
+          "column": 71,
+          "line": 21,
+          "position": 955
+        }
+      },
+      "tokens": 68
+    },
+    {
+      "firstFile": {
+        "end": 46,
+        "endLoc": {
+          "column": 5,
+          "line": 46,
+          "position": 1395
+        },
+        "name": "modules/ai/models.py",
+        "start": 38,
+        "startLoc": {
+          "column": 4,
+          "line": 38,
+          "position": 1095
+        }
+      },
+      "format": "python",
+      "fragment": "    )\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 65,
+        "endLoc": {
+          "column": 5,
+          "line": 65,
+          "position": 2565
+        },
+        "name": "modules/projects/models.py",
+        "start": 57,
+        "startLoc": {
+          "column": 60,
+          "line": 57,
+          "position": 2265
+        }
+      },
+      "tokens": 67
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1403
+        },
+        "name": "modules/ai/models.py",
+        "start": 40,
+        "startLoc": {
+          "column": 40,
+          "line": 40,
+          "position": 1187
+        }
+      },
+      "format": "python",
+      "fragment": "        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 441,
+        "endLoc": {
+          "column": 5,
+          "line": 441,
+          "position": 20315
+        },
+        "name": "modules/ai/models.py",
+        "start": 432,
+        "startLoc": {
+          "column": 40,
+          "line": 432,
+          "position": 20099
+        }
+      },
+      "tokens": 50
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1403
+        },
+        "name": "modules/ai/models.py",
+        "start": 40,
+        "startLoc": {
+          "column": 40,
+          "line": 40,
+          "position": 1187
+        }
+      },
+      "format": "python",
+      "fragment": "        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 475,
+        "endLoc": {
+          "column": 5,
+          "line": 475,
+          "position": 21698
+        },
+        "name": "modules/ai/models.py",
+        "start": 466,
+        "startLoc": {
+          "column": 40,
+          "line": 466,
+          "position": 21482
+        }
+      },
+      "tokens": 50
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1403
+        },
+        "name": "modules/ai/models.py",
+        "start": 40,
+        "startLoc": {
+          "column": 40,
+          "line": 40,
+          "position": 1187
+        }
+      },
+      "format": "python",
+      "fragment": "        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 87,
+        "endLoc": {
+          "column": 5,
+          "line": 87,
+          "position": 3952
+        },
+        "name": "modules/capabilities/models.py",
+        "start": 78,
+        "startLoc": {
+          "column": 40,
+          "line": 78,
+          "position": 3736
+        }
+      },
+      "tokens": 50
+    },
+    {
+      "firstFile": {
+        "end": 49,
+        "endLoc": {
+          "column": 5,
+          "line": 49,
+          "position": 1403
+        },
+        "name": "modules/ai/models.py",
+        "start": 40,
+        "startLoc": {
+          "column": 40,
+          "line": 40,
+          "position": 1187
+        }
+      },
+      "format": "python",
+      "fragment": "        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass AiPromptVersion(Base):",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 102,
+        "endLoc": {
+          "column": 5,
+          "line": 102,
+          "position": 4603
+        },
+        "name": "modules/platform/models.py",
+        "start": 93,
+        "startLoc": {
+          "column": 40,
+          "line": 93,
+          "position": 4387
+        }
+      },
+      "tokens": 50
+    },
+    {
+      "firstFile": {
+        "end": 138,
+        "endLoc": {
+          "column": 5,
+          "line": 138,
+          "position": 6180
+        },
+        "name": "modules/ai/models.py",
+        "start": 131,
         "startLoc": {
           "column": 82,
-          "line": 130,
-          "position": 5929
+          "line": 131,
+          "position": 5950
         }
       },
       "format": "python",
@@ -1048,74 +668,36 @@
       "kind": "exact",
       "lines": 8,
       "secondFile": {
-        "end": 223,
+        "end": 224,
         "endLoc": {
           "column": 5,
-          "line": 223,
-          "position": 10124
+          "line": 224,
+          "position": 10145
         },
         "name": "modules/ai/models.py",
-        "start": 216,
+        "start": 217,
         "startLoc": {
           "column": 73,
-          "line": 216,
-          "position": 9894
+          "line": 217,
+          "position": 9915
         }
       },
       "tokens": 51
     },
     {
       "firstFile": {
-        "end": 137,
+        "end": 224,
         "endLoc": {
           "column": 5,
-          "line": 137,
-          "position": 6159
+          "line": 224,
+          "position": 10145
         },
         "name": "modules/ai/models.py",
-        "start": 130,
-        "startLoc": {
-          "column": 82,
-          "line": 130,
-          "position": 5929
-        }
-      },
-      "format": "python",
-      "fragment": "    review_status: Mapped[str] = mapped_column(String(32), default=\"not_requested\")\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n\n\nclass AiConversation(Base):",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 8,
-      "secondFile": {
-        "end": 517,
-        "endLoc": {
-          "column": 5,
-          "line": 517,
-          "position": 23690
-        },
-        "name": "modules/ai/models.py",
-        "start": 510,
-        "startLoc": {
-          "column": 67,
-          "line": 510,
-          "position": 23460
-        }
-      },
-      "tokens": 51
-    },
-    {
-      "firstFile": {
-        "end": 223,
-        "endLoc": {
-          "column": 5,
-          "line": 223,
-          "position": 10124
-        },
-        "name": "modules/ai/models.py",
-        "start": 216,
+        "start": 217,
         "startLoc": {
           "column": 68,
-          "line": 216,
-          "position": 9889
+          "line": 217,
+          "position": 9910
         }
       },
       "format": "python",
@@ -1124,36 +706,112 @@
       "kind": "exact",
       "lines": 8,
       "secondFile": {
-        "end": 386,
+        "end": 387,
         "endLoc": {
           "column": 5,
-          "line": 386,
-          "position": 18106
+          "line": 387,
+          "position": 18127
         },
         "name": "modules/ai/models.py",
-        "start": 379,
+        "start": 380,
         "startLoc": {
           "column": 68,
-          "line": 379,
-          "position": 17871
+          "line": 380,
+          "position": 17892
         }
       },
       "tokens": 53
     },
     {
       "firstFile": {
-        "end": 311,
+        "end": 282,
         "endLoc": {
           "column": 5,
-          "line": 311,
-          "position": 14793
+          "line": 282,
+          "position": 13249
         },
         "name": "modules/ai/models.py",
-        "start": 303,
+        "start": 274,
+        "startLoc": {
+          "column": 60,
+          "line": 274,
+          "position": 12944
+        }
+      },
+      "format": "python",
+      "fragment": "    is_active: Mapped[bool] = mapped_column(Boolean, default=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 312,
+        "endLoc": {
+          "column": 5,
+          "line": 312,
+          "position": 14814
+        },
+        "name": "modules/ai/models.py",
+        "start": 304,
+        "startLoc": {
+          "column": 65,
+          "line": 304,
+          "position": 14509
+        }
+      },
+      "tokens": 69
+    },
+    {
+      "firstFile": {
+        "end": 282,
+        "endLoc": {
+          "column": 5,
+          "line": 282,
+          "position": 13249
+        },
+        "name": "modules/ai/models.py",
+        "start": 274,
+        "startLoc": {
+          "column": 60,
+          "line": 274,
+          "position": 12944
+        }
+      },
+      "format": "python",
+      "fragment": "    is_active: Mapped[bool] = mapped_column(Boolean, default=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 61,
+        "endLoc": {
+          "column": 5,
+          "line": 61,
+          "position": 3336
+        },
+        "name": "modules/memory/models.py",
+        "start": 53,
+        "startLoc": {
+          "column": 75,
+          "line": 53,
+          "position": 3031
+        }
+      },
+      "tokens": 69
+    },
+    {
+      "firstFile": {
+        "end": 312,
+        "endLoc": {
+          "column": 5,
+          "line": 312,
+          "position": 14814
+        },
+        "name": "modules/ai/models.py",
+        "start": 304,
         "startLoc": {
           "column": 14,
-          "line": 303,
-          "position": 14437
+          "line": 304,
+          "position": 14458
         }
       },
       "format": "python",
@@ -1162,36 +820,36 @@
       "kind": "exact",
       "lines": 9,
       "secondFile": {
-        "end": 437,
+        "end": 438,
         "endLoc": {
           "column": 5,
-          "line": 437,
-          "position": 20286
+          "line": 438,
+          "position": 20307
         },
         "name": "modules/ai/models.py",
-        "start": 429,
+        "start": 430,
         "startLoc": {
           "column": 20,
-          "line": 429,
-          "position": 19930
+          "line": 430,
+          "position": 19951
         }
       },
       "tokens": 82
     },
     {
       "firstFile": {
-        "end": 311,
+        "end": 312,
         "endLoc": {
           "column": 5,
-          "line": 311,
-          "position": 14793
+          "line": 312,
+          "position": 14814
         },
         "name": "modules/ai/models.py",
-        "start": 303,
+        "start": 304,
         "startLoc": {
           "column": 14,
-          "line": 303,
-          "position": 14437
+          "line": 304,
+          "position": 14458
         }
       },
       "format": "python",
@@ -1200,36 +858,112 @@
       "kind": "exact",
       "lines": 9,
       "secondFile": {
-        "end": 471,
+        "end": 472,
         "endLoc": {
           "column": 5,
-          "line": 471,
-          "position": 21669
+          "line": 472,
+          "position": 21690
         },
         "name": "modules/ai/models.py",
-        "start": 463,
+        "start": 464,
         "startLoc": {
           "column": 15,
-          "line": 463,
-          "position": 21313
+          "line": 464,
+          "position": 21334
         }
       },
       "tokens": 82
     },
     {
       "firstFile": {
-        "end": 311,
+        "end": 312,
         "endLoc": {
           "column": 5,
-          "line": 311,
-          "position": 14793
+          "line": 312,
+          "position": 14814
         },
         "name": "modules/ai/models.py",
-        "start": 303,
+        "start": 304,
+        "startLoc": {
+          "column": 55,
+          "line": 304,
+          "position": 14499
+        }
+      },
+      "format": "python",
+      "fragment": "    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 84,
+        "endLoc": {
+          "column": 5,
+          "line": 84,
+          "position": 3944
+        },
+        "name": "modules/capabilities/models.py",
+        "start": 76,
+        "startLoc": {
+          "column": 79,
+          "line": 76,
+          "position": 3629
+        }
+      },
+      "tokens": 71
+    },
+    {
+      "firstFile": {
+        "end": 312,
+        "endLoc": {
+          "column": 5,
+          "line": 312,
+          "position": 14814
+        },
+        "name": "modules/ai/models.py",
+        "start": 304,
+        "startLoc": {
+          "column": 55,
+          "line": 304,
+          "position": 14499
+        }
+      },
+      "format": "python",
+      "fragment": "    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 99,
+        "endLoc": {
+          "column": 5,
+          "line": 99,
+          "position": 4595
+        },
+        "name": "modules/platform/models.py",
+        "start": 91,
+        "startLoc": {
+          "column": 68,
+          "line": 91,
+          "position": 4280
+        }
+      },
+      "tokens": 71
+    },
+    {
+      "firstFile": {
+        "end": 312,
+        "endLoc": {
+          "column": 5,
+          "line": 312,
+          "position": 14814
+        },
+        "name": "modules/ai/models.py",
+        "start": 304,
         "startLoc": {
           "column": 14,
-          "line": 303,
-          "position": 14437
+          "line": 304,
+          "position": 14458
         }
       },
       "format": "python",
@@ -1256,18 +990,18 @@
     },
     {
       "firstFile": {
-        "end": 345,
+        "end": 346,
         "endLoc": {
           "column": 54,
-          "line": 345,
-          "position": 16073
+          "line": 346,
+          "position": 16094
         },
         "name": "modules/ai/models.py",
-        "start": 340,
+        "start": 341,
         "startLoc": {
           "column": 4,
-          "line": 340,
-          "position": 15739
+          "line": 341,
+          "position": 15760
         }
       },
       "format": "python",
@@ -1276,36 +1010,36 @@
       "kind": "exact",
       "lines": 6,
       "secondFile": {
-        "end": 368,
+        "end": 369,
         "endLoc": {
           "column": 54,
-          "line": 368,
-          "position": 17192
+          "line": 369,
+          "position": 17213
         },
         "name": "modules/ai/models.py",
-        "start": 363,
+        "start": 364,
         "startLoc": {
           "column": 4,
-          "line": 363,
-          "position": 16858
+          "line": 364,
+          "position": 16879
         }
       },
       "tokens": 73
     },
     {
       "firstFile": {
-        "end": 383,
+        "end": 384,
         "endLoc": {
           "column": 97,
-          "line": 383,
-          "position": 18098
+          "line": 384,
+          "position": 18119
         },
         "name": "modules/ai/models.py",
-        "start": 378,
+        "start": 379,
         "startLoc": {
           "column": 57,
-          "line": 378,
-          "position": 17786
+          "line": 379,
+          "position": 17807
         }
       },
       "format": "python",
@@ -1332,18 +1066,18 @@
     },
     {
       "firstFile": {
-        "end": 433,
+        "end": 434,
         "endLoc": {
           "column": 14,
-          "line": 433,
-          "position": 20125
+          "line": 434,
+          "position": 20146
         },
         "name": "modules/ai/models.py",
-        "start": 428,
+        "start": 429,
         "startLoc": {
           "column": 18,
-          "line": 428,
-          "position": 19852
+          "line": 429,
+          "position": 19873
         }
       },
       "format": "python",
@@ -1352,21 +1086,97 @@
       "kind": "exact",
       "lines": 6,
       "secondFile": {
-        "end": 457,
+        "end": 458,
         "endLoc": {
           "column": 5,
-          "line": 457,
-          "position": 20984
+          "line": 458,
+          "position": 21005
         },
         "name": "modules/ai/models.py",
-        "start": 450,
+        "start": 451,
         "startLoc": {
           "column": 11,
-          "line": 450,
-          "position": 20718
+          "line": 451,
+          "position": 20739
         }
       },
       "tokens": 60
+    },
+    {
+      "firstFile": {
+        "end": 157,
+        "endLoc": {
+          "column": 18,
+          "line": 157,
+          "position": 6458
+        },
+        "name": "modules/ai/prompts.py",
+        "start": 147,
+        "startLoc": {
+          "column": 56,
+          "line": 147,
+          "position": 5963
+        }
+      },
+      "format": "python",
+      "fragment": "    ) -> tuple[AiPromptTemplate | None, AiPromptVersion]:\n        if prompt_version_id:\n            version = await self.repo.get_prompt_version(prompt_version_id)\n            if not version:\n                raise HTTPException(status_code=404, detail=\"Prompt version not found\")\n            template = await self.repo.get_prompt_template_for_user(\n                user.id, version.prompt_template_id\n            )\n            if not template:\n                raise HTTPException(status_code=404, detail=\"Prompt template not found\")\n            return template, version",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 107,
+        "endLoc": {
+          "column": 18,
+          "line": 107,
+          "position": 3809
+        },
+        "name": "modules/ai/runs.py",
+        "start": 97,
+        "startLoc": {
+          "column": 23,
+          "line": 97,
+          "position": 3314
+        }
+      },
+      "tokens": 63
+    },
+    {
+      "firstFile": {
+        "end": 180,
+        "endLoc": {
+          "column": 14,
+          "line": 180,
+          "position": 7532
+        },
+        "name": "modules/ai/prompts.py",
+        "start": 158,
+        "startLoc": {
+          "column": 8,
+          "line": 158,
+          "position": 6485
+        }
+      },
+      "format": "python",
+      "fragment": "        if not prompt_template_key:\n            raise HTTPException(\n                status_code=422,\n                detail=\"prompt_template_key or prompt_version_id is required\",\n            )\n        template = await self.repo.get_prompt_template_by_key_for_user(user.id, prompt_template_key)\n        if not template:\n            raise HTTPException(status_code=404, detail=\"Prompt template not found\")\n        versions, _ = await self.repo.list_prompt_versions(\n            template.id, limit=MAX_PAGE_LIMIT, offset=0\n        )\n        version = None\n        if template.active_version_id:\n            version = next(\n                (item for item in versions if item.id == template.active_version_id), None\n            )\n        if version is None:\n            version = next((item for item in versions if item.is_published), None)\n        if version is None and versions:\n            version = versions[0]\n        if version is None:\n            raise HTTPException(status_code=422, detail=\"This prompt template has no versions yet\")\n        return template, version",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 23,
+      "secondFile": {
+        "end": 130,
+        "endLoc": {
+          "column": 14,
+          "line": 130,
+          "position": 4912
+        },
+        "name": "modules/ai/runs.py",
+        "start": 108,
+        "startLoc": {
+          "column": 8,
+          "line": 108,
+          "position": 3865
+        }
+      },
+      "tokens": 153
     },
     {
       "firstFile": {
@@ -1374,14 +1184,14 @@
         "endLoc": {
           "column": 27,
           "line": 178,
-          "position": 7422
+          "position": 7417
         },
         "name": "modules/ai/prompts.py",
         "start": 166,
         "startLoc": {
           "column": 33,
           "line": 166,
-          "position": 6921
+          "position": 6916
         }
       },
       "format": "python",
@@ -1446,18 +1256,18 @@
     },
     {
       "firstFile": {
-        "end": 152,
+        "end": 156,
         "endLoc": {
           "column": 9,
-          "line": 152,
-          "position": 5441
+          "line": 156,
+          "position": 5518
         },
         "name": "modules/ai/providers/anthropic.py",
-        "start": 145,
+        "start": 149,
         "startLoc": {
           "column": 53,
-          "line": 145,
-          "position": 5137
+          "line": 149,
+          "position": 5214
         }
       },
       "format": "python",
@@ -1522,117 +1332,117 @@
     },
     {
       "firstFile": {
-        "end": 154,
+        "end": 80,
         "endLoc": {
-          "column": 26,
-          "line": 154,
-          "position": 6605
+          "column": 14,
+          "line": 80,
+          "position": 3783
         },
-        "name": "modules/ai/runs.py",
-        "start": 142,
+        "name": "modules/capabilities/models.py",
+        "start": 75,
         "startLoc": {
-          "column": 59,
-          "line": 142,
-          "position": 6151
+          "column": 19,
+          "line": 75,
+          "position": 3468
         }
       },
       "format": "python",
-      "fragment": "            routing_policy_json={\"source\": \"prompt_version\", \"deterministic\": True},\n            review_status=\"pending\" if review_required else \"not_requested\",\n        )\n\n        await self.db.flush()\n        return await self._finalize_run_generation(\n            user=user,\n            run=run,\n            version=version,\n            rendered_system_prompt=rendered_system_prompt,\n            rendered_user_prompt=rendered_user_prompt,\n            review_required=review_required,\n            commit=commit,",
+      "fragment": "    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(",
       "isNew": false,
       "kind": "exact",
-      "lines": 13,
+      "lines": 6,
       "secondFile": {
-        "end": 230,
+        "end": 80,
         "endLoc": {
-          "column": 26,
-          "line": 230,
-          "position": 9731
+          "column": 5,
+          "line": 80,
+          "position": 3536
         },
-        "name": "modules/ai/runs.py",
-        "start": 219,
+        "name": "modules/platform/models.py",
+        "start": 73,
         "startLoc": {
-          "column": 55,
-          "line": 219,
-          "position": 9278
+          "column": 16,
+          "line": 73,
+          "position": 3228
         }
       },
-      "tokens": 57
+      "tokens": 70
     },
     {
       "firstFile": {
-        "end": 175,
+        "end": 87,
         "endLoc": {
-          "column": 46,
-          "line": 175,
-          "position": 7277
+          "column": 5,
+          "line": 87,
+          "position": 3952
         },
-        "name": "modules/ai/runs.py",
-        "start": 163,
+        "name": "modules/capabilities/models.py",
+        "start": 76,
         "startLoc": {
-          "column": 8,
-          "line": 163,
-          "position": 6863
+          "column": 14,
+          "line": 76,
+          "position": 3564
         }
       },
       "format": "python",
-      "fragment": "        self,\n        user: User,\n        *,\n        query: str,\n        combined_context: str,\n        retrieved_chunk_ids: list[str],\n        review_required: bool = False,\n        retrieval_degraded: bool = False,\n        memory_degraded: bool = False,\n        degradation_reason: str | None = None,\n        injection_chunks_filtered: int = 0,\n        commit: bool = True,\n        plan: RagGenerationPlan | None = None,",
+      "fragment": "    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),\n    )\n\n\nclass IntegrationAuditEvent(Base):",
       "isNew": false,
       "kind": "exact",
-      "lines": 13,
+      "lines": 12,
       "secondFile": {
-        "end": 50,
+        "end": 58,
         "endLoc": {
-          "column": 46,
-          "line": 50,
-          "position": 1342
+          "column": 5,
+          "line": 58,
+          "position": 2339
         },
-        "name": "modules/rag/generation_port.py",
-        "start": 38,
+        "name": "modules/platform/models.py",
+        "start": 45,
         "startLoc": {
-          "column": 8,
-          "line": 38,
-          "position": 928
+          "column": 22,
+          "line": 45,
+          "position": 1937
         }
       },
-      "tokens": 69
+      "tokens": 88
     },
     {
       "firstFile": {
-        "end": 175,
+        "end": 83,
         "endLoc": {
-          "column": 46,
-          "line": 175,
-          "position": 7277
+          "column": 43,
+          "line": 83,
+          "position": 3938
         },
-        "name": "modules/ai/runs.py",
-        "start": 163,
+        "name": "modules/capabilities/models.py",
+        "start": 76,
         "startLoc": {
-          "column": 8,
-          "line": 163,
-          "position": 6863
+          "column": 14,
+          "line": 76,
+          "position": 3564
         }
       },
       "format": "python",
-      "fragment": "        self,\n        user: User,\n        *,\n        query: str,\n        combined_context: str,\n        retrieved_chunk_ids: list[str],\n        review_required: bool = False,\n        retrieval_degraded: bool = False,\n        memory_degraded: bool = False,\n        degradation_reason: str | None = None,\n        injection_chunks_filtered: int = 0,\n        commit: bool = True,\n        plan: RagGenerationPlan | None = None,",
+      "fragment": "    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)\n    created_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True), default=lambda: datetime.now(UTC)\n    )\n    updated_at: Mapped[datetime] = mapped_column(\n        DateTime(timezone=True),\n        default=lambda: datetime.now(UTC),\n        onupdate=lambda: datetime.now(UTC),",
       "isNew": false,
       "kind": "exact",
-      "lines": 13,
+      "lines": 8,
       "secondFile": {
-        "end": 102,
+        "end": 289,
         "endLoc": {
-          "column": 46,
-          "line": 102,
-          "position": 3481
+          "column": 43,
+          "line": 289,
+          "position": 13460
         },
-        "name": "modules/rag/generation_port.py",
-        "start": 90,
+        "name": "modules/rag/models.py",
+        "start": 282,
         "startLoc": {
-          "column": 8,
-          "line": 90,
-          "position": 3067
+          "column": 15,
+          "line": 282,
+          "position": 13086
         }
       },
-      "tokens": 69
+      "tokens": 86
     },
     {
       "firstFile": {
@@ -1694,43 +1504,119 @@
       "kind": "exact",
       "lines": 7,
       "secondFile": {
-        "end": 38,
+        "end": 157,
         "endLoc": {
-          "column": 42,
-          "line": 38,
-          "position": 1183
+          "column": 5,
+          "line": 157,
+          "position": 5241
         },
-        "name": "modules/identity/user_repository.py",
-        "start": 34,
+        "name": "modules/identity/repository.py",
+        "start": 150,
         "startLoc": {
           "column": 35,
-          "line": 34,
-          "position": 977
+          "line": 150,
+          "position": 5027
         }
       },
       "tokens": 52
     },
     {
       "firstFile": {
-        "end": 14,
+        "end": 13,
         "endLoc": {
           "column": 21,
-          "line": 14,
-          "position": 469
+          "line": 13,
+          "position": 405
         },
-        "name": "modules/identity/user_routes.py",
-        "start": 5,
+        "name": "modules/integrations/api_key_routes.py",
+        "start": 1,
         "startLoc": {
           "column": 0,
-          "line": 5,
-          "position": 152
+          "line": 1,
+          "position": 0
         }
       },
       "format": "python",
-      "fragment": "from backend.core.db.dependencies import get_db\nfrom backend.core.pagination import (\n    PaginatedResponse,\n    PaginationParams,\n    paginated_response,\n    pagination_params,\n)\nfrom backend.modules.identity.dependencies import get_current_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.identity.user_schemas import (",
+      "fragment": "from fastapi import APIRouter, Depends\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.db.dependencies import get_db\nfrom backend.core.pagination import (\n    PaginatedResponse,\n    PaginationParams,\n    paginated_response,\n    pagination_params,\n)\nfrom backend.modules.identity.dependencies import get_current_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.integrations.api_keys import ApiKeyService",
       "isNew": false,
       "kind": "exact",
-      "lines": 10,
+      "lines": 13,
+      "secondFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 21,
+          "line": 13,
+          "position": 405
+        },
+        "name": "modules/notifications/router.py",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 66
+    },
+    {
+      "firstFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 34,
+          "line": 13,
+          "position": 418
+        },
+        "name": "modules/integrations/api_key_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 39
+        }
+      },
+      "format": "python",
+      "fragment": "from sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.db.dependencies import get_db\nfrom backend.core.pagination import (\n    PaginatedResponse,\n    PaginationParams,\n    paginated_response,\n    pagination_params,\n)\nfrom backend.modules.identity.dependencies import get_current_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.integrations.api_keys import ApiKeyService",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 34,
+          "line": 13,
+          "position": 428
+        },
+        "name": "modules/integrations/webhook_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 49
+        }
+      },
+      "tokens": 62
+    },
+    {
+      "firstFile": {
+        "end": 13,
+        "endLoc": {
+          "column": 21,
+          "line": 13,
+          "position": 405
+        },
+        "name": "modules/integrations/api_key_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 39
+        }
+      },
+      "format": "python",
+      "fragment": "from sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.db.dependencies import get_db\nfrom backend.core.pagination import (\n    PaginatedResponse,\n    PaginationParams,\n    paginated_response,\n    pagination_params,\n)\nfrom backend.modules.identity.dependencies import get_current_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.integrations.api_keys import ApiKeyService",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
       "secondFile": {
         "end": 13,
         "endLoc": {
@@ -1739,14 +1625,14 @@
           "position": 420
         },
         "name": "modules/memory/router.py",
-        "start": 4,
+        "start": 2,
         "startLoc": {
           "column": 0,
-          "line": 4,
-          "position": 103
+          "line": 2,
+          "position": 54
         }
       },
-      "tokens": 52
+      "tokens": 60
     },
     {
       "firstFile": {
@@ -1826,56 +1712,18 @@
     },
     {
       "firstFile": {
-        "end": 95,
-        "endLoc": {
-          "column": 26,
-          "line": 95,
-          "position": 3351
-        },
-        "name": "modules/memory/context.py",
-        "start": 85,
-        "startLoc": {
-          "column": 4,
-          "line": 85,
-          "position": 3043
-        }
-      },
-      "format": "python",
-      "fragment": "    async def recall(\n        self,\n        *,\n        user_id: str,\n        agent_id: str,\n        query: str,\n        run_id: str | None = None,\n        project_id: str | None = None,\n        memory_levels: Sequence[str | MemoryLevel] | None = None,\n        limit: int | None = None,\n    ) -> list[MemoryItem]: ...",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 11,
-      "secondFile": {
-        "end": 290,
-        "endLoc": {
-          "column": 26,
-          "line": 290,
-          "position": 9996
-        },
-        "name": "modules/memory/service.py",
-        "start": 280,
-        "startLoc": {
-          "column": 4,
-          "line": 280,
-          "position": 9688
-        }
-      },
-      "tokens": 65
-    },
-    {
-      "firstFile": {
-        "end": 83,
+        "end": 127,
         "endLoc": {
           "column": 27,
-          "line": 83,
-          "position": 2780
+          "line": 127,
+          "position": 3650
         },
         "name": "modules/memory/domain.py",
-        "start": 75,
+        "start": 119,
         "startLoc": {
           "column": 21,
-          "line": 75,
-          "position": 2464
+          "line": 119,
+          "position": 3334
         }
       },
       "format": "python",
@@ -1884,18 +1732,18 @@
       "kind": "exact",
       "lines": 9,
       "secondFile": {
-        "end": 98,
+        "end": 97,
         "endLoc": {
           "column": 19,
-          "line": 98,
-          "position": 3348
+          "line": 97,
+          "position": 3310
         },
         "name": "modules/memory/provider.py",
-        "start": 90,
+        "start": 89,
         "startLoc": {
           "column": 13,
-          "line": 90,
-          "position": 3096
+          "line": 89,
+          "position": 3058
         }
       },
       "tokens": 51
@@ -1978,18 +1826,18 @@
     },
     {
       "firstFile": {
-        "end": 282,
+        "end": 286,
         "endLoc": {
           "column": 57,
-          "line": 282,
-          "position": 8503
+          "line": 286,
+          "position": 8873
         },
         "name": "modules/memory/provider.py",
-        "start": 271,
+        "start": 275,
         "startLoc": {
           "column": 4,
-          "line": 271,
-          "position": 8224
+          "line": 275,
+          "position": 8594
         }
       },
       "format": "python",
@@ -1998,36 +1846,36 @@
       "kind": "exact",
       "lines": 12,
       "secondFile": {
-        "end": 340,
+        "end": 344,
         "endLoc": {
           "column": 57,
-          "line": 340,
-          "position": 10237
+          "line": 344,
+          "position": 10648
         },
         "name": "modules/memory/provider.py",
-        "start": 329,
+        "start": 333,
         "startLoc": {
           "column": 4,
-          "line": 329,
-          "position": 9958
+          "line": 333,
+          "position": 10369
         }
       },
       "tokens": 66
     },
     {
       "firstFile": {
-        "end": 319,
+        "end": 323,
         "endLoc": {
           "column": 44,
-          "line": 319,
-          "position": 9769
+          "line": 323,
+          "position": 10139
         },
         "name": "modules/memory/provider.py",
-        "start": 288,
+        "start": 292,
         "startLoc": {
           "column": 8,
-          "line": 288,
-          "position": 8660
+          "line": 292,
+          "position": 9030
         }
       },
       "format": "python",
@@ -2036,18 +1884,18 @@
       "kind": "exact",
       "lines": 32,
       "secondFile": {
-        "end": 376,
+        "end": 380,
         "endLoc": {
           "column": 44,
-          "line": 376,
-          "position": 11607
+          "line": 380,
+          "position": 12018
         },
         "name": "modules/memory/provider.py",
-        "start": 345,
+        "start": 349,
         "startLoc": {
           "column": 58,
-          "line": 345,
-          "position": 10498
+          "line": 349,
+          "position": 10909
         }
       },
       "tokens": 254
@@ -2092,56 +1940,18 @@
     },
     {
       "firstFile": {
-        "end": 13,
-        "endLoc": {
-          "column": 21,
-          "line": 13,
-          "position": 420
-        },
-        "name": "modules/memory/router.py",
-        "start": 2,
-        "startLoc": {
-          "column": 0,
-          "line": 2,
-          "position": 54
-        }
-      },
-      "format": "python",
-      "fragment": "from sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.db.dependencies import get_db\nfrom backend.core.pagination import (\n    PaginatedResponse,\n    PaginationParams,\n    paginated_response,\n    pagination_params,\n)\nfrom backend.modules.identity.dependencies import get_current_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.memory.config import MemoryConfig",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 12,
-      "secondFile": {
-        "end": 13,
-        "endLoc": {
-          "column": 21,
-          "line": 13,
-          "position": 405
-        },
-        "name": "modules/notifications/router.py",
-        "start": 2,
-        "startLoc": {
-          "column": 0,
-          "line": 2,
-          "position": 39
-        }
-      },
-      "tokens": 60
-    },
-    {
-      "firstFile": {
-        "end": 171,
+        "end": 177,
         "endLoc": {
           "column": 8,
-          "line": 171,
-          "position": 5645
+          "line": 177,
+          "position": 5879
         },
         "name": "modules/memory/router.py",
-        "start": 158,
+        "start": 164,
         "startLoc": {
           "column": 45,
-          "line": 158,
-          "position": 5216
+          "line": 164,
+          "position": 5450
         }
       },
       "format": "python",
@@ -2150,36 +1960,302 @@
       "kind": "exact",
       "lines": 14,
       "secondFile": {
-        "end": 198,
+        "end": 204,
         "endLoc": {
           "column": 8,
-          "line": 198,
-          "position": 6580
+          "line": 204,
+          "position": 6814
         },
         "name": "modules/memory/router.py",
-        "start": 185,
+        "start": 191,
         "startLoc": {
           "column": 38,
-          "line": 185,
-          "position": 6151
+          "line": 191,
+          "position": 6385
         }
       },
       "tokens": 67
     },
     {
       "firstFile": {
-        "end": 329,
+        "end": 8,
+        "endLoc": {
+          "column": 21,
+          "line": 8,
+          "position": 332
+        },
+        "name": "modules/notifications/template_routes.py",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "python",
+      "fragment": "from fastapi import APIRouter, Depends, Request\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.audit import log_request_audit_event\nfrom backend.core.db.dependencies import get_db\nfrom backend.modules.admin.dependencies import get_admin_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.notifications.templates import EmailTemplateService",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 21,
+          "line": 8,
+          "position": 332
+        },
+        "name": "modules/platform/config_routes.py",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 59
+    },
+    {
+      "firstFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 30,
+          "line": 7,
+          "position": 292
+        },
+        "name": "modules/notifications/template_routes.py",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "format": "python",
+      "fragment": "from fastapi import APIRouter, Depends, Request\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.audit import log_request_audit_event\nfrom backend.core.db.dependencies import get_db\nfrom backend.modules.admin.dependencies import get_admin_user\nfrom backend.modules.identity.models import User",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 7,
+        "endLoc": {
+          "column": 30,
+          "line": 7,
+          "position": 292
+        },
+        "name": "modules/platform/feature_routes.py",
+        "start": 1,
+        "startLoc": {
+          "column": 0,
+          "line": 1,
+          "position": 0
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 21,
+          "line": 8,
+          "position": 332
+        },
+        "name": "modules/notifications/template_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 48
+        }
+      },
+      "format": "python",
+      "fragment": "from sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.audit import log_request_audit_event\nfrom backend.core.db.dependencies import get_db\nfrom backend.modules.admin.dependencies import get_admin_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.notifications.templates import EmailTemplateService",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 21,
+          "line": 8,
+          "position": 342
+        },
+        "name": "modules/platform/settings_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 0,
+          "line": 2,
+          "position": 58
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 62,
+        "endLoc": {
+          "column": 37,
+          "line": 62,
+          "position": 2391
+        },
+        "name": "modules/notifications/templates.py",
+        "start": 54,
+        "startLoc": {
+          "column": 4,
+          "line": 54,
+          "position": 2144
+        }
+      },
+      "format": "python",
+      "fragment": "    async def render_email_template(\n        self,\n        *,\n        key: str,\n        context: dict[str, str],\n        fallback_subject: str,\n        fallback_html: str,\n        fallback_text: str | None = None,\n    ) -> tuple[str, str, str | None]:",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 22,
+        "endLoc": {
+          "column": 37,
+          "line": 22,
+          "position": 587
+        },
+        "name": "modules/platform/platform_read_port.py",
+        "start": 14,
+        "startLoc": {
+          "column": 4,
+          "line": 14,
+          "position": 340
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 62,
+        "endLoc": {
+          "column": 37,
+          "line": 62,
+          "position": 2391
+        },
+        "name": "modules/notifications/templates.py",
+        "start": 54,
+        "startLoc": {
+          "column": 4,
+          "line": 54,
+          "position": 2144
+        }
+      },
+      "format": "python",
+      "fragment": "    async def render_email_template(\n        self,\n        *,\n        key: str,\n        context: dict[str, str],\n        fallback_subject: str,\n        fallback_html: str,\n        fallback_text: str | None = None,\n    ) -> tuple[str, str, str | None]:",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 9,
+      "secondFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 37,
+          "line": 42,
+          "position": 1156
+        },
+        "name": "modules/platform/platform_read_port.py",
+        "start": 34,
+        "startLoc": {
+          "column": 4,
+          "line": 34,
+          "position": 909
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 30,
+          "line": 8,
+          "position": 341
+        },
+        "name": "modules/platform/config_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 15,
+          "line": 2,
+          "position": 63
+        }
+      },
+      "format": "python",
+      "fragment": "from sqlalchemy.ext.asyncio import AsyncSession\n\nfrom backend.core.audit import log_request_audit_event\nfrom backend.core.db.dependencies import get_db\nfrom backend.modules.admin.dependencies import get_admin_user\nfrom backend.modules.identity.models import User\nfrom backend.modules.platform.schemas import (",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 8,
+        "endLoc": {
+          "column": 30,
+          "line": 8,
+          "position": 351
+        },
+        "name": "modules/platform/settings_routes.py",
+        "start": 2,
+        "startLoc": {
+          "column": 15,
+          "line": 2,
+          "position": 73
+        }
+      },
+      "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 27,
+        "endLoc": {
+          "column": 16,
+          "line": 27,
+          "position": 752
+        },
+        "name": "modules/platform/env_file_store.py",
+        "start": 22,
+        "startLoc": {
+          "column": 13,
+          "line": 22,
+          "position": 500
+        }
+      },
+      "format": "python",
+      "fragment": "    ) -> None:\n        self.path.parent.mkdir(parents=True, exist_ok=True)\n        with self.lock_path.open(\"a+\", encoding=\"utf-8\") as lock_file:\n            os.chmod(self.lock_path, 0o600)\n            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)\n            try:",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 42,
+        "endLoc": {
+          "column": 16,
+          "line": 42,
+          "position": 1371
+        },
+        "name": "modules/platform/env_file_store.py",
+        "start": 37,
+        "startLoc": {
+          "column": 23,
+          "line": 37,
+          "position": 1119
+        }
+      },
+      "tokens": 60
+    },
+    {
+      "firstFile": {
+        "end": 334,
         "endLoc": {
           "column": 94,
-          "line": 329,
-          "position": 12893
+          "line": 334,
+          "position": 12719
         },
         "name": "modules/rag/answers.py",
-        "start": 320,
+        "start": 325,
         "startLoc": {
           "column": 37,
-          "line": 320,
-          "position": 12468
+          "line": 325,
+          "position": 12294
         }
       },
       "format": "python",
@@ -2188,36 +2264,36 @@
       "kind": "exact",
       "lines": 10,
       "secondFile": {
-        "end": 361,
+        "end": 366,
         "endLoc": {
           "column": 98,
-          "line": 361,
-          "position": 14256
+          "line": 366,
+          "position": 14082
         },
         "name": "modules/rag/answers.py",
-        "start": 352,
+        "start": 357,
         "startLoc": {
           "column": 47,
-          "line": 352,
-          "position": 13795
+          "line": 357,
+          "position": 13621
         }
       },
       "tokens": 51
     },
     {
       "firstFile": {
-        "end": 219,
+        "end": 342,
         "endLoc": {
           "column": 29,
-          "line": 219,
-          "position": 8682
+          "line": 342,
+          "position": 13377
         },
         "name": "modules/rag/chunking.py",
-        "start": 209,
+        "start": 332,
         "startLoc": {
           "column": 19,
-          "line": 209,
-          "position": 8315
+          "line": 332,
+          "position": 13010
         }
       },
       "format": "python",
@@ -2226,36 +2302,36 @@
       "kind": "exact",
       "lines": 11,
       "secondFile": {
-        "end": 241,
+        "end": 364,
         "endLoc": {
           "column": 29,
-          "line": 241,
-          "position": 9397
+          "line": 364,
+          "position": 14092
         },
         "name": "modules/rag/chunking.py",
-        "start": 231,
+        "start": 354,
         "startLoc": {
           "column": 18,
-          "line": 231,
-          "position": 9030
+          "line": 354,
+          "position": 13725
         }
       },
       "tokens": 57
     },
     {
       "firstFile": {
-        "end": 113,
+        "end": 155,
         "endLoc": {
           "column": 25,
-          "line": 113,
-          "position": 3604
+          "line": 155,
+          "position": 5075
         },
-        "name": "modules/rag/citation_validation.py",
-        "start": 108,
+        "name": "modules/rag/citations.py",
+        "start": 150,
         "startLoc": {
           "column": 49,
-          "line": 108,
-          "position": 3287
+          "line": 150,
+          "position": 4758
         }
       },
       "format": "python",
@@ -2264,36 +2340,112 @@
       "kind": "exact",
       "lines": 6,
       "secondFile": {
-        "end": 320,
+        "end": 319,
         "endLoc": {
           "column": 33,
-          "line": 320,
-          "position": 11190
+          "line": 319,
+          "position": 11147
         },
         "name": "modules/rag/router.py",
-        "start": 315,
+        "start": 314,
         "startLoc": {
           "column": 63,
-          "line": 315,
-          "position": 10833
+          "line": 314,
+          "position": 10790
         }
       },
       "tokens": 65
     },
     {
       "firstFile": {
-        "end": 174,
+        "end": 53,
+        "endLoc": {
+          "column": 29,
+          "line": 53,
+          "position": 1436
+        },
+        "name": "modules/rag/contracts.py",
+        "start": 40,
+        "startLoc": {
+          "column": 8,
+          "line": 40,
+          "position": 992
+        }
+      },
+      "format": "python",
+      "fragment": "        self,\n        user: User,\n        *,\n        query: str,\n        combined_context: str,\n        retrieved_chunk_ids: list[str],\n        review_required: bool = False,\n        retrieval_degraded: bool = False,\n        memory_degraded: bool = False,\n        degradation_reason: str | None = None,\n        injection_chunks_filtered: int = 0,\n        commit: bool = True,\n        plan: RagGenerationPlan | None = None,\n    ) -> RagGenerationResult: ...",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 14,
+      "secondFile": {
+        "end": 105,
+        "endLoc": {
+          "column": 29,
+          "line": 105,
+          "position": 3822
+        },
+        "name": "modules/rag/contracts.py",
+        "start": 92,
+        "startLoc": {
+          "column": 8,
+          "line": 92,
+          "position": 3378
+        }
+      },
+      "tokens": 74
+    },
+    {
+      "firstFile": {
+        "end": 52,
+        "endLoc": {
+          "column": 46,
+          "line": 52,
+          "position": 1406
+        },
+        "name": "modules/rag/contracts.py",
+        "start": 40,
+        "startLoc": {
+          "column": 8,
+          "line": 40,
+          "position": 992
+        }
+      },
+      "format": "python",
+      "fragment": "        self,\n        user: User,\n        *,\n        query: str,\n        combined_context: str,\n        retrieved_chunk_ids: list[str],\n        review_required: bool = False,\n        retrieval_degraded: bool = False,\n        memory_degraded: bool = False,\n        degradation_reason: str | None = None,\n        injection_chunks_filtered: int = 0,\n        commit: bool = True,\n        plan: RagGenerationPlan | None = None,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 13,
+      "secondFile": {
+        "end": 28,
+        "endLoc": {
+          "column": 46,
+          "line": 28,
+          "position": 889
+        },
+        "name": "modules/rag/generation.py",
+        "start": 16,
+        "startLoc": {
+          "column": 8,
+          "line": 16,
+          "position": 475
+        }
+      },
+      "tokens": 69
+    },
+    {
+      "firstFile": {
+        "end": 237,
         "endLoc": {
           "column": 27,
-          "line": 174,
-          "position": 5491
+          "line": 237,
+          "position": 7109
         },
         "name": "modules/rag/domain.py",
-        "start": 167,
+        "start": 230,
         "startLoc": {
           "column": 4,
-          "line": 167,
-          "position": 5193
+          "line": 230,
+          "position": 6811
         }
       },
       "format": "python",
@@ -2306,70 +2458,32 @@
         "endLoc": {
           "column": 27,
           "line": 186,
-          "position": 5737
+          "position": 5729
         },
         "name": "modules/rag/schemas.py",
         "start": 179,
         "startLoc": {
           "column": 4,
           "line": 179,
-          "position": 5439
+          "position": 5431
         }
       },
       "tokens": 57
     },
     {
       "firstFile": {
-        "end": 51,
-        "endLoc": {
-          "column": 29,
-          "line": 51,
-          "position": 1372
-        },
-        "name": "modules/rag/generation_port.py",
-        "start": 43,
-        "startLoc": {
-          "column": 34,
-          "line": 43,
-          "position": 1050
-        }
-      },
-      "format": "python",
-      "fragment": "        retrieved_chunk_ids: list[str],\n        review_required: bool = False,\n        retrieval_degraded: bool = False,\n        memory_degraded: bool = False,\n        degradation_reason: str | None = None,\n        injection_chunks_filtered: int = 0,\n        commit: bool = True,\n        plan: RagGenerationPlan | None = None,\n    ) -> RagGenerationResult: ...",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 9,
-      "secondFile": {
-        "end": 103,
-        "endLoc": {
-          "column": 29,
-          "line": 103,
-          "position": 3511
-        },
-        "name": "modules/rag/generation_port.py",
-        "start": 95,
-        "startLoc": {
-          "column": 34,
-          "line": 95,
-          "position": 3189
-        }
-      },
-      "tokens": 54
-    },
-    {
-      "firstFile": {
-        "end": 206,
+        "end": 207,
         "endLoc": {
           "column": 38,
-          "line": 206,
-          "position": 8462
+          "line": 207,
+          "position": 8446
         },
         "name": "modules/rag/ingestion.py",
-        "start": 199,
+        "start": 200,
         "startLoc": {
           "column": 12,
-          "line": 199,
-          "position": 8174
+          "line": 200,
+          "position": 8158
         }
       },
       "format": "python",
@@ -2378,18 +2492,18 @@
       "kind": "exact",
       "lines": 8,
       "secondFile": {
-        "end": 239,
+        "end": 240,
         "endLoc": {
           "column": 34,
-          "line": 239,
-          "position": 9698
+          "line": 240,
+          "position": 9682
         },
         "name": "modules/rag/ingestion.py",
-        "start": 232,
+        "start": 233,
         "startLoc": {
           "column": 8,
-          "line": 232,
-          "position": 9438
+          "line": 233,
+          "position": 9422
         }
       },
       "tokens": 50
@@ -2434,56 +2548,18 @@
     },
     {
       "firstFile": {
-        "end": 464,
-        "endLoc": {
-          "column": 35,
-          "line": 464,
-          "position": 17941
-        },
-        "name": "modules/rag/retrieval.py",
-        "start": 447,
-        "startLoc": {
-          "column": 12,
-          "line": 447,
-          "position": 17214
-        }
-      },
-      "format": "python",
-      "fragment": "            _assign_evidence_revision_hash(\n                outcome,\n                evidence_revision_hash=evidence_revision_hash,\n                index_revision_ids=index_revision_ids,\n                project_id=project_id,\n                document_ids=document_ids,\n                config=self.config,\n            )\n            if persist_trace:\n                outcome = await self._persist_trace(\n                    outcome,\n                    RetrievalTraceData(\n                        query=query,\n                        user_id=user_id,\n                        project_id=project_id,\n                        conversation_id=conversation_id,\n                        document_ids=document_ids,\n                        latency_ms=0,",
-      "isNew": false,
-      "kind": "exact",
-      "lines": 18,
-      "secondFile": {
-        "end": 590,
-        "endLoc": {
-          "column": 39,
-          "line": 590,
-          "position": 23833
-        },
-        "name": "modules/rag/retrieval.py",
-        "start": 573,
-        "startLoc": {
-          "column": 16,
-          "line": 573,
-          "position": 23038
-        }
-      },
-      "tokens": 63
-    },
-    {
-      "firstFile": {
-        "end": 591,
+        "end": 634,
         "endLoc": {
           "column": 43,
-          "line": 591,
-          "position": 23916
+          "line": 634,
+          "position": 25045
         },
         "name": "modules/rag/retrieval.py",
-        "start": 580,
+        "start": 623,
         "startLoc": {
           "column": 16,
-          "line": 580,
-          "position": 23371
+          "line": 623,
+          "position": 24500
         }
       },
       "format": "python",
@@ -2492,36 +2568,36 @@
       "kind": "exact",
       "lines": 12,
       "secondFile": {
-        "end": 960,
+        "end": 991,
         "endLoc": {
           "column": 39,
-          "line": 960,
-          "position": 40975
+          "line": 991,
+          "position": 41476
         },
         "name": "modules/rag/retrieval.py",
-        "start": 949,
+        "start": 980,
         "startLoc": {
           "column": 57,
-          "line": 949,
-          "position": 40474
+          "line": 980,
+          "position": 40975
         }
       },
       "tokens": 52
     },
     {
       "firstFile": {
-        "end": 960,
+        "end": 991,
         "endLoc": {
           "column": 59,
-          "line": 960,
-          "position": 40995
+          "line": 991,
+          "position": 41496
         },
         "name": "modules/rag/retrieval.py",
-        "start": 950,
+        "start": 981,
         "startLoc": {
           "column": 28,
-          "line": 950,
-          "position": 40504
+          "line": 981,
+          "position": 41005
         }
       },
       "format": "python",
@@ -2530,36 +2606,36 @@
       "kind": "exact",
       "lines": 11,
       "secondFile": {
-        "end": 999,
+        "end": 1030,
         "endLoc": {
           "column": 63,
-          "line": 999,
-          "position": 42651
+          "line": 1030,
+          "position": 43152
         },
         "name": "modules/rag/retrieval.py",
-        "start": 989,
+        "start": 1020,
         "startLoc": {
           "column": 19,
-          "line": 989,
-          "position": 42120
+          "line": 1020,
+          "position": 42621
         }
       },
       "tokens": 51
     },
     {
       "firstFile": {
-        "end": 145,
+        "end": 144,
         "endLoc": {
           "column": 73,
-          "line": 145,
-          "position": 4642
+          "line": 144,
+          "position": 4599
         },
         "name": "modules/rag/router.py",
-        "start": 137,
+        "start": 136,
         "startLoc": {
           "column": 20,
-          "line": 137,
-          "position": 4278
+          "line": 136,
+          "position": 4235
         }
       },
       "format": "python",
@@ -2568,36 +2644,36 @@
       "kind": "exact",
       "lines": 9,
       "secondFile": {
-        "end": 203,
+        "end": 202,
         "endLoc": {
           "column": 73,
-          "line": 203,
-          "position": 6453
+          "line": 202,
+          "position": 6410
         },
         "name": "modules/rag/router.py",
-        "start": 195,
+        "start": 194,
         "startLoc": {
           "column": 5,
-          "line": 195,
-          "position": 6089
+          "line": 194,
+          "position": 6046
         }
       },
       "tokens": 69
     },
     {
       "firstFile": {
-        "end": 213,
+        "end": 212,
         "endLoc": {
           "column": 50,
-          "line": 213,
-          "position": 8346
+          "line": 212,
+          "position": 8262
         },
         "name": "modules/rag/search_repository.py",
-        "start": 206,
+        "start": 205,
         "startLoc": {
           "column": 23,
-          "line": 206,
-          "position": 8030
+          "line": 205,
+          "position": 7946
         }
       },
       "format": "python",
@@ -2606,50 +2682,88 @@
       "kind": "exact",
       "lines": 8,
       "secondFile": {
-        "end": 409,
+        "end": 408,
         "endLoc": {
           "column": 50,
-          "line": 409,
-          "position": 16579
+          "line": 408,
+          "position": 16495
         },
         "name": "modules/rag/search_repository.py",
-        "start": 402,
+        "start": 401,
         "startLoc": {
           "column": 68,
-          "line": 402,
-          "position": 16263
+          "line": 401,
+          "position": 16179
         }
       },
       "tokens": 51
+    },
+    {
+      "firstFile": {
+        "end": 184,
+        "endLoc": {
+          "column": 6,
+          "line": 184,
+          "position": 6710
+        },
+        "name": "workers/async_dispatch.py",
+        "start": 174,
+        "startLoc": {
+          "column": 32,
+          "line": 174,
+          "position": 6486
+        }
+      },
+      "format": "python",
+      "fragment": "def dispatch_background_sync_job(\n    *,\n    target: Callable[..., None],\n    kwargs: dict[str, Any],\n    celery_task: Any | None,\n    celery_kwargs: dict[str, Any],\n    queue: str,\n    job_name: str,\n    task_id: str | None = None,\n) -> str | None:\n    \"\"\"Queue work on Celery, or a bounded local executor in eager mode.\"\"\"",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 11,
+      "secondFile": {
+        "end": 257,
+        "endLoc": {
+          "column": 6,
+          "line": 257,
+          "position": 9323
+        },
+        "name": "workers/async_dispatch.py",
+        "start": 247,
+        "startLoc": {
+          "column": 33,
+          "line": 247,
+          "position": 9099
+        }
+      },
+      "tokens": 62
     }
   ],
   "statistics": {
-    "detectionDate": "2026-11-28T04:05:53.969Z",
+    "detectionDate": "2026-11-28T20:33:17.058Z",
     "formats": {
       "python": {
-        "clones": 69,
-        "duplicatedLines": 707,
-        "duplicatedTokens": 4575,
-        "lines": 37718,
+        "clones": 72,
+        "duplicatedLines": 728,
+        "duplicatedTokens": 4850,
+        "lines": 38383,
         "newClones": 0,
         "newDuplicatedLines": 0,
-        "percentage": 1.8744366085158277,
-        "percentageTokens": 2.119154376343289,
-        "sources": 278,
-        "tokens": 215888
+        "percentage": 1.8966730062788213,
+        "percentageTokens": 2.2084202282186016,
+        "sources": 235,
+        "tokens": 219614
       }
     },
     "total": {
-      "clones": 69,
-      "duplicatedLines": 707,
-      "duplicatedTokens": 4575,
-      "lines": 37718,
+      "clones": 72,
+      "duplicatedLines": 728,
+      "duplicatedTokens": 4850,
+      "lines": 38383,
       "newClones": 0,
       "newDuplicatedLines": 0,
-      "percentage": 1.8744366085158277,
-      "percentageTokens": 2.119154376343289,
-      "sources": 278,
-      "tokens": 215888
+      "percentage": 1.8966730062788213,
+      "percentageTokens": 2.2084202282186016,
+      "sources": 235,
+      "tokens": 219614
     }
   }
 }

@@ -15,13 +15,15 @@ describe("semantic typography roles", () => {
     });
 
     it("uses the mono eyebrow, responsive display roles, and dense highlight cards", () => {
-        render(<AuthMarketingPanel
-            appName="Blueprint"
-            eyebrow="Launch-ready workspace"
-            title="Manage your workspace"
-            description="Organize projects and keep up with account activity."
-            highlights={[{ label: "Projects", value: "12" }]}
-        />);
+        render(
+            <AuthMarketingPanel
+                appName="Blueprint"
+                eyebrow="Launch-ready workspace"
+                title="Manage your workspace"
+                description="Organize projects and keep up with account activity."
+                highlights={[{ label: "Projects", value: "12" }]}
+            />,
+        );
 
         expect(screen.getByText("Launch-ready workspace").className).toContain("text-mono-eyebrow");
         expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-display-lg");

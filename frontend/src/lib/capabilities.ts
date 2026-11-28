@@ -4,9 +4,9 @@ import type {
     CapabilityAvailability,
     CapabilityRoute,
     NavigationEntry,
-    ServerCapabilityState
+    ServerCapabilityState,
 } from "../app/configuration";
-import type {PlatformMetadata} from "../features/platform/api";
+import type { PlatformMetadata } from "../features/platform/api";
 
 export type CapabilityManifest = {
     id: CapabilityId;
@@ -33,15 +33,15 @@ type CoreCapabilityOptions = {
     translationKey: string;
 };
 
-function core({id, label, path, icon, order, translationKey}: CoreCapabilityOptions): CapabilityManifest {
+function core({ id, label, path, icon, order, translationKey }: CoreCapabilityOptions): CapabilityManifest {
     return {
         id,
         label,
         description: `${label} core capability.`,
         requiredDependencies: ["react", "react-router-dom"],
         optionalDependencies: [],
-        routes: [{path}],
-        navigation: [{id, capability: id, path, label, translationKey, icon, placement: "primary", order}],
+        routes: [{ path }],
+        navigation: [{ id, capability: id, path, label, translationKey, icon, placement: "primary", order }],
         featureFlags: [],
         requiredPermissions: [],
         requiredEntitlements: [],
@@ -57,8 +57,9 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/dashboard",
             icon: "dashboard",
             order: 10,
-            translationKey: "navigation.dashboard"
-        }), featureFlags: ["beta_dashboard"]
+            translationKey: "navigation.dashboard",
+        }),
+        featureFlags: ["beta_dashboard"],
     },
     projects: {
         ...core({
@@ -78,18 +79,20 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/profile",
             icon: "profile",
             order: 10,
-            translationKey: "navigation.profile"
-        }),
-        navigation: [{
-            id: "profile",
-            capability: "profile",
-            path: "/profile",
-            label: "Profile",
             translationKey: "navigation.profile",
-            icon: "profile",
-            placement: "settings",
-            order: 10
-        }],
+        }),
+        navigation: [
+            {
+                id: "profile",
+                capability: "profile",
+                path: "/profile",
+                label: "Profile",
+                translationKey: "navigation.profile",
+                icon: "profile",
+                placement: "settings",
+                order: 10,
+            },
+        ],
     },
     notifications: {
         ...core({
@@ -98,19 +101,21 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/notifications",
             icon: "notifications",
             order: 30,
-            translationKey: "navigation.notifications"
+            translationKey: "navigation.notifications",
         }),
         serverFeature: "notifications",
-        navigation: [{
-            id: "notifications",
-            capability: "notifications",
-            path: "/notifications",
-            label: "Notifications",
-            translationKey: "navigation.notifications",
-            icon: "notifications",
-            placement: "settings",
-            order: 20
-        }],
+        navigation: [
+            {
+                id: "notifications",
+                capability: "notifications",
+                path: "/notifications",
+                label: "Notifications",
+                translationKey: "navigation.notifications",
+                icon: "notifications",
+                placement: "settings",
+                order: 20,
+            },
+        ],
     },
     calendar: {
         ...core({
@@ -119,13 +124,13 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/calendar",
             icon: "calendar",
             order: 30,
-            translationKey: "navigation.calendar"
+            translationKey: "navigation.calendar",
         }),
         serverFeature: "calendar",
         requiredBackendEndpoints: ["/api/v1/calendar/items"],
     },
     ai: {
-        ...core({id: "ai", label: "AI Studio", path: "/ai", icon: "ai", order: 40, translationKey: "navigation.ai"}),
+        ...core({ id: "ai", label: "AI Studio", path: "/ai", icon: "ai", order: 40, translationKey: "navigation.ai" }),
         backendModule: "ai",
         serverFeature: "ai",
         optionalDependencies: ["recharts"],
@@ -138,7 +143,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/rag",
             icon: "search",
             order: 50,
-            translationKey: "navigation.retrieval"
+            translationKey: "navigation.retrieval",
         }),
         backendModule: "ai",
         serverFeature: "rag",
@@ -151,7 +156,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/memory",
             icon: "memory",
             order: 60,
-            translationKey: "navigation.memory"
+            translationKey: "navigation.memory",
         }),
         serverFeature: "memory",
         requiredBackendEndpoints: ["/api/v1/memory"],
@@ -163,7 +168,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/agent",
             icon: "agent",
             order: 70,
-            translationKey: "navigation.agent"
+            translationKey: "navigation.agent",
         }),
         backendModule: "ai",
         serverFeature: "ai",
@@ -176,7 +181,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/observability",
             icon: "observability",
             order: 80,
-            translationKey: "navigation.observability"
+            translationKey: "navigation.observability",
         }),
         serverFeature: "observability",
         requiredBackendEndpoints: ["/api/v1/observability"],
@@ -188,18 +193,20 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/platform",
             icon: "platform",
             order: 90,
-            translationKey: "navigation.settings"
-        }),
-        navigation: [{
-            id: "platform",
-            capability: "platform",
-            path: "/platform",
-            label: "Platform",
             translationKey: "navigation.settings",
-            icon: "platform",
-            placement: "settings",
-            order: 30
-        }],
+        }),
+        navigation: [
+            {
+                id: "platform",
+                capability: "platform",
+                path: "/platform",
+                label: "Platform",
+                translationKey: "navigation.settings",
+                icon: "platform",
+                placement: "settings",
+                order: 30,
+            },
+        ],
         requiredBackendEndpoints: ["/api/v1/platform/metadata"],
     },
     admin: {
@@ -209,7 +216,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             path: "/admin",
             icon: "admin",
             order: 100,
-            translationKey: "navigation.settings"
+            translationKey: "navigation.settings",
         }),
         navigation: [],
         requiredPermissions: ["platform:admin"],
@@ -228,19 +235,14 @@ export const BACKEND_MODULE_KEYS = [
     "email_templates",
 ] as const;
 
-export const BACKEND_MODULE_PACK_KEYS = [
-    "lean_saas",
-    "automation_suite",
-    "client_portal",
-    "full_platform",
-] as const;
+export const BACKEND_MODULE_PACK_KEYS = ["lean_saas", "automation_suite", "client_portal", "full_platform"] as const;
 
 function getCapabilityManifest(capability: CapabilityId): CapabilityManifest {
     return CAPABILITY_MANIFESTS[capability];
 }
 
 export function serverStateFromPlatformMetadata(metadata?: PlatformMetadata | null): ServerCapabilityState {
-    if (!metadata) return {availableFeatures: []};
+    if (!metadata) return { availableFeatures: [] };
     return {
         availableFeatures: metadata.available_features,
         enabledModules: metadata.enabled_modules,
@@ -258,7 +260,11 @@ function configurationReasons(capability: CapabilityId, configuration: Capabilit
 }
 
 function serverFeatureReasons(manifest: CapabilityManifest, server: ServerCapabilityState): string[] {
-    if (manifest.serverFeature && server.availableFeatures && !server.availableFeatures.includes(manifest.serverFeature)) {
+    if (
+        manifest.serverFeature &&
+        server.availableFeatures &&
+        !server.availableFeatures.includes(manifest.serverFeature)
+    ) {
         return [`server feature ${manifest.serverFeature} is disabled`];
     }
     return [];
@@ -266,10 +272,17 @@ function serverFeatureReasons(manifest: CapabilityManifest, server: ServerCapabi
 
 function backendModuleReasons(manifest: CapabilityManifest, server: ServerCapabilityState): string[] {
     if (!manifest.backendModule) return [];
-    if (server.moduleCatalog?.length && !server.moduleCatalog.some((item) => item.key === manifest.backendModule && item.enabled)) {
+    if (
+        server.moduleCatalog?.length &&
+        !server.moduleCatalog.some((item) => item.key === manifest.backendModule && item.enabled)
+    ) {
         return [`backend module ${manifest.backendModule} is disabled`];
     }
-    if (server.moduleCatalog?.length === 0 && server.enabledModules && !server.enabledModules.includes(manifest.backendModule)) {
+    if (
+        server.moduleCatalog?.length === 0 &&
+        server.enabledModules &&
+        !server.enabledModules.includes(manifest.backendModule)
+    ) {
         return [`backend module ${manifest.backendModule} is not enabled`];
     }
     return [];
@@ -281,13 +294,20 @@ function listRequirementReasons(
     label: "runtime feature flag" | "permission" | "entitlement",
 ): string[] {
     if (!available) return [];
-    return values.filter((value) => !available.includes(value)).map((value) => `${label} ${value} is ${label === "runtime feature flag" ? "disabled" : "missing"}`);
+    return values
+        .filter((value) => !available.includes(value))
+        .map((value) => `${label} ${value} is ${label === "runtime feature flag" ? "disabled" : "missing"}`);
 }
 
 function endpointReasons(manifest: CapabilityManifest, server: ServerCapabilityState): string[] {
     if (!server.backendEndpoints) return [];
     return manifest.requiredBackendEndpoints
-        .filter((endpoint) => !server.backendEndpoints?.some((available) => available === endpoint || available.startsWith(`${endpoint}/`)))
+        .filter(
+            (endpoint) =>
+                !server.backendEndpoints?.some(
+                    (available) => available === endpoint || available.startsWith(`${endpoint}/`),
+                ),
+        )
         .map((endpoint) => `backend endpoint ${endpoint} is unavailable`);
 }
 
@@ -301,12 +321,18 @@ export function capabilityAvailability(
         ...configurationReasons(capability, configuration),
         ...serverFeatureReasons(manifest, server),
         ...backendModuleReasons(manifest, server),
-        ...listRequirementReasons(manifest.featureFlags, server.featureFlags ? Object.keys(server.featureFlags).filter((flag) => server.featureFlags?.[flag]) : undefined, "runtime feature flag"),
+        ...listRequirementReasons(
+            manifest.featureFlags,
+            server.featureFlags
+                ? Object.keys(server.featureFlags).filter((flag) => server.featureFlags?.[flag])
+                : undefined,
+            "runtime feature flag",
+        ),
         ...listRequirementReasons(manifest.requiredPermissions, server.permissions, "permission"),
         ...listRequirementReasons(manifest.requiredEntitlements, server.entitlements, "entitlement"),
         ...endpointReasons(manifest, server),
     ];
-    return {capability, available: reasons.length === 0, reasons};
+    return { capability, available: reasons.length === 0, reasons };
 }
 
 export function visibleNavigation(

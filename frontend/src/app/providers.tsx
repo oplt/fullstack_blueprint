@@ -20,18 +20,21 @@ import { ApplicationConfigurationProvider } from "@/app/ConfigurationProvider";
 import { useApplicationConfiguration } from "./configuration";
 import type { ApplicationConfigurationInput } from "@/app/configuration";
 
-export function AppProviders({ children, configuration }: PropsWithChildren<{ configuration?: ApplicationConfigurationInput }>) {
-    return <ApplicationConfigurationProvider configuration={configuration}><ConfiguredProviders>{children}</ConfiguredProviders></ApplicationConfigurationProvider>;
+export function AppProviders({
+    children,
+    configuration,
+}: PropsWithChildren<{ configuration?: ApplicationConfigurationInput }>) {
+    return (
+        <ApplicationConfigurationProvider configuration={configuration}>
+            <ConfiguredProviders>{children}</ConfiguredProviders>
+        </ApplicationConfigurationProvider>
+    );
 }
 
 function ConfiguredProviders({ children }: PropsWithChildren) {
     const [preferences, setPreferences] = useState<ThemePreferences>(() => loadThemePreferences(getBrowserStorage()));
     const prefersDark = useSyncExternalStore(subscribeToSystemMode, prefersDarkMode, () => false);
-    const resolvedMode = preferences.colorMode === "system"
-        ? prefersDark
-            ? "dark"
-            : "light"
-        : preferences.colorMode;
+    const resolvedMode = preferences.colorMode === "system" ? (prefersDark ? "dark" : "light") : preferences.colorMode;
 
     useEffect(() => {
         saveThemePreferences(preferences, getBrowserStorage());
@@ -74,7 +77,9 @@ function LanguageDocumentSync({ children }: PropsWithChildren) {
         if (language === defaultLanguage) return;
         try {
             if (window.localStorage.getItem("fullstack-blueprint.language")) return;
-        } catch { /* storage is optional */ }
+        } catch {
+            /* storage is optional */
+        }
         void setLanguage(defaultLanguage);
     }, [defaultLanguage, language]);
     return <>{children}</>;

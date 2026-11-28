@@ -36,12 +36,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const authStatus: AuthStatus = signedOut
         ? "anonymous"
         : isPending
-            ? "initializing"
-            : isError
-                ? "unavailable"
-                : isAuthenticated
-                    ? "authenticated"
-                    : "anonymous";
+          ? "initializing"
+          : isError
+            ? "unavailable"
+            : isAuthenticated
+              ? "authenticated"
+              : "anonymous";
     const isReady = authStatus === "authenticated" || authStatus === "anonymous";
 
     const logout = useCallback(async () => {
@@ -58,32 +58,36 @@ export function AuthProvider({ children }: PropsWithChildren) {
         }
     }, [queryClient]);
 
-    const setAuthenticated = useCallback((user: AuthUser) => {
-        // A sign-in can happen without a full page reload. Drop records that
-        // were fetched for the previous identity before publishing the new one.
-        bumpAuthGeneration();
-        resetUserSessionCache(queryClient);
-        setSignedOut(false);
-        queryClient.setQueryData(queryKeys.auth.me, user);
-    }, [queryClient]);
-
-    const retryAuth = useCallback(async () => { await refetch(); }, [refetch]);
-
-    const value = useMemo(() => ({
-        isReady,
-        authStatus,
-        isAuthenticated,
-        isAdmin: visibleUser?.is_admin ?? false,
-        isMfaEnabled: visibleUser?.mfa_enabled ?? false,
-        currentUser: visibleUser,
-        logout,
-        setAuthenticated,
-        retryAuth,
-    }), [isReady, authStatus, isAuthenticated, visibleUser, logout, setAuthenticated, retryAuth]);
-
-    return (
-        <AuthContext.Provider value={value}>
-            {children}
-        </AuthContext.Provider>
+    const setAuthenticated = useCallback(
+        (user: AuthUser) => {
+            // A sign-in can happen without a full page reload. Drop records that
+            // were fetched for the previous identity before publishing the new one.
+            bumpAuthGeneration();
+            resetUserSessionCache(queryClient);
+            setSignedOut(false);
+            queryClient.setQueryData(queryKeys.auth.me, user);
+        },
+        [queryClient],
     );
+
+    const retryAuth = useCallback(async () => {
+        await refetch();
+    }, [refetch]);
+
+    const value = useMemo(
+        () => ({
+            isReady,
+            authStatus,
+            isAuthenticated,
+            isAdmin: visibleUser?.is_admin ?? false,
+            isMfaEnabled: visibleUser?.mfa_enabled ?? false,
+            currentUser: visibleUser,
+            logout,
+            setAuthenticated,
+            retryAuth,
+        }),
+        [isReady, authStatus, isAuthenticated, visibleUser, logout, setAuthenticated, retryAuth],
+    );
+
+    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

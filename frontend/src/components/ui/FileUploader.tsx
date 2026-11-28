@@ -13,24 +13,59 @@ function matchesAccept(file: File, accepted: string[]): boolean {
 
 type UploadSelection = { error: string | null; files: File[] };
 
-function selectFiles(incoming: FileList | File[], current: File[], options: { multiple: boolean; accept?: string; maxFiles?: number; maxSizeBytes: number }): UploadSelection {
+function selectFiles(
+    incoming: FileList | File[],
+    current: File[],
+    options: { multiple: boolean; accept?: string; maxFiles?: number; maxSizeBytes: number },
+): UploadSelection {
     const next = Array.from(incoming);
-    const accepted = options.accept?.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean) ?? [];
+    const accepted =
+        options.accept
+            ?.split(",")
+            .map((item) => item.trim().toLowerCase())
+            .filter(Boolean) ?? [];
     const limit = options.maxFiles ?? (options.multiple ? 10 : 1);
     const sizeLabel = `${Math.round(options.maxSizeBytes / 1024 / 1024)} MB`;
 
     const typeMismatch = next.filter((file) => !matchesAccept(file, accepted));
-    if (typeMismatch.length) return { error: `${typeMismatch.length} of ${next.length} file(s) were rejected: unsupported file type.`, files: current };
+    if (typeMismatch.length)
+        return {
+            error: `${typeMismatch.length} of ${next.length} file(s) were rejected: unsupported file type.`,
+            files: current,
+        };
 
     const oversized = next.filter((file) => file.size > options.maxSizeBytes);
-    if (oversized.length) return { error: `${oversized.length} of ${next.length} file(s) exceed the ${sizeLabel} limit.`, files: current };
+    if (oversized.length)
+        return {
+            error: `${oversized.length} of ${next.length} file(s) exceed the ${sizeLabel} limit.`,
+            files: current,
+        };
 
     const combined = options.multiple ? [...current, ...next] : next;
     const overflow = combined.length - limit;
-    return { error: overflow > 0 ? `${overflow} file(s) were not added: the limit is ${limit} file(s).` : null, files: combined.slice(0, limit) };
+    return {
+        error: overflow > 0 ? `${overflow} file(s) were not added: the limit is ${limit} file(s).` : null,
+        files: combined.slice(0, limit),
+    };
 }
 
-export function FileUploader({ files = [], onFilesChange, accept, multiple = false, maxFiles, maxSizeBytes = 25 * 1024 * 1024, disabled = false }: { files?: File[]; onFilesChange: (files: File[]) => void; accept?: string; multiple?: boolean; maxFiles?: number; maxSizeBytes?: number; disabled?: boolean }) {
+export function FileUploader({
+    files = [],
+    onFilesChange,
+    accept,
+    multiple = false,
+    maxFiles,
+    maxSizeBytes = 25 * 1024 * 1024,
+    disabled = false,
+}: {
+    files?: File[];
+    onFilesChange: (files: File[]) => void;
+    accept?: string;
+    multiple?: boolean;
+    maxFiles?: number;
+    maxSizeBytes?: number;
+    disabled?: boolean;
+}) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [error, setError] = useState<string | null>(null);
     const sizeLabel = `${Math.round(maxSizeBytes / 1024 / 1024)} MB`;
@@ -40,7 +75,63 @@ export function FileUploader({ files = [], onFilesChange, accept, multiple = fal
         setError(result.error);
         onFilesChange(result.files);
     };
-    return <div className="ui-file-uploader"><Button type="button" variant="outline" disabled={disabled} className="ui-file-dropzone" onClick={() => inputRef.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addFiles(event.dataTransfer.files); }}><Upload className="ui-file-dropzone-icon" aria-hidden="true" /><span className="text-label-sm">Choose {multiple ? "files" : "a file"} or drag them here</span><span className="ui-muted-caption">{accept ?? "Any supported file"} · up to {sizeLabel}</span></Button><input ref={inputRef} className="sr-only" type="file" accept={accept} multiple={multiple} disabled={disabled} onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />{error ? <p role="alert" className="ui-field-error">{error}</p> : null}{files.length ? <ul className="ui-file-list" aria-label="Selected files">{files.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`} className="ui-file-list-item"><span className="min-w-0 truncate">{file.name}</span><Button type="button" variant="ghost" aria-label={`Remove ${file.name}`} onClick={() => onFilesChange(files.filter((_item, itemIndex) => itemIndex !== index))} disabled={disabled}><X /></Button></li>)}</ul> : null}</div>;
+    return (
+        <div className="ui-file-uploader">
+            <Button
+                type="button"
+                variant="outline"
+                disabled={disabled}
+                className="ui-file-dropzone"
+                onClick={() => inputRef.current?.click()}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    addFiles(event.dataTransfer.files);
+                }}
+            >
+                <Upload className="ui-file-dropzone-icon" aria-hidden="true" />
+                <span className="text-label-sm">Choose {multiple ? "files" : "a file"} or drag them here</span>
+                <span className="ui-muted-caption">
+                    {accept ?? "Any supported file"} · up to {sizeLabel}
+                </span>
+            </Button>
+            <input
+                ref={inputRef}
+                className="sr-only"
+                type="file"
+                accept={accept}
+                multiple={multiple}
+                disabled={disabled}
+                onChange={(event) => {
+                    if (event.target.files) addFiles(event.target.files);
+                    event.target.value = "";
+                }}
+            />
+            {error ? (
+                <p role="alert" className="ui-field-error">
+                    {error}
+                </p>
+            ) : null}
+            {files.length ? (
+                <ul className="ui-file-list" aria-label="Selected files">
+                    {files.map((file, index) => (
+                        <li key={`${file.name}-${file.lastModified}-${index}`} className="ui-file-list-item">
+                            <span className="min-w-0 truncate">{file.name}</span>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                aria-label={`Remove ${file.name}`}
+                                onClick={() => onFilesChange(files.filter((_item, itemIndex) => itemIndex !== index))}
+                                disabled={disabled}
+                            >
+                                <X />
+                            </Button>
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
+        </div>
+    );
 }
 
 function previewUrl(file: File): string | null {
@@ -53,9 +144,20 @@ export function FilePreview({ file, className }: { file: File; className?: strin
         if (state.url) URL.revokeObjectURL(state.url);
         setState({ file, url: previewUrl(file) });
     }
-    useEffect(() => () => { if (state.url) URL.revokeObjectURL(state.url); }, [state.url]);
+    useEffect(
+        () => () => {
+            if (state.url) URL.revokeObjectURL(state.url);
+        },
+        [state.url],
+    );
     if (file.type.startsWith("image/")) {
-        return state.url ? <img src={state.url} alt={file.name} className={className ?? "ui-file-preview-image"} /> : null;
+        return state.url ? (
+            <img src={state.url} alt={file.name} className={className ?? "ui-file-preview-image"} />
+        ) : null;
     }
-    return <div className={className ?? "ui-file-preview"}>{file.name} · {Math.ceil(file.size / 1024)} KB</div>;
+    return (
+        <div className={className ?? "ui-file-preview"}>
+            {file.name} · {Math.ceil(file.size / 1024)} KB
+        </div>
+    );
 }

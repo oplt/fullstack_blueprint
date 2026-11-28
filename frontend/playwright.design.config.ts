@@ -13,7 +13,13 @@ export default defineConfig({
     retries: 0,
     reporter: process.env.CI ? "github" : "html",
     outputDir: "test-results/design",
-    use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure", reducedMotion: "reduce", ...devices["Desktop Chrome"] },
+    use: {
+        baseURL,
+        trace: "retain-on-failure",
+        screenshot: "only-on-failure",
+        reducedMotion: "reduce",
+        ...devices["Desktop Chrome"],
+    },
     projects: [{ name: "chromium" }],
     webServer: {
         command: `npm exec -- vite preview --outDir storybook-static --host 127.0.0.1 --port ${port} --strictPort`,

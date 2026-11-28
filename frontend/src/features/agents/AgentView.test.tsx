@@ -3,11 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-    getAgentRun,
-    listAgentRuns,
-    type AgentRun,
-} from "@/features/agents/api";
+import { getAgentRun, listAgentRuns, type AgentRun } from "@/features/agents/api";
 import { getAiOverview } from "@/features/ai/overviewApi";
 import { listProjects } from "@/features/projects/api";
 import { listRagDocuments } from "@/features/rag/api";
@@ -64,7 +60,7 @@ function renderView(initialEntry = "/agent?tab=run") {
             <QueryClientProvider client={queryClient}>
                 <AgentView />
             </QueryClientProvider>
-        </MemoryRouter>
+        </MemoryRouter>,
     );
 }
 

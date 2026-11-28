@@ -11,18 +11,22 @@ function citationLocation(preview: RagSourcePreviewResponse): string {
         preview.table_row_start != null && preview.table_row_end != null
             ? `Rows ${preview.table_row_start + 1}–${preview.table_row_end}`
             : null,
-    ].filter(Boolean).join(" · ");
+    ]
+        .filter(Boolean)
+        .join(" · ");
 }
 
 function CitationExcerpt({ preview, citation }: { preview: RagSourcePreviewResponse; citation: RagCitation }) {
     const excerptStart = preview.content.indexOf(citation.snippet) ?? -1;
     if (excerptStart < 0 || !citation.snippet) return <p className="whitespace-pre-wrap">{preview.content}</p>;
     const excerptEnd = excerptStart + citation.snippet.length;
-    return <p className="whitespace-pre-wrap">
-        {preview.content.slice(0, excerptStart)}
-        <mark>{citation.snippet}</mark>
-        {preview.content.slice(excerptEnd)}
-    </p>;
+    return (
+        <p className="whitespace-pre-wrap">
+            {preview.content.slice(0, excerptStart)}
+            <mark>{citation.snippet}</mark>
+            {preview.content.slice(excerptEnd)}
+        </p>
+    );
 }
 
 function CitationPreviewBody({ preview, citation }: { preview: RagSourcePreviewResponse; citation: RagCitation }) {
@@ -32,7 +36,11 @@ function CitationPreviewBody({ preview, citation }: { preview: RagSourcePreviewR
             <CitationExcerpt preview={preview} citation={citation} />
             {preview.original_pdf_url && (
                 <a
-                    href={preview.page_number == null ? preview.original_pdf_url : `${preview.original_pdf_url}#page=${preview.page_number}`}
+                    href={
+                        preview.page_number == null
+                            ? preview.original_pdf_url
+                            : `${preview.original_pdf_url}#page=${preview.page_number}`
+                    }
                     target="_blank"
                     rel="noreferrer"
                     className="underline"
@@ -55,7 +63,7 @@ export function CitationPreview({ citation }: { citation: RagCitation }) {
                 size="sm"
                 disabled={source.isPending}
                 aria-expanded={Boolean(preview)}
-                onClick={() => preview ? source.reset() : source.mutate()}
+                onClick={() => (preview ? source.reset() : source.mutate())}
             >
                 {preview ? "Hide source" : source.isPending ? "Loading source…" : "Show source"}
             </Button>
@@ -69,7 +77,9 @@ export function RagCitationList({ result }: { result: AskResult }) {
     return (
         <section className="grid gap-ui-xs">
             <h3>
-                <HelpTooltip termId="grounding" variant="label">Citations (evidence)</HelpTooltip>
+                <HelpTooltip termId="grounding" variant="label">
+                    Citations (evidence)
+                </HelpTooltip>
             </h3>
             {result.citations.map((citation) => (
                 <article

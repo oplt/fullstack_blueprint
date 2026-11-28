@@ -34,10 +34,7 @@ export type JsonKeyValueItem = {
 };
 
 /** Flatten one level of a plain object for KeyValueList / definition lists. */
-export function recordToKeyValueItems(
-    data: unknown,
-    options?: { maxEntries?: number }
-): JsonKeyValueItem[] {
+export function recordToKeyValueItems(data: unknown, options?: { maxEntries?: number }): JsonKeyValueItem[] {
     if (!data || typeof data !== "object" || Array.isArray(data)) return [];
     const max = options?.maxEntries ?? 24;
     return Object.entries(data as Record<string, unknown>)

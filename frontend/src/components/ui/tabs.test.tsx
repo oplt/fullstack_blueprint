@@ -10,12 +10,12 @@ describe("Tabs orientation", () => {
                     <TabsTrigger value="one">One</TabsTrigger>
                 </TabsList>
                 <TabsPanel value="one">Content</TabsPanel>
-            </Tabs>
+            </Tabs>,
         );
 
         expect(screen.getByRole("tablist").closest('[data-slot="tabs"]')).toHaveAttribute(
             "data-orientation",
-            "vertical"
+            "vertical",
         );
         expect(screen.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical");
     });

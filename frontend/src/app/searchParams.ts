@@ -41,7 +41,7 @@ export function useTabQueryParam<T extends string>(
     tabs: readonly T[],
     defaultTab: T,
     paramKey = "tab",
-    options?: UseTabQueryParamOptions<T>
+    options?: UseTabQueryParamOptions<T>,
 ): [T, (next: T) => void] {
     const [searchParams, setSearchParams] = useSearchParams();
     const aliases = options?.aliases;
@@ -62,10 +62,10 @@ export function useTabQueryParam<T extends string>(
                     }
                     return nextParams;
                 },
-                { replace: true }
+                { replace: true },
             );
         },
-        [defaultTab, paramKey, setSearchParams]
+        [defaultTab, paramKey, setSearchParams],
     );
 
     return [value, setValue];

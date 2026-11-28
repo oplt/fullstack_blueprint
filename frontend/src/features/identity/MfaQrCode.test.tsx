@@ -17,9 +17,12 @@ const pending: PendingQr[] = [];
 describe("MfaQrCode", () => {
     beforeEach(() => {
         pending.length = 0;
-        vi.mocked(QRCode.toDataURL).mockImplementation(uri => new Promise((resolve, reject) => {
-            pending.push({ uri, resolve, reject });
-        }));
+        vi.mocked(QRCode.toDataURL).mockImplementation(
+            (uri) =>
+                new Promise((resolve, reject) => {
+                    pending.push({ uri, resolve, reject });
+                }),
+        );
     });
 
     it("clears an old error and displays pending state for a new URI", async () => {
@@ -36,8 +39,9 @@ describe("MfaQrCode", () => {
         await waitFor(() => expect(pending).toHaveLength(2));
         pending[1].resolve("data:image/png;base64,new");
 
-        expect(await screen.findByRole("img", { name: "Scan this QR code with your authenticator app" }))
-            .toHaveAttribute("src", "data:image/png;base64,new");
+        expect(
+            await screen.findByRole("img", { name: "Scan this QR code with your authenticator app" }),
+        ).toHaveAttribute("src", "data:image/png;base64,new");
     });
 
     it("ignores a stale QR completion after the URI changes", async () => {
@@ -52,20 +56,23 @@ describe("MfaQrCode", () => {
         expect(screen.queryByRole("img")).not.toBeInTheDocument();
         pending[1].resolve("data:image/png;base64,new");
 
-        expect(await screen.findByRole("img", { name: "Scan this QR code with your authenticator app" }))
-            .toHaveAttribute("src", "data:image/png;base64,new");
+        expect(
+            await screen.findByRole("img", { name: "Scan this QR code with your authenticator app" }),
+        ).toHaveAttribute("src", "data:image/png;base64,new");
     });
 
     it("keeps scan-safe third-party rendering geometry and colors", async () => {
         render(<MfaQrCode provisioningUri="otpauth://scan-safe" />);
 
-        await waitFor(() => expect(QRCode.toDataURL).toHaveBeenCalledWith(
-            "otpauth://scan-safe",
-            expect.objectContaining({
-                width: 220,
-                margin: 1,
-                color: { dark: "#000000", light: "#ffffff" },
-            }),
-        ));
+        await waitFor(() =>
+            expect(QRCode.toDataURL).toHaveBeenCalledWith(
+                "otpauth://scan-safe",
+                expect.objectContaining({
+                    width: 220,
+                    margin: 1,
+                    color: { dark: "#000000", light: "#ffffff" },
+                }),
+            ),
+        );
     });
 });

@@ -29,9 +29,7 @@ function DialogExample({ longContent = false }: { longContent?: boolean }) {
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Project details</DialogTitle>
-                    <DialogDescription>
-                        Review the project configuration before continuing.
-                    </DialogDescription>
+                    <DialogDescription>Review the project configuration before continuing.</DialogDescription>
                 </DialogHeader>
                 <p className="text-body-md text-muted-foreground">
                     {longContent

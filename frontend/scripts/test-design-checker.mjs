@@ -48,15 +48,19 @@ try {
     fs.copyFileSync(path.join(source, "src/index.css"), path.join(src, "index.css"));
     fs.copyFileSync(path.join(source, "src/lib/use-mobile.ts"), path.join(src, "lib/use-mobile.ts"));
     fs.copyFileSync(path.resolve(source, "../DESIGN.md"), path.join(temp, "DESIGN.md"));
-    fs.writeFileSync(path.join(fixture, "package.json"), JSON.stringify({name:"fixture",type:"module"}));
-    fs.writeFileSync(path.join(fixture, "package-lock.json"), JSON.stringify({packages:{}}));
+    fs.writeFileSync(path.join(fixture, "package.json"), JSON.stringify({ name: "fixture", type: "module" }));
+    fs.writeFileSync(path.join(fixture, "package-lock.json"), JSON.stringify({ packages: {} }));
     fs.symlinkSync(path.join(source, "node_modules"), path.join(fixture, "node_modules"), "junction");
-    fs.writeFileSync(entry, 'export const Example = () => <div className="ui-card text-body-md text-muted-foreground"/>;');
-    const clean = await run(); assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    fs.writeFileSync(
+        entry,
+        'export const Example = () => <div className="ui-card text-body-md text-muted-foreground"/>;',
+    );
+    const clean = await run();
+    assert.equal(clean.status, 0, clean.stdout + clean.stderr);
     await reject('export const Example = () => <div className="bg-red-500"/>;', /DS-005/);
     await reject('export const Example = () => <div className="data-open:animate-in"/>;', /DS-015/);
     await reject('export const Example = () => <div className="ui-no-such-format"/>;', /DS-014/);
-    await reject('export const Example = () => <div style={({padding: 11})}/>;', /DS-008/);
+    await reject("export const Example = () => <div style={({padding: 11})}/>;", /DS-008/);
     await reject('import { Plus as AddIcon } from "lucide-react"; export const Example = () => <AddIcon/>;', /DS-012/);
     await reject('import { Plus } from "lucide-react"; export const Example = () => <Plus size={16}/>;', /DS-012/);
     await reject('export const Example = () => <div className="bg-white"/>;', /DS-005/);
@@ -68,10 +72,19 @@ try {
     await reject('export const Example = () => <input type="checkbox"/>;', /DS-011/);
     await reject('export const Example = () => <input type="radio"/>;', /DS-011/);
     await reject('export const Example = () => <input type={"checkbox"}/>;', /DS-011/);
-    await reject('import { cn } from "./utils"; export const Example = ({active}) => <div className={cn({"bg-red-500": active})}/>;', /DS-005/);
-    await reject('const visualClass = "bg-red-500"; export const Example = () => <div className={visualClass}/>;', /DS-005/);
-    await reject('const visualStyle = { padding: 12 }; export const Example = () => <div style={visualStyle}/>;', /DS-008/);
-    await reject('export const Example = () => <div style={{ width: 480, height: 240 }}/>;', /DS-008/);
+    await reject(
+        'import { cn } from "./utils"; export const Example = ({active}) => <div className={cn({"bg-red-500": active})}/>;',
+        /DS-005/,
+    );
+    await reject(
+        'const visualClass = "bg-red-500"; export const Example = () => <div className={visualClass}/>;',
+        /DS-005/,
+    );
+    await reject(
+        "const visualStyle = { padding: 12 }; export const Example = () => <div style={visualStyle}/>;",
+        /DS-008/,
+    );
+    await reject("export const Example = () => <div style={{ width: 480, height: 240 }}/>;", /DS-008/);
     await reject('export async function loadStyles() { await import("./rogue.css"); }', /DS-003/);
     await reject('import Button from "@mui/material/Button"; export const Example = () => <Button/>;', /DS-001/);
     fs.writeFileSync(entry, 'export const Example = () => <div className="ui-card"/>;');
@@ -79,7 +92,12 @@ try {
     assert.match((await run()).stderr, /DS-003/);
     fs.unlinkSync(path.join(src, "rogue.css"));
     const cssPath = path.join(src, "index.css");
-    fs.writeFileSync(cssPath, fs.readFileSync(cssPath, "utf8").replace("--background: #fafafa;", "--background: #ffffff;"));
+    fs.writeFileSync(
+        cssPath,
+        fs.readFileSync(cssPath, "utf8").replace("--background: #fafafa;", "--background: #ffffff;"),
+    );
     assert.match((await run()).stderr, /DS-016/);
     console.log("Design checker regression fixtures passed (valid case + 22 rejection cases).");
-} finally { fs.rmSync(temp, { recursive: true, force: true }); }
+} finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+}

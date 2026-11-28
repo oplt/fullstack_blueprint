@@ -94,8 +94,7 @@ export const queryKeys = {
         list: (params?: Record<string, unknown>) => ["memory", "list", params ?? {}] as const,
         detail: (memoryId: string) => ["memory", "detail", memoryId] as const,
         audit: (offset = 0) => ["memory", "audit", offset] as const,
-        search: (query: string, params?: Record<string, unknown>) =>
-            ["memory", "search", query, params ?? {}] as const,
+        search: (query: string, params?: Record<string, unknown>) => ["memory", "search", query, params ?? {}] as const,
     },
     agent: {
         all: ["agent"] as const,
@@ -119,8 +118,7 @@ const identityScopedQueries: QueryFilters = {
     predicate: ({ queryKey }) => {
         // Only deployment metadata is shared across identities.
         const metadataKey = queryKeys.platform.metadata;
-        return queryKey.length !== metadataKey.length
-            || !metadataKey.every((part, index) => part === queryKey[index]);
+        return queryKey.length !== metadataKey.length || !metadataKey.every((part, index) => part === queryKey[index]);
     },
 };
 

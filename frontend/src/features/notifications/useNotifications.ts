@@ -2,10 +2,7 @@ import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
 
 import { getNotifications, type Notification } from "@/features/notifications/api";
 import { queryKeys } from "../../lib/queryKeys";
-import {
-    NOTIFICATIONS_REFETCH_INTERVAL_MS,
-    QUERY_STALE_TIMES,
-} from "../../lib/queryTiming";
+import { NOTIFICATIONS_REFETCH_INTERVAL_MS, QUERY_STALE_TIMES } from "../../lib/queryTiming";
 
 type UseNotificationsOptions = Pick<
     UseQueryOptions<Notification[]>,

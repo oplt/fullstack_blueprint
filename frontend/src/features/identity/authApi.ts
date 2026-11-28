@@ -1,9 +1,5 @@
 import { apiFetch, type ApiRequestOptions } from "@/lib/api";
-import type {
-    AuthSessionResponse,
-    AuthUserResponse,
-    MfaEnableResponse,
-} from "@/lib/generated/types";
+import type { AuthSessionResponse, AuthUserResponse, MfaEnableResponse } from "@/lib/generated/types";
 
 export type AuthUser = AuthUserResponse;
 export type AuthResponse = AuthSessionResponse;
@@ -21,15 +17,15 @@ export async function signUp(payload: {
     });
 }
 
-export async function signIn(payload: {
-    email: string;
-    password: string;
-    mfa_code?: string;
-}): Promise<AuthResponse> {
-    return apiFetch("/auth/sign-in", {
-        method: "POST",
-        body: JSON.stringify(payload),
-    }, false);
+export async function signIn(payload: { email: string; password: string; mfa_code?: string }): Promise<AuthResponse> {
+    return apiFetch(
+        "/auth/sign-in",
+        {
+            method: "POST",
+            body: JSON.stringify(payload),
+        },
+        false,
+    );
 }
 
 export async function me(options?: ApiRequestOptions) {

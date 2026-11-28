@@ -42,14 +42,16 @@ export type MemoryAuditLog = {
     created_at: string;
 };
 
-export async function listMemories(options: {
-    memoryLevel?: string;
-    projectId?: string;
-    agentId?: string;
-    limit?: number;
-    offset?: number;
-    signal?: AbortSignal;
-} = {}): Promise<Paginated<MemoryItem>> {
+export async function listMemories(
+    options: {
+        memoryLevel?: string;
+        projectId?: string;
+        agentId?: string;
+        limit?: number;
+        offset?: number;
+        signal?: AbortSignal;
+    } = {},
+): Promise<Paginated<MemoryItem>> {
     const search = paginationParams(options);
     if (options.memoryLevel) search.set("memory_level", options.memoryLevel);
     if (options.projectId) search.set("project_id", options.projectId);
@@ -66,7 +68,7 @@ export async function searchMemories(
         memory_levels?: string[];
         limit?: number;
     },
-    options?: ApiRequestOptions
+    options?: ApiRequestOptions,
 ): Promise<MemoryItem[]> {
     return apiFetch(`${BASE}/search`, {
         method: "POST",
@@ -94,13 +96,13 @@ export async function forgetMemory(memoryId: string, reason: string): Promise<vo
     });
 }
 
-export async function listMemoryAuditLogs(options: {
-    limit?: number;
-    offset?: number;
-    signal?: AbortSignal;
-} = {}): Promise<Paginated<MemoryAuditLog>> {
+export async function listMemoryAuditLogs(
+    options: {
+        limit?: number;
+        offset?: number;
+        signal?: AbortSignal;
+    } = {},
+): Promise<Paginated<MemoryAuditLog>> {
     const search = paginationParams(options);
     return apiFetch(`${BASE}/audit?${search}`, { signal: options.signal });
 }
-
-

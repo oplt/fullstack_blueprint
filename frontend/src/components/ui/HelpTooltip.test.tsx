@@ -11,11 +11,26 @@ function wrap(ui: React.ReactElement) {
 describe("helpText registry", () => {
     it("covers the retained AI and retrieval terms", () => {
         const required = [
-            "precision", "recall", "f1", "macro_f1", "micro_f1", "confidence",
-            "chunk_size", "chunk_overlap", "embeddings", "similarity_threshold",
-            "top_k_retrieval", "reranking", "temperature", "model_family",
-            "citation_coverage", "grounding", "parsing_state", "indexing_state",
-            "agent_tools", "agent_trace",
+            "precision",
+            "recall",
+            "f1",
+            "macro_f1",
+            "micro_f1",
+            "confidence",
+            "chunk_size",
+            "chunk_overlap",
+            "embeddings",
+            "similarity_threshold",
+            "top_k_retrieval",
+            "reranking",
+            "temperature",
+            "model_family",
+            "citation_coverage",
+            "grounding",
+            "parsing_state",
+            "indexing_state",
+            "agent_tools",
+            "agent_trace",
         ] as const;
         for (const id of required) {
             expect(getHelpTerm(id)?.definition.length).toBeGreaterThan(10);

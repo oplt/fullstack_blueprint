@@ -45,12 +45,13 @@ export function useAgentWorkspace(params: AgentWorkspaceParams) {
             limit: 50,
             offset: 0,
         }),
-        queryFn: ({ signal }) => listRagDocuments({
-            projectId: params.projectId || undefined,
-            limit: 50,
-            offset: 0,
-            signal,
-        }),
+        queryFn: ({ signal }) =>
+            listRagDocuments({
+                projectId: params.projectId || undefined,
+                limit: 50,
+                offset: 0,
+                signal,
+            }),
     });
     const templates = overviewQuery.data?.prompt_templates ?? [];
     const providers = overviewQuery.data?.providers ?? [];
@@ -67,15 +68,18 @@ export function useAgentWorkspace(params: AgentWorkspaceParams) {
         enabled: Boolean(params.selectedRunId),
     });
     const runMutation = useMutation({
-        mutationFn: () => createAgentRun({
-            agent_id: params.agentId.trim() || "default",
-            project_id: params.projectId || undefined,
-            user_message: params.userMessage.trim() || undefined,
-            prompt_template_key: params.promptTemplateKey || undefined,
-            retrieval_query: params.ragEnabled ? params.retrievalQuery.trim() || params.userMessage.trim() || undefined : undefined,
-            document_ids: params.selectedDocumentIds,
-            top_k: params.topK,
-        }),
+        mutationFn: () =>
+            createAgentRun({
+                agent_id: params.agentId.trim() || "default",
+                project_id: params.projectId || undefined,
+                user_message: params.userMessage.trim() || undefined,
+                prompt_template_key: params.promptTemplateKey || undefined,
+                retrieval_query: params.ragEnabled
+                    ? params.retrievalQuery.trim() || params.userMessage.trim() || undefined
+                    : undefined,
+                document_ids: params.selectedDocumentIds,
+                top_k: params.topK,
+            }),
         onMutate: () => {
             params.setRunStartedAt(Date.now());
             params.setElapsedMs(0);
@@ -93,5 +97,15 @@ export function useAgentWorkspace(params: AgentWorkspaceParams) {
             notify({ message: getQueryErrorMessage(error, "Agent run failed."), severity: "error" });
         },
     });
-    return { overviewQuery, projectsQuery, documentsQuery, templates, providers, selectedTemplate, runsQuery, selectedRunQuery, runMutation };
+    return {
+        overviewQuery,
+        projectsQuery,
+        documentsQuery,
+        templates,
+        providers,
+        selectedTemplate,
+        runsQuery,
+        selectedRunQuery,
+        runMutation,
+    };
 }

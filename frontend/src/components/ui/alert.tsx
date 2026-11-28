@@ -15,8 +15,21 @@ const alertVariants = cva("ui-alert", {
     defaultVariants: { variant: "default" },
 });
 
-function Alert({ className, variant, role = "alert", ...props }: ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
-    return <div data-slot="alert" data-variant={variant ?? "default"} role={role} className={cn(alertVariants({ variant }), className)} {...props} />;
+function Alert({
+    className,
+    variant,
+    role = "alert",
+    ...props
+}: ComponentProps<"div"> & VariantProps<typeof alertVariants>) {
+    return (
+        <div
+            data-slot="alert"
+            data-variant={variant ?? "default"}
+            role={role}
+            className={cn(alertVariants({ variant }), className)}
+            {...props}
+        />
+    );
 }
 
 function AlertTitle({ className, ...props }: ComponentProps<"div">) {

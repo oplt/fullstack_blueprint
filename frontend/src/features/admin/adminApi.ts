@@ -30,10 +30,7 @@ export async function listAdminUsers(params?: {
     return apiFetch(`/admin/users?${qs.toString()}`, { signal: params?.signal });
 }
 
-export async function updateUserStatus(
-    userId: string,
-    payload: { is_active: boolean }
-): Promise<AdminUser> {
+export async function updateUserStatus(userId: string, payload: { is_active: boolean }): Promise<AdminUser> {
     return apiFetch(`/admin/users/${userId}/status`, {
         method: "PATCH",
         body: JSON.stringify(payload),

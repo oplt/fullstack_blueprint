@@ -40,7 +40,10 @@ export function bumpAuthGeneration(): number {
 
 function readCookie(name: string): string | null {
     const prefix = name + "=";
-    const cookie = document.cookie.split(";").map(part => part.trim()).find(part => part.startsWith(prefix));
+    const cookie = document.cookie
+        .split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(prefix));
     if (!cookie) return null;
     try {
         const token = decodeURIComponent(cookie.slice(prefix.length));
@@ -88,7 +91,7 @@ async function performRefresh(
     initialCsrfToken: string | null,
 ): Promise<boolean> {
     if (isRefreshStale(expectedGeneration)) return false;
-    if (!skipInitialSessionProbe && await hasActiveSession().catch(() => false)) return true;
+    if (!skipInitialSessionProbe && (await hasActiveSession().catch(() => false))) return true;
     if (isRefreshStale(expectedGeneration)) return false;
     if (initialCsrfToken !== readCookie(CSRF_COOKIE_NAME)) return false;
 
@@ -96,30 +99,30 @@ async function performRefresh(
     const refreshed = response.ok;
     await cancelBody(response);
     if (isRefreshStale(expectedGeneration)) return false;
-    return refreshed || await hasActiveSession();
+    return refreshed || (await hasActiveSession());
 }
 
-async function refreshAccessToken(
-    expectedGeneration: number,
-    skipInitialSessionProbe = false,
-): Promise<boolean> {
+async function refreshAccessToken(expectedGeneration: number, skipInitialSessionProbe = false): Promise<boolean> {
     const initialCsrfToken = readCookie(CSRF_COOKIE_NAME);
     try {
         const locks = browserLocks();
-        return locks ? await locks.request(REFRESH_LOCK_NAME, () => performRefresh(expectedGeneration, skipInitialSessionProbe, initialCsrfToken)) : await performRefresh(expectedGeneration, skipInitialSessionProbe, initialCsrfToken);
+        return locks
+            ? await locks.request(REFRESH_LOCK_NAME, () =>
+                  performRefresh(expectedGeneration, skipInitialSessionProbe, initialCsrfToken),
+              )
+            : await performRefresh(expectedGeneration, skipInitialSessionProbe, initialCsrfToken);
     } catch {
         return false;
     }
 }
 
-async function waitForRefresh(
-    signal?: AbortSignal | null,
-    skipInitialSessionProbe = false,
-): Promise<boolean> {
+async function waitForRefresh(signal?: AbortSignal | null, skipInitialSessionProbe = false): Promise<boolean> {
     signal?.throwIfAborted();
     if (logoutInProgress) return false;
     const expectedGeneration = authGeneration;
-    refreshPromise ??= refreshAccessToken(expectedGeneration, skipInitialSessionProbe).finally(() => { refreshPromise = null; });
+    refreshPromise ??= refreshAccessToken(expectedGeneration, skipInitialSessionProbe).finally(() => {
+        refreshPromise = null;
+    });
     if (!signal) return refreshPromise;
     const pending = refreshPromise;
     return new Promise<boolean>((resolve, reject) => {
@@ -134,8 +137,14 @@ async function waitForRefresh(
             return;
         }
         void pending.then(
-            value => { cleanup(); resolve(value); },
-            error => { cleanup(); reject(error); },
+            (value) => {
+                cleanup();
+                resolve(value);
+            },
+            (error) => {
+                cleanup();
+                reject(error);
+            },
         );
     });
 }
@@ -152,13 +161,13 @@ function errorFields(payload: Record<string, unknown>) {
     const result: Record<string, string[]> = Object.create(null);
     if (isRecord(payload.errors)) {
         for (const [key, value] of Object.entries(payload.errors)) {
-            if (Array.isArray(value)) result[key] = value.filter(item => typeof item === "string");
+            if (Array.isArray(value)) result[key] = value.filter((item) => typeof item === "string");
         }
     }
     if (!Array.isArray(payload.detail)) return result;
     for (const item of payload.detail) {
         if (!isRecord(item) || !("loc" in item)) continue;
-        const key = Array.isArray(item.loc) ? item.loc.filter(part => part !== "body").join(".") : "form";
+        const key = Array.isArray(item.loc) ? item.loc.filter((part) => part !== "body").join(".") : "form";
         (result[key] ??= []).push(validationMessage(item));
     }
     return result;
@@ -174,8 +183,12 @@ async function parseApiError(response: Response, signal?: AbortSignal | null): P
         json = undefined;
     }
     const payload = isRecord(json) ? json : {};
-    const detail = typeof payload.detail === "string" ? payload.detail
-        : Array.isArray(payload.detail) ? payload.detail.map(validationMessage).join("; ") : "Request failed";
+    const detail =
+        typeof payload.detail === "string"
+            ? payload.detail
+            : Array.isArray(payload.detail)
+              ? payload.detail.map(validationMessage).join("; ")
+              : "Request failed";
     const fieldErrors = errorFields(payload);
     return new ApiError({
         status: response.status,
@@ -202,11 +215,7 @@ export function paginationParams(options: { limit?: number; offset?: number } = 
 /** Request options intentionally exposed to query functions for cancellation. */
 export type ApiRequestOptions = Pick<RequestInit, "signal">;
 
-export async function apiFetch<T>(
-    path: string,
-    options: RequestInit = {},
-    retry = true
-): Promise<T> {
+export async function apiFetch<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
     const response = await apiFetchStream(path, options, retry);
     if (response.status === 204) return undefined as T;
     const body = await response.text();
@@ -259,9 +268,9 @@ async function retryAfterRefresh(
     }
     const requestGeneration = authGeneration;
     if (
-        !await waitForRefresh(options.signal, skipInitialSessionProbe)
-        || requestGeneration !== authGeneration
-        || logoutInProgress
+        !(await waitForRefresh(options.signal, skipInitialSessionProbe)) ||
+        requestGeneration !== authGeneration ||
+        logoutInProgress
     ) {
         throw originalError;
     }
@@ -283,10 +292,7 @@ export async function apiFetchStream(path: string, options: RequestInit = {}, re
     return response;
 }
 
-export async function apiFetchItems<T>(
-    path: string,
-    options: RequestInit = {}
-): Promise<T[]> {
+export async function apiFetchItems<T>(path: string, options: RequestInit = {}): Promise<T[]> {
     const page = await apiFetch<Paginated<T>>(path, options);
     return page.items;
 }

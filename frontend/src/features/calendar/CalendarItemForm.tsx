@@ -29,7 +29,9 @@ function CalendarItemTypeField({ model }: { model: DashboardCalendarModel }) {
             }}
         >
             {ITEM_TYPE_OPTIONS.filter((option) => projectsEnabled || option.value !== "task").map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>
+                    {option.label}
+                </option>
             ))}
         </FormField>
     );
@@ -51,7 +53,9 @@ function CalendarItemTitleFields({ model }: { model: DashboardCalendarModel }) {
             <FormField
                 label="Description"
                 value={model.draft.description}
-                onChange={(event: any) => model.setDraft((current) => ({ ...current, description: event.target.value }))}
+                onChange={(event: any) =>
+                    model.setDraft((current) => ({ ...current, description: event.target.value }))
+                }
                 as="textarea"
                 rows={3}
             />
@@ -74,27 +78,34 @@ function CalendarTaskFields({ model }: { model: DashboardCalendarModel }) {
                 }}
                 disabled={projectsLoading}
                 error={Boolean(model.fieldErrors.project_id)}
-                description={model.fieldErrors.project_id ?? (
-                    projects.length
+                description={
+                    model.fieldErrors.project_id ??
+                    (projects.length
                         ? "Task will be created in Todo with this date as its due date."
-                        : "Create a project first before scheduling tasks from the calendar."
-                )}
+                        : "Create a project first before scheduling tasks from the calendar.")
+                }
             >
                 {projects.map((project) => (
-                    <option key={project.id} value={project.id}>{project.name}</option>
+                    <option key={project.id} value={project.id}>
+                        {project.name}
+                    </option>
                 ))}
             </FormField>
             <FormField
                 label="Priority"
                 as="select"
                 value={draft.priority}
-                onChange={(event: any) => setDraft((current) => ({
-                    ...current,
-                    priority: event.target.value as ProjectTaskPriority,
-                }))}
+                onChange={(event: any) =>
+                    setDraft((current) => ({
+                        ...current,
+                        priority: event.target.value as ProjectTaskPriority,
+                    }))
+                }
             >
                 {PROJECT_TASK_PRIORITIES.map((priority) => (
-                    <option key={priority} value={priority}>{humanizeKey(priority)}</option>
+                    <option key={priority} value={priority}>
+                        {humanizeKey(priority)}
+                    </option>
                 ))}
             </FormField>
             <CreateProjectAction projectsEmpty={!projects.length} onOpenProjects={onOpenProjects} />
@@ -103,10 +114,18 @@ function CalendarTaskFields({ model }: { model: DashboardCalendarModel }) {
 }
 
 function CreateProjectAction({
-    projectsEmpty, onOpenProjects,
-}: { projectsEmpty: boolean; onOpenProjects?: () => void }) {
+    projectsEmpty,
+    onOpenProjects,
+}: {
+    projectsEmpty: boolean;
+    onOpenProjects?: () => void;
+}) {
     if (!projectsEmpty || !onOpenProjects) return null;
-    return <Button variant="outline" onClick={onOpenProjects} type="button">Create a project</Button>;
+    return (
+        <Button variant="outline" onClick={onOpenProjects} type="button">
+            Create a project
+        </Button>
+    );
 }
 
 function CalendarScheduleFields({ model }: { model: DashboardCalendarModel }) {
@@ -144,7 +163,9 @@ function CalendarItemActions({ model }: { model: DashboardCalendarModel }) {
     const taskCannotBeSaved = model.draft.type === "task" && (!model.projectsEnabled || !model.projects.length);
     return (
         <div className="flex gap-ui-xs">
-            <Button variant="outline" onClick={() => model.setDrawerOpen(false)} type="button">Close</Button>
+            <Button variant="outline" onClick={() => model.setDrawerOpen(false)} type="button">
+                Close
+            </Button>
             <Button
                 variant="default"
                 onClick={model.submitDraft}
@@ -165,7 +186,11 @@ export function CalendarItemForm({ model }: { model: DashboardCalendarModel }) {
             <CalendarItemTitleFields model={model} />
             <CalendarTaskFields model={model} />
             <CalendarScheduleFields model={model} />
-            {model.fieldErrors.general && <Alert variant="destructive"><AlertDescription>{model.fieldErrors.general}</AlertDescription></Alert>}
+            {model.fieldErrors.general && (
+                <Alert variant="destructive">
+                    <AlertDescription>{model.fieldErrors.general}</AlertDescription>
+                </Alert>
+            )}
             <CalendarItemActions model={model} />
         </section>
     );

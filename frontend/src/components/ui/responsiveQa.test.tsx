@@ -15,7 +15,6 @@ describe("Phase 22 responsive QA matrix", () => {
     it("covers the required viewports", () => {
         expect([...RESPONSIVE_QA_VIEWPORTS]).toEqual([390, 768, 1024, 1280, 1440, 1920]);
     });
-
 });
 
 describe("Responsive layout primitives", () => {
@@ -26,7 +25,7 @@ describe("Responsive layout primitives", () => {
                 <div>2</div>
                 <div>3</div>
                 <div>4</div>
-            </MetricGrid>
+            </MetricGrid>,
         );
         const grid = container.firstElementChild as HTMLElement;
         expect(grid).toHaveClass("responsive-card-grid");
@@ -39,7 +38,7 @@ describe("Responsive layout primitives", () => {
                 <div>B</div>
                 <div>C</div>
                 <div>D</div>
-            </FormGrid>
+            </FormGrid>,
         );
         const grid = container.firstElementChild as HTMLElement;
         expect(grid).toHaveClass("form-grid");
@@ -47,9 +46,7 @@ describe("Responsive layout primitives", () => {
     });
 
     it("hides the WorkspaceSplit side column below sideFrom (default lg)", () => {
-        const { container } = wrap(
-            <WorkspaceSplit main={<div>Main</div>} side={<div>Side</div>} />
-        );
+        const { container } = wrap(<WorkspaceSplit main={<div>Main</div>} side={<div>Side</div>} />);
         const aside = container.querySelector("aside");
         expect(aside).toBeTruthy();
         // Responsive display utility; assert the side landmark exists for lg+.
@@ -62,7 +59,7 @@ describe("Responsive layout primitives", () => {
                 <div>a</div>
                 <div>b</div>
                 <div>c</div>
-            </ResponsiveCardGrid>
+            </ResponsiveCardGrid>,
         );
         expect(container.textContent).toBe("abc");
     });

@@ -12,11 +12,7 @@ function Harness() {
     const location = useLocation();
     return (
         <div>
-            <PageTabs
-                value={tab}
-                onChange={setTab}
-                tabs={TABS.map((value) => ({ value, label: value }))}
-            />
+            <PageTabs value={tab} onChange={setTab} tabs={TABS.map((value) => ({ value, label: value }))} />
             <div data-testid="tab-value">{tab}</div>
             <div data-testid="search">{location.search}</div>
         </div>
@@ -31,7 +27,7 @@ describe("PageTabs + useTabQueryParam", () => {
                 <Routes>
                     <Route path="/projects/:projectId" element={<Harness />} />
                 </Routes>
-            </MemoryRouter>
+            </MemoryRouter>,
         );
 
         expect(screen.getByTestId("tab-value")).toHaveTextContent("dataset");
@@ -42,12 +38,9 @@ describe("PageTabs + useTabQueryParam", () => {
 
     it("maps legacy alias query values onto current tabs", () => {
         function AliasHarness() {
-            const [tab] = useTabQueryParam(
-                ["dataset", "predictions"] as const,
-                "dataset",
-                "tab",
-                { aliases: { models: "predictions" } }
-            );
+            const [tab] = useTabQueryParam(["dataset", "predictions"] as const, "dataset", "tab", {
+                aliases: { models: "predictions" },
+            });
             const location = useLocation();
             return (
                 <div>
@@ -62,7 +55,7 @@ describe("PageTabs + useTabQueryParam", () => {
                 <Routes>
                     <Route path="/projects/:projectId" element={<AliasHarness />} />
                 </Routes>
-            </MemoryRouter>
+            </MemoryRouter>,
         );
 
         expect(screen.getByTestId("tab-value")).toHaveTextContent("predictions");

@@ -28,10 +28,7 @@ export async function updateMe(payload: { full_name?: string | null }): Promise<
     return apiFetch("/users/me", { method: "PATCH", body: JSON.stringify(payload) });
 }
 
-export async function changePassword(payload: {
-    current_password: string;
-    new_password: string;
-}): Promise<void> {
+export async function changePassword(payload: { current_password: string; new_password: string }): Promise<void> {
     return apiFetch("/users/me/password", { method: "PATCH", body: JSON.stringify(payload) });
 }
 

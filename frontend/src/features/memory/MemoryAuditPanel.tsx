@@ -22,10 +22,7 @@ export function MemoryAuditPanel({
 }: MemoryAuditPanelProps) {
     return (
         <SectionCard title="Audit history" description="Remember / forget operations for your account.">
-            <details
-                open={isOpen}
-                onToggle={(event) => onOpenChange(event.currentTarget.open)}
-            >
+            <details open={isOpen} onToggle={(event) => onOpenChange(event.currentTarget.open)}>
                 <summary className="cursor-pointer font-medium">Show audit history</summary>
                 {isOpen ? (
                     <QueryBoundary
@@ -38,11 +35,21 @@ export function MemoryAuditPanel({
                             <table className="w-full text-body-md">
                                 <thead>
                                     <tr className="border-b border-border">
-                                        <th scope="col" className="p-ui-xs text-left">Operation</th>
-                                        <th scope="col" className="p-ui-xs text-left">Level</th>
-                                        <th scope="col" className="p-ui-xs text-left">Agent</th>
-                                        <th scope="col" className="p-ui-xs text-left">Source ref</th>
-                                        <th scope="col" className="p-ui-xs text-left">When</th>
+                                        <th scope="col" className="p-ui-xs text-left">
+                                            Operation
+                                        </th>
+                                        <th scope="col" className="p-ui-xs text-left">
+                                            Level
+                                        </th>
+                                        <th scope="col" className="p-ui-xs text-left">
+                                            Agent
+                                        </th>
+                                        <th scope="col" className="p-ui-xs text-left">
+                                            Source ref
+                                        </th>
+                                        <th scope="col" className="p-ui-xs text-left">
+                                            When
+                                        </th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -52,9 +59,7 @@ export function MemoryAuditPanel({
                                             <td className="p-ui-xs">{log.memory_level ?? "—"}</td>
                                             <td className="p-ui-xs">{log.agent_id ?? "—"}</td>
                                             <td className="p-ui-xs">{log.source_ref ?? "—"}</td>
-                                            <td className="p-ui-xs">
-                                                {new Date(log.created_at).toLocaleString()}
-                                            </td>
+                                            <td className="p-ui-xs">{new Date(log.created_at).toLocaleString()}</td>
                                         </tr>
                                     ))}
                                 </tbody>

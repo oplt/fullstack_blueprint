@@ -1,9 +1,6 @@
 import { createContext, useContext } from "react";
 
-import {
-    CAPABILITY_IDS,
-    CAPABILITY_MANIFESTS,
-} from "@/lib/capabilities";
+import { CAPABILITY_IDS, CAPABILITY_MANIFESTS } from "@/lib/capabilities";
 
 /** Stable identifiers used by runtime capability configuration. */
 export type CapabilityId =
@@ -96,12 +93,7 @@ export type ApplicationConfiguration = {
 export type ApplicationConfigurationInput = Partial<
     Pick<
         ApplicationConfiguration,
-        "appName" |
-        "branding" |
-        "defaultLanguage" |
-        "layoutVariants" |
-        "build" |
-        "deployment"
+        "appName" | "branding" | "defaultLanguage" | "layoutVariants" | "build" | "deployment"
     >
 >;
 
@@ -121,19 +113,13 @@ export type CapabilityAvailability = {
     reasons: readonly string[];
 };
 
-const ALL_CAPABILITIES: readonly CapabilityId[] = [
-    ...CAPABILITY_IDS,
-];
+const ALL_CAPABILITIES: readonly CapabilityId[] = [...CAPABILITY_IDS];
 
-const DEFAULT_NAVIGATION = Object.values(
-    CAPABILITY_MANIFESTS,
-)
+const DEFAULT_NAVIGATION = Object.values(CAPABILITY_MANIFESTS)
     .flatMap((manifest) => manifest.navigation)
     .sort((left, right) => left.order - right.order);
 
-const DEFAULT_LAYOUT_VARIANTS: Partial<
-    Record<CapabilityId, LayoutVariant>
-> = {
+const DEFAULT_LAYOUT_VARIANTS: Partial<Record<CapabilityId, LayoutVariant>> = {
     dashboard: "saas-dashboard",
     projects: "split-panel-workspace",
     calendar: "full-width-workspace",
@@ -144,9 +130,7 @@ const DEFAULT_LAYOUT_VARIANTS: Partial<
     platform: "settings",
 };
 
-export function createApplicationConfiguration(
-    input: ApplicationConfigurationInput = {},
-): ApplicationConfiguration {
+export function createApplicationConfiguration(input: ApplicationConfigurationInput = {}): ApplicationConfiguration {
     return {
         appName: "Fullstack Blueprint",
         branding: {},
@@ -178,12 +162,8 @@ export function createApplicationConfiguration(
     };
 }
 
-export function getConfiguredNavigation(
-    configuration: ApplicationConfiguration,
-): NavigationEntry[] {
-    return configuration.navigation.filter(
-        (entry) => entry.placement === "primary",
-    );
+export function getConfiguredNavigation(configuration: ApplicationConfiguration): NavigationEntry[] {
+    return configuration.navigation.filter((entry) => entry.placement === "primary");
 }
 
 const defaultApplicationConfiguration: ApplicationConfiguration = createApplicationConfiguration();

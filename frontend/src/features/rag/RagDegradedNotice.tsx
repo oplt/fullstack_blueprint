@@ -8,11 +8,11 @@ export function RagDegradedNotice({ result }: { result: Result }) {
     }
     const message = result.no_context_found
         ? "No context found. "
-        : result.degradation_reason ??
-          (result.retrieval_degraded
-              ? "Retrieval degraded."
-              : result.memory_degraded
-                ? "Memory degraded."
-                : "");
-    return <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{message}</div>;
+        : (result.degradation_reason ??
+          (result.retrieval_degraded ? "Retrieval degraded." : result.memory_degraded ? "Memory degraded." : ""));
+    return (
+        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+            {message}
+        </div>
+    );
 }

@@ -10,7 +10,7 @@ declare module "qrcode" {
                     dark?: string;
                     light?: string;
                 };
-            }
+            },
         ): Promise<string>;
     };
 

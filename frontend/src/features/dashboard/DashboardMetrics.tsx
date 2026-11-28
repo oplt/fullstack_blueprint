@@ -1,10 +1,5 @@
 import type { ReactNode } from "react";
-import {
-    BadgeCheck,
-    Bell,
-    FolderOpen,
-    Shield,
-} from "lucide-react";
+import { BadgeCheck, Bell, FolderOpen, Shield } from "lucide-react";
 import type { AuthUser } from "@/features/identity/authApi";
 import { MetricGrid } from "../../components/Metrics";
 import { StatCard } from "../../components/Metrics";
@@ -25,26 +20,38 @@ function OptionalMetric({ enabled, children }: { enabled: boolean; children: Rea
 }
 
 export function DashboardMetrics(props: Props) {
-    const { user, projectCount, projectsLoading, projectsEnabled, unreadCount,
-        notificationsLoading, notificationsEnabled, coreDomainPlural } = props;
+    const {
+        user,
+        projectCount,
+        projectsLoading,
+        projectsEnabled,
+        unreadCount,
+        notificationsLoading,
+        notificationsEnabled,
+        coreDomainPlural,
+    } = props;
 
     return (
         <MetricGrid>
-            <OptionalMetric enabled={projectsEnabled}><StatCard
-                label={coreDomainPlural}
-                value={projectCount ?? "—"}
-                description={`Total ${coreDomainPlural.toLowerCase()} in your workspace`}
-                icon={<FolderOpen />}
-                loading={projectsLoading}
-            /></OptionalMetric>
-            <OptionalMetric enabled={notificationsEnabled}><StatCard
-                label="Unread notifications"
-                value={unreadCount}
-                description="New updates waiting for a response"
-                icon={<Bell />}
-                loading={notificationsLoading}
-                color="warning"
-            /></OptionalMetric>
+            <OptionalMetric enabled={projectsEnabled}>
+                <StatCard
+                    label={coreDomainPlural}
+                    value={projectCount ?? "—"}
+                    description={`Total ${coreDomainPlural.toLowerCase()} in your workspace`}
+                    icon={<FolderOpen />}
+                    loading={projectsLoading}
+                />
+            </OptionalMetric>
+            <OptionalMetric enabled={notificationsEnabled}>
+                <StatCard
+                    label="Unread notifications"
+                    value={unreadCount}
+                    description="New updates waiting for a response"
+                    icon={<Bell />}
+                    loading={notificationsLoading}
+                    color="warning"
+                />
+            </OptionalMetric>
             <StatCard
                 label="Email status"
                 value={user?.is_verified ? "Verified" : "Pending"}

@@ -10,7 +10,13 @@ import type { useAgentWorkspace } from "./useAgentWorkspace";
 type Workspace = ReturnType<typeof useAgentWorkspace>;
 type Run = NonNullable<Workspace["selectedRunQuery"]["data"]>;
 
-type Props = { runMutation: Workspace["runMutation"]; selectedRun: Run | null; userMessage: string; elapsedMs: number; setTab: (tab: "configure" | "run" | "trace" | "sources" | "output") => void };
+type Props = {
+    runMutation: Workspace["runMutation"];
+    selectedRun: Run | null;
+    userMessage: string;
+    elapsedMs: number;
+    setTab: (tab: "configure" | "run" | "trace" | "sources" | "output") => void;
+};
 
 function agentRunDisabledReason(message: string, pending: boolean): string | null {
     if (pending) return "An agent run is already in progress.";
@@ -35,9 +41,7 @@ function elapsedOf(mutation: Props["runMutation"], run: Run | null, elapsedMs: n
 }
 
 function errorOf(mutation: Props["runMutation"], run: Run | null) {
-    return mutation.isError
-        ? getQueryErrorMessage(mutation.error, "Agent run failed.")
-        : run?.error_message;
+    return mutation.isError ? getQueryErrorMessage(mutation.error, "Agent run failed.") : run?.error_message;
 }
 
 function retryOf(mutation: Props["runMutation"], message: string) {
@@ -53,56 +57,50 @@ export function AgentRunStatus({ runMutation, selectedRun, userMessage, elapsedM
     const message = userMessage.trim();
     const pending = runMutation.isPending;
     return (
-                        <SectionCard
-                            title="Run"
-                            description="Current task, step, progress, elapsed time, and status."
+        <SectionCard title="Run" description="Current task, step, progress, elapsed time, and status.">
+            <div className="flex gap-ui-md">
+                <RunStatusPanel
+                    title="Agent run"
+                    status={statusOf(runMutation, selectedRun)}
+                    runId={selectedRun?.id}
+                    stage={stageOf(runMutation, selectedRun, userMessage)}
+                    startedAt={selectedRun?.created_at}
+                    completedAt={selectedRun?.completed_at}
+                    latencyMs={elapsedOf(runMutation, selectedRun, elapsedMs)}
+                    errorMessage={errorOf(runMutation, selectedRun)}
+                    onRetry={retryOf(runMutation, message)}
+                    retryLabel="Run agent"
+                    retryDisabled={pending || !message}
+                />
+
+                <KeyValueList
+                    dense
+                    items={[
+                        {
+                            key: "task",
+                            label: "Current task",
+                            value: taskValue(message),
+                        },
+                    ]}
+                />
+
+                <div className="flex flex-col sm:flex-row gap-ui-xs">
+                    <DisabledWithReason reason={agentRunDisabledReason(message, pending)}>
+                        <Button
+                            variant="default"
+                            disabled={pending || !message}
+                            onClick={() => runMutation.mutate()}
+                            type="button"
                         >
-                            <div className="flex gap-ui-md">
-                                <RunStatusPanel
-                                    title="Agent run"
-                                    status={statusOf(runMutation, selectedRun)}
-                                    runId={selectedRun?.id}
-                                    stage={stageOf(runMutation, selectedRun, userMessage)}
-                                    startedAt={selectedRun?.created_at}
-                                    completedAt={selectedRun?.completed_at}
-                                    latencyMs={elapsedOf(runMutation, selectedRun, elapsedMs)}
-                                    errorMessage={errorOf(runMutation, selectedRun)}
-                                    onRetry={retryOf(runMutation, message)}
-                                    retryLabel="Run agent"
-                                    retryDisabled={pending || !message}
-                                />
-
-                                <KeyValueList
-                                    dense
-                                    items={[
-                                        {
-                                            key: "task",
-                                            label: "Current task",
-                                            value: taskValue(message),
-                                        },
-                                    ]}
-                                />
-
-                                <div className="flex flex-col sm:flex-row gap-ui-xs">
-                                    <DisabledWithReason
-                                        reason={agentRunDisabledReason(message, pending)}
-                                    >
-                                        <Button
-                                            variant="default"
-                                            disabled={
-                                                pending || !message
-                                            }
-                                            onClick={() => runMutation.mutate()}
-                                            type="button"
-                                        ><Play />
-                                            {pending ? "Running…" : "Run agent"}
-                                        </Button>
-                                    </DisabledWithReason>
-                                    <Button variant="ghost" onClick={() => setTab("configure")} type="button">
-                                        Edit configuration
-                                    </Button>
-                                </div>
-                            </div>
-                        </SectionCard>
+                            <Play />
+                            {pending ? "Running…" : "Run agent"}
+                        </Button>
+                    </DisabledWithReason>
+                    <Button variant="ghost" onClick={() => setTab("configure")} type="button">
+                        Edit configuration
+                    </Button>
+                </div>
+            </div>
+        </SectionCard>
     );
 }

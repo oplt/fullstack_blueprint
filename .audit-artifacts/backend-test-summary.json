@@ -1,0 +1,56 @@
+{
+  "name": "backend-test",
+  "generated_at": "2026-11-28T20:34:31.585313+00:00",
+  "stages": [
+    {
+      "target": "_migration-check",
+      "dependencies": [],
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 0.249
+    },
+    {
+      "target": "_backend-unit",
+      "dependencies": [],
+      "status": "failed",
+      "exit_code": 2,
+      "duration_seconds": 7.179
+    },
+    {
+      "target": "_backend-migration",
+      "dependencies": [],
+      "status": "passed",
+      "exit_code": 0,
+      "duration_seconds": 4.669
+    },
+    {
+      "target": "_backend-integration",
+      "dependencies": [],
+      "status": "failed",
+      "exit_code": 2,
+      "duration_seconds": 7.763
+    },
+    {
+      "target": "_backend-worker",
+      "dependencies": [],
+      "status": "failed",
+      "exit_code": 2,
+      "duration_seconds": 12.251
+    },
+    {
+      "target": "_backend-rag",
+      "dependencies": [],
+      "status": "failed",
+      "exit_code": 2,
+      "duration_seconds": 5.254
+    },
+    {
+      "target": "_backend-production",
+      "dependencies": [],
+      "status": "failed",
+      "exit_code": 2,
+      "duration_seconds": 5.27
+    }
+  ],
+  "passed": false
+}

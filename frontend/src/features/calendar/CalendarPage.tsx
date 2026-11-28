@@ -38,13 +38,13 @@ export default function CalendarPage() {
 
     return (
         <PageShell width="wide">
-            <div className="flex flex-row justify-end mb-ui-md" >
-                {projectsEnabled && <Button
-                    variant="outline"
-                    onClick={() => navigate(ROUTES.projects)}
-                    type="button"
-                >Open {coreDomainPlural}
-                    <ArrowRight /></Button>}
+            <div className="flex flex-row justify-end mb-ui-md">
+                {projectsEnabled && (
+                    <Button variant="outline" onClick={() => navigate(ROUTES.projects)} type="button">
+                        Open {coreDomainPlural}
+                        <ArrowRight />
+                    </Button>
+                )}
             </div>
 
             <QueryBoundary

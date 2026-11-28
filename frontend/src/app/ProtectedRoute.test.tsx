@@ -21,10 +21,7 @@ const WORKSPACE_ROUTES: GuardRoute[] = [
     { path: "/projects", redirectPath: "/", redirectLabel: "Landing page" },
 ];
 
-function renderGuard(
-    path: string,
-    props: React.ComponentProps<typeof ProtectedRoute>,
-) {
+function renderGuard(path: string, props: React.ComponentProps<typeof ProtectedRoute>) {
     render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
@@ -40,7 +37,7 @@ function renderGuard(
                 <Route path="/dashboard" element={<div>Dashboard page</div>} />
                 <Route path="/profile" element={<div>Profile page</div>} />
             </Routes>
-        </MemoryRouter>
+        </MemoryRouter>,
     );
 }
 
@@ -90,29 +87,23 @@ describe("ProtectedRoute", () => {
         expect(await screen.findByText("Profile page")).toBeInTheDocument();
     });
 
-    it.each(ADMIN_ROUTES)(
-        "blocks non-admin access to $path",
-        async ({ path, redirectLabel }) => {
-            renderGuard(path, {
-                isReady: true,
-                isAuthenticated: true,
-                isAdmin: false,
-                requireAdmin: true,
-            });
+    it.each(ADMIN_ROUTES)("blocks non-admin access to $path", async ({ path, redirectLabel }) => {
+        renderGuard(path, {
+            isReady: true,
+            isAuthenticated: true,
+            isAdmin: false,
+            requireAdmin: true,
+        });
 
-            expect(await screen.findByText(redirectLabel)).toBeInTheDocument();
-        }
-    );
+        expect(await screen.findByText(redirectLabel)).toBeInTheDocument();
+    });
 
-    it.each(WORKSPACE_ROUTES)(
-        "redirects signed-out users from $path",
-        async ({ path, redirectLabel }) => {
-            renderGuard(path, {
-                isReady: true,
-                isAuthenticated: false,
-            });
+    it.each(WORKSPACE_ROUTES)("redirects signed-out users from $path", async ({ path, redirectLabel }) => {
+        renderGuard(path, {
+            isReady: true,
+            isAuthenticated: false,
+        });
 
-            expect(await screen.findByText(redirectLabel)).toBeInTheDocument();
-        }
-    );
+        expect(await screen.findByText(redirectLabel)).toBeInTheDocument();
+    });
 });

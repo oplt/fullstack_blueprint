@@ -35,7 +35,9 @@ function UserBadges({ user }: { user: AdminUser }) {
     return (
         <div className="flex flex-wrap gap-ui-xs">
             {user.roles.map((role) => (
-                <Badge key={role} variant="outline">{role}</Badge>
+                <Badge key={role} variant="outline">
+                    {role}
+                </Badge>
             ))}
             <Badge variant={user.is_verified ? "success" : "secondary"}>
                 {user.is_verified ? "Verified" : "Unverified"}
@@ -64,31 +66,36 @@ function MobileUserCard({
             </div>
             <div className="mt-ui-sm flex flex-wrap items-center justify-between gap-ui-sm">
                 <UserBadges user={user} />
-                <span className="text-body-md text-muted-foreground">
-                    Joined {formatDate(user.created_at)}
-                </span>
+                <span className="text-body-md text-muted-foreground">Joined {formatDate(user.created_at)}</span>
             </div>
         </article>
     );
 }
 
-function UserTable({
-    users,
-    isUpdating,
-    updatingUserId,
-    onStatusChange,
-}: Omit<AdminUsersDirectoryProps, "isMobile">) {
+function UserTable({ users, isUpdating, updatingUserId, onStatusChange }: Omit<AdminUsersDirectoryProps, "isMobile">) {
     return (
         <div className="overflow-auto">
             <table className="w-full text-body-md">
                 <thead>
                     <tr className="border-b border-border">
-                        <th scope="col" className="p-ui-xs text-left">Email</th>
-                        <th scope="col" className="p-ui-xs text-left">Name</th>
-                        <th scope="col" className="p-ui-xs text-left">Roles</th>
-                        <th scope="col" className="p-ui-xs text-left">Verified</th>
-                        <th scope="col" className="p-ui-xs text-left">Joined</th>
-                        <th scope="col" className="p-ui-xs text-center">Active</th>
+                        <th scope="col" className="p-ui-xs text-left">
+                            Email
+                        </th>
+                        <th scope="col" className="p-ui-xs text-left">
+                            Name
+                        </th>
+                        <th scope="col" className="p-ui-xs text-left">
+                            Roles
+                        </th>
+                        <th scope="col" className="p-ui-xs text-left">
+                            Verified
+                        </th>
+                        <th scope="col" className="p-ui-xs text-left">
+                            Joined
+                        </th>
+                        <th scope="col" className="p-ui-xs text-center">
+                            Active
+                        </th>
                     </tr>
                 </thead>
                 <tbody>
@@ -96,7 +103,9 @@ function UserTable({
                         <tr key={user.id} className="border-b border-border">
                             <td className="p-ui-xs">{user.email}</td>
                             <td className="p-ui-xs">{user.full_name ?? "—"}</td>
-                            <td className="p-ui-xs"><UserBadges user={user} /></td>
+                            <td className="p-ui-xs">
+                                <UserBadges user={user} />
+                            </td>
                             <td className="p-ui-xs">{user.is_verified ? "Verified" : "Unverified"}</td>
                             <td className="p-ui-xs">{formatDate(user.created_at)}</td>
                             <td className="p-ui-xs text-center">

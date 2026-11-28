@@ -20,8 +20,15 @@ type Props = {
 };
 
 export function ProjectSnapshot({
-    enabled, projects, isLoading, isError, error, coreDomainPlural, coreDomainSingular,
-    onRetry, onCreate,
+    enabled,
+    projects,
+    isLoading,
+    isError,
+    error,
+    coreDomainPlural,
+    coreDomainSingular,
+    onRetry,
+    onCreate,
 }: Props) {
     if (!enabled) return null;
     return (
@@ -41,24 +48,32 @@ export function ProjectSnapshot({
                         icon={<FolderOpen />}
                         title={`No ${coreDomainPlural.toLowerCase()} yet`}
                         description={`Create your first ${coreDomainSingular.toLowerCase()} to start building out the workspace.`}
-                        action={<Button onClick={onCreate} type="button">Create {coreDomainSingular}</Button>}
+                        action={
+                            <Button onClick={onCreate} type="button">
+                                Create {coreDomainSingular}
+                            </Button>
+                        }
                     />
                 }
             >
                 <div className="stack dashboard-project-list">
                     {projects?.slice(0, 6).map((project) => (
-                        <Link
-                            key={project.id}
-                            to={projectPath(project.id)}
-                            className="dashboard-project control-focus"
-                        >
+                        <Link key={project.id} to={projectPath(project.id)} className="dashboard-project control-focus">
                             <p>{project.name}</p>
                             <p className="mt-1 text-muted-foreground">
-                                {project.description || `No description added for this ${coreDomainSingular.toLowerCase()} yet.`}
+                                {project.description ||
+                                    `No description added for this ${coreDomainSingular.toLowerCase()} yet.`}
                             </p>
                         </Link>
                     ))}
-                    {projects && projects.length > 6 && <Link className="text-body-md text-primary underline-offset-4 hover:underline" to={ROUTES.projects}>View all</Link>}
+                    {projects && projects.length > 6 && (
+                        <Link
+                            className="text-body-md text-primary underline-offset-4 hover:underline"
+                            to={ROUTES.projects}
+                        >
+                            View all
+                        </Link>
+                    )}
                 </div>
             </QueryBoundary>
         </SectionCard>

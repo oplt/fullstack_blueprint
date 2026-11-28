@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import type { Project } from "@/features/projects/api";
 
 const DashboardCalendar = lazy(() =>
-    import("./DashboardCalendar").then((module) => ({ default: module.DashboardCalendar }))
+    import("./DashboardCalendar").then((module) => ({ default: module.DashboardCalendar })),
 );
 
 type Props = {
@@ -16,7 +16,15 @@ type Props = {
 export function DashboardCalendarSlot(props: Props) {
     if (!props.enabled) return null;
     return (
-        <Suspense fallback={<div role="status" aria-label="Loading calendar" className="min-h-64 animate-pulse rounded-xl bg-muted" />}>
+        <Suspense
+            fallback={
+                <div
+                    role="status"
+                    aria-label="Loading calendar"
+                    className="min-h-64 animate-pulse rounded-xl bg-muted"
+                />
+            }
+        >
             <DashboardCalendar
                 projects={props.projects}
                 projectsLoading={props.projectsLoading}

@@ -69,11 +69,13 @@ describe("RagRetrievalPanel", () => {
         await user.selectOptions(screen.getByLabelText("Draft reranker"), "heuristic");
         await user.click(screen.getByRole("button", { name: "Compare retrieval" }));
 
-        expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({
-            query: "find a clause",
-            project_id: "project-1",
-            document_ids: ["doc-1"],
-            draft: { min_cosine: 0.5, candidate_pool: 100, reranker: "heuristic" },
-        }));
+        expect(mocks.run).toHaveBeenCalledWith(
+            expect.objectContaining({
+                query: "find a clause",
+                project_id: "project-1",
+                document_ids: ["doc-1"],
+                draft: { min_cosine: 0.5, candidate_pool: 100, reranker: "heuristic" },
+            }),
+        );
     });
 });

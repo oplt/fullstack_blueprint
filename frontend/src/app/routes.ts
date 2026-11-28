@@ -48,8 +48,4 @@ export const FEATURE_ROUTES = [
     { path: ROUTES.observability, feature: "observability" },
 ] as const satisfies readonly FeatureRoute[];
 
-export const ADMIN_ROUTES = [
-    ROUTES.adminUsers,
-    ROUTES.adminPlatform,
-    ROUTES.adminSettings,
-] as const;
+export const ADMIN_ROUTES = [ROUTES.adminUsers, ROUTES.adminPlatform, ROUTES.adminSettings] as const;

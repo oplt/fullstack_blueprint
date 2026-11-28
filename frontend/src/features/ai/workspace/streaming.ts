@@ -34,15 +34,21 @@ class SseParser {
         const field = colon < 0 ? line : line.slice(0, colon);
         const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
         switch (field) {
-            case "data": this.data.push(value); break;
-            case "event": this.event = value; break;
+            case "data":
+                this.data.push(value);
+                break;
+            case "event":
+                this.event = value;
+                break;
             case "id":
                 if (!value.includes("\0")) {
                     this.cursor = value;
                     this.explicitId = value || undefined;
                 }
                 break;
-            case "retry": this.setRetry(value); break;
+            case "retry":
+                this.setRetry(value);
+                break;
         }
     }
 
@@ -60,7 +66,13 @@ class SseParser {
             return null;
         }
         const frame = this.data.length
-            ? { data: this.data.join("\n"), event: this.event, id: this.cursor, explicitId: this.explicitId, retry: this.retry }
+            ? {
+                  data: this.data.join("\n"),
+                  event: this.event,
+                  id: this.cursor,
+                  explicitId: this.explicitId,
+                  retry: this.retry,
+              }
             : null;
         this.event = undefined;
         this.explicitId = undefined;
@@ -91,12 +103,18 @@ export function parseSseFrame(block: string): SseFrame | null {
     return { event, id, retry, data };
 }
 
-async function* readSseFrames(response: Response, signal?: AbortSignal, onRetry?: (delay: number) => void): AsyncGenerator<ParsedFrame> {
+async function* readSseFrames(
+    response: Response,
+    signal?: AbortSignal,
+    onRetry?: (delay: number) => void,
+): AsyncGenerator<ParsedFrame> {
     if (!response.body) throw new Error("AI stream response did not include a body.");
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     const parser = new SseParser(onRetry);
-    const abort = () => { void reader.cancel(signal?.reason).catch(() => {}); };
+    const abort = () => {
+        void reader.cancel(signal?.reason).catch(() => {});
+    };
     signal?.addEventListener("abort", abort);
     try {
         while (true) {
@@ -116,10 +134,18 @@ async function* readSseFrames(response: Response, signal?: AbortSignal, onRetry?
     }
 }
 
-export async function* readAiStream(response: Response, signal?: AbortSignal, onRetry?: (delay: number) => void): AsyncGenerator<AiStreamEvent> {
+export async function* readAiStream(
+    response: Response,
+    signal?: AbortSignal,
+    onRetry?: (delay: number) => void,
+): AsyncGenerator<AiStreamEvent> {
     for await (const frame of readSseFrames(response, signal, onRetry)) {
         let payload: unknown;
-        try { payload = JSON.parse(frame.data); } catch { throw new Error("AI stream returned a non-JSON event."); }
+        try {
+            payload = JSON.parse(frame.data);
+        } catch {
+            throw new Error("AI stream returned a non-JSON event.");
+        }
         if (typeof payload === "object" && payload !== null) {
             // An inherited SSE cursor is shared by subsequent frames and cannot identify an AI event.
             payload = { type: frame.event, eventId: frame.explicitId, ...payload };
@@ -145,10 +171,13 @@ function waitForRetry(delay = 1000, signal?: AbortSignal) {
             clearTimeout(timer);
             reject(signal?.reason);
         };
-        const timer = setTimeout(() => {
-            signal?.removeEventListener("abort", abort);
-            resolve();
-        }, Math.min(delay, 2147483647));
+        const timer = setTimeout(
+            () => {
+                signal?.removeEventListener("abort", abort);
+                resolve();
+            },
+            Math.min(delay, 2147483647),
+        );
         signal?.addEventListener("abort", abort, { once: true });
     });
 }
@@ -167,7 +196,9 @@ export async function* connectAiStream(path: string, options: ConnectOptions = {
         try {
             const headers = new Headers({ Accept: "text/event-stream" });
             const response = await transport(path, { method, body, headers, signal });
-            for await (const event of readAiStream(response, signal, ms => { delay = ms; })) {
+            for await (const event of readAiStream(response, signal, (ms) => {
+                delay = ms;
+            })) {
                 delivered = true;
                 yield event;
             }

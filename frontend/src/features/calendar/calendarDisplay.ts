@@ -45,10 +45,7 @@ export const ITEM_TYPE_OPTIONS: Array<{ value: CalendarItemType; label: string }
     { value: "task", label: "Task" },
 ];
 
-export function buildEmptyDraft(
-    projects: Project[],
-    type: CalendarItemType = "event"
-): CalendarDraft {
+export function buildEmptyDraft(projects: Project[], type: CalendarItemType = "event"): CalendarDraft {
     return {
         type,
         title: "",
@@ -60,10 +57,7 @@ export function buildEmptyDraft(
     };
 }
 
-export function getCalendarDraftErrors(
-    draft: CalendarDraft,
-    selectedDateKey: string | null
-): CalendarFieldErrors {
+export function getCalendarDraftErrors(draft: CalendarDraft, selectedDateKey: string | null): CalendarFieldErrors {
     return {
         ...dateErrors(selectedDateKey),
         ...titleErrors(draft),
@@ -73,21 +67,15 @@ export function getCalendarDraftErrors(
 }
 
 function dateErrors(selectedDateKey: string | null): CalendarFieldErrors {
-    return selectedDateKey
-        ? {}
-        : { general: "Choose a day before adding a calendar item." };
+    return selectedDateKey ? {} : { general: "Choose a day before adding a calendar item." };
 }
 
 function titleErrors(draft: CalendarDraft): CalendarFieldErrors {
-    return draft.title.trim().length >= 2
-        ? {}
-        : { title: "Title must be at least 2 characters." };
+    return draft.title.trim().length >= 2 ? {} : { title: "Title must be at least 2 characters." };
 }
 
 function projectErrors(draft: CalendarDraft): CalendarFieldErrors {
-    return draft.type === "task" && !draft.project_id
-        ? { project_id: "Select a project for this task." }
-        : {};
+    return draft.type === "task" && !draft.project_id ? { project_id: "Select a project for this task." } : {};
 }
 
 function timeErrors(draft: CalendarDraft): CalendarFieldErrors {

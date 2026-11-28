@@ -2,9 +2,7 @@ import { useEffect, useState } from "react";
 import { ErrorState } from "../../components/Feedback";
 import { Skeleton } from "../../components/ui/skeleton";
 
-type QrResult =
-    | { uri: string; status: "success"; dataUrl: string }
-    | { uri: string; status: "error" };
+type QrResult = { uri: string; status: "success"; dataUrl: string } | { uri: string; status: "error" };
 
 const QR_CODE_SIZE = 220;
 
@@ -15,20 +13,24 @@ export function MfaQrCode({ provisioningUri }: { provisioningUri: string }) {
     useEffect(() => {
         let current = true;
 
-        void import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(provisioningUri, {
-            errorCorrectionLevel: "M",
-            margin: 1,
-            width: QR_CODE_SIZE,
-            // Keep printed QR pixels black on white so scans work in every theme.
-            color: { dark: "#000000", light: "#ffffff" },
-        })).then(
-            dataUrl => {
-                if (current) setResult({ uri: provisioningUri, status: "success", dataUrl });
-            },
-            () => {
-                if (current) setResult({ uri: provisioningUri, status: "error" });
-            },
-        );
+        void import("qrcode")
+            .then(({ default: QRCode }) =>
+                QRCode.toDataURL(provisioningUri, {
+                    errorCorrectionLevel: "M",
+                    margin: 1,
+                    width: QR_CODE_SIZE,
+                    // Keep printed QR pixels black on white so scans work in every theme.
+                    color: { dark: "#000000", light: "#ffffff" },
+                }),
+            )
+            .then(
+                (dataUrl) => {
+                    if (current) setResult({ uri: provisioningUri, status: "success", dataUrl });
+                },
+                () => {
+                    if (current) setResult({ uri: provisioningUri, status: "error" });
+                },
+            );
 
         return () => {
             current = false;

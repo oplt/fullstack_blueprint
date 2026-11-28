@@ -1,8 +1,4 @@
-import {
-    Mail,
-    BellRing,
-    Megaphone,
-} from "lucide-react";
+import { Mail, BellRing, Megaphone } from "lucide-react";
 import { NotificationListItem } from "./NotificationListItem";
 import { NotificationPreferencesForm } from "./NotificationPreferencesForm";
 import { MarkAllReadButton } from "./MarkAllReadButton";
@@ -18,16 +14,14 @@ import { StatCard } from "../../components/Metrics";
 import { WorkspaceSplit } from "../../components/ui/WorkspaceSplit";
 
 export default function NotificationsPage() {
-    const {
-        data: notifications,
-        isLoading,
-        isError,
-        error,
-        refetch,
-    } = useNotifications();
+    const { data: notifications, isLoading, isError, error, refetch } = useNotifications();
     const prefsQuery = useNotificationPreferences();
     const prefs = prefsQuery.data;
-    const { markOne: markOneMutation, markAll: markAllMutation, preferences: prefsMutation } = useNotificationMutations();
+    const {
+        markOne: markOneMutation,
+        markAll: markAllMutation,
+        preferences: prefsMutation,
+    } = useNotificationMutations();
     const unreadCount = notifications?.filter((item) => !item.is_read).length ?? 0;
     const totalCount = notifications?.length ?? 0;
     const enabledChannels = prefs
@@ -66,39 +60,43 @@ export default function NotificationsPage() {
 
             <WorkspaceSplit
                 ratio="8-4"
-                main={<SectionCard title="Inbox" description="Messages are sorted for fast scanning and clear read state.">
-                    <QueryBoundary
-                        isLoading={isLoading}
-                        isError={isError}
-                        error={error}
-                        errorFallback="Failed to load notifications."
-                        onRetry={() => void refetch()}
-                        isEmpty={!notifications || notifications.length === 0}
-                        emptyFallback={
-                            <EmptyState
-                                icon={<BellRing />}
-                                title="Inbox is clear"
-                                description="You have no notifications yet. New product updates and account events will appear here."
-                            />
-                        }
+                main={
+                    <SectionCard
+                        title="Inbox"
+                        description="Messages are sorted for fast scanning and clear read state."
                     >
-                        <div className="flex flex-col gap-ui-sm">
-                            {notifications?.map((notification) => {
-                                const isUpdatingThisItem =
-                                    markOneMutation.isPending &&
-                                    markOneMutation.variables === notification.id;
-                                return (
-                                    <NotificationListItem
-                                        key={notification.id}
-                                        notification={notification}
-                                        onMarkRead={(id) => markOneMutation.mutate(id)}
-                                        isMarkingRead={isUpdatingThisItem}
-                                    />
-                                );
-                            })}
-                        </div>
-                    </QueryBoundary>
-                </SectionCard>}
+                        <QueryBoundary
+                            isLoading={isLoading}
+                            isError={isError}
+                            error={error}
+                            errorFallback="Failed to load notifications."
+                            onRetry={() => void refetch()}
+                            isEmpty={!notifications || notifications.length === 0}
+                            emptyFallback={
+                                <EmptyState
+                                    icon={<BellRing />}
+                                    title="Inbox is clear"
+                                    description="You have no notifications yet. New product updates and account events will appear here."
+                                />
+                            }
+                        >
+                            <div className="flex flex-col gap-ui-sm">
+                                {notifications?.map((notification) => {
+                                    const isUpdatingThisItem =
+                                        markOneMutation.isPending && markOneMutation.variables === notification.id;
+                                    return (
+                                        <NotificationListItem
+                                            key={notification.id}
+                                            notification={notification}
+                                            onMarkRead={(id) => markOneMutation.mutate(id)}
+                                            isMarkingRead={isUpdatingThisItem}
+                                        />
+                                    );
+                                })}
+                            </div>
+                        </QueryBoundary>
+                    </SectionCard>
+                }
                 side={<NotificationPreferencesForm query={prefsQuery} mutation={prefsMutation} />}
             />
         </PageShell>

@@ -1230,6 +1230,7 @@ ai = [
     { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
 ]
 dev = [
+    { name = "defusedxml" },
     { name = "honcho" },
     { name = "import-linter" },
     { name = "langchain-community" },
@@ -1281,6 +1282,7 @@ storage = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "defusedxml" },
     { name = "deptry" },
     { name = "honcho" },
     { name = "import-linter" },
@@ -1313,6 +1315,7 @@ requires-dist = [
     { name = "celery" },
     { name = "clamd", marker = "extra == 'rag-security'" },
     { name = "cryptography", specifier = ">=43.0.0" },
+    { name = "defusedxml", marker = "extra == 'dev'", specifier = ">=0.7.1" },
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "honcho", marker = "extra == 'dev'", specifier = ">=2.0.0" },
@@ -1372,6 +1375,7 @@ provides-extras = ["rag-security", "memory", "storage", "rag", "rag-eval", "ai",
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "deptry", specifier = ">=0.25.1" },
     { name = "honcho", specifier = ">=2.0.0" },
     { name = "import-linter", specifier = ">=2.3.0" },

@@ -31,21 +31,24 @@ export function useDashboardCalendar({
     const [eventsRevision, setEventsRevision] = useState(0);
     const [calendarError, setCalendarError] = useState<unknown>(null);
 
-    const events = useCallback(async ({ startStr, endStr }: Parameters<EventSourceFunc>[0]) => {
-        const { start, end } = toInclusiveCalendarRange({ startStr, endStr });
-        try {
-            const items = await client.fetchQuery({
-                queryKey: queryKeys.calendar.items(start, end),
-                queryFn: ({ signal }) => listCalendarItems(start, end, { signal }),
-                staleTime: QUERY_STALE_TIMES.calendar,
-            });
-            setCalendarError(null);
-            return items.map(toFullCalendarEvent);
-        } catch (error) {
-            setCalendarError(error);
-            throw error;
-        }
-    }, [client]);
+    const events = useCallback(
+        async ({ startStr, endStr }: Parameters<EventSourceFunc>[0]) => {
+            const { start, end } = toInclusiveCalendarRange({ startStr, endStr });
+            try {
+                const items = await client.fetchQuery({
+                    queryKey: queryKeys.calendar.items(start, end),
+                    queryFn: ({ signal }) => listCalendarItems(start, end, { signal }),
+                    staleTime: QUERY_STALE_TIMES.calendar,
+                });
+                setCalendarError(null);
+                return items.map(toFullCalendarEvent);
+            } catch (error) {
+                setCalendarError(error);
+                throw error;
+            }
+        },
+        [client],
+    );
 
     const selectedItemsQuery = useQuery({
         queryKey: queryKeys.calendar.items(selectedDateKey ?? "", selectedDateKey ?? ""),
@@ -55,16 +58,17 @@ export function useDashboardCalendar({
     });
 
     const createItemMutation = useMutation({
-        mutationFn: (vars: { draft: CalendarDraft; dateKey: string }) => createCalendarItem({
-            type: vars.draft.type,
-            title: vars.draft.title.trim(),
-            description: vars.draft.description.trim() || null,
-            date: vars.dateKey,
-            start_time: vars.draft.type === "task" ? null : vars.draft.start_time || null,
-            end_time: vars.draft.type === "task" ? null : vars.draft.end_time || null,
-            project_id: vars.draft.type === "task" ? vars.draft.project_id || null : null,
-            priority: vars.draft.type === "task" ? vars.draft.priority : null,
-        }),
+        mutationFn: (vars: { draft: CalendarDraft; dateKey: string }) =>
+            createCalendarItem({
+                type: vars.draft.type,
+                title: vars.draft.title.trim(),
+                description: vars.draft.description.trim() || null,
+                date: vars.dateKey,
+                start_time: vars.draft.type === "task" ? null : vars.draft.start_time || null,
+                end_time: vars.draft.type === "task" ? null : vars.draft.end_time || null,
+                project_id: vars.draft.type === "task" ? vars.draft.project_id || null : null,
+                priority: vars.draft.type === "task" ? vars.draft.priority : null,
+            }),
         onSuccess: async (item, vars) => {
             await client.invalidateQueries({ queryKey: queryKeys.calendar.all });
             setCalendarError(null);
@@ -74,14 +78,14 @@ export function useDashboardCalendar({
             }
             setDraft(buildEmptyDraft(projects, vars.draft.type));
             setFieldErrors({});
-            const message = item.type === "task"
-                ? "Task scheduled on the calendar."
-                : `${humanizeKey(item.type)} saved.`;
+            const message =
+                item.type === "task" ? "Task scheduled on the calendar." : `${humanizeKey(item.type)} saved.`;
             notify({ message, severity: "success" });
         },
-        onError: (error) => setFieldErrors({
-            general: error instanceof Error ? error.message : "Failed to save calendar item.",
-        }),
+        onError: (error) =>
+            setFieldErrors({
+                general: error instanceof Error ? error.message : "Failed to save calendar item.",
+            }),
     });
 
     function openDay(dateKey: string) {

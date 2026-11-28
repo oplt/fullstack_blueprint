@@ -16,22 +16,24 @@ export function useAdminUsers() {
     const usersQueryKey = queryKeys.admin.users(page, debouncedSearch);
     const usersQuery = useQuery({
         queryKey: usersQueryKey,
-        queryFn: ({ signal }) => listAdminUsers({
-            page: page + 1,
-            page_size: ADMIN_USERS_PAGE_SIZE,
-            search: debouncedSearch || undefined,
-            signal,
-        }),
+        queryFn: ({ signal }) =>
+            listAdminUsers({
+                page: page + 1,
+                page_size: ADMIN_USERS_PAGE_SIZE,
+                search: debouncedSearch || undefined,
+                signal,
+            }),
     });
     const statusMutation = useMutation({
-        mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
-            updateUserStatus(id, { is_active }),
+        mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) => updateUserStatus(id, { is_active }),
         onMutate: async ({ id, is_active }) => {
             await queryClient.cancelQueries({ queryKey: queryKeys.admin.all });
             const previous = queryClient.getQueryData<AdminUserListResponse>(usersQueryKey);
-            queryClient.setQueryData<AdminUserListResponse>(usersQueryKey, (old) => old
-                ? { ...old, items: old.items.map((user) => user.id === id ? { ...user, is_active } : user) }
-                : old);
+            queryClient.setQueryData<AdminUserListResponse>(usersQueryKey, (old) =>
+                old
+                    ? { ...old, items: old.items.map((user) => (user.id === id ? { ...user, is_active } : user)) }
+                    : old,
+            );
             return { previous, queryKey: usersQueryKey };
         },
         onError: (error, _variables, context) => {
@@ -42,7 +44,13 @@ export function useAdminUsers() {
     });
     const users = usersQuery.data?.items ?? [];
     return {
-        search, setSearch, page, setPage, users, usersQuery, statusMutation,
+        search,
+        setSearch,
+        page,
+        setPage,
+        users,
+        usersQuery,
+        statusMutation,
         activeCount: users.filter((user) => user.is_active).length,
         verifiedCount: users.filter((user) => user.is_verified).length,
     };

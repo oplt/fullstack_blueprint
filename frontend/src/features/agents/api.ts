@@ -37,7 +37,7 @@ export async function createAgentRun(payload: AgentRunRequest): Promise<AgentRun
 }
 
 export async function listAgentRuns(
-    options: { limit?: number; offset?: number; signal?: AbortSignal } = {}
+    options: { limit?: number; offset?: number; signal?: AbortSignal } = {},
 ): Promise<Paginated<AgentRun>> {
     const search = new URLSearchParams();
     if (options.limit !== undefined) search.set("limit", String(options.limit));

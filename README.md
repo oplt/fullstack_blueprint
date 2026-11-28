@@ -8,7 +8,7 @@ The backend uses Pydantic Settings, async SQLAlchemy, PostgreSQL with pgvector, 
 
 In GitHub, select **Use this template**, create your application repository, and clone that new repository. Alternatively, clone this repository directly and replace its `origin` remote.
 
-Use Python 3.12–3.14, uv, Node.js 22.13+ or 24, npm, Make, and Docker Compose v2. CI uses Python 3.14 and Node 22.13.
+Use Python 3.12–3.14, uv 0.13.9+, Node.js 22.13+ or 24, npm, Make, and Docker Compose v2. CI uses Python 3.14 and Node 22.13. Backend type-checking targets the minimum supported Python 3.12.
 
 From your fresh application clone, run:
 
@@ -95,6 +95,10 @@ npm run test:e2e -- --project=chromium
 ```
 
 Run browser tests against disposable services. Enable `E2E_RELAX_RATE_LIMITS=true` on a test backend for repeated runs. Supply `E2E_BASE_URL` and `E2E_API_URL` for nondefault ports. The provisioned specs use `E2E_TEST_EMAIL` / `E2E_TEST_PASSWORD` and `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`. Set `E2E_AI_RAG=1` to include storage-backed AI and RAG tests. Set `BLUEPRINT_TEST_API_URL=http://localhost:8000/api/v1` for backend live project tests. Those tests create disposable users and projects.
+
+Coverage policy: the backend gate enforces an 80% application statement floor from `coverage.xml` and reports branch coverage separately; test, migration and script files are omitted. The 80% branch floor is a staged target: local and CI runs report it, and `make release` enforces it through `--branch-fail-under 0.8`. Frontend unit coverage keeps its 80% line, branch, function and statement thresholds.
+
+Formatting uses the pinned local Prettier dependency, not a global install: run `cd frontend && npm run format` to write and `npm run format:check` to verify. Generated OpenAPI artifacts, build output and lockfiles are excluded.
 
 ## Customize the template
 

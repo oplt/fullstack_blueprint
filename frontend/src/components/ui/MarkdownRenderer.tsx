@@ -21,7 +21,11 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
         const token = match[0];
         if (token.startsWith("`")) {
-            nodes.push(<code key={`${keyPrefix}-${key++}`} className="ui-markdown-inline-code">{token.slice(1, -1)}</code>);
+            nodes.push(
+                <code key={`${keyPrefix}-${key++}`} className="ui-markdown-inline-code">
+                    {token.slice(1, -1)}
+                </code>,
+            );
         } else if (token.startsWith("**")) {
             nodes.push(<strong key={`${keyPrefix}-${key++}`}>{token.slice(2, -2)}</strong>);
         } else if (token.startsWith("*")) {
@@ -29,7 +33,15 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         } else {
             const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
             const href = linkMatch ? safeLink(linkMatch[2]) : undefined;
-            nodes.push(href ? <a key={`${keyPrefix}-${key++}`} href={href} target="_blank" rel="noreferrer">{linkMatch![1]}</a> : token);
+            nodes.push(
+                href ? (
+                    <a key={`${keyPrefix}-${key++}`} href={href} target="_blank" rel="noreferrer">
+                        {linkMatch![1]}
+                    </a>
+                ) : (
+                    token
+                ),
+            );
         }
         lastIndex = pattern.lastIndex;
     }
@@ -44,10 +56,18 @@ function renderMarkdownBlock(block: string, key: number): ReactNode {
         const content = heading[2];
         const className = level === 1 ? "text-display-lg" : level === 2 ? "text-display-md" : "text-display-sm";
         const Tag = `h${Math.min(level, 6)}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
-        return <Tag key={key} className={className}>{content}</Tag>;
+        return (
+            <Tag key={key} className={className}>
+                {content}
+            </Tag>
+        );
     }
     if (block.startsWith("```")) {
-        return <pre key={key} className="ui-markdown-code text-code">{block.replace(/^```\w*\n?/, "").replace(/```$/, "")}</pre>;
+        return (
+            <pre key={key} className="ui-markdown-code text-code">
+                {block.replace(/^```\w*\n?/, "").replace(/```$/, "")}
+            </pre>
+        );
     }
     const lines = block.split("\n");
     const isList = lines.every((line) => /^\s*[-*+]\s+/.test(line));
@@ -55,13 +75,32 @@ function renderMarkdownBlock(block: string, key: number): ReactNode {
     if (isList || isOrdered) {
         const items = lines.map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
         const ListTag = isOrdered ? "ol" : "ul";
-        return <ListTag key={key} className="ui-markdown-list">{items.map((item, index) => <li key={index}>{renderInline(item, `${key}-${index}`)}</li>)}</ListTag>;
+        return (
+            <ListTag key={key} className="ui-markdown-list">
+                {items.map((item, index) => (
+                    <li key={index}>{renderInline(item, `${key}-${index}`)}</li>
+                ))}
+            </ListTag>
+        );
     }
     if (lines.every((line) => line.startsWith("> "))) {
         const text = lines.map((line) => line.slice(2)).join(" ");
-        return <blockquote key={key} className="ui-markdown-quote">{renderInline(text, `${key}-q`)}</blockquote>;
+        return (
+            <blockquote key={key} className="ui-markdown-quote">
+                {renderInline(text, `${key}-q`)}
+            </blockquote>
+        );
     }
-    return <p key={key}>{lines.map((line, index) => <Fragment key={index}>{renderInline(line, `${key}-${index}`)}{index < lines.length - 1 ? <br /> : null}</Fragment>)}</p>;
+    return (
+        <p key={key}>
+            {lines.map((line, index) => (
+                <Fragment key={index}>
+                    {renderInline(line, `${key}-${index}`)}
+                    {index < lines.length - 1 ? <br /> : null}
+                </Fragment>
+            ))}
+        </p>
+    );
 }
 
 export function MarkdownRenderer({ content, className }: { content: string; className?: string }) {
@@ -91,5 +130,9 @@ export function MarkdownRenderer({ content, className }: { content: string; clas
         if (current.trim()) result.push(current);
         return result;
     }, [content]);
-    return <div className={className ?? "ui-markdown"}>{blocks.map((block, index) => renderMarkdownBlock(block, index))}</div>;
+    return (
+        <div className={className ?? "ui-markdown"}>
+            {blocks.map((block, index) => renderMarkdownBlock(block, index))}
+        </div>
+    );
 }

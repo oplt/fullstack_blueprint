@@ -1,20 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import { ADMIN_ROUTES, FEATURE_ROUTES, ROUTES, projectPath } from "./routes";
-import {
-    CAPABILITY_MANIFESTS,
-    capabilityAvailability,
-    visibleNavigation,
-} from "../lib/capabilities";
+import { CAPABILITY_MANIFESTS, capabilityAvailability, visibleNavigation } from "../lib/capabilities";
 import type { CapabilityId, NavigationEntry } from "./configuration";
 import { parseEnumParam, parsePositiveIntParam, parseRequiredParam } from "./searchParams";
 
 const ALL_CAPABILITIES = Object.keys(CAPABILITY_MANIFESTS) as CapabilityId[];
 
-function configuration(overrides: {
-    enabled?: CapabilityId[];
-    available?: CapabilityId[];
-} = {}) {
+function configuration(
+    overrides: {
+        enabled?: CapabilityId[];
+        available?: CapabilityId[];
+    } = {},
+) {
     return {
         build: {
             enabledCapabilities: overrides.enabled ?? ALL_CAPABILITIES,
@@ -30,7 +28,7 @@ function configuration(overrides: {
 
 function featureRouteOwner(path: string) {
     return Object.entries(CAPABILITY_MANIFESTS).find(([, manifest]) =>
-        manifest.routes.some((entry) => entry.path === path)
+        manifest.routes.some((entry) => entry.path === path),
     );
 }
 
@@ -49,43 +47,51 @@ describe("capability gating", () => {
         const buildExcluded = configuration({
             enabled: ALL_CAPABILITIES.filter((capability) => capability !== "rag"),
         });
-        expect(capabilityAvailability("rag", buildExcluded, {}).reasons)
-            .toContain("excluded by build selection");
+        expect(capabilityAvailability("rag", buildExcluded, {}).reasons).toContain("excluded by build selection");
 
         const deploymentExcluded = configuration({
             available: ALL_CAPABILITIES.filter((capability) => capability !== "rag"),
         });
-        expect(capabilityAvailability("rag", deploymentExcluded, {}).reasons)
-            .toContain("unavailable in deployment");
+        expect(capabilityAvailability("rag", deploymentExcluded, {}).reasons).toContain("unavailable in deployment");
     });
 
     it("gates on server feature and backend module state", () => {
-        expect(capabilityAvailability("calendar", configuration(), { availableFeatures: [] }).reasons)
-            .toContain("server feature calendar is disabled");
-        expect(capabilityAvailability("ai", configuration(), {
-            availableFeatures: ["ai"],
-            moduleCatalog: [{ key: "ai", enabled: false }],
-        }).reasons).toContain("backend module ai is disabled");
+        expect(capabilityAvailability("calendar", configuration(), { availableFeatures: [] }).reasons).toContain(
+            "server feature calendar is disabled",
+        );
+        expect(
+            capabilityAvailability("ai", configuration(), {
+                availableFeatures: ["ai"],
+                moduleCatalog: [{ key: "ai", enabled: false }],
+            }).reasons,
+        ).toContain("backend module ai is disabled");
     });
 
     it("matches required backend endpoints with prefix support", () => {
-        expect(capabilityAvailability("calendar", configuration(), {
-            availableFeatures: ["calendar"],
-            backendEndpoints: ["/api/v1/calendar/items"],
-        }).available).toBe(true);
-        expect(capabilityAvailability("calendar", configuration(), {
-            availableFeatures: ["calendar"],
-            backendEndpoints: ["/api/v1/calendar/items/events"],
-        }).available).toBe(true);
-        expect(capabilityAvailability("calendar", configuration(), {
-            availableFeatures: ["calendar"],
-            backendEndpoints: ["/api/v1/calendar"],
-        }).available).toBe(false);
+        expect(
+            capabilityAvailability("calendar", configuration(), {
+                availableFeatures: ["calendar"],
+                backendEndpoints: ["/api/v1/calendar/items"],
+            }).available,
+        ).toBe(true);
+        expect(
+            capabilityAvailability("calendar", configuration(), {
+                availableFeatures: ["calendar"],
+                backendEndpoints: ["/api/v1/calendar/items/events"],
+            }).available,
+        ).toBe(true);
+        expect(
+            capabilityAvailability("calendar", configuration(), {
+                availableFeatures: ["calendar"],
+                backendEndpoints: ["/api/v1/calendar"],
+            }).available,
+        ).toBe(false);
     });
 
     it("requires the admin permission for admin routes", () => {
-        expect(capabilityAvailability("admin", configuration(), { permissions: [] }).reasons)
-            .toContain("permission platform:admin is missing");
+        expect(capabilityAvailability("admin", configuration(), { permissions: [] }).reasons).toContain(
+            "permission platform:admin is missing",
+        );
     });
 
     it("keeps feature routes aligned with their capability manifests", () => {

@@ -19,7 +19,7 @@ export async function listAiReviews(options?: ApiRequestOptions): Promise<AiRevi
 
 export async function createAiReview(
     runId: string,
-    payload: { assigned_to_user_id?: string | null } = {}
+    payload: { assigned_to_user_id?: string | null } = {},
 ): Promise<AiReviewItem> {
     return apiFetch(`/ai/runs/${runId}/reviews`, {
         method: "POST",
@@ -33,7 +33,7 @@ export async function decideAiReview(
         status: "approved" | "rejected" | "changes_requested";
         reviewer_notes?: string;
         corrected_output?: string;
-    }
+    },
 ): Promise<AiReviewItem> {
     return apiFetch(`/ai/reviews/${reviewId}/decision`, {
         method: "POST",

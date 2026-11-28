@@ -56,7 +56,9 @@ describe("rag query keys", () => {
     });
 
     it("provides prefix keys for invalidating all pages", () => {
-        expect(queryKeys.rag.documents({ projectId: "p1", limit: 20, offset: 0 })[0]).toBe(queryKeys.rag.documentsAll[0]);
+        expect(queryKeys.rag.documents({ projectId: "p1", limit: 20, offset: 0 })[0]).toBe(
+            queryKeys.rag.documentsAll[0],
+        );
         expect(queryKeys.rag.documentsAll).toEqual(["rag", "documents"]);
         expect(queryKeys.rag.chunksAll).toEqual(["rag", "chunks"]);
         expect(queryKeys.rag.queriesAll).toEqual(["rag", "queries"]);

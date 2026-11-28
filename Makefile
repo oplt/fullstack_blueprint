@@ -134,6 +134,15 @@ define mandatory_tests
 "$(BACKEND_PYTHON)" -c 'import sys,pytest; required=set(sys.argv[1].split()); seen=set(); skipped=[]; exec("class Evidence:\n def pytest_runtest_logreport(self, report):\n  if report.skipped: skipped.append(report.nodeid)\n  if report.when == \"call\" and report.passed: seen.update(required.intersection(report.keywords))"); result=pytest.main(sys.argv[2:],plugins=[Evidence()]); missing=required-seen; print("Missing required markers:",sorted(missing)) if missing else None; print("Skipped mandatory tests:",skipped) if skipped else None; sys.exit(int(result) or int(bool(missing or skipped)))' "$(1)" -c backend/pyproject.toml backend $(pytest_markers) -m "$(2)" --no-cov --junitxml="$(ARTIFACT_DIR)/$(3)-junit.xml"
 endef
 
+# Run every independent stage even when an earlier stage fails. Stages are make
+# targets; use target@dependency to record dependent stages as blocked instead
+# of running them against a failed prerequisite.
+define run_stage_matrix
+	@mkdir -p "$(ARTIFACT_DIR)"; \
+	 "$(BACKEND_PYTHON)" backend/scripts/run_stage_matrix.py \
+	   --name "$(1)" --artifact "$(ARTIFACT_DIR)" --make "$(MAKE)" -- $(2)
+endef
+
 # Primary commands; compatibility targets are defined below.
 ifneq ($(strip $(foreach v,LEVEL SUITE MODE TARGET DEAD_CODE_MODE,$(if $(filter command,$(origin $(v))),$(v)))),)
 $(error Removed quality selectors: use make check, make test or make build without LEVEL/SUITE/MODE/TARGET/DEAD_CODE_MODE)
@@ -148,7 +157,7 @@ doctor: _host-versions ## Validate all local, security and release tools and con
 	@docker compose up --help | grep -- --wait-timeout >/dev/null || { echo 'Docker Compose must support --wait-timeout' >&2; exit 2; }
 	@for f in backend/pyproject.toml backend/uv.lock frontend/package.json frontend/package-lock.json "$(COMPOSE_FILE)" Procfile.dev; do test -f "$$f" || { echo "ERROR: Missing $$f" >&2; exit 2; }; done
 	@if [[ -x "$(BACKEND_PYTHON)" ]]; then $(MAKE_CMD) _versions _dev-config; else echo "INFO: Backend environment absent; run make setup"; fi
-	$(call require,gitleaks trivy k6 setsid timeout pg_dump pg_restore psql shellcheck semgrep actionlint zizmor prettier oasdiff lighthouse zap-baseline.py hadolint cosign)
+	$(call require,gitleaks trivy k6 setsid timeout pg_dump pg_restore psql shellcheck semgrep actionlint zizmor oasdiff lighthouse zap-baseline.py hadolint cosign)
 	$(COMPOSE) --profile '*' config --quiet
 
 setup: ## Initialize missing env files, install and validate.
@@ -186,13 +195,16 @@ db: ## ACTION=check|migrate|backup|restore; destructive actions require confirma
 fix: ## Apply safe backend and frontend corrections.
 	"$(VENV_BIN)/ruff" check backend --fix-only
 	"$(VENV_BIN)/ruff" format backend
-	@status=0; "$(VENV_BIN)/ruff" check backend || status=1; (cd frontend && npm run lint -- --fix) || status=1; exit $$status
+	@status=0; "$(VENV_BIN)/ruff" check backend || status=1; (cd frontend && npm run format) || status=1; (cd frontend && npm run lint -- --fix) || status=1; exit $$status
 
-test: _backend-test _frontend-test ## Run complete local backend and frontend tests.
+test: _fresh-artifacts ## Run complete local backend and frontend tests.
+	$(call run_stage_matrix,test,_backend-test _frontend-test)
 
-check: _backend-check _frontend-check duplicate-check _security-check _infra-check test ## Run all static, security, infrastructure and local test checks.
+check: _fresh-artifacts ## Run all static, security, infrastructure and local test checks.
+	$(call run_stage_matrix,check,_backend-check _frontend-check duplicate-check _security-check _infra-check _backend-test _frontend-test)
 
-build: _frontend-check _frontend-build _container-build ## Build and validate frontend, Storybook and containers; generate SBOMs.
+build: _fresh-artifacts ## Build and validate frontend, Storybook and containers; generate SBOMs.
+	$(call run_stage_matrix,build,_frontend-check _frontend-build _container-build)
 
 clean: ## Remove known generated artifacts; preserve env files and database volumes.
 	@rm -rf -- backend/.pytest_cache backend/.ruff_cache backend/.mypy_cache .pytest_cache .ruff_cache .mypy_cache frontend/dist frontend/coverage frontend/playwright-report frontend/test-results frontend/storybook-static frontend/node_modules/.vite .audit-artifacts
@@ -293,11 +305,20 @@ _backend-check: _migration-check
 	cd backend && "$(VENV_BIN)/vulture" --min-confidence 100
 	$(MAKE_CMD) dead-deps-backend
 
+# Remove known previous-run evidence so a skipped stage cannot look fresh.
+_fresh-artifacts:
+	@mkdir -p "$(ARTIFACT_DIR)"
+	@find "$(ARTIFACT_DIR)" -maxdepth 1 -type f \( \
+		-name '*-summary.json' -o -name '*-junit.xml' -o -name 'backend-coverage.xml' \
+		-o -name 'current-openapi.json' -o -name 'dependency-advisories.json' \
+		-o -name 'rag-evaluation.json' -o -name 'worker.log' -o -name 'e2e-services.log' \
+		-o -name 'pwa-preview.log' -o -name 'production-image.log' -o -name 'jscpd-*.json' \
+		-o -name 'deptry.json' -o -name '.frontend-build.stamp' \) -delete
+
 _frontend-check:
 	cd frontend && npm run lint
 	cd frontend && npm run typecheck
-	$(call require,prettier)
-	cd frontend && prettier --check src
+	cd frontend && npm run format:check
 	cd frontend && npm run api:check
 	@mkdir -p "$(ARTIFACT_DIR)"; cd backend; \
 	 "$(BACKEND_PYTHON)" scripts/export_openapi.py --profile runtime --output "$(ARTIFACT_DIR)/current-openapi.json"; \
@@ -312,6 +333,7 @@ _infra-check:
 	@git ls-files -z '*.sh' | xargs -0 -r shellcheck
 	$(call require,actionlint zizmor)
 	actionlint
+	@# Offline zizmor evaluates workflow structure and pinning only; network-dependent checks are not run.
 	zizmor --offline .github/workflows
 	$(call require,hadolint)
 	@find infra -type f -iname '*Dockerfile*' -print0 | xargs -0 -r hadolint
@@ -338,6 +360,7 @@ _security-check:
 	trivy fs --scanners license --severity "$(LICENSE_SEVERITY)" --ignored-licenses OFL-1.1,MIT-0,PSF-2.0 --exit-code 1 --skip-dirs .git --skip-dirs backend/.venv --skip-dirs frontend/node_modules --skip-dirs "$(ARTIFACTS)" .
 	trivy config --severity HIGH,CRITICAL --exit-code 1 infra
 	$(call require,semgrep)
+	@# Scans tracked application sources; vendored environments and ignored artifacts follow .gitignore.
 	semgrep scan --config "$(SAST_CONFIG)" --error --metrics=off backend frontend/src
 
 _test-ready: _local-ready
@@ -346,10 +369,14 @@ _test-ready: _local-ready
 	@test -x "$(VENV_BIN)/alembic" || { echo 'ERROR: Run make install first' >&2; exit 2; }
 	@mkdir -p "$(ARTIFACT_DIR)"
 
-_backend-test: _migration-check _test-ready
+_backend-unit: _local-ready
+	@mkdir -p "$(ARTIFACT_DIR)"
+	@rm -f "$(CURDIR)/.coverage" "$(ARTIFACT_DIR)/backend-coverage.xml" "$(ARTIFACT_DIR)/backend-junit.xml"
 	@env -u RAG_INTEGRATION_DATABASE_URL APP_ENV=test DATABASE_URL=postgresql+asyncpg://blueprint@127.0.0.1:1/unused REDIS_URL=redis://127.0.0.1:1/0 CELERY_BROKER_URL=redis://127.0.0.1:1/0 CELERY_RESULT_BACKEND=redis://127.0.0.1:1/0 CELERY_TASK_ALWAYS_EAGER=true JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') JWT_ALGORITHM=HS256 ACCESS_TOKEN_EXPIRE_MINUTES=15 REFRESH_TOKEN_EXPIRE_DAYS=7 LOG_TO_FILE=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false STORAGE_BUCKET= SMTP_HOST= OBSERVABILITY_ENABLED=false SENTRY_DSN= AI_MCP_ENABLED=false INTEGRATIONS_ENABLED=false ANALYTICS_ENABLED=false ANALYTICS_POSTHOG_ENABLED=false OPENAI_API_KEY='' AI_DEFAULT_PROVIDER=local AI_EMBEDDING_PROVIDER=local \
-	 ANTHROPIC_API_KEY='' $(PYTEST) -m "not ($(NON_UNIT))" --cov=backend --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
-	"$(BACKEND_PYTHON)" backend/scripts/check_coverage.py "$(ARTIFACT_DIR)/backend-coverage.xml"
+	 ANTHROPIC_API_KEY='' $(PYTEST) -m "not ($(NON_UNIT))" --cov="$(CURDIR)/backend" --cov-config="$(CURDIR)/backend/pyproject.toml" --cov-branch --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
+	@branch_args=(); if [[ "$(_RELEASE)" = 1 ]]; then branch_args+=(--branch-fail-under 0.8); fi; "$(BACKEND_PYTHON)" backend/scripts/check_coverage.py "$(ARTIFACT_DIR)/backend-coverage.xml" "$${branch_args[@]}"
+
+_backend-migration: _test-ready
 	@$(isolated_services); \
 	 if [[ -n $$PREVIOUS_DB_REVISION ]]; then [[ $$PREVIOUS_DB_REVISION =~ ^[A-Za-z0-9_]+$$ ]]; $(call alembic_run,upgrade "$$PREVIOUS_DB_REVISION"); fi; \
 	 $(call alembic_run,upgrade head); $(call alembic_run,check); \
@@ -361,29 +388,61 @@ _backend-test: _migration-check _test-ready
 	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U blueprint_test -d blueprint_restore -c 'DROP TABLE release_restore_probe'; \
 	 export DATABASE_URL="$${DATABASE_URL%/*}/blueprint_restore"; $(call alembic_run,check); \
 	 echo 'Migration, schema drift and disposable backup/restore passed'
+
+_backend-integration: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 $(call mandatory_tests,$(CORE_MARKERS),($(call join_or,$(CORE_MARKERS))) and not (production or $(call join_or,$(WORKER_MARKERS)) or $(call join_or,$(AI_MARKERS))),integration)
+
+_backend-worker: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 export CELERY_TASK_ALWAYS_EAGER=false WORKER_HEALTH_REQUIRED=true CELERY_CONCURRENCY=1; setsid "$(BACKEND_PYTHON)" -m backend.workers.run_worker >"$(ARTIFACT_DIR)/worker.log" 2>&1 & worker_pid=$$!; end=$$((SECONDS+45)); ready=0; while ((SECONDS<end)); do kill -0 "$$worker_pid" || break; if timeout 5 "$(BACKEND_PYTHON)" -c 'from backend.workers.celery_app import celery_app; import sys; sys.exit(not bool(celery_app.control.ping(timeout=2)))'; then ready=1; break; fi; sleep 1; done; ((ready)) || { tail -n 60 "$(ARTIFACT_DIR)/worker.log" >&2; exit 1; }; \
 	 $(call mandatory_tests,$(WORKER_MARKERS),($(call join_or,$(WORKER_MARKERS))) and not production,worker)
+
+_backend-rag: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 export AI_ENABLED=true RAG_ENABLED=true RAG_INTEGRATION_DATABASE_URL="$$DATABASE_URL"; \
 	 $(call mandatory_tests,$(AI_MARKERS),($(call join_or,$(AI_MARKERS))) and not (production or $(call join_or,$(WORKER_MARKERS))),rag); \
 	 "$(BACKEND_PYTHON)" -m backend.modules.rag.eval.run_end_to_end --report "$(ARTIFACT_DIR)/rag-evaluation.json" --generate; \
 	 "$(BACKEND_PYTHON)" -c 'import json,os,sys,statistics as st; r=json.load(open(sys.argv[1])); cases=r["cases"]; positive=[x for x in cases if not x["no_answer_expected"]]; assert positive and len(cases)==r["case_count"], "Missing benchmark cases"; bounds={"recall_at_10":"RAG_RECALL_MIN","mrr":"RAG_MRR_MIN","ndcg_at_10":"RAG_NDCG_MIN"}; assert all(0<=float(os.environ[v])<=1 and st.mean(c[k] for c in positive)>=float(os.environ[v]) for k,v in bounds.items()), "Retrieval quality below policy"; assert all(c["citation_validation_status"] not in {"NOT_RUN", "unstructured"} and c["citation_structural_validity"]==1 and c["unsupported_claim_rate"]==0 for c in cases), "Structural citation gate failed"; print("RAG retrieval and structural citation gate passed")' "$(ARTIFACT_DIR)/rag-evaluation.json"
+
+_backend-production: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 export APP_ENV=production COOKIE_SECURE=true RATE_LIMIT_FAIL_OPEN=false LOG_FORMAT=json FRONTEND_URL=https://localhost CORS_ALLOWED_ORIGINS=https://localhost ALLOWED_HOSTS=localhost,127.0.0.1 JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))'); \
 	 $(call mandatory_tests,production,production,production)
 
-_frontend-build:
+_backend-test:
+	$(call run_stage_matrix,backend-test,_migration-check _backend-unit _backend-migration _backend-integration _backend-worker _backend-rag _backend-production)
+
+# A stamp keeps dependent frontend checks from rebuilding; _frontend-compile
+# always rebuilds from scratch so stale artifacts cannot masquerade as fresh.
+FRONTEND_BUILD_STAMP := $(ARTIFACT_DIR)/.frontend-build.stamp
+$(FRONTEND_BUILD_STAMP):
+	@mkdir -p "$(ARTIFACT_DIR)"
 	cd frontend && npm run build
+	@touch "$@"
+
+_frontend-compile:
+	@rm -f "$(FRONTEND_BUILD_STAMP)"
+	@$(MAKE) --no-print-directory "$(FRONTEND_BUILD_STAMP)"
+
+_frontend-pwa-check: $(FRONTEND_BUILD_STAMP)
 	cd frontend && npm run pwa:check
+
+_frontend-perf-check: $(FRONTEND_BUILD_STAMP)
 	cd frontend && npm run perf:check
+
+_frontend-storybook-build:
 	cd frontend && npm run storybook:build
 
-_frontend-test: _test-ready _frontend-build
+_frontend-build:
+	$(call run_stage_matrix,frontend-build,_frontend-compile _frontend-pwa-check@_frontend-compile _frontend-perf-check@_frontend-compile _frontend-storybook-build)
+
+_frontend-unit: _local-ready
+	@mkdir -p "$(ARTIFACT_DIR)"
 	@test -f frontend/src/components/ui/a11y.axe.test.tsx && test -f frontend/src/components/ui/a11y.phase21.test.tsx
 	cd frontend && CI=true npm run test:coverage -- --coverage.thresholds.lines=80 --coverage.thresholds.branches=80 --coverage.thresholds.functions=80 --coverage.thresholds.statements=80
+
+_frontend-e2e: _test-ready $(FRONTEND_BUILD_STAMP)
 	@$(call ports_free,$(E2E_BACKEND_PORT),$(E2E_FRONTEND_PORT))
 	@$(isolated_services); \
 	 export APP_ENV=dev BACKEND_PORT=$(E2E_BACKEND_PORT) FRONTEND_PORT=$(E2E_FRONTEND_PORT) DEV_OPEN=0 DEV_WORKER=0 BACKEND_RELOAD=0 DEV_READY_TIMEOUT=90 E2E_RELAX_RATE_LIMITS=false; \
@@ -402,6 +461,9 @@ _frontend-test: _test-ready _frontend-build
 	 (cd frontend && exec setsid npm run preview -- --host 127.0.0.1 --port "$(PWA_PORT)" --strictPort) >"$(ARTIFACT_DIR)/pwa-preview.log" 2>&1 & pid=$$!; \
 	 url="http://127.0.0.1:$(PWA_PORT)"; wait_http "$$pid" 60 "$$url/" || { tail -n 80 "$(ARTIFACT_DIR)/pwa-preview.log" >&2; exit 1; }; \
 	 cd frontend && PWA_BASE_URL="$$url" npm run pwa:browser
+
+_frontend-test:
+	$(call run_stage_matrix,frontend-test,_frontend-unit _frontend-compile _frontend-e2e@_frontend-compile)
 
 _container-build:
 	$(COMPOSE) --profile '*' config --quiet
@@ -511,9 +573,9 @@ backup: ## Back up the configured PostgreSQL database.
 restore: ## Restore into an explicitly confirmed disposable database.
 	+$(MAKE) db ACTION=restore
 
-test-backend: _backend-test ## Run backend tests.
+test-backend: _fresh-artifacts _backend-test ## Run backend tests.
 
-test-frontend: _frontend-test ## Run frontend tests.
+test-frontend: _fresh-artifacts _frontend-test ## Run frontend tests.
 
 dead-code-frontend: ## Find unused frontend code.
 	cd frontend && npm run knip
@@ -565,6 +627,9 @@ pylint-check: ## Analyze backend design and architectural weaknesses.
 .PHONY: _migration-check help doctor setup install update dev infra db \
   fix test check build clean release _host-versions _versions \
   _dev-config _local-ready _ports _db-check _db-migrate _db-backup _db-restore _backend-check \
+  _fresh-artifacts _backend-unit _backend-migration _backend-integration _backend-worker \
+  _backend-rag _backend-production _frontend-compile _frontend-pwa-check _frontend-perf-check \
+  _frontend-storybook-build _frontend-unit _frontend-e2e \
   _frontend-check _infra-check _security-check _test-ready _backend-test _frontend-build _frontend-test _container-build \
   _release-ready _production-endpoints _production-check \
   backend-sync backend-lock backend-lock-check lint format check-types typecheck \

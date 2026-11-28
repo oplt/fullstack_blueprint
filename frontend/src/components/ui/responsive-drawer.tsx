@@ -23,7 +23,17 @@ type ResponsiveDrawerProps = {
     children: ReactNode;
 };
 
-export function ResponsiveDrawer({ open, onOpenChange, side = "right", title, description, dirty = false, discardMessage, className, children }: ResponsiveDrawerProps) {
+export function ResponsiveDrawer({
+    open,
+    onOpenChange,
+    side = "right",
+    title,
+    description,
+    dirty = false,
+    discardMessage,
+    className,
+    children,
+}: ResponsiveDrawerProps) {
     const [pendingClose, setPendingClose] = useState(false);
 
     function handleOpenChange(nextOpen: boolean) {
@@ -42,9 +52,15 @@ export function ResponsiveDrawer({ open, onOpenChange, side = "right", title, de
                     <div className="flex shrink-0 items-center justify-between gap-ui-md border-b border-border p-ui-lg">
                         <div className="min-w-0">
                             <DialogPrimitive.Title className="ui-dialog-title">{title}</DialogPrimitive.Title>
-                            {description && <DialogPrimitive.Description className="ui-dialog-description mt-ui-xxs">{description}</DialogPrimitive.Description>}
+                            {description && (
+                                <DialogPrimitive.Description className="ui-dialog-description mt-ui-xxs">
+                                    {description}
+                                </DialogPrimitive.Description>
+                            )}
                         </div>
-                        <DialogPrimitive.Close render={<Button variant="ghost" size="icon" aria-label="Close" type="button" />}>
+                        <DialogPrimitive.Close
+                            render={<Button variant="ghost" size="icon" aria-label="Close" type="button" />}
+                        >
                             <XIcon />
                         </DialogPrimitive.Close>
                     </div>
@@ -58,7 +74,9 @@ export function ResponsiveDrawer({ open, onOpenChange, side = "right", title, de
                         {discardMessage ?? "You have unsaved changes that will be lost if you close this panel."}
                     </AlertDialogDescription>
                     <div className="ui-dialog-footer" data-slot="dialog-footer">
-                        <Button variant="outline" type="button" onClick={() => setPendingClose(false)}>Keep editing</Button>
+                        <Button variant="outline" type="button" onClick={() => setPendingClose(false)}>
+                            Keep editing
+                        </Button>
                         <Button
                             variant="destructive"
                             type="button"
@@ -66,7 +84,9 @@ export function ResponsiveDrawer({ open, onOpenChange, side = "right", title, de
                                 setPendingClose(false);
                                 onOpenChange(false);
                             }}
-                        >Discard</Button>
+                        >
+                            Discard
+                        </Button>
                     </div>
                 </AlertDialogContent>
             </AlertDialog>

@@ -46,8 +46,8 @@ function baseGroundingNotes(result: RagAskLike): string[] {
         result.no_context_found && "No retrieval context was available for this answer.",
         result.retrieval_degraded && "Retrieval ran in a degraded mode — treat citations cautiously.",
         result.memory_degraded && "Conversation memory was unavailable.",
-        result.injection_chunks_filtered > 0
-            && `Filtered ${result.injection_chunks_filtered} injection chunk(s) before answering.`,
+        result.injection_chunks_filtered > 0 &&
+            `Filtered ${result.injection_chunks_filtered} injection chunk(s) before answering.`,
     ].filter((note): note is string => typeof note === "string");
     return notes;
 }
@@ -55,9 +55,11 @@ function baseGroundingNotes(result: RagAskLike): string[] {
 function citationValidationNote(result: RagAskLike, citationCount: number): string | null {
     return result.citation_validation_failed
         ? "Citation validation failed. Review the retrieved sources."
-        : citationCount === 0 && !result.no_context_found && result.citation_validation_status !== "retrieval_unavailable"
-            ? "Answer returned without citations — grounding is unverified."
-            : null;
+        : citationCount === 0 &&
+            !result.no_context_found &&
+            result.citation_validation_status !== "retrieval_unavailable"
+          ? "Answer returned without citations — grounding is unverified."
+          : null;
 }
 
 function groundingNotes(result: RagAskLike, citationCount: number, covered: number | null): string[] {
@@ -96,7 +98,7 @@ export function formatCoverage(value: number | null): string {
 
 /** Pull indexing/provenance fields from chunk metadata when present. */
 export function indexingParamsFromChunkMeta(
-    meta: Record<string, unknown> | null | undefined
+    meta: Record<string, unknown> | null | undefined,
 ): Array<{ key: string; label: string; value: string; helpTermId?: string }> {
     if (!meta) return [];
     const rows: Array<{ key: string; label: string; value: string; helpTermId?: string }> = [];

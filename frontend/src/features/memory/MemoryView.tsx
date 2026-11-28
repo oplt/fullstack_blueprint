@@ -8,13 +8,22 @@ import { MemoryAuditPanel } from "./MemoryAuditPanel";
 import { MemoryFiltersPanel } from "./MemoryFiltersPanel";
 import { MemoryListPanel } from "./MemoryListPanel";
 
-
 export default function MemoryView() {
     const workspace = useMemoryWorkspace();
     const {
-        selectedId, confirmDelete, setConfirmDelete, forgetReason, setForgetReason,
-        auditOffset, setAuditOffset, auditOpen, setAuditOpen, detailQuery, auditQuery,
-        deleteMutation, pageSize,
+        selectedId,
+        confirmDelete,
+        setConfirmDelete,
+        forgetReason,
+        setForgetReason,
+        auditOffset,
+        setAuditOffset,
+        auditOpen,
+        setAuditOpen,
+        detailQuery,
+        auditQuery,
+        deleteMutation,
+        pageSize,
     } = workspace;
 
     return (
@@ -53,8 +62,8 @@ export default function MemoryView() {
                 <div>
                     <div className="mt-ui-xs flex gap-ui-md">
                         <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
-                            This permanently removes the memory item and records an audit entry.
-                            It is separate from search/list browsing.
+                            This permanently removes the memory item and records an audit entry. It is separate from
+                            search/list browsing.
                         </div>
                         <p>{confirmDelete?.content}</p>
                         <FormField
@@ -62,16 +71,22 @@ export default function MemoryView() {
                             value={forgetReason}
                             onChange={(e: any) => setForgetReason(e.target.value)}
                             required
-                            description="Required for forget audit trail" />
+                            description="Required for forget audit trail"
+                        />
                     </div>
                 </div>
                 <div>
-                    <Button onClick={() => setConfirmDelete(null)} type="button">Cancel</Button>
+                    <Button onClick={() => setConfirmDelete(null)} type="button">
+                        Cancel
+                    </Button>
                     <Button
                         variant="destructive"
                         disabled={!confirmDelete || deleteMutation.isPending || forgetReason.trim().length < 3}
-                        onClick={() => { if (confirmDelete) deleteMutation.mutate({ item: confirmDelete, reason: forgetReason }); }}
-                        type="button">
+                        onClick={() => {
+                            if (confirmDelete) deleteMutation.mutate({ item: confirmDelete, reason: forgetReason });
+                        }}
+                        type="button"
+                    >
                         Forget
                     </Button>
                 </div>

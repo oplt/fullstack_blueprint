@@ -17,6 +17,12 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-commit, pre-push]
+      - id: prettier-check
+        name: Prettier format check
+        entry: npm --prefix frontend run format:check
+        language: system
+        pass_filenames: false
+        stages: [pre-commit, pre-push]
       - id: pyright
         name: Pyright
         entry: uv run --directory backend --locked --all-extras pyright -p pyproject.toml

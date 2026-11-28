@@ -6,7 +6,7 @@ const defaults: ThemePreferences = { colorMode: "system" };
 const isMode = (value: unknown): value is ColorMode => value === "light" || value === "dark" || value === "system";
 
 export function normalizeThemePreferences(value: unknown): ThemePreferences {
-    const candidate = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const candidate = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
     return { colorMode: isMode(candidate.colorMode) ? candidate.colorMode : defaults.colorMode };
 }
 
@@ -21,7 +21,11 @@ export function loadThemePreferences(storage?: Storage): ThemePreferences {
 }
 
 export function saveThemePreferences(preferences: ThemePreferences, storage?: Storage): void {
-    try { storage?.setItem(THEME_PREFERENCES_STORAGE_KEY, JSON.stringify(preferences)); } catch { /* optional storage */ }
+    try {
+        storage?.setItem(THEME_PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+    } catch {
+        /* optional storage */
+    }
 }
 
 export function applyTheme(resolvedMode: "light" | "dark", root: HTMLElement = document.documentElement): void {

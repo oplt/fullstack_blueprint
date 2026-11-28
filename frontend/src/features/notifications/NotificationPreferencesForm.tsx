@@ -38,10 +38,7 @@ const preferenceOptions: Array<{
 
 export function NotificationPreferencesForm({ query, mutation }: Props) {
     return (
-        <SectionCard
-            title="Delivery preferences"
-            description="Choose how you want this workspace to reach you."
-        >
+        <SectionCard title="Delivery preferences" description="Choose how you want this workspace to reach you.">
             <QueryBoundary
                 isLoading={query.isLoading}
                 isError={query.isError}

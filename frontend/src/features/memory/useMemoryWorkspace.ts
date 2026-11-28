@@ -29,12 +29,16 @@ function useMemorySearch(scope: { agentId: string; projectId: string; memoryLeve
     const [searchCriteria, setSearchCriteria] = useState<MemorySearchCriteria | null>(null);
     const searchResultsQuery = useQuery({
         queryKey: queryKeys.memory.search(searchCriteria?.query ?? "", searchCriteria ?? {}),
-        queryFn: ({ signal }) => searchMemories({
-            query: searchCriteria!.query,
-            agent_id: searchCriteria!.agentId || "default",
-            project_id: searchCriteria!.projectId,
-            memory_levels: searchCriteria!.memoryLevel ? [searchCriteria!.memoryLevel] : undefined,
-        }, { signal }),
+        queryFn: ({ signal }) =>
+            searchMemories(
+                {
+                    query: searchCriteria!.query,
+                    agent_id: searchCriteria!.agentId || "default",
+                    project_id: searchCriteria!.projectId,
+                    memory_levels: searchCriteria!.memoryLevel ? [searchCriteria!.memoryLevel] : undefined,
+                },
+                { signal },
+            ),
         enabled: Boolean(searchCriteria?.query.trim()),
     });
     const submitSearch = () => {
@@ -65,12 +69,15 @@ export function useMemoryWorkspace() {
     const [auditOpen, setAuditOpen] = useState(false);
 
     const { enabled: projectsEnabled, query: projectsQuery } = useProjectsQuery();
-    const listParams = useMemo(() => ({
-        memoryLevel: memoryLevel || undefined,
-        projectId: projectId || undefined,
-        agentId: agentId || "default",
-        offset,
-    }), [memoryLevel, projectId, agentId, offset]);
+    const listParams = useMemo(
+        () => ({
+            memoryLevel: memoryLevel || undefined,
+            projectId: projectId || undefined,
+            agentId: agentId || "default",
+            offset,
+        }),
+        [memoryLevel, projectId, agentId, offset],
+    );
     const listQuery = useQuery({
         queryKey: queryKeys.memory.list(listParams),
         queryFn: ({ signal }) => listMemories({ ...listParams, limit: PAGE_SIZE, signal }),
@@ -85,7 +92,8 @@ export function useMemoryWorkspace() {
         queryFn: ({ signal }) => listMemoryAuditLogs({ limit: PAGE_SIZE, offset: auditOffset, signal }),
         enabled: auditOpen,
     });
-    const { searchQuery, setSearchQuery, searchCriteria, searchResultsQuery, submitSearch, clearSearch, isSearching } = useMemorySearch({ agentId, projectId, memoryLevel });
+    const { searchQuery, setSearchQuery, searchCriteria, searchResultsQuery, submitSearch, clearSearch, isSearching } =
+        useMemorySearch({ agentId, projectId, memoryLevel });
     const deleteMutation = useMutation({
         mutationFn: async (vars: { item: MemoryItem; reason: string }) => {
             if (vars.reason.trim()) await forgetMemory(vars.item.id, vars.reason.trim());
@@ -97,20 +105,49 @@ export function useMemoryWorkspace() {
             await client.invalidateQueries({ queryKey: queryKeys.memory.all });
             notify({ message: "Memory forgotten.", severity: "success" });
         },
-        onError: (error) => notify({
-            message: getQueryErrorMessage(error, "Forget failed."),
-            severity: "error",
-        }),
+        onError: (error) =>
+            notify({
+                message: getQueryErrorMessage(error, "Forget failed."),
+                severity: "error",
+            }),
     });
 
     const displayItems = isSearching ? (searchResultsQuery.data ?? []) : (listQuery.data?.items ?? []);
 
     return {
-        projectId, setProjectId, agentId, setAgentId, memoryLevel, setMemoryLevel,
-        offset, setOffset, searchQuery, setSearchQuery, searchCriteria, submitSearch, clearSearch,
-        isSearching, searchResultsQuery, displayItems,
-        selectedId, setSelectedId, confirmDelete, setConfirmDelete, forgetReason, setForgetReason,
-        auditOffset, setAuditOffset, auditOpen, setAuditOpen, projectsEnabled, projectsQuery, projects: projectsQuery.data?.items ?? [], listQuery,
-        detailQuery, auditQuery, deleteMutation, pageSize: PAGE_SIZE,
+        projectId,
+        setProjectId,
+        agentId,
+        setAgentId,
+        memoryLevel,
+        setMemoryLevel,
+        offset,
+        setOffset,
+        searchQuery,
+        setSearchQuery,
+        searchCriteria,
+        submitSearch,
+        clearSearch,
+        isSearching,
+        searchResultsQuery,
+        displayItems,
+        selectedId,
+        setSelectedId,
+        confirmDelete,
+        setConfirmDelete,
+        forgetReason,
+        setForgetReason,
+        auditOffset,
+        setAuditOffset,
+        auditOpen,
+        setAuditOpen,
+        projectsEnabled,
+        projectsQuery,
+        projects: projectsQuery.data?.items ?? [],
+        listQuery,
+        detailQuery,
+        auditQuery,
+        deleteMutation,
+        pageSize: PAGE_SIZE,
     };
 }

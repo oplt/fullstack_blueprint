@@ -45,7 +45,7 @@ export async function updateAdminFeatureFlag(
         module_key: string | null;
         is_enabled: boolean;
         rollout_percentage: number;
-    }>
+    }>,
 ): Promise<FeatureFlag> {
     return apiFetch(`/platform/admin/feature-flags/${featureFlagId}`, {
         method: "PATCH",
