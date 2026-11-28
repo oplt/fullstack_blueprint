@@ -32,7 +32,7 @@ export default function AdminPlatformPage() {
     const flags = useQuery({ queryKey: queryKeys.platform.admin.featureFlags, queryFn: ({ signal }) => listAdminFeatureFlags({ signal }) });
     const templates = useQuery({ queryKey: queryKeys.platform.admin.emailTemplates, queryFn: ({ signal }) => listAdminEmailTemplates({ signal }) });
     if ([config, plans, flags, templates].some((query) => query.isLoading)) return (
-        <PageShell width="wide"><div className="flex gap-ui-md"><div className="animate-pulse rounded-md bg-muted rounded-lg" /><div className="animate-pulse rounded-md bg-muted rounded-lg" /><div className="animate-pulse rounded-md bg-muted rounded-lg" /></div></PageShell>
+        <PageShell width="wide"><div className="flex flex-col gap-ui-md"><div className="animate-pulse rounded-md bg-muted rounded-lg" /><div className="animate-pulse rounded-md bg-muted rounded-lg" /><div className="animate-pulse rounded-md bg-muted rounded-lg" /></div></PageShell>
     );
     if (!config.data || !plans.data || !flags.data || !templates.data) return (
         <PageShell width="wide"><SettingsTabs /><div className="mt-ui-md flex gap-ui-md">

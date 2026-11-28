@@ -72,7 +72,7 @@ export default function VerifyEmailPage() {
                 />
             }
         >
-            <div className="flex gap-ui-lg">
+            <div className="flex flex-col gap-ui-lg">
                 <div>
                     <span className="text-primary">
                         Email verification
@@ -94,7 +94,7 @@ export default function VerifyEmailPage() {
                 )}
 
                 {status === "success" && (
-                    <div className="flex gap-ui-md">
+                    <div className="flex flex-col gap-ui-md">
                         <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Your email has been verified. You can now sign in.</div>
                         <Button variant="default" render={<RouterLink to="/" />} type="button">
                             Go to sign in
@@ -103,7 +103,7 @@ export default function VerifyEmailPage() {
                 )}
 
                 {(status === "error" || status === "no-token") && (
-                    <div className="flex gap-ui-md">
+                    <div className="flex flex-col gap-ui-md">
                         {status === "error" && (
                             <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
                                 The verification link is invalid or has expired.

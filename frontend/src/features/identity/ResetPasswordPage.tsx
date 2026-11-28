@@ -69,7 +69,7 @@ export default function ResetPasswordPage() {
                 />
             }
         >
-            <div className="flex gap-ui-lg">
+            <div className="flex flex-col gap-ui-lg">
                 <div>
                     <span className="text-primary">
                         Reset password
@@ -83,7 +83,7 @@ export default function ResetPasswordPage() {
                 </div>
 
                 {done ? (
-                    <div className="flex gap-ui-md">
+                    <div className="flex flex-col gap-ui-md">
                         <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Password reset successfully.</div>
                         <Button variant="default" render={<RouterLink to="/" />} type="button">
                             Return to sign in

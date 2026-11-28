@@ -22,7 +22,7 @@ export default function ProjectDetailPage() {
     if (m.projectQuery.isLoading) {
         return (
             <PageShell width="wide">
-                <div className="flex gap-ui-md">
+                <div className="flex flex-col gap-ui-md">
                     <Skeleton className="h-12 w-70" />
                     <Skeleton className="h-7 w-3/5" />
                     <StatCardSkeletonGrid />

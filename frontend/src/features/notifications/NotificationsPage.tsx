@@ -82,7 +82,7 @@ export default function NotificationsPage() {
                             />
                         }
                     >
-                        <div className="flex gap-ui-sm">
+                        <div className="flex flex-col gap-ui-sm">
                             {notifications?.map((notification) => {
                                 const isUpdatingThisItem =
                                     markOneMutation.isPending &&
