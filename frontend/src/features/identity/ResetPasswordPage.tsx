@@ -74,9 +74,9 @@ export default function ResetPasswordPage() {
                     <span className="text-primary">
                         Reset password
                     </span>
-                    <h4 className="mt-1" >
+                    <h1 className="mt-1" >
                         Choose a new password
-                    </h4>
+                    </h1>
                     <span className="mt-ui-xs text-muted-foreground">
                         Use a secure password that you have not used elsewhere.
                     </span>

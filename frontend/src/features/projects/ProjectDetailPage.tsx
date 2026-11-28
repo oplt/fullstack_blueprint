@@ -64,9 +64,9 @@ export default function ProjectDetailPage() {
                                     </Button>
             </div>
 
-            <h4 className="mb-ui-xs" >
+            <h1 className="mb-ui-xs" >
                 {m.projectQuery.data.name}
-            </h4>
+            </h1>
             {m.projectQuery.data.description && (
                 <span  className="text-muted-foreground mb-ui-md">
                     {m.projectQuery.data.description}

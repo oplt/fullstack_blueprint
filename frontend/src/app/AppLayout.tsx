@@ -33,7 +33,7 @@ const NAV_ICONS: Record<NavigationIcon, typeof LayoutDashboard> = {
 };
 const SIDEBAR_KEY = "blueprint.sidebar.collapsed";
 function ShellPageTitle({ pathname, title }: { pathname: string; title: string }) {
-  if (matchPath({ path: ROUTES.agent, end: true }, pathname) || matchPath({ path: ROUTES.rag, end: true }, pathname)) return null;
+  if (matchPath({ path: ROUTES.agent, end: true }, pathname) || matchPath({ path: ROUTES.rag, end: true }, pathname) || matchPath({ path: ROUTES.project }, pathname)) return null;
   return <h1 className="ui-app-title">{title}</h1>;
 }
 function OptionalNotificationMenu({ enabled }: { enabled: boolean }) { return enabled ? <NotificationMenu /> : null; }
