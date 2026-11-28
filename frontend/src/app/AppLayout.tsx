@@ -73,10 +73,10 @@ export function AppLayout() {
   useEffect(() => { if (selectedProjectId) writePreference("blueprint.selected-project", selectedProjectId); }, [selectedProjectId]);
   const crumbs = location.pathname.split("/").filter(Boolean);
   const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1] ?? selectedProjectId;
-  const selectedProject = projectQuery.data?.find(project => project.id === projectId);
+  const selectedProject = projectQuery.data?.items?.find(project => project.id === projectId);
   async function signOut() { try { await logout(); navigate("/", { replace: true }); } catch { notify({ message: t("status.couldNotSignOut"), severity: "error" }); } }
   const sidebarProps = { name: navigation.name, pages: navigation.entries, settings: navigation.secondaryTabs, active: navigation.active, projectsEnabled,
-    projects: projectQuery.data ?? [], project: selectedProject, signOut,
+    projects: projectQuery.data?.items ?? [], project: selectedProject, signOut,
     select(project: Project) { setSelectedProjectId(project.id); navigate(projectPath(project.id)); },
   };
   return <div className="ui-app-shell" data-collapsed={collapsed}>

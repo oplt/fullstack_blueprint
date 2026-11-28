@@ -30,6 +30,7 @@ export default function DashboardPage() {
         queryFn: ({ signal }) => listProjects({ signal }),
         enabled: projectsEnabled,
     });
+    const projects = projectsQuery.data?.items ?? [];
     const notificationsQuery = useNotifications({ enabled: notificationsEnabled });
     const coreDomainPlural = platformMetadata?.core_domain_plural ?? "Projects";
     const coreDomainSingular = platformMetadata?.core_domain_singular ?? "Project";
@@ -41,7 +42,7 @@ export default function DashboardPage() {
                 user={currentUser}
                 coreDomainPlural={coreDomainPlural}
                 projectsEnabled={projectsEnabled}
-                projectCount={projectsQuery.data?.length}
+                projectCount={projectsQuery.data?.total}
                 projectsLoading={projectsQuery.isLoading}
                 notificationsEnabled={notificationsEnabled}
                 unreadCount={unreadCount}
@@ -51,7 +52,7 @@ export default function DashboardPage() {
                 <div className="dashboard-grid">
                     <ProjectSnapshot
                         enabled={projectsEnabled}
-                        projects={projectsQuery.data}
+                        projects={projects}
                         isLoading={projectsQuery.isLoading}
                         isError={projectsQuery.isError}
                         error={projectsQuery.error}
@@ -65,7 +66,7 @@ export default function DashboardPage() {
                 <div className="dashboard-grid">
                     <DashboardCalendarSlot
                         enabled={calendarEnabled}
-                        projects={projectsQuery.data ?? []}
+                        projects={projects}
                         projectsLoading={projectsEnabled && projectsQuery.isLoading}
                         projectsEnabled={projectsEnabled}
                         onOpenProjects={() => navigate(ROUTES.projects)}

@@ -40,11 +40,12 @@ export default function ProjectsPage() {
     const queryClient = useQueryClient();
     const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
     const { data: platformMetadata } = usePlatformMetadata();
-    const { data: projects, isLoading, isError, error, refetch } = useQuery({
+    const { data: projectsPage, isLoading, isError, error, refetch } = useQuery({
         queryKey: queryKeys.projects.all,
         queryFn: ({ signal }) => listProjects({ signal }),
         staleTime: QUERY_STALE_TIMES.projects,
     });
+    const projects = projectsPage?.items ?? [];
     const {
         register,
         handleSubmit,

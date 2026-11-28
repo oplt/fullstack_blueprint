@@ -17,7 +17,7 @@ describe("minimal dashboard capability gates", () => {
     afterEach(() => vi.clearAllMocks());
 
     it("keeps core projects available and hides disabled notifications", async () => {
-        vi.mocked(listProjects).mockResolvedValue([]);
+        vi.mocked(listProjects).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(
             <QueryClientProvider client={client}>

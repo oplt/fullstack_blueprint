@@ -43,7 +43,7 @@ export default function RagView() {
                             workspace.setSelectedDocumentId(null);
                         }}>
                         <option value="">All projects</option>
-                        {(workspace.projectsQuery.data ?? []).map((project) => (
+                        {(workspace.projectsQuery.data?.items ?? []).map((project) => (
                             <option key={project.id} value={project.id}>
                                 {project.name}
                             </option>

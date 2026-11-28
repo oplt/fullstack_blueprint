@@ -77,7 +77,7 @@ describe("AgentView persisted history", () => {
             documents: [],
             datasets: [],
         });
-        vi.mocked(listProjects).mockResolvedValue([]);
+        vi.mocked(listProjects).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
         vi.mocked(listRagDocuments).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
         vi.mocked(listAgentRuns).mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 });
         vi.mocked(getAgentRun).mockResolvedValue(run);

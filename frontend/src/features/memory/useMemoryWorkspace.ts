@@ -87,7 +87,7 @@ export function useMemoryWorkspace() {
         projectId, setProjectId, agentId, setAgentId, memoryLevel, setMemoryLevel,
         offset, setOffset, searchQuery, setSearchQuery, searchResults, setSearchResults,
         selectedId, setSelectedId, confirmDelete, setConfirmDelete, forgetReason, setForgetReason,
-        auditOffset, setAuditOffset, auditOpen, setAuditOpen, projectsEnabled, projectsQuery, projects: projectsQuery.data ?? [], listQuery,
+        auditOffset, setAuditOffset, auditOpen, setAuditOpen, projectsEnabled, projectsQuery, projects: projectsQuery.data?.items ?? [], listQuery,
         detailQuery, auditQuery, searchMutation, deleteMutation,
         displayItems: searchResults ?? listQuery.data?.items ?? [], pageSize: PAGE_SIZE,
     };

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.core.pagination import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
+from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.resource_cache import (
     get_cached_model_list,
     invalidate_calendar_cache,
@@ -25,7 +25,7 @@ from backend.modules.projects.schemas import (
     ProjectResponse,
     ProjectRole,
     ProjectTaskCreate,
-    ProjectTaskReorderRequest,
+    ProjectTaskMoveRequest,
     ProjectTaskUpdate,
 )
 
@@ -235,45 +235,59 @@ class ProjectsService:
         await self.db.commit()
         await self._invalidate_project_view_caches(project.id)
 
-    async def reorder_tasks(
+    async def move_task(
         self,
         user_id: str,
         actor: User,
         project_id: str,
-        payload: ProjectTaskReorderRequest,
+        payload: ProjectTaskMoveRequest,
     ) -> list[tuple[ProjectTask, User | None]]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
-        task_rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=MAX_PAGE_LIMIT)
-        tasks_by_id = {task.id: task for task, _ in task_rows}
-        previous_status_by_id = {task.id: task.status for task, _ in task_rows}
+        task = await self.repo.get_task_by_id(project.id, payload.task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
 
-        seen_ids: list[str] = []
-        for column in payload.columns:
-            for position, task_id in enumerate(column.task_ids):
-                task = tasks_by_id.get(task_id)
-                if not task:
-                    raise HTTPException(status_code=404, detail="Task not found in reorder payload")
-                task.status = column.status
-                task.position = position
-                seen_ids.append(task_id)
+        previous_status = task.status
 
-        if len(seen_ids) != len(tasks_by_id) or set(seen_ids) != set(tasks_by_id):
-            raise HTTPException(
-                status_code=400,
-                detail="Reorder payload must include every task exactly once",
+        # Load every task for the project so the server owns the full column
+        # ordering without depending on the client having a complete page.
+        task_rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=None)
+        grouped: dict[str, list[ProjectTask]] = {}
+        for row, _ in task_rows:
+            grouped.setdefault(row.status, []).append(row)
+
+        source = grouped.get(previous_status, [])
+        if task in source:
+            source.remove(task)
+
+        target = grouped.setdefault(payload.status, [])
+        if payload.before_task_id:
+            if payload.before_task_id == task.id:
+                raise HTTPException(status_code=400, detail="A task cannot be moved before itself")
+            anchor_index = next(
+                (index for index, row in enumerate(target) if row.id == payload.before_task_id),
+                None,
             )
+            if anchor_index is None:
+                raise HTTPException(
+                    status_code=404, detail="Anchor task not found in target column"
+                )
+            target.insert(anchor_index, task)
+        else:
+            target.append(task)
 
-        await self._normalize_positions(project.id)
+        for column in grouped.values():
+            for position, row in enumerate(column):
+                row.position = position
+        task.status = payload.status
 
-        await asyncio.gather(
-            *[
-                self._notify_status_change(project, task, actor, previous_status_by_id[task.id])
-                for task, _ in task_rows
-            ]
-        )
+        await self.db.flush()
+        if previous_status != payload.status:
+            await self._notify_status_change(project, task, actor, previous_status)
 
         await self.db.commit()
-        rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=MAX_PAGE_LIMIT)
+        rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=None)
+        await self._invalidate_project_view_caches(project.id)
         return rows
 
     async def _get_project_or_404(self, user_id: str, project_id: str) -> Project:
@@ -307,7 +321,7 @@ class ProjectsService:
         return assignee
 
     async def _normalize_positions(self, project_id: str) -> None:
-        rows, _ = await self.repo.list_tasks_with_assignees(project_id, limit=MAX_PAGE_LIMIT)
+        rows, _ = await self.repo.list_tasks_with_assignees(project_id, limit=None)
         grouped: dict[str, list[ProjectTask]] = {}
         for task, _ in rows:
             grouped.setdefault(task.status, []).append(task)

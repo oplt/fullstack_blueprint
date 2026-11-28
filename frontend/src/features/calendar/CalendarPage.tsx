@@ -22,7 +22,7 @@ export default function CalendarPage() {
         serverStateFromPlatformMetadata(platformMetadata),
     ).available;
     const {
-        data: projects,
+        data: projectsPage,
         isLoading: projectsLoading,
         isError: projectsIsError,
         error: projectsError,
@@ -32,6 +32,7 @@ export default function CalendarPage() {
         queryFn: ({ signal }) => listProjects({ signal }),
         enabled: projectsEnabled,
     });
+    const projects = projectsPage?.items ?? [];
 
     const coreDomainPlural = platformMetadata?.core_domain_plural ?? "Projects";
 

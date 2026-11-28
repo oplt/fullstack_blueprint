@@ -301,8 +301,8 @@ export type ApiPaths = {
     delete: {"operationId":"delete_project_task_api_v1_projects__project_id__tasks__task_id__delete","tags":["projects"]};
     patch: {"operationId":"update_project_task_api_v1_projects__project_id__tasks__task_id__patch","tags":["projects"]};
   };
-  "/api/v1/projects/{project_id}/tasks/reorder": {
-    put: {"operationId":"reorder_project_tasks_api_v1_projects__project_id__tasks_reorder_put","tags":["projects"]};
+  "/api/v1/projects/{project_id}/tasks/move": {
+    put: {"operationId":"move_project_task_api_v1_projects__project_id__tasks_move_put","tags":["projects"]};
   };
   "/api/v1/rag/ask": {
     post: {"operationId":"ask_rag_api_v1_rag_ask_post","tags":["rag"]};
@@ -1516,13 +1516,10 @@ export type ProjectTaskCreate = {
     "title": string;
   };
 
-export type ProjectTaskReorderColumn = {
+export type ProjectTaskMoveRequest = {
+    "before_task_id"?: string | null;
     "status": "backlog" | "todo" | "in_progress" | "review" | "done";
-    "task_ids": Array<string>;
-  };
-
-export type ProjectTaskReorderRequest = {
-    "columns": Array<ProjectTaskReorderColumn>;
+    "task_id": string;
   };
 
 export type ProjectTaskResponse = {

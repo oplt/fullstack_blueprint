@@ -20,7 +20,7 @@ from backend.modules.projects.schemas import (
     ProjectResponse,
     ProjectTaskAssigneeResponse,
     ProjectTaskCreate,
-    ProjectTaskReorderRequest,
+    ProjectTaskMoveRequest,
     ProjectTaskResponse,
     ProjectTaskUpdate,
     TaskPriority,
@@ -200,13 +200,13 @@ async def delete_project_task(
     await service.delete_task(current_user.id, project_id, task_id)
 
 
-@router.put("/{project_id}/tasks/reorder", response_model=list[ProjectTaskResponse])
-async def reorder_project_tasks(
+@router.put("/{project_id}/tasks/move", response_model=list[ProjectTaskResponse])
+async def move_project_task(
     project_id: str,
-    payload: ProjectTaskReorderRequest,
+    payload: ProjectTaskMoveRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     service = ProjectsService(db)
-    tasks = await service.reorder_tasks(current_user.id, current_user, project_id, payload)
+    tasks = await service.move_task(current_user.id, current_user, project_id, payload)
     return [_task_to_response(task, assignee) for task, assignee in tasks]

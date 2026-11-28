@@ -93,7 +93,7 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                 {m.selectedTask && (
                     <Button
                         variant="destructive"
-                        onClick={() => m.deleteMutation.mutate()}
+                        onClick={() => m.deleteMutation.mutate({ taskId: m.selectedTask!.id })}
                         disabled={m.deleteMutation.isPending}
                         type="button"><Trash2 />
                         {m.deleteMutation.isPending ? "Deleting..." : "Delete"}

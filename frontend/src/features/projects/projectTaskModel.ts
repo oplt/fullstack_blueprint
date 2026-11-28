@@ -26,3 +26,20 @@ export function taskToDraft(task: ProjectTask): TaskDraft {
     return { title: task.title, description: task.description ?? "", status: task.status, priority: task.priority,
         due_date: task.due_date ?? "", assignee_id: task.assignee?.id ?? "" };
 }
+
+/** Optimistic preview of moving one task within the loaded collection. */
+export function moveTaskInList(
+    tasks: ProjectTask[],
+    taskId: string,
+    status: ProjectTaskStatus,
+    beforeTaskId: string | null,
+): ProjectTask[] {
+    const active = tasks.find((task) => task.id === taskId);
+    if (!active) return tasks;
+    const rest = tasks.filter((task) => task.id !== taskId);
+    const moved = { ...active, status };
+    const anchorIndex = beforeTaskId ? rest.findIndex((task) => task.id === beforeTaskId) : -1;
+    const next = [...rest];
+    next.splice(anchorIndex < 0 ? next.length : anchorIndex, 0, moved);
+    return sortTasks(next.map((task, index) => ({ ...task, position: index })));
+}

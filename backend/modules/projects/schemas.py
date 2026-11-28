@@ -72,10 +72,14 @@ class ProjectTaskResponse(BaseModel):
     updated_at: datetime
 
 
-class ProjectTaskReorderColumn(RequestModel):
+class ProjectTaskMoveRequest(RequestModel):
+    """Move a single task to a target status, anchored by a neighbor task.
+
+    The client submits only the moved task and its target position; the server
+    owns the full column ordering, so a move never depends on the client
+    having loaded the complete task collection.
+    """
+
+    task_id: str
     status: TaskStatus
-    task_ids: list[str]
-
-
-class ProjectTaskReorderRequest(RequestModel):
-    columns: list[ProjectTaskReorderColumn]
+    before_task_id: str | None = None

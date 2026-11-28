@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vitest";
 import { listProjects, createProject } from "@/features/projects/api";
 import ProjectsPage from "./ProjectsPage";
 
+function page<T>(items: T[]) { return { items, total: items.length, limit: 50, offset: 0 }; }
+
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn(), createProject: vi.fn() }));
 vi.mock("../platform/hooks", () => ({
     usePlatformMetadata: () => ({ data: { core_domain_singular: "Project", core_domain_plural: "Projects" } }),
@@ -25,7 +27,7 @@ function renderPage() {
 
 describe("ProjectsPage create drawer", () => {
     it("opens the editor as a dialog and keeps it closed by default", async () => {
-        vi.mocked(listProjects).mockResolvedValue([]);
+        vi.mocked(listProjects).mockResolvedValue(page([]));
         const user = userEvent.setup();
         renderPage();
 
@@ -40,7 +42,7 @@ describe("ProjectsPage create drawer", () => {
     });
 
     it("submits the form and closes after a successful create", async () => {
-        vi.mocked(listProjects).mockResolvedValue([]);
+        vi.mocked(listProjects).mockResolvedValue(page([]));
         vi.mocked(createProject).mockResolvedValue({ id: "p1", name: "Acme", description: null, created_at: "2024-01-01T00:00:00Z" });
         const user = userEvent.setup();
         renderPage();

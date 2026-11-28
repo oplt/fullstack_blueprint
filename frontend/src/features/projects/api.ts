@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type Project = {
     id: string;
@@ -30,8 +30,8 @@ export type ProjectTask = {
     updated_at: string;
 };
 
-export async function listProjects(options?: ApiRequestOptions): Promise<Project[]> {
-    return apiFetchItems<Project>("/projects", options);
+export async function listProjects(options?: ApiRequestOptions): Promise<Paginated<Project>> {
+    return apiFetch<Paginated<Project>>("/projects", options);
 }
 
 export async function getProject(projectId: string, options?: ApiRequestOptions): Promise<Project> {
@@ -48,8 +48,8 @@ export async function createProject(payload: {
     });
 }
 
-export async function listProjectTasks(projectId: string, options?: ApiRequestOptions): Promise<ProjectTask[]> {
-    return apiFetchItems<ProjectTask>(`/projects/${projectId}/tasks`, options);
+export async function listProjectTasks(projectId: string, options?: ApiRequestOptions): Promise<Paginated<ProjectTask>> {
+    return apiFetch<Paginated<ProjectTask>>(`/projects/${projectId}/tasks`, options);
 }
 
 export async function createProjectTask(
@@ -93,16 +93,15 @@ export async function deleteProjectTask(projectId: string, taskId: string): Prom
     });
 }
 
-export async function reorderProjectTasks(
+export async function moveProjectTask(
     projectId: string,
     payload: {
-        columns: Array<{
-            status: ProjectTaskStatus;
-            task_ids: string[];
-        }>;
+        task_id: string;
+        status: ProjectTaskStatus;
+        before_task_id?: string | null;
     }
 ): Promise<ProjectTask[]> {
-    return apiFetch(`/projects/${projectId}/tasks/reorder`, {
+    return apiFetch(`/projects/${projectId}/tasks/move`, {
         method: "PUT",
         body: JSON.stringify(payload),
     });

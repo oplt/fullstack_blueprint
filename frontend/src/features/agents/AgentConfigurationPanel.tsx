@@ -49,7 +49,7 @@ function AgentProjectField({
             }}
         >
             <option value="">None</option>
-            {(projectsQuery.data ?? []).map((project) => (
+            {(projectsQuery.data?.items ?? []).map((project) => (
                 <option key={project.id} value={project.id}>{project.name}</option>
             ))}
         </FormField>

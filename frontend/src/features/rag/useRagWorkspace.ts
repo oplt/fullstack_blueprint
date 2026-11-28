@@ -179,7 +179,7 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     );
     const projectNameById = useMemo(() => {
         const map = new Map<string, string>();
-        for (const project of projectsQuery.data ?? []) {
+        for (const project of projectsQuery.data?.items ?? []) {
             map.set(project.id, project.name);
         }
         return map;

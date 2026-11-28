@@ -6568,9 +6568,21 @@
         "title": "ProjectTaskCreate",
         "type": "object"
       },
-      "ProjectTaskReorderColumn": {
+      "ProjectTaskMoveRequest": {
         "additionalProperties": false,
+        "description": "Move a single task to a target status, anchored by a neighbor task.\n\nThe client submits only the moved task and its target position; the server\nowns the full column ordering, so a move never depends on the client\nhaving loaded the complete task collection.",
         "properties": {
+          "before_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Task Id"
+          },
           "status": {
             "enum": [
               "backlog",
@@ -6582,36 +6594,16 @@
             "title": "Status",
             "type": "string"
           },
-          "task_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Task Ids",
-            "type": "array"
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
           }
         },
         "required": [
-          "status",
-          "task_ids"
+          "task_id",
+          "status"
         ],
-        "title": "ProjectTaskReorderColumn",
-        "type": "object"
-      },
-      "ProjectTaskReorderRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "columns": {
-            "items": {
-              "$ref": "#/components/schemas/ProjectTaskReorderColumn"
-            },
-            "title": "Columns",
-            "type": "array"
-          }
-        },
-        "required": [
-          "columns"
-        ],
-        "title": "ProjectTaskReorderRequest",
+        "title": "ProjectTaskMoveRequest",
         "type": "object"
       },
       "ProjectTaskResponse": {
@@ -16289,9 +16281,9 @@
         ]
       }
     },
-    "/api/v1/projects/{project_id}/tasks/reorder": {
+    "/api/v1/projects/{project_id}/tasks/move": {
       "put": {
-        "operationId": "reorder_project_tasks_api_v1_projects__project_id__tasks_reorder_put",
+        "operationId": "move_project_task_api_v1_projects__project_id__tasks_move_put",
         "parameters": [
           {
             "in": "path",
@@ -16323,7 +16315,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProjectTaskReorderRequest"
+                "$ref": "#/components/schemas/ProjectTaskMoveRequest"
               }
             }
           },
@@ -16337,7 +16329,7 @@
                   "items": {
                     "$ref": "#/components/schemas/ProjectTaskResponse"
                   },
-                  "title": "Response Reorder Project Tasks Api V1 Projects  Project Id  Tasks Reorder Put",
+                  "title": "Response Move Project Task Api V1 Projects  Project Id  Tasks Move Put",
                   "type": "array"
                 }
               }
@@ -16355,7 +16347,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Reorder Project Tasks",
+        "summary": "Move Project Task",
         "tags": [
           "projects"
         ]
