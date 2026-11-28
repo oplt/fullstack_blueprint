@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import {
     Plus,
     CirclePlus,
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { projectPath } from "../../app/routes";
-import { createProject, listProjects } from "@/features/projects/api";
+import { createProject, listProjects, type Project } from "@/features/projects/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { QUERY_STALE_TIMES } from "../../lib/queryTiming";
 import { EmptyState } from "../../components/Feedback";
@@ -35,6 +35,41 @@ const projectSchema = z.object({
 
 type ProjectValues = z.infer<typeof projectSchema>;
 
+type CreateFormProps = {
+    coreDomainSingular: string;
+    register: ReturnType<typeof useForm<ProjectValues>>["register"];
+    handleSubmit: ReturnType<typeof useForm<ProjectValues>>["handleSubmit"];
+    errors: ReturnType<typeof useForm<ProjectValues>>["formState"]["errors"];
+    mutation: UseMutationResult<Project, Error, ProjectValues>;
+};
+
+function CreateProjectForm({ coreDomainSingular, register, handleSubmit, errors, mutation }: CreateFormProps) {
+    return (
+        <form onSubmit={handleSubmit((values) => mutation.mutate(values))} className="flex flex-col gap-ui-md">
+            <FormField
+                label={`${coreDomainSingular} name`}
+                placeholder={`Acme ${coreDomainSingular}`}
+                {...register("name")}
+                error={!!errors.name}
+                description={errors.name?.message} />
+            <FormField
+                label="Description"
+                placeholder={`What is this ${coreDomainSingular.toLowerCase()} for?`}
+                {...register("description")}
+                error={!!errors.description}
+                description={errors.description?.message}
+                as="textarea"
+                rows={4} />
+            {mutation.isError && (
+                <Alert variant="destructive"><AlertDescription>
+                    {mutation.error instanceof Error ? mutation.error.message : `Failed to create ${coreDomainSingular.toLowerCase()}.`}
+                </AlertDescription></Alert>
+            )}
+            <Button type="submit" variant="default" disabled={mutation.isPending}><CirclePlus />{mutation.isPending ? "Creating..." : `Create ${coreDomainSingular}`}</Button>
+        </form>
+    );
+}
+
 export default function ProjectsPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
@@ -46,12 +81,8 @@ export default function ProjectsPage() {
         staleTime: QUERY_STALE_TIMES.projects,
     });
     const projects = projectsPage?.items ?? [];
-    const {
-        register,
-        handleSubmit,
-        reset,
-        formState: { errors, isDirty },
-    } = useForm<ProjectValues>({ resolver: zodResolver(projectSchema) });
+    const form = useForm<ProjectValues>({ resolver: zodResolver(projectSchema) });
+    const { register, handleSubmit, reset, formState: { errors, isDirty } } = form;
 
     const mutation = useMutation({
         mutationFn: (values: ProjectValues) => createProject(values),
@@ -74,28 +105,13 @@ export default function ProjectsPage() {
     }
 
     const createForm = (
-        <form onSubmit={handleSubmit((values) => mutation.mutate(values))} className="flex flex-col gap-ui-md">
-                <FormField
-                    label={`${coreDomainSingular} name`}
-                    placeholder={`Acme ${coreDomainSingular}`}
-                    {...register("name")}
-                    error={!!errors.name}
-                    description={errors.name?.message} />
-                <FormField
-                    label="Description"
-                    placeholder={`What is this ${coreDomainSingular.toLowerCase()} for?`}
-                    {...register("description")}
-                    error={!!errors.description}
-                    description={errors.description?.message}
-                    as="textarea"
-                    rows={4} />
-                {mutation.isError && (
-                    <Alert variant="destructive"><AlertDescription>
-                        {mutation.error instanceof Error ? mutation.error.message : `Failed to create ${coreDomainSingular.toLowerCase()}.`}
-                    </AlertDescription></Alert>
-                )}
-                <Button type="submit" variant="default" disabled={mutation.isPending}><CirclePlus />{mutation.isPending ? "Creating..." : `Create ${coreDomainSingular}`}</Button>
-        </form>
+        <CreateProjectForm
+            coreDomainSingular={coreDomainSingular}
+            register={register}
+            handleSubmit={handleSubmit}
+            errors={errors}
+            mutation={mutation}
+        />
     );
 
     return (

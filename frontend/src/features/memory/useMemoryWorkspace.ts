@@ -24,14 +24,40 @@ export type MemorySearchCriteria = {
     memoryLevel?: string;
 };
 
+function useMemorySearch(scope: { agentId: string; projectId: string; memoryLevel: string }) {
+    const [searchQuery, setSearchQuery] = useState("");
+    const [searchCriteria, setSearchCriteria] = useState<MemorySearchCriteria | null>(null);
+    const searchResultsQuery = useQuery({
+        queryKey: queryKeys.memory.search(searchCriteria?.query ?? "", searchCriteria ?? {}),
+        queryFn: ({ signal }) => searchMemories({
+            query: searchCriteria!.query,
+            agent_id: searchCriteria!.agentId || "default",
+            project_id: searchCriteria!.projectId,
+            memory_levels: searchCriteria!.memoryLevel ? [searchCriteria!.memoryLevel] : undefined,
+        }, { signal }),
+        enabled: Boolean(searchCriteria?.query.trim()),
+    });
+    const submitSearch = () => {
+        const query = searchQuery.trim();
+        if (!query) return;
+        setSearchCriteria({
+            query,
+            agentId: scope.agentId || "default",
+            projectId: scope.projectId || undefined,
+            memoryLevel: scope.memoryLevel || undefined,
+        });
+    };
+    const clearSearch = () => setSearchCriteria(null);
+    const isSearching = Boolean(searchCriteria?.query.trim());
+    return { searchQuery, setSearchQuery, searchCriteria, searchResultsQuery, submitSearch, clearSearch, isSearching };
+}
+
 export function useMemoryWorkspace() {
     const client = useQueryClient();
     const [projectId, setProjectId] = useState("");
     const [agentId, setAgentId] = useState("default");
     const [memoryLevel, setMemoryLevel] = useState("");
     const [offset, setOffset] = useState(0);
-    const [searchQuery, setSearchQuery] = useState("");
-    const [searchCriteria, setSearchCriteria] = useState<MemorySearchCriteria | null>(null);
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<MemoryItem | null>(null);
     const [forgetReason, setForgetReason] = useState("user_requested");
@@ -59,16 +85,7 @@ export function useMemoryWorkspace() {
         queryFn: ({ signal }) => listMemoryAuditLogs({ limit: PAGE_SIZE, offset: auditOffset, signal }),
         enabled: auditOpen,
     });
-    const searchResultsQuery = useQuery({
-        queryKey: queryKeys.memory.search(searchCriteria?.query ?? "", searchCriteria ?? {}),
-        queryFn: ({ signal }) => searchMemories({
-            query: searchCriteria!.query,
-            agent_id: searchCriteria!.agentId || "default",
-            project_id: searchCriteria!.projectId,
-            memory_levels: searchCriteria!.memoryLevel ? [searchCriteria!.memoryLevel] : undefined,
-        }, { signal }),
-        enabled: Boolean(searchCriteria?.query.trim()),
-    });
+    const { searchQuery, setSearchQuery, searchCriteria, searchResultsQuery, submitSearch, clearSearch, isSearching } = useMemorySearch({ agentId, projectId, memoryLevel });
     const deleteMutation = useMutation({
         mutationFn: async (vars: { item: MemoryItem; reason: string }) => {
             if (vars.reason.trim()) await forgetMemory(vars.item.id, vars.reason.trim());
@@ -86,18 +103,6 @@ export function useMemoryWorkspace() {
         }),
     });
 
-    const submitSearch = () => {
-        const query = searchQuery.trim();
-        if (!query) return;
-        setSearchCriteria({
-            query,
-            agentId: agentId || "default",
-            projectId: projectId || undefined,
-            memoryLevel: memoryLevel || undefined,
-        });
-    };
-    const clearSearch = () => setSearchCriteria(null);
-    const isSearching = Boolean(searchCriteria?.query.trim());
     const displayItems = isSearching ? (searchResultsQuery.data ?? []) : (listQuery.data?.items ?? []);
 
     return {

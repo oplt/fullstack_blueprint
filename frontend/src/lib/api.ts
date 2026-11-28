@@ -82,26 +82,35 @@ function browserLocks(): LockManager | undefined {
     return typeof navigator !== "undefined" ? navigator.locks : undefined;
 }
 
+function isRefreshStale(expectedGeneration: number): boolean {
+    return logoutInProgress || expectedGeneration !== authGeneration;
+}
+
+async function performRefresh(
+    expectedGeneration: number,
+    skipInitialSessionProbe: boolean,
+    initialCsrfToken: string | null,
+): Promise<boolean> {
+    if (isRefreshStale(expectedGeneration)) return false;
+    if (!skipInitialSessionProbe && await hasActiveSession().catch(() => false)) return true;
+    if (isRefreshStale(expectedGeneration)) return false;
+    if (initialCsrfToken !== readCookie(CSRF_COOKIE_NAME)) return false;
+
+    const response = await request("/auth/refresh", { method: "POST" });
+    const refreshed = response.ok;
+    await cancelBody(response);
+    if (isRefreshStale(expectedGeneration)) return false;
+    return refreshed || await hasActiveSession();
+}
+
 async function refreshAccessToken(
     expectedGeneration: number,
     skipInitialSessionProbe = false,
 ): Promise<boolean> {
     const initialCsrfToken = readCookie(CSRF_COOKIE_NAME);
-    const refresh = async () => {
-        if (logoutInProgress || expectedGeneration !== authGeneration) return false;
-        if (!skipInitialSessionProbe && await hasActiveSession().catch(() => false)) return true;
-        if (logoutInProgress || expectedGeneration !== authGeneration) return false;
-        if (initialCsrfToken !== readCookie(CSRF_COOKIE_NAME)) return false;
-
-        const response = await request("/auth/refresh", { method: "POST" });
-        const refreshed = response.ok;
-        await cancelBody(response);
-        if (logoutInProgress || expectedGeneration !== authGeneration) return false;
-        return refreshed || await hasActiveSession();
-    };
     try {
         const locks = browserLocks();
-        return locks ? await locks.request(REFRESH_LOCK_NAME, refresh) : await refresh();
+        return locks ? await locks.request(REFRESH_LOCK_NAME, () => performRefresh(expectedGeneration, skipInitialSessionProbe, initialCsrfToken)) : await performRefresh(expectedGeneration, skipInitialSessionProbe, initialCsrfToken);
     } catch {
         return false;
     }

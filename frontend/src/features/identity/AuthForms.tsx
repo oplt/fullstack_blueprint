@@ -35,6 +35,28 @@ type PasswordFieldProps = Omit<Extract<
     { as?: "input" }
 >, "as">;
 
+function PasswordToggle({ showPassword, controlId, disabled, onToggle }: { showPassword: boolean; controlId: string; disabled?: boolean; onToggle: () => void }) {
+    return (
+        <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            disabled={disabled}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-controls={controlId}
+            onClick={onToggle}
+            onMouseDown={(event) => event.preventDefault()}
+            className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+        >
+            {showPassword ? <EyeOff className="size-(--icon-size-md)" aria-hidden="true" /> : <Eye className="size-(--icon-size-md)" aria-hidden="true" />}
+        </Button>
+    );
+}
+
+function FieldDescription({ id, description, error }: { id: string; description: ReactNode; error?: boolean }) {
+    return <p id={id} className={cn("text-body-sm leading-relaxed", error ? "text-destructive-deep" : "text-muted-foreground")}>{description}</p>;
+}
+
 function PasswordField(props: PasswordFieldProps) {
     const [showPassword, setShowPassword] = useState(false);
     const generatedId = useId();
@@ -81,51 +103,16 @@ function PasswordField(props: PasswordFieldProps) {
                     className={cn("w-full pr-12", className)}
                 />
 
-                <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
+                <PasswordToggle
+                    showPassword={showPassword}
+                    controlId={controlId}
                     disabled={disabled}
-                    aria-label={
-                        showPassword
-                            ? "Hide password"
-                            : "Show password"
-                    }
-                    aria-controls={controlId}
-                    onClick={() =>
-                        setShowPassword((current) => !current)
-                    }
-                    onMouseDown={(event) =>
-                        event.preventDefault()
-                    }
-                    className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                    {showPassword ? (
-                        <EyeOff
-                            className="size-(--icon-size-md)"
-                            aria-hidden="true"
-                        />
-                    ) : (
-                        <Eye
-                            className="size-(--icon-size-md)"
-                            aria-hidden="true"
-                        />
-                    )}
-                </Button>
+                    onToggle={() => setShowPassword((current) => !current)}
+                />
             </div>
 
             {description && (
-                <p
-                    id={descriptionId}
-                    className={cn(
-                        "text-body-sm leading-relaxed",
-                        error
-                            ? "text-destructive-deep"
-                            : "text-muted-foreground",
-                    )}
-                >
-                    {description}
-                </p>
+                <FieldDescription id={descriptionId} description={description} error={error} />
             )}
         </div>
     );
@@ -180,6 +167,79 @@ function AuthSuccess({ message }: { message: string }) {
         >
             {message}
         </div>
+    );
+}
+
+type ForgotPanelProps = {
+    forgotPanelId: string;
+    forgotDone: boolean;
+    forgotError: string;
+    isSubmittingForgot: boolean;
+    registerForgot: UseFormRegisterReturn;
+    forgotErrors: ReturnType<typeof useForm<ForgotPasswordValues>>["formState"]["errors"];
+    onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+};
+
+function ForgotPasswordPanel({ forgotPanelId, forgotDone, forgotError, isSubmittingForgot, registerForgot, forgotErrors, onSubmit }: ForgotPanelProps) {
+    return (
+        <section
+            id={forgotPanelId}
+            aria-label="Password recovery"
+            className="flex w-full min-w-0 flex-col gap-ui-md rounded-lg border border-border bg-muted/30 p-ui-md"
+        >
+            <div className="flex flex-col gap-ui-xxs">
+                <h3 className="text-body-lg font-semibold">
+                    Reset your password
+                </h3>
+
+                <p className="text-body-md leading-relaxed text-muted-foreground">
+                    Enter your email address and we will
+                    send a reset link if an account exists.
+                </p>
+            </div>
+
+            {forgotDone && (
+                <AuthSuccess
+                    message="If that email exists, a reset link has been sent. Check your inbox."
+                />
+            )}
+
+            <AuthError message={forgotError} />
+
+            <form
+                onSubmit={onSubmit}
+                className="flex w-full flex-col gap-ui-md"
+                aria-busy={isSubmittingForgot}
+                noValidate
+            >
+                <FormField
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="name@example.com"
+                    disabled={isSubmittingForgot}
+                    {...registerForgot}
+                    error={!!forgotErrors.email}
+                    description={forgotErrors.email?.message}
+                />
+
+                <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={isSubmittingForgot}
+                    className="w-full"
+                >
+                    {isSubmittingForgot && (
+                        <LoaderCircle
+                            className="size-(--icon-size-md) animate-spin"
+                            aria-hidden="true"
+                        />
+                    )}
+
+                    {isSubmittingForgot ? "Sending..." : "Send reset link"}
+                </Button>
+            </form>
+        </section>
     );
 }
 
@@ -343,70 +403,15 @@ export function SignInForm() {
             </Button>
 
             {forgotOpen && (
-                <section
-                    id={forgotPanelId}
-                    aria-label="Password recovery"
-                    className="flex w-full min-w-0 flex-col gap-ui-md rounded-lg border border-border bg-muted/30 p-ui-md"
-                >
-                    <div className="flex flex-col gap-ui-xxs">
-                        <h3 className="text-body-lg font-semibold">
-                            Reset your password
-                        </h3>
-
-                        <p className="text-body-md leading-relaxed text-muted-foreground">
-                            Enter your email address and we will
-                            send a reset link if an account exists.
-                        </p>
-                    </div>
-
-                    {forgotDone && (
-                        <AuthSuccess
-                            message="If that email exists, a reset link has been sent. Check your inbox."
-                        />
-                    )}
-
-                    <AuthError message={forgotError} />
-
-                    <form
-                        onSubmit={handleForgotSubmit(
-                            onForgotPasswordSubmit,
-                        )}
-                        className="flex w-full flex-col gap-ui-md"
-                        aria-busy={isSubmittingForgot}
-                        noValidate
-                    >
-                        <FormField
-                            label="Email"
-                            type="email"
-                            autoComplete="email"
-                            placeholder="name@example.com"
-                            disabled={isSubmittingForgot}
-                            {...registerForgot("email")}
-                            error={!!forgotErrors.email}
-                            description={
-                                forgotErrors.email?.message
-                            }
-                        />
-
-                        <Button
-                            type="submit"
-                            variant="outline"
-                            disabled={isSubmittingForgot}
-                            className="w-full"
-                        >
-                            {isSubmittingForgot && (
-                                <LoaderCircle
-                                    className="size-(--icon-size-md) animate-spin"
-                                    aria-hidden="true"
-                                />
-                            )}
-
-                            {isSubmittingForgot
-                                ? "Sending..."
-                                : "Send reset link"}
-                        </Button>
-                    </form>
-                </section>
+                <ForgotPasswordPanel
+                    forgotPanelId={forgotPanelId}
+                    forgotDone={forgotDone}
+                    forgotError={forgotError}
+                    isSubmittingForgot={isSubmittingForgot}
+                    registerForgot={registerForgot("email")}
+                    forgotErrors={forgotErrors}
+                    onSubmit={handleForgotSubmit(onForgotPasswordSubmit)}
+                />
             )}
         </div>
     );
