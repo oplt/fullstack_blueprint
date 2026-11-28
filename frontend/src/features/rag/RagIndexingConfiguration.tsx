@@ -54,23 +54,30 @@ export function RagIndexingConfiguration({ workspace, document }: Props) {
                                             />
                                             <MetricTile
                                                 label="Job"
-                                                value={workspace.jobQuery.data?.status ?? "idle"}
+                                                value={
+                                                    workspace.activeJobs.find(
+                                                        (job) => job.document_id === selectedDocument.id,
+                                                    )?.status ?? "idle"
+                                                }
                                                 description={
-                                                    workspace.pollJobId ? "Live ingestion poll" : "No active job"
+                                                    workspace.activeJobs.length ? "Live ingestion poll" : "No active job"
                                                 }
                                             />
                                         </MetricGrid>
 
-                                        {workspace.pollJobId && workspace.jobQuery.data ? (
-                                            <RagIngestionStatus
-                                                title="Indexing progress"
-                                                job={workspace.jobQuery.data}
-                                                onRetry={() =>
-                                                    workspace.indexMutation.mutate(selectedDocument.id)
-                                                }
-                                                retryDisabled={workspace.indexMutation.isPending}
-                                            />
-                                        ) : null}
+                                        {workspace.activeJobs
+                                            .filter((job) => job.document_id === selectedDocument.id)
+                                            .map((job) => (
+                                                <RagIngestionStatus
+                                                    key={job.id}
+                                                    title="Indexing progress"
+                                                    job={job}
+                                                    onRetry={() =>
+                                                        workspace.indexMutation.mutate(selectedDocument.id)
+                                                    }
+                                                    retryDisabled={workspace.indexMutation.isPending}
+                                                />
+                                            ))}
 
                                         {workspace.indexingParams.length ? (
                                             <KeyValueList

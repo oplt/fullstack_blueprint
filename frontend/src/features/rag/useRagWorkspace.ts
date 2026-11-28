@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-    askRag, deleteRagDocument, getRagIngestionJob, indexRagDocument,
+    askRag, deleteRagDocument, getRagDocument, getRagIngestionJob, indexRagDocument,
     listRagChunks, listRagDocuments, listRagQueries,
-    uploadRagDocument, type RagAskResult,
+    uploadRagDocument, type RagAskResult, type RagIngestionJob,
 } from "@/features/rag/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { jobPollInterval } from "../../lib/queryTiming";
@@ -17,18 +17,44 @@ const TERMINAL_JOB = new Set(["completed", "failed", "cancelled"]);
 
 type RagTab = "documents" | "indexing" | "retrieval" | "evaluation" | "runs";
 
+function jobPollIntervalFor(job?: RagIngestionJob): number | false {
+    if (job && TERMINAL_JOB.has(job.status)) return false;
+    const parsedCreatedAt = job?.created_at ? Date.parse(job.created_at) : Number.NaN;
+    const createdAt = Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now();
+    return jobPollInterval(Math.max(0, Date.now() - createdAt));
+}
+
 export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void) {
     const client = useQueryClient();
     const [projectId, setProjectId] = useState("");
     const [docOffset, setDocOffset] = useState(0);
     const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
     const [chunkOffset, setChunkOffset] = useState(0);
-    const [pollJobId, setPollJobId] = useState<string | null>(null);
+    const [submittedJobIds, setSubmittedJobIds] = useState<string[]>([]);
     const [askQuery, setAskQuery] = useState("");
     const [askResult, setAskResult] = useState<RagAskResult | null>(null);
     const [historyOffset, setHistoryOffset] = useState(0);
+    const notifiedJobs = useRef(new Set<string>());
 
     const { enabled: projectsEnabled, query: projectsQuery } = useProjectsQuery();
+
+    const selectDocument = useCallback((documentId: string | null) => {
+        setSelectedDocumentId(documentId);
+        setChunkOffset(0);
+        setAskResult(null);
+    }, []);
+
+    const selectProject = useCallback((nextProjectId: string) => {
+        setProjectId(nextProjectId);
+        setDocOffset(0);
+        setSelectedDocumentId(null);
+        setChunkOffset(0);
+        setAskResult(null);
+    }, []);
+
+    const trackJob = useCallback((jobId: string) => {
+        setSubmittedJobIds((current) => (current.includes(jobId) ? current : [...current, jobId]));
+    }, []);
 
     const documentsQuery = useQuery({
         queryKey: queryKeys.rag.documents({
@@ -43,6 +69,12 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
                 offset: docOffset,
                 signal,
             }),
+    });
+
+    const selectedDocumentQuery = useQuery({
+        queryKey: queryKeys.rag.document(selectedDocumentId ?? ""),
+        queryFn: ({ signal }) => getRagDocument(selectedDocumentId!, { signal }),
+        enabled: Boolean(selectedDocumentId),
     });
 
     const chunksQuery = useQuery({
@@ -62,19 +94,13 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
         enabled: Boolean(selectedDocumentId),
     });
 
-    const jobQuery = useQuery({
-        queryKey: queryKeys.rag.job(pollJobId ?? ""),
-        queryFn: ({ signal }) => getRagIngestionJob(pollJobId!, { signal }),
-        enabled: Boolean(pollJobId),
-        refetchInterval: (query) => {
-            const job = query.state.data;
-            const status = job?.status;
-            if (status && TERMINAL_JOB.has(status)) return false;
-            const parsedCreatedAt = job?.created_at ? Date.parse(job.created_at) : Number.NaN;
-            const createdAt = Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now();
-            return jobPollInterval(Math.max(0, Date.now() - createdAt));
-        },
-        refetchIntervalInBackground: false,
+    const jobQueries = useQueries({
+        queries: submittedJobIds.map((jobId) => ({
+            queryKey: queryKeys.rag.job(jobId),
+            queryFn: ({ signal }: { signal: AbortSignal }) => getRagIngestionJob(jobId, { signal }),
+            refetchInterval: (query: { state: { data?: RagIngestionJob } }) => jobPollIntervalFor(query.state.data),
+            refetchIntervalInBackground: false,
+        })),
     });
 
     const historyQuery = useQuery({
@@ -83,67 +109,42 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
         queryFn: ({ signal }) => listRagQueries({ limit: PAGE_SIZE, offset: historyOffset, signal }),
     });
 
-    useEffect(() => {
-        if (!jobQuery.data || !TERMINAL_JOB.has(jobQuery.data.status)) return;
-        void client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
-        void client.invalidateQueries({ queryKey: queryKeys.rag.chunksAll });
-        if (jobQuery.data.status === "completed") {
-            notify({ message: "Indexing completed.", severity: "success" });
-        } else if (jobQuery.data.status === "failed") {
-            notify({
-                message: jobQuery.data.error_message || "Indexing failed.",
-                severity: "error",
-            });
-        }
-        const clearPoll = window.setTimeout(() => setPollJobId(null), 0);
-        return () => window.clearTimeout(clearPoll);
-    }, [client, jobQuery.data]);
+    const activeJobs = useMemo(
+        () => jobQueries.flatMap((query) => (query.data && !TERMINAL_JOB.has(query.data.status) ? [query.data] : [])),
+        [jobQueries],
+    );
 
     const uploadMutation = useMutation({
         mutationFn: (vars: { file: File; projectId?: string }) => uploadRagDocument(vars.file, vars.projectId),
         onSuccess: async (result) => {
-            setPollJobId(result.ingestion_job.id);
-            setSelectedDocumentId(result.document.id);
-            await client.invalidateQueries({
-                queryKey: queryKeys.rag.documentsAll,
-            });
+            trackJob(result.ingestion_job.id);
+            selectDocument(result.document.id);
+            await client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
             notify({ message: "Upload accepted; indexing queued.", severity: "success" });
             setTab("indexing");
         },
-        onError: (error) =>
-            notify({
-                message: getQueryErrorMessage(error, "Upload failed."),
-                severity: "error",
-            }),
+        onError: (error) => notify({ message: getQueryErrorMessage(error, "Upload failed."), severity: "error" }),
     });
 
     const indexMutation = useMutation({
         mutationFn: (documentId: string) => indexRagDocument(documentId),
         onSuccess: (job) => {
-            setPollJobId(job.id);
+            trackJob(job.id);
             notify({ message: "Re-index queued.", severity: "success" });
             setTab("indexing");
         },
-        onError: (error) =>
-            notify({
-                message: getQueryErrorMessage(error, "Re-index failed."),
-                severity: "error",
-            }),
+        onError: (error) => notify({ message: getQueryErrorMessage(error, "Re-index failed."), severity: "error" }),
     });
 
     const deleteMutation = useMutation({
         mutationFn: (documentId: string) => deleteRagDocument(documentId),
         onSuccess: async (_result, documentId) => {
-            if (selectedDocumentId === documentId) setSelectedDocumentId(null);
+            if (selectedDocumentId === documentId) selectDocument(null);
             await client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
             await client.invalidateQueries({ queryKey: queryKeys.rag.chunksAll });
             notify({ message: "Document deleted.", severity: "success" });
         },
-        onError: (error) =>
-            notify({
-                message: getQueryErrorMessage(error, "Delete failed."),
-                severity: "error",
-            }),
+        onError: (error) => notify({ message: getQueryErrorMessage(error, "Delete failed."), severity: "error" }),
     });
 
     const askMutation = useMutation({
@@ -157,26 +158,16 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
             setAskResult(result);
             await client.invalidateQueries({ queryKey: queryKeys.rag.queriesAll });
         },
-        onError: (error) =>
-            notify({
-                message: getQueryErrorMessage(error, "Ask failed."),
-                severity: "error",
-            }),
+        onError: (error) => notify({ message: getQueryErrorMessage(error, "Ask failed."), severity: "error" }),
     });
 
     const documents = useMemo(() => documentsQuery.data?.items ?? [], [documentsQuery.data?.items]);
-    const selectedDocument = useMemo(
-        () => documents.find((d) => d.id === selectedDocumentId) ?? null,
-        [documents, selectedDocumentId]
-    );
+    const selectedDocument = selectedDocumentQuery.data ?? null;
     const indexingParams = useMemo(
         () => indexingParamsFromChunkMeta(chunksQuery.data?.items?.[0]?.metadata),
         [chunksQuery.data?.items]
     );
-    const askEval = useMemo(
-        () => (askResult ? summarizeRagAsk(askResult) : null),
-        [askResult]
-    );
+    const askEval = useMemo(() => (askResult ? summarizeRagAsk(askResult) : null), [askResult]);
     const projectNameById = useMemo(() => {
         const map = new Map<string, string>();
         for (const project of projectsQuery.data?.items ?? []) {
@@ -185,11 +176,27 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
         return map;
     }, [projectsQuery.data]);
 
+    // Surface terminal-job notifications without touching React state in an effect.
+    useEffect(() => {
+        for (const query of jobQueries) {
+            const job = query.data;
+            if (!job || !TERMINAL_JOB.has(job.status) || notifiedJobs.current.has(job.id)) continue;
+            notifiedJobs.current.add(job.id);
+            void client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
+            void client.invalidateQueries({ queryKey: queryKeys.rag.chunksAll });
+            if (job.status === "completed") {
+                notify({ message: "Indexing completed.", severity: "success" });
+            } else if (job.status === "failed") {
+                notify({ message: job.error_message || "Indexing failed.", severity: "error" });
+            }
+        }
+    }, [client, jobQueries]);
+
     return {
-        projectId, setProjectId, docOffset, setDocOffset, selectedDocumentId,
-        setSelectedDocumentId, chunkOffset, setChunkOffset, pollJobId, setPollJobId,
+        projectId, selectProject, docOffset, setDocOffset, selectedDocumentId,
+        selectDocument, chunkOffset, setChunkOffset, activeJobs,
         askQuery, setAskQuery, askResult, historyOffset, setHistoryOffset, projectsEnabled, projectsQuery,
-        documentsQuery, chunksQuery, jobQuery, historyQuery, uploadMutation,
+        documentsQuery, selectedDocumentQuery, chunksQuery, jobQueries, historyQuery, uploadMutation,
         indexMutation, deleteMutation, askMutation, documents,
         selectedDocument, indexingParams, askEval, projectNameById,
     };

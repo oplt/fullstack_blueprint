@@ -38,9 +38,7 @@ export default function RagView() {
                         label="Project / index scope"
                         value={workspace.projectId}
                         onChange={(e: any) => {
-                            workspace.setProjectId(e.target.value);
-                            workspace.setDocOffset(0);
-                            workspace.setSelectedDocumentId(null);
+                            workspace.selectProject(e.target.value);
                         }}>
                         <option value="">All projects</option>
                         {(workspace.projectsQuery.data?.items ?? []).map((project) => (

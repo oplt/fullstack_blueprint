@@ -154,6 +154,10 @@ export async function deleteRagDocument(documentId: string): Promise<void> {
     });
 }
 
+export async function getRagDocument(documentId: string, options?: ApiRequestOptions): Promise<RagDocument> {
+    return apiFetch(`${BASE}/documents/${encodeURIComponent(documentId)}`, options);
+}
+
 export async function indexRagDocument(documentId: string): Promise<RagIngestionJob> {
     return apiFetch(`${BASE}/documents/${encodeURIComponent(documentId)}/index`, {
         method: "POST",

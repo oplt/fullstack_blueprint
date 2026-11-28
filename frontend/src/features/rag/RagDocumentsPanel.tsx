@@ -166,8 +166,7 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                                     pageSizeOptions={[PAGE_SIZE]}
                                     selectedRowId={workspace.selectedDocumentId}
                                     onRowClick={(doc) => {
-                                        workspace.setSelectedDocumentId(doc.id);
-                                        workspace.setChunkOffset(0);
+                                        workspace.selectDocument(doc.id);
                                         onTabChange("indexing");
                                     }}
                                     emptyIcon={<CloudUpload />}
@@ -176,12 +175,12 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                                 />
                             </QueryBoundary>
                         )}
-                        {workspace.pollJobId && workspace.jobQuery.data ? (
-                            <div className="mt-ui-xs" >
+                        {workspace.activeJobs.map((job) => (
+                            <div key={job.id} className="mt-ui-xs">
                                 <RagIngestionStatus
                                     dense
                                     title="Ingestion job"
-                                    job={workspace.jobQuery.data}
+                                    job={job}
                                     onRetry={
                                         selectedDocumentId
                                             ? () => workspace.indexMutation.mutate(selectedDocumentId)
@@ -190,7 +189,7 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                                     retryDisabled={workspace.indexMutation.isPending}
                                 />
                             </div>
-                        ) : null}
+                        ))}
                     </SectionCard>
                 
     );
