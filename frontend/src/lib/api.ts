@@ -28,6 +28,20 @@ export class ApiError extends Error {
     }
 }
 
+/**
+ * Monotonic identity-generation counter. Every login/logout transition bumps
+ * it so in-flight requests and mutation callbacks can detect staleness and
+ * refuse to write the previous identity's data into the shared cache.
+ */
+export function getAuthGeneration(): number {
+    return authGeneration;
+}
+
+export function bumpAuthGeneration(): number {
+    authGeneration += 1;
+    return authGeneration;
+}
+
 function readCookie(name: string): string | null {
     const prefix = name + "=";
     const cookie = document.cookie.split(";").map(part => part.trim()).find(part => part.startsWith(prefix));

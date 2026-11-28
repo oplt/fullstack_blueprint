@@ -245,10 +245,6 @@ export function serverStateFromPlatformMetadata(metadata?: PlatformMetadata | nu
         availableFeatures: metadata.available_features,
         enabledModules: metadata.enabled_modules,
         moduleCatalog: metadata.module_catalog,
-        featureFlags: metadata.feature_flags,
-        permissions: metadata.permissions,
-        entitlements: metadata.entitlements,
-        backendEndpoints: metadata.backend_endpoints,
     };
 }
 

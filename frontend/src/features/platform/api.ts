@@ -25,11 +25,6 @@ export type PlatformMetadata = {
     module_catalog: ModuleCatalogItem[];
     available_module_packs: ModulePack[];
     mfa_enabled: boolean;
-    /** Optional server-authoritative context for generated deployments. */
-    feature_flags?: Record<string, boolean>;
-    permissions?: string[];
-    entitlements?: string[];
-    backend_endpoints?: string[];
 };
 
 export type PlatformConfig = PlatformMetadata & {

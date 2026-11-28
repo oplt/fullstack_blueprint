@@ -1,10 +1,10 @@
-import { useState, type PropsWithChildren } from "react";
+import { useCallback, useMemo, useState, type PropsWithChildren } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { logout as logoutRequest, me, type AuthUser } from "@/features/identity/authApi";
-import { ApiError } from "@/lib/api";
+import { ApiError, bumpAuthGeneration } from "@/lib/api";
 import { clearUserSessionCache, queryKeys, resetUserSessionCache } from "../../lib/queryKeys";
 import { QUERY_STALE_TIMES } from "../../lib/queryTiming";
-import { AuthContext } from "./authContext";
+import { AuthContext, type AuthStatus } from "./authContext";
 
 export function AuthProvider({ children }: PropsWithChildren) {
     const queryClient = useQueryClient();
@@ -16,9 +16,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
         refetch,
     } = useQuery<AuthUser | null>({
         queryKey: queryKeys.auth.me,
-        queryFn: async () => {
+        queryFn: async ({ signal }) => {
             try {
-                return await me();
+                return await me({ signal });
             } catch (error) {
                 if (error instanceof ApiError && error.status === 401) return null;
                 throw error;
@@ -33,7 +33,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     const visibleUser = signedOut ? null : currentUser;
     const isAuthenticated = visibleUser !== null;
-    const authStatus = signedOut
+    const authStatus: AuthStatus = signedOut
         ? "anonymous"
         : isPending
             ? "initializing"
@@ -44,8 +44,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
                     : "anonymous";
     const isReady = authStatus === "authenticated" || authStatus === "anonymous";
 
-    async function logout() {
+    const logout = useCallback(async () => {
         setSignedOut(true);
+        bumpAuthGeneration();
         try {
             await logoutRequest();
         } finally {
@@ -55,30 +56,33 @@ export function AuthProvider({ children }: PropsWithChildren) {
             await clearUserSessionCache(queryClient);
             queryClient.setQueryData(queryKeys.auth.me, null);
         }
-    }
+    }, [queryClient]);
 
-    function setAuthenticated(user: AuthUser) {
+    const setAuthenticated = useCallback((user: AuthUser) => {
         // A sign-in can happen without a full page reload. Drop records that
         // were fetched for the previous identity before publishing the new one.
+        bumpAuthGeneration();
         resetUserSessionCache(queryClient);
         setSignedOut(false);
         queryClient.setQueryData(queryKeys.auth.me, user);
-    }
+    }, [queryClient]);
+
+    const retryAuth = useCallback(async () => { await refetch(); }, [refetch]);
+
+    const value = useMemo(() => ({
+        isReady,
+        authStatus,
+        isAuthenticated,
+        isAdmin: visibleUser?.is_admin ?? false,
+        isMfaEnabled: visibleUser?.mfa_enabled ?? false,
+        currentUser: visibleUser,
+        logout,
+        setAuthenticated,
+        retryAuth,
+    }), [isReady, authStatus, isAuthenticated, visibleUser, logout, setAuthenticated, retryAuth]);
 
     return (
-        <AuthContext.Provider
-            value={{
-                isReady,
-                authStatus,
-                isAuthenticated,
-                isAdmin: visibleUser?.is_admin ?? false,
-                isMfaEnabled: visibleUser?.mfa_enabled ?? false,
-                currentUser: visibleUser,
-                logout,
-                setAuthenticated,
-                retryAuth: async () => { await refetch(); },
-            }}
-        >
+        <AuthContext.Provider value={value}>
             {children}
         </AuthContext.Provider>
     );
