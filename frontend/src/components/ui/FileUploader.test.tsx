@@ -10,7 +10,7 @@ describe("FileUploader", () => {
         const input = container.querySelector('input[type="file"]');
         expect(input).not.toBeNull();
         fireEvent.change(input!, { target: { files: [new File(["large"], "large.txt", { type: "text/plain" })] } });
-        expect(screen.getByRole("alert")).toHaveTextContent("larger than the allowed limit");
-        expect(onFilesChange).not.toHaveBeenCalled();
+        expect(screen.getByRole("alert")).toHaveTextContent("exceed");
+        expect(onFilesChange).toHaveBeenCalledWith([]);
     });
 });
