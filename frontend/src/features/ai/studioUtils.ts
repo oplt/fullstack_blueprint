@@ -1,8 +1,19 @@
 import { formatCurrency } from "@/lib/formatters";
+import { isActiveCanonicalStatus } from "../../components/runStatusModel";
+import { jobPollInterval } from "../../lib/queryTiming";
+import type { AiEvaluationRun } from "./evaluationsApi";
 import { z } from "zod";
 
 export function parseJsonObject(value: string, fallback: Record<string, unknown> = {}) { if (!value.trim()) return fallback; const parsed = JSON.parse(value); if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") throw new Error("JSON payload must be an object."); return parsed as Record<string, unknown>; }
 export function formatCostMicros(micros: number) { return formatCurrency(micros / 10000, "USD"); }
+
+export function evaluationRunsPollInterval(runs: AiEvaluationRun[] | undefined, nowMs = Date.now()): number | false {
+    const active = (runs ?? []).filter((run) => isActiveCanonicalStatus(run.status));
+    if (!active.length) return false;
+    const starts = active.map((run) => Date.parse(run.created_at)).filter(Number.isFinite);
+    const newestStart = starts.length ? Math.max(...starts) : nowMs;
+    return jobPollInterval(Math.max(0, nowMs - newestStart));
+}
 
 const jsonObjectText = z.string().superRefine((value, context) => {
     try {

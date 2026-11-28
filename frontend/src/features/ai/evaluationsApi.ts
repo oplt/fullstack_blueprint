@@ -29,11 +29,13 @@ type AiEvaluationRunItem = {
     notes: string | null;
 };
 
+export type AiEvaluationRunStatus = "queued" | "running" | "completed" | "failed";
+
 export type AiEvaluationRun = {
     id: string;
     dataset_id: string;
     prompt_version_id: string;
-    status: string;
+    status: AiEvaluationRunStatus;
     total_cases: number;
     passed_cases: number;
     average_score: number;

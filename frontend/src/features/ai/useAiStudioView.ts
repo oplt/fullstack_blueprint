@@ -5,8 +5,9 @@ import { listAiDatasetCases, listAiEvaluationRuns } from "@/features/ai/evaluati
 import { listAiReviews } from "@/features/ai/reviewsApi";
 import { listPromptVersions } from "@/features/ai/promptsApi";
 import { queryKeys } from "../../lib/queryKeys";
-import { jobPollInterval, QUERY_STALE_TIMES } from "../../lib/queryTiming";
+import { QUERY_STALE_TIMES } from "../../lib/queryTiming";
 import { useAiStudioForms } from "./useAiStudioForms";
+import { evaluationRunsPollInterval } from "./studioUtils";
 import { useAiPromptAssetMutations } from "./useAiPromptAssetMutations";
 import { useAiRunEvaluationMutations } from "./useAiRunEvaluationMutations";
 export function useAiStudioView() {
@@ -44,14 +45,7 @@ export function useAiStudioView() {
         queryKey: queryKeys.ai.evaluationRuns,
         queryFn: ({ signal }) => listAiEvaluationRuns({ signal }),
         staleTime: QUERY_STALE_TIMES.aiEvaluationRuns,
-        refetchInterval: (query) => {
-            const runs = query.state.data ?? [];
-            const running = runs.filter((run) => run.status === "running");
-            if (!running.length) return false;
-            const starts = running.map((run) => Date.parse(run.created_at)).filter(Number.isFinite);
-            const newestStart = starts.length ? Math.max(...starts) : Date.now();
-            return jobPollInterval(Math.max(0, Date.now() - newestStart));
-        },
+        refetchInterval: (query) => evaluationRunsPollInterval(query.state.data),
         refetchIntervalInBackground: false,
     });
 

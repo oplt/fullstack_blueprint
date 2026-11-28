@@ -1,6 +1,6 @@
 import { notify } from "../../lib/notify";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createAiDataset, createAiDatasetCase, runAiEvaluation } from "@/features/ai/evaluationsApi";
+import { createAiDataset, createAiDatasetCase, runAiEvaluation, type AiEvaluationRun } from "@/features/ai/evaluationsApi";
 import { createAiFeedback, createAiRun } from "@/features/ai/runsApi";
 import { createAiReview, decideAiReview } from "@/features/ai/reviewsApi";
 import { invalidateAiOverview, queryKeys } from "../../lib/queryKeys";
@@ -36,7 +36,11 @@ export function useAiRunEvaluationMutations(forms: AiStudioForms) {
     });
     const runEvaluationMutation = useMutation({
         mutationFn: ({ datasetId, promptVersionId }: { datasetId: string; promptVersionId: string }) => runAiEvaluation(datasetId, promptVersionId),
-        onSuccess: async () => { await client.invalidateQueries({ queryKey: queryKeys.ai.evaluationRuns }); notify({ message: "Evaluation started. Results will update when complete.", severity: "success" }); },
+        onSuccess: async (run) => {
+            client.setQueryData<AiEvaluationRun[]>(queryKeys.ai.evaluationRuns, (current) => [run, ...(current ?? []).filter((item) => item.id !== run.id)]);
+            await client.invalidateQueries({ queryKey: queryKeys.ai.evaluationRuns });
+            notify({ message: "Evaluation started. Results will update when complete.", severity: "success" });
+        },
         onError: (error) => toastError(error, "Failed to run evaluation."),
     });
     return { createRunMutation, createReviewMutation, decideReviewMutation,

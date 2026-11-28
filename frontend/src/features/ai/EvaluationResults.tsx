@@ -3,10 +3,26 @@ import { JsonBlock } from "../../components/JsonBlock";
 import { KeyValueList } from "../../components/KeyValueList";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { recordToKeyValueItems } from "../../components/jsonDisplay";
+import { RunStatusBadge } from "../../components/RunStatus";
+import { Skeleton } from "../../components/ui/skeleton";
 import { formatDateTime } from "@/lib/formatters";
+import type { AiEvaluationRun } from "./evaluationsApi";
 import type { AiStudioModel } from "./useAiStudioView";
 
 type Props = { model: AiStudioModel };
+
+function evaluationRunSummary(run: AiEvaluationRun): string {
+    switch (run.status) {
+        case "queued":
+            return `Queued (${run.total_cases} cases)...`;
+        case "running":
+            return `Running (${run.total_cases} cases)...`;
+        case "failed":
+            return "Evaluation failed";
+        case "completed":
+            return `${run.passed_cases}/${run.total_cases} passed, average score ${run.average_score}`;
+    }
+}
 
 export function EvaluationResults({ model }: Props) {
     const { selectedDatasetId, datasetCasesIsError, datasetCasesError, refetchDatasetCases, datasetCasesLoading, selectedDatasetCases, evaluationRunsIsError, evaluationRunsError, refetchEvaluationRuns, evaluationRunsLoading, evaluationRuns } = model;
@@ -20,15 +36,13 @@ export function EvaluationResults({ model }: Props) {
                         />
                     )}
                     {selectedDatasetId && datasetCasesLoading ? (
-                        <div className="flex gap-ui-xs">
-                            {Array.from({ length: 2 }).map((_: any, index: any) => (
-                                <div
-                                    key={index}
-                                    className="animate-pulse rounded-md bg-muted" />
+                        <div className="flex flex-col gap-ui-xs">
+                            {Array.from({ length: 2 }, (_, index) => (
+                                <Skeleton key={index} className="h-24 w-full" />
                             ))}
                         </div>
                     ) : selectedDatasetCases.length > 0 ? (
-                        <div className="flex gap-ui-xs">
+                        <div className="flex flex-col gap-ui-xs">
                             {selectedDatasetCases.map((item) => (
                                 <div key={item.id} className="rounded-md border border-border p-ui-sm">
                                     {recordToKeyValueItems(item.input_variables).length ? (
@@ -66,27 +80,20 @@ export function EvaluationResults({ model }: Props) {
                         />
                     )}
                     {evaluationRunsLoading ? (
-                        <div className="flex gap-ui-xs">
-                            {Array.from({ length: 2 }).map((_: any, index: any) => (
-                                <div
-                                    key={index}
-
-                                    className="animate-pulse rounded-md bg-muted rounded-md" />
+                        <div className="flex flex-col gap-ui-xs">
+                            {Array.from({ length: 2 }, (_, index) => (
+                                <Skeleton key={index} className="h-16 w-full" />
                             ))}
                         </div>
                     ) : evaluationRuns.length > 0 ? (
-                        <div className="flex gap-ui-xs">
+                        <div className="flex flex-col gap-ui-xs">
                             {evaluationRuns.map((run) => (
                                 <div
                                     key={run.id}
-                                    role="alert"
-                                    className="rounded-lg border border-border p-ui-sm text-body-md">
-                                    {formatDateTime(run.created_at)}:{" "}
-                                    {run.status === "running"
-                                        ? `Running (${run.total_cases} cases)...`
-                                        : run.status === "failed"
-                                          ? "Evaluation failed"
-                                          : `${run.passed_cases}/${run.total_cases} passed, average score ${run.average_score}`}
+                                    className="flex items-center justify-between gap-ui-sm rounded-lg border border-border p-ui-sm text-body-md">
+                                    <span className="text-body-md text-muted-foreground">{formatDateTime(run.created_at)}</span>
+                                    <span className="min-w-0 flex-1">{evaluationRunSummary(run)}</span>
+                                    <RunStatusBadge status={run.status} />
                                 </div>
                             ))}
                         </div>
