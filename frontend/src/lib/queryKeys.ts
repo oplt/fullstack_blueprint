@@ -1,5 +1,23 @@
 import type { QueryClient, QueryFilters } from "@tanstack/react-query";
 
+export type RagDocumentListParams = {
+    projectId?: string;
+    limit: number;
+    offset: number;
+};
+
+export type RagChunkListParams = {
+    documentId: string;
+    limit: number;
+    offset: number;
+    contentMode: "snippet" | "full";
+};
+
+export type RagQueryListParams = {
+    limit: number;
+    offset: number;
+};
+
 export const queryKeys = {
     auth: {
         all: ["auth"] as const,
@@ -62,13 +80,14 @@ export const queryKeys = {
     },
     rag: {
         all: ["rag"] as const,
-        documents: (projectId?: string, offset = 0) =>
-            ["rag", "documents", projectId ?? "all", offset] as const,
+        documents: (params: RagDocumentListParams) => ["rag", "documents", params] as const,
+        documentsAll: ["rag", "documents"] as const,
         document: (documentId: string) => ["rag", "document", documentId] as const,
-        chunks: (documentId: string, offset = 0) =>
-            ["rag", "chunks", documentId, offset] as const,
+        chunks: (params: RagChunkListParams) => ["rag", "chunks", params] as const,
+        chunksAll: ["rag", "chunks"] as const,
         job: (jobId: string) => ["rag", "job", jobId] as const,
-        queries: (offset = 0) => ["rag", "queries", offset] as const,
+        queries: (params: RagQueryListParams) => ["rag", "queries", params] as const,
+        queriesAll: ["rag", "queries"] as const,
     },
     memory: {
         all: ["memory"] as const,

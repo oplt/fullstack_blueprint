@@ -40,7 +40,11 @@ export function useAgentWorkspace(params: AgentWorkspaceParams) {
     });
     const documentsQuery = useQuery({
         enabled: params.ragEnabled && params.activeTab === "configure",
-        queryKey: queryKeys.rag.documents(params.projectId || undefined, 0),
+        queryKey: queryKeys.rag.documents({
+            projectId: params.projectId || undefined,
+            limit: 50,
+            offset: 0,
+        }),
         queryFn: ({ signal }) => listRagDocuments({
             projectId: params.projectId || undefined,
             limit: 50,

@@ -31,7 +31,11 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     const { enabled: projectsEnabled, query: projectsQuery } = useProjectsQuery();
 
     const documentsQuery = useQuery({
-        queryKey: queryKeys.rag.documents(projectId || undefined, docOffset),
+        queryKey: queryKeys.rag.documents({
+            projectId: projectId || undefined,
+            limit: PAGE_SIZE,
+            offset: docOffset,
+        }),
         queryFn: ({ signal }) =>
             listRagDocuments({
                 projectId: projectId || undefined,
@@ -42,7 +46,12 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
     });
 
     const chunksQuery = useQuery({
-        queryKey: queryKeys.rag.chunks(selectedDocumentId ?? "", chunkOffset),
+        queryKey: queryKeys.rag.chunks({
+            documentId: selectedDocumentId ?? "",
+            limit: PAGE_SIZE,
+            offset: chunkOffset,
+            contentMode: "snippet",
+        }),
         queryFn: ({ signal }) =>
             listRagChunks(selectedDocumentId!, {
                 limit: PAGE_SIZE,
@@ -70,13 +79,14 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
 
     const historyQuery = useQuery({
         enabled: activeTab === "runs",
-        queryKey: queryKeys.rag.queries(historyOffset),
+        queryKey: queryKeys.rag.queries({ limit: PAGE_SIZE, offset: historyOffset }),
         queryFn: ({ signal }) => listRagQueries({ limit: PAGE_SIZE, offset: historyOffset, signal }),
     });
 
     useEffect(() => {
         if (!jobQuery.data || !TERMINAL_JOB.has(jobQuery.data.status)) return;
-        void client.invalidateQueries({ queryKey: queryKeys.rag.all });
+        void client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
+        void client.invalidateQueries({ queryKey: queryKeys.rag.chunksAll });
         if (jobQuery.data.status === "completed") {
             notify({ message: "Indexing completed.", severity: "success" });
         } else if (jobQuery.data.status === "failed") {
@@ -95,7 +105,7 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
             setPollJobId(result.ingestion_job.id);
             setSelectedDocumentId(result.document.id);
             await client.invalidateQueries({
-                queryKey: queryKeys.rag.documents(projectId || undefined, docOffset),
+                queryKey: queryKeys.rag.documentsAll,
             });
             notify({ message: "Upload accepted; indexing queued.", severity: "success" });
             setTab("indexing");
@@ -125,7 +135,8 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
         mutationFn: (documentId: string) => deleteRagDocument(documentId),
         onSuccess: async () => {
             setSelectedDocumentId(null);
-            await client.invalidateQueries({ queryKey: queryKeys.rag.all });
+            await client.invalidateQueries({ queryKey: queryKeys.rag.documentsAll });
+            await client.invalidateQueries({ queryKey: queryKeys.rag.chunksAll });
             notify({ message: "Document deleted.", severity: "success" });
         },
         onError: (error) =>
@@ -144,7 +155,7 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
             }),
         onSuccess: async (result) => {
             setAskResult(result);
-            await client.invalidateQueries({ queryKey: ["rag", "queries"] });
+            await client.invalidateQueries({ queryKey: queryKeys.rag.queriesAll });
         },
         onError: (error) =>
             notify({
