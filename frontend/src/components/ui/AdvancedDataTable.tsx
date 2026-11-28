@@ -42,7 +42,6 @@ export type AdvancedDataTableProps<T> = {
     manualPagination?: boolean;
     manualFiltering?: boolean;
     pageCount?: number;
-    /** Authoritative total row count for server-side pagination. */
     totalCount?: number;
     pagination?: PaginationState;
     onPaginationChange?: (pagination: PaginationState) => void;
@@ -121,118 +120,215 @@ function DataTableHeaderCell<T>({ header, table, stickyFirstColumn, enableColumn
     </TableHead>;
 }
 
-export function AdvancedDataTable<T>({
-    columns, data, getRowId, ariaLabel, loading = false, error,
-    emptyTitle = "No rows", emptyDescription = "Nothing to show yet.", emptyAction, emptyIcon,
-    globalFilter: globalFilterProp, onGlobalFilterChange, searchable = true, searchPlaceholder = "Search rows…",
-    enableRowSelection = false, selectedRowIds, onSelectedRowIdsChange,
-    enableColumnVisibility = true, enableColumnResizing = true, enableSorting = true,
-    enableExpanding = false, renderSubComponent,     manualPagination = false, manualFiltering = false,
-    pageCount, totalCount, pagination: paginationProp, onPaginationChange, pageSizeOptions = [10, 25, 50],
-    density: densityProp, onDensityChange, showDensityToggle = false, stickyHeader = true,
-    stickyFirstColumn = false, selectedRowId, onRowClick, csvFileName, onExport, toolbarStart, toolbarEnd,
-}: AdvancedDataTableProps<T>) {
+function DataTableToolbar<T>({ table, ariaLabel, searchable, searchPlaceholder, globalFilter, showDensityToggle, density, onDensityChange, densityProp, setInternalDensity, enableColumnVisibility, csvFileName, onExport, exportRows, toolbarStart, toolbarEnd }: {
+    table: TanStackTable<T>;
+    ariaLabel: string;
+    searchable: boolean;
+    searchPlaceholder: string;
+    globalFilter: string;
+    showDensityToggle?: boolean;
+    density: "compact" | "comfortable";
+    onDensityChange?: (density: "compact" | "comfortable") => void;
+    densityProp?: "compact" | "comfortable";
+    setInternalDensity: (value: "compact" | "comfortable") => void;
+    enableColumnVisibility?: boolean;
+    csvFileName?: string;
+    onExport?: (rows: T[]) => void;
+    exportRows: () => void;
+    toolbarStart?: ReactNode;
+    toolbarEnd?: ReactNode;
+}) {
+    return <div className="ui-data-table-toolbar">
+        <div className="ui-data-table-toolbar-start">
+            {searchable ? <label className="ui-data-table-search">
+                <Search className="ui-data-table-search-icon" aria-hidden="true" />
+                <Input value={globalFilter} onChange={(event) => table.setGlobalFilter(event.target.value)} placeholder={searchPlaceholder} aria-label={`${ariaLabel} search`} className="ui-data-table-search-input" />
+            </label> : null}
+            {toolbarStart}
+            {showDensityToggle ? <div className="ui-data-table-density" aria-label="Table density">
+                {(["compact", "comfortable"] as const).map((value) => <Button key={value} variant={density === value ? "secondary" : "ghost"} aria-pressed={density === value} onClick={() => { if (densityProp === undefined) setInternalDensity(value); onDensityChange?.(value); }} type="button">{value === "compact" ? "Compact" : "Comfortable"}</Button>)}
+            </div> : null}
+        </div>
+        <div className="ui-data-table-toolbar-end">
+            {toolbarEnd}
+            {enableColumnVisibility ? <Popover><PopoverTrigger render={<Button variant="outline" size="icon" aria-label="Column visibility" />}><SlidersHorizontal /></PopoverTrigger><PopoverContent align="end" className="ui-data-table-column-popover">{table.getAllLeafColumns().map((column) => <label key={column.id} className="ui-data-table-column-label"><Checkbox checked={column.getIsVisible()} disabled={!column.getCanHide()} onCheckedChange={(checked) => column.toggleVisibility(checked)} />{column.id}</label>)}</PopoverContent></Popover> : null}
+            {csvFileName || onExport ? <Button variant="outline" onClick={exportRows} type="button"><Download />Export CSV</Button> : null}
+        </div>
+    </div>;
+}
+
+function DataTableHeader<T>({ table, enableExpanding, enableRowSelection, stickyFirstColumn, enableColumnResizing, stickyHeader }: {    table: TanStackTable<T>;
+    enableExpanding: boolean;
+    enableRowSelection: boolean;
+    stickyFirstColumn: boolean;
+    enableColumnResizing: boolean;
+    stickyHeader: boolean;
+}) {
+    return <TableHeader className={cn("ui-readonly-table-header", stickyHeader && "ui-data-table-sticky-header")}>
+        {table.getHeaderGroups().map((headerGroup, groupIndex) => (
+            <TableRow key={headerGroup.id}>
+                {groupIndex === 0 && enableExpanding ? <TableHead scope="col" rowSpan={table.getHeaderGroups().length} className="ui-data-table-control-head" /> : null}
+                {groupIndex === 0 && enableRowSelection ? <TableHead scope="col" rowSpan={table.getHeaderGroups().length} className="ui-data-table-control-head"><Checkbox aria-label="Select all rows" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()} onCheckedChange={(checked) => table.toggleAllRowsSelected(checked)} /></TableHead> : null}
+                {headerGroup.headers.map((header) => <DataTableHeaderCell key={header.id} header={header} table={table} stickyFirstColumn={stickyFirstColumn} enableColumnResizing={enableColumnResizing} />)}
+            </TableRow>
+        ))}
+    </TableHeader>;
+}
+
+function DataTableBodyRows<T>({ table, enableExpanding, enableRowSelection, stickyFirstColumn, selectedRowId, onRowClick, renderSubComponent, colSpan }: {
+    table: TanStackTable<T>;
+    enableExpanding: boolean;
+    enableRowSelection: boolean;
+    stickyFirstColumn: boolean;
+    selectedRowId: string | null | undefined;
+    onRowClick?: (row: T) => void;
+    renderSubComponent?: (row: T) => ReactNode;
+    colSpan: number;
+}) {
+    return <TableBody>{table.getRowModel().rows.map((row) => <Fragment key={row.id}>
+        <TableRow key={row.id} onClick={(event) => { if (event.target instanceof Element && event.target.closest("button, a, input, select, textarea, label")) return; onRowClick?.(row.original); }} className="ui-data-table-row" data-selected={selectedRowId === row.id} aria-selected={selectedRowId === row.id || row.getIsSelected()}>
+            {enableExpanding ? <TableCell className="ui-data-table-control-cell"><Button variant="ghost" size="icon-sm" aria-label={row.getIsExpanded() ? "Collapse row" : "Expand row"} onClick={row.getToggleExpandedHandler()} type="button">{row.getIsExpanded() ? <ChevronDown /> : <ChevronRight />}</Button></TableCell> : null}
+            {enableRowSelection ? <TableCell className="ui-data-table-control-cell"><Checkbox aria-label={`Select row ${row.id}`} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} /></TableCell> : null}
+            {row.getVisibleCells().map((cell) => <TableCell key={cell.id} className={stickyFirstColumn && cell.column.getIndex() === 0 ? "ui-data-table-sticky-cell" : "align-top"}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>)}
+        </TableRow>
+        {row.getIsExpanded() ? <TableRow key={`${row.id}-expanded`}><TableCell colSpan={colSpan} className="ui-data-table-expanded">{renderSubComponent?.(row.original)}</TableCell></TableRow> : null}
+    </Fragment>)}</TableBody>;
+}
+
+function DataTableFooter<T>({ table, resultCount, pagination, pageSizeOptions }: {
+    table: TanStackTable<T>;
+    resultCount: number;
+    pagination: PaginationState;
+    pageSizeOptions: number[];
+}) {
+    return <div className="ui-data-table-footer">
+        <span className="text-muted-foreground">{resultCount} result{resultCount === 1 ? "" : "s"}</span>
+        <div className="ui-data-table-pagination"><label className="ui-data-table-page-size">Rows <NativeSelect value={pagination.pageSize} onChange={(event) => table.setPageSize(Number(event.target.value))} className="ui-data-table-page-select">{pageSizeOptions.map((size) => <option key={size} value={size}>{size}</option>)}</NativeSelect></label><Button variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()} type="button">Previous</Button><span>Page {pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span><Button variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()} type="button">Next</Button></div>
+    </div>;
+}
+
+function makeControlledHandler<T>(controlled: T | undefined, internal: T, onControlledChange: ((value: T) => void) | undefined, setInternal: (value: T) => void) {
+    return (updater: T | ((previous: T) => T)) => {
+        const next = resolveUpdater(updater, controlled ?? internal);
+        onControlledChange?.(next);
+        if (controlled === undefined) setInternal(next);
+    };
+}
+
+function rowModels(manualPagination: boolean, manualFiltering: boolean) {
+    return {
+        getFilteredRowModel: manualFiltering ? undefined : getFilteredRowModel(),
+        getPaginationRowModel: manualPagination ? undefined : getPaginationRowModel(),
+    };
+}
+
+function useDataTable<T>(props: AdvancedDataTableProps<T>) {
+    const { data, columns, getRowId, enableSorting = true, enableRowSelection = false, enableColumnResizing = true, enableExpanding = false, renderSubComponent, manualPagination = false, manualFiltering = false, pageCount, pageSizeOptions = [10, 25, 50], density: densityProp, globalFilter: globalFilterProp, onGlobalFilterChange, selectedRowIds, onSelectedRowIdsChange, pagination: paginationProp, onPaginationChange } = props;
     const [internalFilter, setInternalFilter] = useState("");
     const [sorting, setSorting] = useState<SortingState>([]);
     const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
     const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
     const [expanded, setExpanded] = useState<ExpandedState>({});
     const [internalDensity, setInternalDensity] = useState<"compact" | "comfortable">("compact");
-    const density = densityProp ?? internalDensity;
     const [internalPagination, setInternalPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: pageSizeOptions[0] ?? 25 });
     const globalFilter = globalFilterProp ?? internalFilter;
     const pagination = paginationProp ?? internalPagination;
-    // TanStack Table returns an intentionally mutable instance; React Compiler
-    // must not memoize this hook result.
+    const density = densityProp ?? internalDensity;
+
     // eslint-disable-next-line react-hooks/incompatible-library
-    const table = useReactTable({
-        data, columns, getRowId,
-        state: { sorting, globalFilter, columnVisibility, rowSelection: selectedRowIds ?? rowSelection, expanded, pagination },
-        onSortingChange: setSorting,
-        onGlobalFilterChange: (updater) => {
-            const next = resolveUpdater(updater, globalFilter);
-            onGlobalFilterChange?.(next);
-            if (globalFilterProp === undefined) setInternalFilter(next);
-        },
-        onColumnVisibilityChange: setColumnVisibility,
-        onRowSelectionChange: ((updater) => {
-            const next = resolveUpdater(updater, selectedRowIds ?? rowSelection);
-            onSelectedRowIdsChange?.(next);
-            if (selectedRowIds === undefined) setRowSelection(next);
-        }) as OnChangeFn<RowSelectionState>,
-        onExpandedChange: setExpanded,
-        onPaginationChange: ((updater) => {
-            const next = resolveUpdater(updater, pagination);
-            onPaginationChange?.(next);
-            if (paginationProp === undefined) setInternalPagination(next);
-        }) as OnChangeFn<PaginationState>,
-        enableSorting, enableRowSelection, enableColumnResizing,
-        columnResizeMode: "onEnd",
-        getRowCanExpand: () => enableExpanding && Boolean(renderSubComponent),
+    const table = useReactTable(buildTableOptions({
+        data, columns, getRowId, sorting, globalFilter, columnVisibility, expanded, pagination,
+        rowSelection: selectedRowIds ?? rowSelection,
+        enableSorting, enableRowSelection, enableColumnResizing, enableExpanding, renderSubComponent,
+        manualPagination, manualFiltering, pageCount,
+        onGlobalFilter: makeControlledHandler(globalFilterProp, internalFilter, onGlobalFilterChange, setInternalFilter),
+        onRowSelection: makeControlledHandler(selectedRowIds, rowSelection, onSelectedRowIdsChange, setRowSelection) as OnChangeFn<RowSelectionState>,
+        onPagination: makeControlledHandler(paginationProp, internalPagination, onPaginationChange, setInternalPagination) as OnChangeFn<PaginationState>,
+        onSorting: setSorting,
+        onColumnVisibility: setColumnVisibility,
+        onExpanded: setExpanded,
+    }));
+
+    return { table, globalFilter, pagination, density, setInternalDensity };
+}
+
+function buildTableOptions<T>(o: {
+    data: T[];
+    columns: ColumnDef<T, any>[];
+    getRowId?: AdvancedDataTableProps<T>["getRowId"];
+    sorting: SortingState;
+    globalFilter: string;
+    columnVisibility: VisibilityState;
+    expanded: ExpandedState;
+    pagination: PaginationState;
+    rowSelection: RowSelectionState;
+    enableSorting: boolean;
+    enableRowSelection: boolean;
+    enableColumnResizing: boolean;
+    enableExpanding: boolean;
+    renderSubComponent?: (row: T) => ReactNode;
+    manualPagination: boolean;
+    manualFiltering: boolean;
+    pageCount?: number;
+    onGlobalFilter: OnChangeFn<string>;
+    onRowSelection: OnChangeFn<RowSelectionState>;
+    onPagination: OnChangeFn<PaginationState>;
+    onSorting: OnChangeFn<SortingState>;
+    onColumnVisibility: OnChangeFn<VisibilityState>;
+    onExpanded: OnChangeFn<ExpandedState>;
+}) {
+    return {
+        data: o.data,
+        columns: o.columns,
+        getRowId: o.getRowId,
+        state: { sorting: o.sorting, globalFilter: o.globalFilter, columnVisibility: o.columnVisibility, rowSelection: o.rowSelection, expanded: o.expanded, pagination: o.pagination },
+        onSortingChange: o.onSorting,
+        onGlobalFilterChange: o.onGlobalFilter,
+        onColumnVisibilityChange: o.onColumnVisibility,
+        onRowSelectionChange: o.onRowSelection,
+        onExpandedChange: o.onExpanded,
+        onPaginationChange: o.onPagination,
+        enableSorting: o.enableSorting,
+        enableRowSelection: o.enableRowSelection,
+        enableColumnResizing: o.enableColumnResizing,
+        columnResizeMode: "onEnd" as const,
+        getRowCanExpand: () => Boolean(o.enableExpanding) && Boolean(o.renderSubComponent),
         getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: manualFiltering ? undefined : getFilteredRowModel(),
+        ...rowModels(o.manualPagination, o.manualFiltering),
         getSortedRowModel: getSortedRowModel(),
         getExpandedRowModel: getExpandedRowModel(),
-        getPaginationRowModel: manualPagination ? undefined : getPaginationRowModel(),
-        manualPagination,
-        pageCount: manualPagination ? pageCount : undefined,
-    });
+        manualPagination: o.manualPagination,
+        pageCount: o.manualPagination ? o.pageCount : undefined,
+    };
+}
+
+export function AdvancedDataTable<T>({
+    ariaLabel, loading = false, searchable = true, searchPlaceholder = "Search rows…",
+    emptyTitle = "No rows", emptyDescription = "Nothing to show yet.", emptyAction, emptyIcon,
+    enableRowSelection = false, enableExpanding = false, stickyHeader = true, stickyFirstColumn = false,
+    ...props
+}: AdvancedDataTableProps<T>) {
+    const { table, globalFilter, pagination, density, setInternalDensity } = useDataTable({ ariaLabel, enableRowSelection, enableExpanding, ...props });
     const exportRows = () => {
-        if (onExport) return onExport(table.getRowModel().rows.map((row) => row.original));
-        if (csvFileName) {
-            const rows = manualPagination || manualFiltering
-                ? table.getRowModel().rows
-                : table.getFilteredRowModel().rows;
-            downloadCsvFromRows(table.getVisibleLeafColumns(), rows, csvFileName);
+        if (props.onExport) return props.onExport(table.getRowModel().rows.map((row) => row.original));
+        if (props.csvFileName) {
+            const rows = props.manualPagination || props.manualFiltering ? table.getRowModel().rows : table.getFilteredRowModel().rows;
+            downloadCsvFromRows(table.getVisibleLeafColumns(), rows, props.csvFileName);
         }
     };
     const hasRows = table.getRowModel().rows.length > 0;
     const colSpan = table.getVisibleLeafColumns().length + (enableRowSelection ? 1 : 0) + (enableExpanding ? 1 : 0);
-    const resultCount = totalCount ?? table.getFilteredRowModel().rows.length;
+    const resultCount = props.totalCount ?? table.getFilteredRowModel().rows.length;
 
     return <section className="ui-data-table" aria-label={ariaLabel}>
-        <div className="ui-data-table-toolbar">
-            <div className="ui-data-table-toolbar-start">
-                {searchable ? <label className="ui-data-table-search">
-                    <Search className="ui-data-table-search-icon" aria-hidden="true" />
-                    <Input value={globalFilter} onChange={(event) => table.setGlobalFilter(event.target.value)} placeholder={searchPlaceholder} aria-label={`${ariaLabel} search`} className="ui-data-table-search-input" />
-                </label> : null}
-                {toolbarStart}
-                {showDensityToggle ? <div className="ui-data-table-density" aria-label="Table density">
-                    {(["compact", "comfortable"] as const).map((value) => <Button key={value} variant={density === value ? "secondary" : "ghost"} aria-pressed={density === value} onClick={() => { if (densityProp === undefined) setInternalDensity(value); onDensityChange?.(value); }} type="button">{value === "compact" ? "Compact" : "Comfortable"}</Button>)}
-                </div> : null}
-            </div>
-            <div className="ui-data-table-toolbar-end">
-                {toolbarEnd}
-                {enableColumnVisibility ? <Popover><PopoverTrigger render={<Button variant="outline" size="icon" aria-label="Column visibility" />}><SlidersHorizontal /></PopoverTrigger><PopoverContent align="end" className="ui-data-table-column-popover">{table.getAllLeafColumns().map((column) => <label key={column.id} className="ui-data-table-column-label"><Checkbox checked={column.getIsVisible()} disabled={!column.getCanHide()} onCheckedChange={(checked) => column.toggleVisibility(checked)} />{column.id}</label>)}</PopoverContent></Popover> : null}
-                {csvFileName || onExport ? <Button variant="outline" onClick={exportRows} type="button"><Download />Export CSV</Button> : null}
-            </div>
-        </div>
-        {error ? <div role="alert" className="ui-data-table-error">{error}</div> : null}
+        <DataTableToolbar table={table} ariaLabel={ariaLabel} searchable={searchable} searchPlaceholder={searchPlaceholder} globalFilter={globalFilter} showDensityToggle={props.showDensityToggle} density={density} onDensityChange={props.onDensityChange} densityProp={props.density} setInternalDensity={setInternalDensity} enableColumnVisibility={props.enableColumnVisibility} csvFileName={props.csvFileName} onExport={props.onExport} exportRows={exportRows} toolbarStart={props.toolbarStart} toolbarEnd={props.toolbarEnd} />
+        {props.error ? <div role="alert" className="ui-data-table-error">{props.error}</div> : null}
         {loading ? <div className="ui-data-table-loading" aria-busy="true"><Skeleton className="ui-data-table-loading-header" /><Skeleton className="ui-data-table-loading-body" /></div> : !hasRows ? <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} icon={emptyIcon ?? <Inbox aria-hidden="true" />} /> : <div className="ui-readonly-table">
             <Table density={density} aria-label={ariaLabel} aria-busy={loading}>
-                <TableHeader className={cn("ui-readonly-table-header", stickyHeader && "ui-data-table-sticky-header")}>
-                    {table.getHeaderGroups().map((headerGroup, groupIndex) => (
-                        <TableRow key={headerGroup.id}>
-                            {groupIndex === 0 && enableExpanding ? <TableHead scope="col" rowSpan={table.getHeaderGroups().length} className="ui-data-table-control-head" /> : null}
-                            {groupIndex === 0 && enableRowSelection ? <TableHead scope="col" rowSpan={table.getHeaderGroups().length} className="ui-data-table-control-head"><Checkbox aria-label="Select all rows" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()} onCheckedChange={(checked) => table.toggleAllRowsSelected(checked)} /></TableHead> : null}
-                            {headerGroup.headers.map((header) => <DataTableHeaderCell key={header.id} header={header} table={table} stickyFirstColumn={stickyFirstColumn} enableColumnResizing={enableColumnResizing} />)}
-                        </TableRow>
-                    ))}
-                </TableHeader>
-                <TableBody>{table.getRowModel().rows.map((row) => <Fragment key={row.id}>
-                    <TableRow key={row.id} onClick={(event) => { if (event.target instanceof Element && event.target.closest("button, a, input, select, textarea, label")) return; onRowClick?.(row.original); }} className="ui-data-table-row" data-selected={selectedRowId === row.id} aria-selected={selectedRowId === row.id || row.getIsSelected()}>
-                        {enableExpanding ? <TableCell className="ui-data-table-control-cell"><Button variant="ghost" size="icon-sm" aria-label={row.getIsExpanded() ? "Collapse row" : "Expand row"} onClick={row.getToggleExpandedHandler()} type="button">{row.getIsExpanded() ? <ChevronDown /> : <ChevronRight />}</Button></TableCell> : null}
-                        {enableRowSelection ? <TableCell className="ui-data-table-control-cell"><Checkbox aria-label={`Select row ${row.id}`} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} /></TableCell> : null}
-                        {row.getVisibleCells().map((cell) => <TableCell key={cell.id} className={stickyFirstColumn && cell.column.getIndex() === 0 ? "ui-data-table-sticky-cell" : "align-top"}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>)}
-                    </TableRow>
-                    {row.getIsExpanded() ? <TableRow key={`${row.id}-expanded`}><TableCell colSpan={colSpan} className="ui-data-table-expanded">{renderSubComponent?.(row.original)}</TableCell></TableRow> : null}
-                </Fragment>)}</TableBody>
+                <DataTableHeader table={table} enableExpanding={enableExpanding} enableRowSelection={enableRowSelection} stickyFirstColumn={stickyFirstColumn} enableColumnResizing={props.enableColumnResizing ?? true} stickyHeader={stickyHeader} />
+                <DataTableBodyRows table={table} enableExpanding={enableExpanding} enableRowSelection={enableRowSelection} stickyFirstColumn={stickyFirstColumn} selectedRowId={props.selectedRowId} onRowClick={props.onRowClick} renderSubComponent={props.renderSubComponent} colSpan={colSpan} />
             </Table>
         </div>}
-        <div className="ui-data-table-footer">
-            <span className="text-muted-foreground">{resultCount} result{resultCount === 1 ? "" : "s"}</span>
-            <div className="ui-data-table-pagination"><label className="ui-data-table-page-size">Rows <NativeSelect value={pagination.pageSize} onChange={(event) => table.setPageSize(Number(event.target.value))} className="ui-data-table-page-select">{pageSizeOptions.map((size) => <option key={size} value={size}>{size}</option>)}</NativeSelect></label><Button variant="outline" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()} type="button">Previous</Button><span>Page {pagination.pageIndex + 1} of {Math.max(1, table.getPageCount())}</span><Button variant="outline" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()} type="button">Next</Button></div>
-        </div>
+        <DataTableFooter table={table} resultCount={resultCount} pagination={pagination} pageSizeOptions={props.pageSizeOptions ?? [10, 25, 50]} />
     </section>;
 }

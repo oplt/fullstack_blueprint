@@ -14,6 +14,44 @@ type TaskEditorSectionProps = {
     embedded?: boolean;
 };
 
+function submitLabel(m: ProjectDetailModel): string {
+    if (!m.selectedTask) return m.createMutation.isPending ? "Creating..." : "Create task";
+    return m.updateMutation.isPending ? "Saving..." : "Save task";
+}
+
+function TaskFormActions({ m }: { m: ProjectDetailModel }) {
+    return (
+        <div className="flex flex-row gap-ui-sm">
+            <Button variant="default" onClick={m.submit} disabled={m.createMutation.isPending || m.updateMutation.isPending} type="button">{submitLabel(m)}</Button>
+            {m.selectedTask && (
+                <Button variant="destructive" onClick={() => m.deleteMutation.mutate({ taskId: m.selectedTask!.id })} disabled={m.deleteMutation.isPending} type="button"><Trash2 />{m.deleteMutation.isPending ? "Deleting..." : "Delete"}</Button>
+            )}
+        </div>
+    );
+}
+
+function AssigneeField({ m }: { m: ProjectDetailModel }) {
+    return (
+        <>
+            <FormField
+                label="Assignee"
+                as="select"
+                {...m.taskForm.register("assignee_id")}
+                error={m.usersQuery.isError}
+                description={m.usersQuery.isError ? getQueryErrorMessage(m.usersQuery.error, "Failed to load user directory.") : undefined}
+            >
+                <option value="">Unassigned</option>
+                {(m.usersQuery.data ?? []).map((u) => (
+                    <option key={u.id} value={u.id}>{u.full_name || u.email}</option>
+                ))}
+            </FormField>
+            {m.usersQuery.isError && (
+                <QueryErrorAlert error={m.usersQuery.error} fallback="Failed to load assignee directory." onRetry={() => void m.usersQuery.refetch()} />
+            )}
+        </>
+    );
+}
+
 export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSectionProps) {
     const form = (
         <div className="flex flex-col gap-ui-md">
@@ -46,29 +84,7 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                 type="date"
                 {...m.taskForm.register("due_date")}
             />
-            <FormField
-                label="Assignee"
-                as="select"
-                {...m.taskForm.register("assignee_id")}
-                error={m.usersQuery.isError}
-                description={
-                    m.usersQuery.isError
-                        ? getQueryErrorMessage(m.usersQuery.error, "Failed to load user directory.")
-                        : undefined
-                }
-            >
-                <option value="">Unassigned</option>
-                {(m.usersQuery.data ?? []).map((u) => (
-                    <option key={u.id} value={u.id}>{u.full_name || u.email}</option>
-                ))}
-            </FormField>
-            {m.usersQuery.isError && (
-                <QueryErrorAlert
-                    error={m.usersQuery.error}
-                    fallback="Failed to load assignee directory."
-                    onRetry={() => void m.usersQuery.refetch()}
-                />
-            )}
+            <AssigneeField m={m} />
             {m.selectedTask && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
                     Created {formatDateTime(m.selectedTask.created_at)}. Last updated{" "}
@@ -76,30 +92,7 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                 </div>
             )}
             {m.taskError && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{m.taskError}</div>}
-            <div className="flex flex-row gap-ui-sm">
-                <Button
-                    variant="default"
-                    onClick={m.submit}
-                    disabled={m.createMutation.isPending || m.updateMutation.isPending}
-                    type="button">
-                    {m.selectedTask
-                        ? m.updateMutation.isPending
-                            ? "Saving..."
-                            : "Save task"
-                        : m.createMutation.isPending
-                          ? "Creating..."
-                          : "Create task"}
-                </Button>
-                {m.selectedTask && (
-                    <Button
-                        variant="destructive"
-                        onClick={() => m.deleteMutation.mutate({ taskId: m.selectedTask!.id })}
-                        disabled={m.deleteMutation.isPending}
-                        type="button"><Trash2 />
-                        {m.deleteMutation.isPending ? "Deleting..." : "Delete"}
-                    </Button>
-                )}
-            </div>
+            <TaskFormActions m={m} />
         </div>
     );
 

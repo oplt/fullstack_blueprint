@@ -8,6 +8,64 @@ import { usePlatformMetadata } from "../platform/hooks";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { useOneTimeAuthToken } from "./useOneTimeAuthToken";
 
+type ResendProps = {
+    email: string;
+    resendDone: boolean;
+    resending: boolean;
+    resendError: string;
+    onEmailChange: (value: string) => void;
+    onResend: () => void;
+};
+
+function ResendVerificationForm({ email, resendDone, resending, resendError, onEmailChange, onResend }: ResendProps) {
+    return (
+        <div className="flex flex-col gap-ui-md">
+            <FormField
+                label="Email"
+                type="email"
+                value={email}
+                onChange={(event: any) => onEmailChange(event.target.value)}
+                error={Boolean(resendError) && !resendDone}
+                description={resendError && !resendDone ? resendError : "Use the same address you registered with."} />
+            {resendDone && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">A new verification email has been sent.</div>}
+            {!resendDone && (
+                <Button variant="default" disabled={resending} onClick={onResend} type="button">
+                    {resending ? "Sending..." : "Resend verification email"}
+                </Button>
+            )}
+            <Button variant="ghost" render={<RouterLink to="/" />} type="button">
+                Back to sign in
+            </Button>
+        </div>
+    );
+}
+
+type VerifyStatusProps = {
+    status: "loading" | "success" | "error" | "no-token";
+    email: string;
+    resendDone: boolean;
+    resending: boolean;
+    resendError: string;
+    onEmailChange: (value: string) => void;
+    onResend: () => void;
+};
+
+function VerifyStatusContent({ status, email, resendDone, resending, resendError, onEmailChange, onResend }: VerifyStatusProps) {
+    if (status === "loading") {
+        return <div className="grid place-items-center py-8"><span className="inline-block animate-spin rounded-full border-2 border-primary border-t-transparent" role="progressbar" /></div>;
+    }
+    if (status === "success") {
+        return <div className="flex flex-col gap-ui-md"><div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Your email has been verified. You can now sign in.</div><Button variant="default" render={<RouterLink to="/" />} type="button">Go to sign in</Button></div>;
+    }
+    return (
+        <div className="flex flex-col gap-ui-md">
+            {status === "error" && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">The verification link is invalid or has expired.</div>}
+            {status === "no-token" && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Check your email for a verification link, or request a new one below.</div>}
+            <ResendVerificationForm email={email} resendDone={resendDone} resending={resending} resendError={resendError} onEmailChange={onEmailChange} onResend={onResend} />
+        </div>
+    );
+}
+
 export default function VerifyEmailPage() {
     const [searchParams] = useSearchParams();
     const token = useOneTimeAuthToken();
@@ -85,62 +143,18 @@ export default function VerifyEmailPage() {
                     </span>
                 </div>
 
-                {status === "loading" && (
-                    <div className="grid place-items-center py-8">
-                        <span
-                            className="inline-block animate-spin rounded-full border-2 border-primary border-t-transparent"
-                            role="progressbar" />
-                    </div>
-                )}
-
-                {status === "success" && (
-                    <div className="flex flex-col gap-ui-md">
-                        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Your email has been verified. You can now sign in.</div>
-                        <Button variant="default" render={<RouterLink to="/" />} type="button">
-                            Go to sign in
-                        </Button>
-                    </div>
-                )}
-
-                {(status === "error" || status === "no-token") && (
-                    <div className="flex flex-col gap-ui-md">
-                        {status === "error" && (
-                            <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
-                                The verification link is invalid or has expired.
-                            </div>
-                        )}
-                        {status === "no-token" && (
-                            <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
-                                Check your email for a verification link, or request a new one below.
-                            </div>
-                        )}
-                        <FormField
-                            label="Email"
-                            type="email"
-                            value={email}
-                            onChange={(event: any) => {
-                                setEmail(event.target.value);
-                                setResendError("");
-                            }}
-                            error={Boolean(resendError) && !resendDone}
-                            description={
-                                resendError && !resendDone ? resendError : "Use the same address you registered with."
-                            } />
-                        {resendDone && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">A new verification email has been sent.</div>}
-                        {!resendDone && (
-                            <Button
-                                variant="default"
-                                disabled={resending}
-                                onClick={handleResend}
-                                type="button">
-                                {resending ? "Sending..." : "Resend verification email"}
-                            </Button>
-                        )}
-                        <Button variant="ghost" render={<RouterLink to="/" />} type="button">
-                            Back to sign in
-                        </Button>
-                    </div>
-                )}
+                <VerifyStatusContent
+                    status={status}
+                    email={email}
+                    resendDone={resendDone}
+                    resending={resending}
+                    resendError={resendError}
+                    onEmailChange={(value) => {
+                        setEmail(value);
+                        setResendError("");
+                    }}
+                    onResend={handleResend}
+                />
             </div>
         </AuthShell>
     );

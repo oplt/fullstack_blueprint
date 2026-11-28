@@ -3,11 +3,50 @@ import type { useRagWorkspace } from "./useRagWorkspace";
 
 type AskResult = NonNullable<ReturnType<typeof useRagWorkspace>["askResult"]>;
 
+function citationLocation(preview: RagSourcePreviewResponse): string {
+    return [
+        preview.page_number != null ? `Page ${preview.page_number}` : null,
+        preview.section_heading,
+        preview.sheet_id,
+        preview.table_row_start != null && preview.table_row_end != null
+            ? `Rows ${preview.table_row_start + 1}–${preview.table_row_end}`
+            : null,
+    ].filter(Boolean).join(" · ");
+}
+
+function CitationExcerpt({ preview, citation }: { preview: RagSourcePreviewResponse; citation: RagCitation }) {
+    const excerptStart = preview.content.indexOf(citation.snippet) ?? -1;
+    if (excerptStart < 0 || !citation.snippet) return <p className="whitespace-pre-wrap">{preview.content}</p>;
+    const excerptEnd = excerptStart + citation.snippet.length;
+    return <p className="whitespace-pre-wrap">
+        {preview.content.slice(0, excerptStart)}
+        <mark>{citation.snippet}</mark>
+        {preview.content.slice(excerptEnd)}
+    </p>;
+}
+
+function CitationPreviewBody({ preview, citation }: { preview: RagSourcePreviewResponse; citation: RagCitation }) {
+    return (
+        <div>
+            <p className="text-muted-foreground">{citationLocation(preview)}</p>
+            <CitationExcerpt preview={preview} citation={citation} />
+            {preview.original_pdf_url && (
+                <a
+                    href={preview.page_number == null ? preview.original_pdf_url : `${preview.original_pdf_url}#page=${preview.page_number}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                >
+                    Open original PDF
+                </a>
+            )}
+        </div>
+    );
+}
+
 export function CitationPreview({ citation }: { citation: RagCitation }) {
     const source = useMutation({ mutationFn: () => getRagCitationSource(citation), gcTime: 0 });
     const preview = source.data;
-    const excerptStart = preview?.content.indexOf(citation.snippet) ?? -1;
-    const excerptEnd = excerptStart + citation.snippet.length;
     return (
         <div>
             <Button
@@ -21,41 +60,7 @@ export function CitationPreview({ citation }: { citation: RagCitation }) {
                 {preview ? "Hide source" : source.isPending ? "Loading source…" : "Show source"}
             </Button>
             {source.isError && <p role="alert">This source revision is unavailable.</p>}
-            {preview && (
-                <div>
-                    <p className="text-muted-foreground">
-                        {[
-                            preview.page_number != null ? `Page ${preview.page_number}` : null,
-                            preview.section_heading,
-                            preview.sheet_id,
-                            preview.table_row_start != null && preview.table_row_end != null
-                                ? `Rows ${preview.table_row_start + 1}–${preview.table_row_end}`
-                                : null,
-                        ].filter(Boolean).join(" · ")}
-                    </p>
-                    <p className="whitespace-pre-wrap">
-                        {excerptStart >= 0 && citation.snippet ? (
-                            <>
-                                {preview.content.slice(0, excerptStart)}
-                                <mark>{citation.snippet}</mark>
-                                {preview.content.slice(excerptEnd)}
-                            </>
-                        ) : preview.content}
-                    </p>
-                    {preview.original_pdf_url && (
-                        <a
-                            href={preview.page_number == null
-                                ? preview.original_pdf_url
-                                : `${preview.original_pdf_url}#page=${preview.page_number}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline"
-                        >
-                            Open original PDF
-                        </a>
-                    )}
-                </div>
-            )}
+            {preview && <CitationPreviewBody preview={preview} citation={citation} />}
         </div>
     );
 }
@@ -86,4 +91,5 @@ export function RagCitationList({ result }: { result: AskResult }) {
 }
 import { useMutation } from "@tanstack/react-query";
 import { getRagCitationSource, type RagCitation } from "@/features/rag/api";
+import type { RagSourcePreviewResponse } from "@/lib/generated/types";
 import { Button } from "../../components/ui/button";

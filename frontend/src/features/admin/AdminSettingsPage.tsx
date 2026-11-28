@@ -66,14 +66,23 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
     );
 }
 
+function AdminSettingsLoading() {
+    return <PageShell width="wide"><div className="flex flex-col gap-ui-md"><div className="h-24 animate-pulse rounded-md bg-muted" /><div className="h-24 animate-pulse rounded-md bg-muted" /></div></PageShell>;
+}
+
+function resolveSettingsTab(activeTab: SettingsTabValue, groups: ReturnType<typeof buildConfigGroups>): SettingsTabValue {
+    if (activeTab === "database" || groups.some((group) => group.id === activeTab)) return activeTab;
+    return groups[0]?.id ?? "database";
+}
+
 export default function AdminSettingsPage() {
     const [activeTab, setActiveTab] = useState<SettingsTabValue>("application");
     const config = useQuery({ queryKey: queryKeys.settings.config, queryFn: ({ signal }) => getConfigSettings({ signal }) });
     const database = useQuery({ queryKey: queryKeys.settings.database, queryFn: ({ signal }) => listDatabaseSettings({ signal }) });
-    if ((config.isLoading && !config.data) || (database.isLoading && !database.data)) return <PageShell width="wide"><div className="flex flex-col gap-ui-md"><div className="h-24 animate-pulse rounded-md bg-muted" /><div className="h-24 animate-pulse rounded-md bg-muted" /></div></PageShell>;
+    if ((config.isLoading && !config.data) || (database.isLoading && !database.data)) return <AdminSettingsLoading />;
     if (!config.data) return <PageShell width="wide"><SettingsTabs /><div className="mt-ui-md flex gap-ui-md"><QueryErrorAlert error={config.error ?? new Error("Failed to load config values.")} fallback="Failed to load config values." title="Config" onRetry={() => void config.refetch()} />{database.isError && <QueryErrorAlert error={database.error} fallback="Failed to load database settings." title="Database settings" onRetry={() => void database.refetch()} />}</div></PageShell>;
     const settings = database.data ?? [];
     const groups = buildConfigGroups(config.data.items);
-    const resolvedTab = activeTab === "database" || groups.some((group) => group.id === activeTab) ? activeTab : groups[0]?.id ?? "database";
+    const resolvedTab = resolveSettingsTab(activeTab, groups);
     return <AdminSettingsContent configData={config.data} databaseSettings={settings} configErrorMessage={getQueryErrorMessage(config.error, "Failed to load config values.")} databaseErrorMessage={getQueryErrorMessage(database.error, "Failed to load database settings.")} hasConfigError={config.isError} hasDatabaseError={database.isError || !database.data} activeTab={resolvedTab} onTabChange={setActiveTab} />;
 }

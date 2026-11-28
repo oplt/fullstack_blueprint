@@ -1,14 +1,46 @@
 import { Button } from "@/components/ui/button";import { FormField } from "@/components/ui/form-field";import { Trash2, Laptop, LockKeyhole, MapPin, Globe, Upload } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "../../components/ui/avatar";
 import { EmptyState } from "../../components/Feedback";import { QueryBoundary } from "../../components/ui/QueryBoundary";import { ResponsiveCardGrid } from "../../components/Section";import { SectionCard } from "../../components/Section";import { formatDate, formatDateTime, getInitials } from "@/lib/formatters";import { getQueryErrorMessage } from "../../lib/queryErrors";import type { ProfileModel } from "./useProfileView";import { MfaQrCode } from "./MfaQrCode";
-export function ProfileSummary({ m }: { m: ProfileModel }) { const user = m.userQuery.data; const profile = m.profileQuery.data; return (
-  <SectionCard><div className="flex gap-ui-lg"><div
-            className="flex flex-col sm:flex-row gap-ui-lg items-start sm:items-center"><Avatar className="h-[88px] w-[88px] text-page-title"><AvatarImage src={profile?.avatar_url ?? undefined} alt="" /><AvatarFallback>{getInitials(user?.full_name, user?.email)}</AvatarFallback></Avatar><div><h5>{user?.full_name ?? "Your profile"}</h5><span className="text-muted-foreground">{user?.email}</span><p className="text-muted-foreground">Upload JPG, PNG, GIF, or WebP up to 5 MB.</p></div></div><div className="flex flex-col sm:flex-row gap-ui-sm"><Button variant="default" disabled={m.uploadAvatarMutation.isPending} render={<label />} type="button"><Upload />{m.uploadAvatarMutation.isPending ? "Uploading..." : "Upload avatar"}<input hidden accept="image/*" type="file" onChange={(e: any) => { const file = e.target.files?.[0]; if (file) m.uploadAvatarMutation.mutate(file); e.currentTarget.value = ""; }} /></Button><Button
-      variant="outline"
-      disabled={!profile?.avatar_url || m.deleteAvatarMutation.isPending}
-      onClick={() => m.deleteAvatarMutation.mutate()}
-      type="button"><Trash2 />Remove avatar</Button></div><ResponsiveCardGrid columns={2}>{[[<MapPin />, "Location", profile?.location || "No location set"], [<Globe />, "Website", profile?.website || "No website shared"]].map(([icon, label, value]) => <div key={String(label)} className="surface-card ui-feature-surface ui-feature-surface-subtle"><div className="flex flex-row gap-ui-xs">{icon}<p>{label}</p></div>{label === "Website" && profile?.website ? <a href={profile.website} target="_blank" rel="noreferrer">{value}</a> : <p className="text-muted-foreground">{value}</p>}</div>)}</ResponsiveCardGrid></div></SectionCard>
-); }
+function AvatarActions({ m, profile }: { m: ProfileModel; profile: ProfileModel["profileQuery"]["data"] }) {
+    return (
+        <div className="flex flex-col sm:flex-row gap-ui-sm">
+            <Button variant="default" disabled={m.uploadAvatarMutation.isPending} render={<label />} type="button"><Upload />{m.uploadAvatarMutation.isPending ? "Uploading..." : "Upload avatar"}<input hidden accept="image/*" type="file" onChange={(e: any) => { const file = e.target.files?.[0]; if (file) m.uploadAvatarMutation.mutate(file); e.currentTarget.value = ""; }} /></Button>
+            <Button variant="outline" disabled={!profile?.avatar_url || m.deleteAvatarMutation.isPending} onClick={() => m.deleteAvatarMutation.mutate()} type="button"><Trash2 />Remove avatar</Button>
+        </div>
+    );
+}
+
+function LocationWebsiteCards({ profile }: { profile: ProfileModel["profileQuery"]["data"] }) {
+    const rows = [
+        { icon: <MapPin />, label: "Location", value: profile?.location || "No location set" },
+        { icon: <Globe />, label: "Website", value: profile?.website || "No website shared", website: profile?.website },
+    ];
+    return (
+        <ResponsiveCardGrid columns={2}>
+            {rows.map((row) => (
+                <div key={row.label} className="surface-card ui-feature-surface ui-feature-surface-subtle">
+                    <div className="flex flex-row gap-ui-xs">{row.icon}<p>{row.label}</p></div>
+                    {row.website ? <a href={row.website} target="_blank" rel="noreferrer">{row.value}</a> : <p className="text-muted-foreground">{row.value}</p>}
+                </div>
+            ))}
+        </ResponsiveCardGrid>
+    );
+}
+
+export function ProfileSummary({ m }: { m: ProfileModel }) {
+    const user = m.userQuery.data;
+    const profile = m.profileQuery.data;
+    return (
+        <SectionCard><div className="flex gap-ui-lg">
+            <div className="flex flex-col sm:flex-row gap-ui-lg items-start sm:items-center">
+                <Avatar className="h-[88px] w-[88px] text-page-title"><AvatarImage src={profile?.avatar_url ?? undefined} alt="" /><AvatarFallback>{getInitials(user?.full_name, user?.email)}</AvatarFallback></Avatar>
+                <div><h5>{user?.full_name ?? "Your profile"}</h5><span className="text-muted-foreground">{user?.email}</span><p className="text-muted-foreground">Upload JPG, PNG, GIF, or WebP up to 5 MB.</p></div>
+            </div>
+            <AvatarActions m={m} profile={profile} />
+            <LocationWebsiteCards profile={profile} />
+        </div></SectionCard>
+    );
+}
 export function AccountSection({ m }: { m: ProfileModel }) { const f = m.accountForm; return <SectionCard title="Account info" description="Update how your name appears across the product."><form onSubmit={f.handleSubmit((v) => m.accountMutation.mutate(v))} className="flex flex-col gap-ui-md"><FormField label="Full name" {...f.register("full_name")} error={!!f.formState.errors.full_name} description={f.formState.errors.full_name?.message} />{m.accountMutation.isSuccess && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">Account details updated.</div>}{m.accountMutation.isError && <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">{getQueryErrorMessage(m.accountMutation.error, "Failed to update account info.")}</div>}<Button type="submit" variant="default" disabled={m.accountMutation.isPending}>Save changes</Button></form></SectionCard>; }
 export function MfaSection({ m }: { m: ProfileModel }) { const user = m.userQuery.data; const setup = m.enableMfaMutation.data; return (
   <SectionCard title="Multi-factor authentication" description="Use a TOTP authenticator app to protect high-privilege access and sensitive account actions."><div className="flex gap-ui-md"><div className="flex flex-row gap-ui-xs"><LockKeyhole /><p>{user?.mfa_enabled ? "MFA is active on this account." : "Add an authenticator to protect your account."}</p></div>{!user?.mfa_enabled ? <><Button

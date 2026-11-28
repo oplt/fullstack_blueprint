@@ -26,21 +26,34 @@ function AdminPlatformContent({ config, plans, flags, templates }: { config: Pla
     </PageShell>;
 }
 
+type AdminQuery = { data: unknown; error: Error | null; refetch: () => Promise<unknown> };
+
+function AdminPlatformLoading() {
+    return (
+        <PageShell width="wide"><div className="flex flex-col gap-ui-md"><div className="h-24 animate-pulse rounded-md bg-muted" /><div className="h-24 animate-pulse rounded-md bg-muted" /><div className="h-24 animate-pulse rounded-md bg-muted" /></div></PageShell>
+    );
+}
+
+function AdminPlatformErrors({ config, plans, flags, templates }: { config: AdminQuery; plans: AdminQuery; flags: AdminQuery; templates: AdminQuery }) {
+    const entries = [
+        { missing: !config.data, error: config.error ?? new Error("Failed to load platform configuration."), fallback: "Failed to load platform configuration.", title: "Configuration", retry: () => void config.refetch() },
+        { missing: !plans.data, error: plans.error ?? new Error("Failed to load subscription plans."), fallback: "Failed to load subscription plans.", title: "Plans", retry: () => void plans.refetch() },
+        { missing: !flags.data, error: flags.error ?? new Error("Failed to load feature flags."), fallback: "Failed to load feature flags.", title: "Feature flags", retry: () => void flags.refetch() },
+        { missing: !templates.data, error: templates.error ?? new Error("Failed to load email templates."), fallback: "Failed to load email templates.", title: "Email templates", retry: () => void templates.refetch() },
+    ];
+    return (
+        <PageShell width="wide"><SettingsTabs /><div className="mt-ui-md flex gap-ui-md">
+            {entries.filter((entry) => entry.missing).map((entry) => <QueryErrorAlert key={entry.title} error={entry.error} fallback={entry.fallback} title={entry.title} onRetry={entry.retry} />)}
+        </div></PageShell>
+    );
+}
+
 export default function AdminPlatformPage() {
     const config = useQuery({ queryKey: queryKeys.platform.admin.config, queryFn: ({ signal }) => getPlatformConfig({ signal }) });
     const plans = useQuery({ queryKey: queryKeys.platform.admin.plans, queryFn: ({ signal }) => listAdminPlans({ signal }) });
     const flags = useQuery({ queryKey: queryKeys.platform.admin.featureFlags, queryFn: ({ signal }) => listAdminFeatureFlags({ signal }) });
     const templates = useQuery({ queryKey: queryKeys.platform.admin.emailTemplates, queryFn: ({ signal }) => listAdminEmailTemplates({ signal }) });
-    if ([config, plans, flags, templates].some((query) => query.isLoading)) return (
-        <PageShell width="wide"><div className="flex flex-col gap-ui-md"><div className="h-24 animate-pulse rounded-md bg-muted" /><div className="h-24 animate-pulse rounded-md bg-muted" /><div className="h-24 animate-pulse rounded-md bg-muted" /></div></PageShell>
-    );
-    if (!config.data || !plans.data || !flags.data || !templates.data) return (
-        <PageShell width="wide"><SettingsTabs /><div className="mt-ui-md flex gap-ui-md">
-            {!config.data && <QueryErrorAlert error={config.error ?? new Error("Failed to load platform configuration.")} fallback="Failed to load platform configuration." title="Configuration" onRetry={() => void config.refetch()} />}
-            {!plans.data && <QueryErrorAlert error={plans.error ?? new Error("Failed to load subscription plans.")} fallback="Failed to load subscription plans." title="Plans" onRetry={() => void plans.refetch()} />}
-            {!flags.data && <QueryErrorAlert error={flags.error ?? new Error("Failed to load feature flags.")} fallback="Failed to load feature flags." title="Feature flags" onRetry={() => void flags.refetch()} />}
-            {!templates.data && <QueryErrorAlert error={templates.error ?? new Error("Failed to load email templates.")} fallback="Failed to load email templates." title="Email templates" onRetry={() => void templates.refetch()} />}
-        </div></PageShell>
-    );
+    if ([config, plans, flags, templates].some((query) => query.isLoading)) return <AdminPlatformLoading />;
+    if (!config.data || !plans.data || !flags.data || !templates.data) return <AdminPlatformErrors config={config} plans={plans} flags={flags} templates={templates} />;
     return <AdminPlatformContent config={config.data} plans={plans.data} flags={flags.data} templates={templates.data} />;
 }

@@ -1,6 +1,6 @@
 import { notify } from "../../lib/notify";
 import { useQuery } from "@tanstack/react-query";
-import { getAiOverview } from "@/features/ai/overviewApi";
+import { getAiOverview, type AiOverview } from "@/features/ai/overviewApi";
 import { listAiDatasetCases, listAiEvaluationRuns } from "@/features/ai/evaluationsApi";
 import { listAiReviews } from "@/features/ai/reviewsApi";
 import { listPromptVersions } from "@/features/ai/promptsApi";
@@ -10,6 +10,8 @@ import { useAiStudioForms } from "./useAiStudioForms";
 import { evaluationRunsPollInterval } from "./studioUtils";
 import { useAiPromptAssetMutations } from "./useAiPromptAssetMutations";
 import { useAiRunEvaluationMutations } from "./useAiRunEvaluationMutations";
+const EMPTY_OVERVIEW: AiOverview = { providers: [], prompt_templates: [], recent_runs: [], documents: [], datasets: [] };
+
 export function useAiStudioView() {
     const forms = useAiStudioForms();
     const { selectedTemplateId, selectedDatasetId } = forms;
@@ -49,11 +51,12 @@ export function useAiStudioView() {
         refetchIntervalInBackground: false,
     });
 
-    const promptTemplates = overview?.prompt_templates ?? [];
-    const documents = overview?.documents ?? [];
-    const datasets = overview?.datasets ?? [];
-    const recentRuns = overview?.recent_runs ?? [];
-    const providers = overview?.providers ?? [];
+    const overviewData = overview ?? EMPTY_OVERVIEW;
+    const promptTemplates = overviewData.prompt_templates;
+    const documents = overviewData.documents;
+    const datasets = overviewData.datasets;
+    const recentRuns = overviewData.recent_runs;
+    const providers = overviewData.providers;
 
     const {
         data: selectedTemplateVersions = [],
