@@ -26,7 +26,7 @@ export default function ProjectDetailPage() {
                     <Skeleton className="h-12 w-70" />
                     <Skeleton className="h-7 w-3/5" />
                     <StatCardSkeletonGrid />
-                    <div className="animate-pulse rounded-md bg-muted rounded-md" />
+                    <div className="h-40 animate-pulse rounded-md bg-muted" />
                 </div>
             </PageShell>
         );

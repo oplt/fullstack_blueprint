@@ -17,7 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { NotificationNavBadge } from "./NotificationNavBadge";
 
 export function NotificationMenu() {
-    const { data: notifications } = useNotifications();
+    const { data: notifications, isLoading, isError } = useNotifications();
     const { t } = useTranslation();
     const unread = notifications?.filter(item => !item.is_read).length ?? 0;
     return <Popover>
@@ -29,7 +29,7 @@ export function NotificationMenu() {
                 <h2 className="font-semibold">{t("navigation.notifications")}</h2>
                 <span className="text-body-sm text-muted-foreground">{t("status.unread", { count: unread })}</span>
             </div>
-            <p className="py-ui-md text-body-md text-muted-foreground">{t(notifications?.length ? "status.reviewNotifications" : "status.allCaughtUp")}</p>
+            {isLoading ? <p role="status" className="py-ui-md text-body-md text-muted-foreground">{t("status.loadingNotifications")}</p> : isError ? <p role="status" className="py-ui-md text-body-md text-muted-foreground">{t("status.notificationLoadFailed")}</p> : <p className="py-ui-md text-body-md text-muted-foreground">{t(notifications?.length ? "status.reviewNotifications" : "status.allCaughtUp")}</p>}
             <Link to={ROUTES.notifications} className="text-body-md font-medium text-primary hover:underline">{t("navigation.openNotificationCenter")}</Link>
         </PopoverContent>
     </Popover>;
