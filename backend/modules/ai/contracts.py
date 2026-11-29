@@ -185,6 +185,14 @@ class AiArtifactEvent(AiStreamEventBase):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class AiSourcesEvent(AiStreamEventBase):
+    type: str = "sources"
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+    retrieval_degraded: bool = False
+    no_matches: bool = False
+    memory_degraded: bool = False
+
+
 class AiUsageEvent(AiStreamEventBase):
     type: str = "usage"
     usage: AiUsage
@@ -224,6 +232,7 @@ AiStreamEvent = (
     | AiToolCallEvent
     | AiToolResultEvent
     | AiArtifactEvent
+    | AiSourcesEvent
     | AiUsageEvent
     | AiApprovalEvent
     | AiHeartbeatEvent

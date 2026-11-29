@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiFetchStream } from "@/lib/api";
 import { readSseFrames } from "./streaming";
+import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 
 const MAX_PROMPT_LENGTH = 32_000;
 const MAX_HISTORY_MESSAGES = 20;
@@ -9,6 +10,18 @@ const MAX_HISTORY_LENGTH = 16_000;
 const envelope = z.object({ type: z.string(), run_id: z.string(), sequence: z.number().int().nonnegative() });
 const delta = envelope.extend({ delta: z.string() });
 const completed = envelope.extend({ response: z.object({ output_text: z.string() }) });
+const sourcesEvent = envelope.extend({
+    sources: z.array(
+        z.object({
+            id: z.string(),
+            title: z.string(),
+            snippet: z.string().optional(),
+            sourceType: z.string().optional(),
+            documentId: z.string().optional(),
+            pageNumber: z.number().nullable().optional(),
+        }),
+    ),
+});
 
 /** Real IDs supplied by a persistent speech service; never manufacture IDs from text. */
 type VoiceSource = Readonly<{ recordingId: string; transcriptId: string }>;
@@ -22,6 +35,14 @@ export type ChatContext = Readonly<{
     voiceSource?: VoiceSource;
     voiceSources?: readonly VoiceSource[];
     conversationId?: string | null;
+    pageContext?: AssistantPageContext;
+}>;
+
+export type ChatCitation = Readonly<{
+    id: string;
+    title: string;
+    snippet?: string;
+    sourceType?: string;
 }>;
 
 function wire(source?: VoiceSource) {
@@ -57,7 +78,7 @@ export async function streamChat(
     onText: (text: string) => void,
     signal: AbortSignal,
     context?: ChatContext,
-): Promise<{ content: string; conversationId: string | null }> {
+): Promise<{ content: string; conversationId: string | null; citations: ChatCitation[] }> {
     signal.throwIfAborted();
     if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
         throw new Error("Invalid AI prompt length.");
@@ -77,6 +98,20 @@ export async function streamChat(
                 ...(context?.voiceSources?.length
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
                     : {}),
+                ...(context?.pageContext
+                    ? {
+                          page_context: {
+                              module: context.pageContext.module,
+                              route: context.pageContext.route,
+                              project_id: context.pageContext.projectId,
+                              task_id: context.pageContext.taskId,
+                              document_ids: context.pageContext.documentIds ?? [],
+                              recording_id: context.pageContext.recordingId,
+                              transcript_id: context.pageContext.transcriptId,
+                              include_page_context: context.pageContext.includePageContext,
+                          },
+                      }
+                    : {}),
             }),
             signal,
         },
@@ -84,6 +119,7 @@ export async function streamChat(
     );
     const conversationId = response.headers.get("x-ai-conversation-id");
     let text = "";
+    let citations: ChatCitation[] = [];
     let lastSequence = -1;
     let runId: string | undefined;
     for await (const frame of readSseFrames(response, signal)) {
@@ -95,6 +131,14 @@ export async function streamChat(
         if (event.sequence <= lastSequence) continue;
         lastSequence = event.sequence;
         switch (event.type) {
+            case "sources":
+                citations = sourcesEvent.parse(payload).sources.map((source) => ({
+                    id: source.id,
+                    title: source.title,
+                    snippet: source.snippet,
+                    sourceType: source.sourceType,
+                }));
+                break;
             case "text.delta":
                 text += delta.parse(payload).delta;
                 onText(text);
@@ -103,7 +147,7 @@ export async function streamChat(
                 const finalText = completed.parse(payload).response.output_text || text;
                 signal.throwIfAborted();
                 onText(finalText);
-                return { content: finalText, conversationId };
+                return { content: finalText, conversationId, citations };
             }
             case "run.failed":
             case "run.cancelled":

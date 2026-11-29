@@ -9,6 +9,8 @@ from backend.modules.agents.contracts import (
     ToolSideEffect,
     TypedToolRegistry,
 )
+from backend.modules.projects.tools import register_project_tools
+from backend.modules.speech.tools import register_speech_tools
 
 
 class EchoInput(BaseModel):
@@ -62,4 +64,6 @@ def build_default_tool_registry() -> TypedToolRegistry:
         output_model=JoinOutput,
         handler=join_tool,
     )
+    register_project_tools(registry)
+    register_speech_tools(registry)
     return registry

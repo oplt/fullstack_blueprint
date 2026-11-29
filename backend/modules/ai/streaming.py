@@ -221,7 +221,12 @@ class AiStreamService:
         run_id: str | None = None,
         voice_source: dict | None = None,
         voice_sources: list[dict] | None = None,
+        sources: list[dict] | None = None,
     ) -> AiConversationMessage:
+        # Serialize sequence allocation per conversation.
+        await self.db.execute(
+            select(AiConversation).where(AiConversation.id == conversation_id).with_for_update()
+        )
         sequence = int(
             await self.db.scalar(
                 select(func.coalesce(func.max(AiConversationMessage.sequence), -1) + 1).where(
@@ -231,8 +236,10 @@ class AiStreamService:
             or 0
         )
         parts = [{"type": "text", "text": content}]
-        sources = voice_sources or ([voice_source] if voice_source else [])
-        parts.extend([{"type": "voice_source", **source} for source in sources])
+        voice_parts = voice_sources or ([voice_source] if voice_source else [])
+        parts.extend([{"type": "voice_source", **source} for source in voice_parts])
+        if sources:
+            parts.extend([{"type": "citation", **source} for source in sources])
         message = await self.repo.create_message(
             conversation_id=conversation_id,
             run_id=run_id,

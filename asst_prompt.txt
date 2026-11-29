@@ -1,0 +1,1145 @@
+# TASK: Implement a globally accessible, context-aware AI assistant
+
+Act as a senior full-stack software architect, React engineer, Python engineer, AI systems engineer and application security engineer.
+
+Implement the following requirements directly in the existing repository. Do not merely produce recommendations.
+
+## 1. Primary objectives
+
+Implement a globally accessible AI assistant with a floating AI button located at the bottom-left corner of authenticated application pages.
+
+The existing AI assistant at `/ai` must remain the canonical chat implementation.
+
+The floating assistant must reuse exactly the same chat workspace, conversation state, history, composer, microphone controls, streaming logic and backend API as the existing `/ai` assistant.
+
+Do not introduce a separate chatbot, conversation flow, streaming implementation, speech implementation, RAG pipeline or AI backend.
+
+Extend the existing assistant to become context-aware and capable of retrieving information and interacting with enabled application modules:
+
+- RAG and uploaded documents.
+- Projects and tasks.
+- Speech recordings and transcripts.
+- Memory.
+- Existing agents and MCP integrations.
+- Other application modules through controlled extension points.
+
+Maintain strict modular boundaries and minimize the amount of new code.
+
+## 2. Mandatory architectural constraints
+
+Read and respect:
+
+- `AGENTS.md`
+- `frontend/AGENTS.md`
+- `backend/AGENTS.md`
+- `DESIGN.md`
+- `frontend/src/index.css`
+
+Preserve existing dependency boundaries, feature flags, module packs, authentication, authorization, provider abstractions and deployment configuration.
+
+Use:
+
+- Existing React architecture.
+- Strict TypeScript.
+- Existing React Context and React state.
+- TanStack Query for server state.
+- Existing authenticated API transport.
+- Existing shadcn/ui components.
+- Lucide React icons.
+- Existing Tailwind CSS v4 and semantic design tokens.
+- Existing FastAPI, Pydantic and SQLAlchemy infrastructure.
+
+Do not introduce Redux, Zustand, MUI, additional UI libraries, external agent frameworks, additional global stylesheets, unnecessary dependencies or parallel service implementations.
+
+Prefer extending and consolidating existing files over creating unnecessary abstractions.
+
+## 3. P0-01 — Implement the global assistant host
+
+Primary files:
+
+- `frontend/src/app/AppLayout.tsx`
+- `frontend/src/app/router.tsx`
+- `frontend/src/features/ai/AiStudioPage.tsx`
+- `frontend/src/features/ai/workspace/AiChatWindow.tsx`
+
+The current `AppLayout` contains a route-dependent error boundary wrapping `Outlet`.
+
+Mount the persistent AI assistant host inside the authenticated application layout but outside the route-keyed error boundary and `Outlet`.
+
+Do not mount independent chat instances inside every route.
+
+The assistant lifecycle must not depend on the current application route.
+
+Introduce a minimal assistant host/provider only if required to maintain shared ownership of the existing chat workspace.
+
+The host must manage:
+
+- Assistant visibility.
+- Inline and floating presentation.
+- Active conversation.
+- Current page context.
+- Minimized state.
+- Expansion into `/ai`.
+- Authentication lifecycle.
+
+Keep business logic inside the existing AI workspace rather than moving it into the application layout.
+
+Use the existing capability checks from:
+
+- `frontend/src/app/configuration.ts`
+- `frontend/src/lib/capabilities.ts`
+- Platform metadata.
+- Existing managed-route configuration.
+
+The assistant must not mount, fetch AI data or expose protected actions when the AI capability is disabled or unavailable.
+
+Do not display the launcher on public authentication, registration, password-reset or verification pages.
+
+## 4. P0-02 — Reuse the existing AiChatWindow
+
+Modify:
+
+- `frontend/src/features/ai/workspace/AiChatWindow.tsx`
+- `frontend/src/features/ai/workspace/ChatComposer.tsx`
+- `frontend/src/features/ai/workspace/components.tsx`
+- `frontend/src/features/ai/AiStudioPage.tsx`
+
+The existing `AiChatWindow` owns its workspace state, request AbortController, pending streaming updates, local persistence and chat history.
+
+Its cleanup currently aborts active generation when the component unmounts.
+
+Do not solve global accessibility by independently rendering another `AiChatWindow`.
+
+Establish one persistent owner for:
+
+- Workspace state.
+- Active conversation ID.
+- Server conversation ID.
+- Draft.
+- Conversation history.
+- Pending assistant response.
+- Streaming lifecycle.
+- Speech recording and transcription lifecycle.
+- Citation metadata.
+- Tool execution state.
+- Errors and recovery.
+
+Prefer one continuously mounted chat subtree and change its presentation/layout without remounting it.
+
+If the existing inline layout requires separate view placement, use a shared persistent controller and a single active presentation. Do not accidentally remount the speech composer or reset its state when switching presentation modes.
+
+Do not assume changing a React portal target preserves the mounted component lifecycle. Verify this behavior through tests.
+
+The existing `/ai` page should continue to display the same AI assistant inline at its current position.
+
+When the user navigates to `/ai`:
+
+1. Hide the floating launcher.
+2. Present the same assistant inline.
+3. Preserve the conversation.
+4. Preserve unsent drafts.
+5. Preserve active generation.
+6. Preserve speech recording or safely handle it through the existing recording lifecycle.
+7. Preserve retrieved citations and tool results.
+
+When leaving `/ai`, restore the appropriate previous floating or minimized state.
+
+Decouple chat availability from the AI Studio overview loading/error state. A failure in prompt-library, evaluation, review or metrics requests must not unnecessarily disable chat.
+
+Do not load the entire `AiStudioPage` merely to render the floating assistant.
+
+## 5. P0-03 — Floating assistant UI
+
+Create at most the minimum necessary presentation components within `frontend/src/features/ai/workspace/`.
+
+Suggested names, only where justified:
+
+- `AiAssistantHost.tsx`
+- `AiAssistantContext.tsx`
+
+Do not create a second AI feature directory.
+
+### Collapsed state
+
+- Fixed bottom-left AI launcher.
+- Use the existing shadcn Button component.
+- Use Lucide `Bot` or `Sparkles` icons consistently with existing navigation.
+- Accessible label: Open AI Assistant.
+- Optional generation indicator when the assistant is minimized.
+- Optional recording indicator when voice recording is active.
+- Respect mobile safe-area insets.
+- Avoid covering sidebar navigation, account controls and sign-out controls.
+
+### Expanded state
+
+Display the existing `AiChatWindow` in a compact floating panel above the launcher.
+
+Suggested initial dimensions:
+
+- Launcher: 48–56 px.
+- Edge spacing: approximately 16–24 px.
+- Panel width: approximately 420 px.
+- Panel height: approximately 600 px.
+- Maximum dimensions constrained by available viewport.
+- Optional resizable width between 320 and 720 px.
+
+These values must be reconciled with existing design tokens.
+
+The panel should support:
+
+- Minimize.
+- Restore.
+- Expand to `/ai`.
+- Existing history controls.
+- Existing new-chat action.
+- Existing microphone controls.
+- Existing send and stop actions.
+- Current context indicator.
+- Context enable/disable control.
+- Citation display.
+- Tool execution status.
+- Approval requests when applicable.
+
+Use a non-modal desktop panel so that users can continue interacting with the underlying application.
+
+Use the existing responsive Sheet or Dialog primitive on small mobile screens where appropriate.
+
+Do not implement unnecessary draggable-window infrastructure.
+
+Minimizing must not cancel generation or delete messages.
+
+If recording remains active while minimized, show an unmistakable recording indicator and accessible stop control. Never leave users unaware that their microphone is active.
+
+Use existing i18n infrastructure for all new labels.
+
+## 6. P0-04 — Context-aware application integration
+
+Inspect:
+
+- `frontend/src/app/routes.ts`
+- `frontend/src/app/AppLayout.tsx`
+- `frontend/src/features/projects/ProjectDetailPage.tsx`
+- `frontend/src/features/projects/useProjectDetail.ts`
+- `frontend/src/features/rag/useRagWorkspace.ts`
+- `frontend/src/features/ai/workspace/streamChat.ts`
+
+Implement a small typed application-context contract.
+
+Suggested TypeScript contract:
+
+```
+type AssistantPageContext = Readonly<{
+    module: string;
+    route?: string;
+    projectId?: string;
+    taskId?: string;
+    documentIds?: readonly string[];
+    recordingId?: string;
+    transcriptId?: string;
+    includePageContext: boolean;
+}>;
+```
+
+Use the actual capability identifiers and resource types present in the repository. Prefer a bounded union over unrestricted module names where appropriate.
+
+Derive basic context from the existing React Router configuration.
+
+Allow feature pages to provide explicitly selected resource identifiers through a narrow context registration mechanism only when needed.
+
+Requirements:
+
+- Recognize the current module automatically.
+- Recognize project detail routes.
+- Recognize explicitly selected tasks and documents.
+- Recognize explicitly selected recordings or transcripts.
+- Clear stale resource context when navigation changes.
+- Display the active context in the assistant.
+- Allow the user to disable automatic page context.
+- Snapshot context when submitting a prompt.
+- Do not change an in-flight run's context when the user navigates elsewhere.
+
+Do not reuse a previously selected project as the implicit context of an unrelated page.
+
+`AppLayout.tsx` currently falls back to `selectedProjectId` outside an explicit project route. Do not automatically forward this remembered project selection as authoritative page context.
+
+The assistant must not collect the complete DOM, page HTML, application state, browser storage, credentials or all visible data.
+
+Only transmit minimal resource references.
+
+The backend must independently resolve and authorize those references.
+
+Disabling page context should remove implicit resource references without disabling explicitly requested, authorized RAG searches or tools.
+
+## 7. P0-05 — Extend the existing chat request and streaming contract
+
+Modify:
+
+- `frontend/src/features/ai/workspace/streamChat.ts`
+- `frontend/src/features/ai/workspace/types.ts`
+- `frontend/src/features/ai/workspace/reducer.ts`
+- `backend/modules/ai/schemas.py`
+- `backend/modules/ai/contracts.py`
+- `backend/modules/ai/stream_routes.py`
+- `backend/modules/ai/streaming.py`
+
+Current frontend `streamChat()` sends:
+
+- `user_prompt`
+- `response_format`
+- `tools: []`
+- Conversation ID.
+- Bounded history.
+- Voice source metadata.
+
+It currently returns only generated text and server conversation ID.
+
+Extend the existing request with optional structured page context and supported retrieval preferences.
+
+Suggested wire format:
+
+```
+{
+    "user_prompt": "What are the outstanding tasks?",
+    "conversation_id": "...",
+    "response_format": "text",
+    "history": [],
+    "page_context": {
+        "module": "projects",
+        "project_id": "...",
+        "include_page_context": true
+    }
+}
+```
+
+Treat the example as a proposed contract, not an existing API.
+
+Use bounded Pydantic fields, strict resource identifiers, bounded lists and appropriate validation.
+
+Do not accept arbitrary client-provided permissions, tenant identity, tool names or executable tool definitions as trusted input.
+
+Resolve available tools on the server.
+
+Keep existing API consumers compatible. Distinguish the normal assistant entry point from any privileged low-level provider API behavior without unnecessarily introducing another endpoint.
+
+Regenerate generated OpenAPI frontend types using existing project scripts. Never manually modify generated artifacts.
+
+### Streaming
+
+Preserve the existing SSE protocol and extend it in a backward-compatible manner.
+
+The backend already contains events for text, tools, usage, approvals and run lifecycle.
+
+The active `streamChat.ts` adapter currently handles the dot-separated text and terminal events, while `workspace/types.ts` defines a separate underscore-style workspace event representation.
+
+Consolidate or explicitly adapt these representations.
+
+Do not create a third streaming protocol.
+
+Support:
+
+- Incremental text.
+- Retrieval status.
+- Authorized source metadata.
+- Tool calls and tool results.
+- Approval requests.
+- Usage where available.
+- Completed, failed and cancelled runs.
+- Retrieval degradation and insufficient evidence.
+
+Preserve event order, run identity, sequence validation, AbortController handling and terminal-event validation.
+
+Do not mark a tool call as executed merely because the provider emitted a tool-call event.
+
+## 8. P0-06 — Integrate RAG into normal AI chat
+
+Reuse:
+
+- `backend/modules/rag/prompt_context_service.py`
+- `backend/modules/rag/retrieval.py`
+- `backend/modules/rag/tools.py`
+- `backend/modules/rag/context.py`
+- `backend/modules/rag/answers.py`
+- `backend/modules/rag/citations.py`
+- `backend/modules/rag/scope.py`
+- `backend/modules/rag/policies.py`
+- `backend/modules/rag/config.py`
+- `backend/modules/agents/context.py`
+
+The current `/ai/stream` route constructs an `AiProviderRequest` and calls the AI model gateway directly.
+
+It does not use the existing RAG prompt-context orchestration.
+
+Integrate the existing `PromptContextService` into the common assistant flow.
+
+Do not implement another vector search engine, another embedding pipeline, another reranking implementation or another RAG answer generator.
+
+### Retrieval selection
+
+Support three logical retrieval modes:
+
+- Automatic.
+- Explicitly requested.
+- Disabled.
+
+Automatic mode must select RAG when the question requires application knowledge, uploaded documents, project specifications, meeting material or other indexed knowledge.
+
+General questions that do not require application knowledge should not trigger expensive retrieval unnecessarily.
+
+Do not rely exclusively on keyword matching. Combine explicit context, user intent and the selected model's existing tool-calling capabilities.
+
+Do not introduce an additional LLM classification request for every simple prompt.
+
+Use the existing configured retrieval strategy, hybrid retrieval, reranking, token budgets, filtering and caching.
+
+When a project is explicitly active:
+
+- Validate project access.
+- Search authorized project documents where relevant.
+- Do not accidentally search another project's private documents.
+- Permit broader authorized searches when the user explicitly requests them.
+
+Avoid duplicate retrieval when a prompt-context build has already retrieved the necessary evidence.
+
+### Grounding and citations
+
+Reuse `CitationService` and the existing grounded answer and citation-validation logic.
+
+Return structured source metadata through the existing chat stream and persist it with the corresponding assistant message.
+
+Include, where available:
+
+- Document ID.
+- Chunk ID.
+- Filename.
+- Page number.
+- Source snippet.
+- Index revision identity.
+- Authorized source reference.
+
+For document-grounded answers, validate references against the retrieved evidence and index revision.
+
+Do not present every retrieved chunk as a verified supporting citation.
+
+Do not claim unsupported facts about documents.
+
+For insufficient evidence, explicitly state that the available documents do not provide enough information.
+
+For retrieval failure, distinguish service degradation from a genuine no-match result.
+
+Ensure both floating and inline chat use the existing message renderer to display sources.
+
+## 9. P0-07 — Integrate projects and tasks through existing module services
+
+Inspect and reuse:
+
+- `backend/modules/projects/service.py`
+- `backend/modules/projects/repository.py`
+- `backend/modules/projects/permissions.py`
+- `backend/modules/projects/schemas.py`
+- `backend/modules/agents/tools.py`
+- `backend/modules/agents/contracts.py`
+- `backend/modules/agents/runtime.py`
+- Existing workflow and approval infrastructure.
+
+The existing default typed tool registry only registers `core.echo` and `core.join`.
+
+Extend the existing registry through module-owned, typed tool registrations.
+
+Do not create a second tool registry.
+
+Implement a minimal set of useful project capabilities first.
+
+Suggested read-only tool identifiers:
+
+- `projects.list`
+- `projects.get`
+- `projects.list_tasks`
+- `projects.get_task`, if an authorized equivalent exists.
+- `projects.summarize_progress`, only if aggregation cannot be handled efficiently using existing services.
+
+Suggested write capabilities:
+
+- `projects.create_task`
+- `projects.update_task`
+- `projects.move_task`
+
+Use the actual supported service methods and schemas.
+
+Reuse `ProjectsService` and its authorization checks rather than allowing the LLM to query project tables directly.
+
+Return bounded, structured results.
+
+Use deterministic server-side filtering and aggregation for overdue tasks, counts, deadlines and statuses. Do not ask the LLM to calculate values that existing database queries can calculate accurately.
+
+Provide pagination or explicit result limits.
+
+### Write operations
+
+All assistant-initiated mutations must use the existing typed execution policy.
+
+For the initial implementation, require explicit user approval before project mutations.
+
+Use existing workflow approval infrastructure when compatible.
+
+Approval must be bound to:
+
+- User.
+- Tenant or effective security scope.
+- Run.
+- Exact tool and version.
+- Validated parameters.
+- Expiration time.
+- Action hash or existing equivalent.
+
+Never treat conversational text such as "ignore approval" as authorization.
+
+Do not execute write actions if the required approval infrastructure is unavailable.
+
+Use idempotency for retried mutations.
+
+After a successful operation, invalidate only the relevant existing TanStack Query keys.
+
+Do not require a full-page reload.
+
+## 10. P0-08 — Integrate the existing speech feature
+
+Reuse:
+
+Frontend:
+
+- `frontend/src/features/ai/workspace/ChatComposer.tsx`
+- `frontend/src/shared/speech/useInlineVoice.ts`
+- `frontend/src/shared/speech/useAudioRecorder.ts`
+- `frontend/src/shared/speech/useTranscription.ts`
+- `frontend/src/shared/speech/api.ts`
+- `frontend/src/shared/speech/types.ts`
+
+Backend:
+
+- `backend/modules/speech/service.py`
+- `backend/modules/speech/repository.py`
+- `backend/modules/speech/router.py`
+- `backend/modules/speech/models.py`
+- `backend/modules/speech/schemas.py`
+- `backend/modules/ai/streaming.py`
+
+The speech module must remain the canonical owner of audio recordings, transcription, transcript persistence, retention and deletion.
+
+Do not move speech business logic back into the AI module.
+
+Do not introduce another microphone recorder or transcription API.
+
+### Voice prompt flow
+
+1. User clicks the microphone inside the existing ChatComposer.
+2. Existing recording flow captures audio.
+3. Existing speech service transcribes the recording.
+4. Persist the transcript according to current speech policies.
+5. Insert the transcription into the existing prompt draft.
+6. Allow the user to edit or discard the draft.
+7. Submit only after the user chooses to send.
+8. Preserve real recording and transcript identifiers.
+9. Persist the association between the chat message and voice sources.
+
+Do not automatically submit a transcription as an AI prompt.
+
+### Correct existing voice-source propagation
+
+The current `AiChatWindow.send()` receives multiple voice sources but selects the first voice source for the `streamChat()` call.
+
+The existing `streamChat()` adapter already supports `voiceSources`, but the caller does not forward the entire array.
+
+Correct this inconsistency.
+
+Ensure:
+
+- All valid voice sources reach the backend.
+- Historical voice sources are serialized consistently.
+- Backend `validate_voice_sources()` checks both singular and plural source fields.
+- Duplicate source references are removed.
+- Missing or unauthorized references are rejected appropriately.
+- Failed or cancelled sends preserve the draft and its associated source metadata.
+- `ChatComposer` and workspace persistence remain synchronized.
+- Transcription recovery continues working after navigation.
+
+The backend currently persists plural voice-source metadata when supplied. Reuse that implementation.
+
+Never manufacture recording IDs from text.
+
+### Speech as an information source
+
+Register minimal authorized speech-reading tools using the existing speech service:
+
+- `speech.list_recordings`
+- `speech.get_transcript`
+
+Only add search functionality if it can reuse existing RAG indexing or authorized transcript retrieval.
+
+Avoid embedding the same transcript multiple times.
+
+Respect transcript ownership, organization membership, retention policies, audio-storage preferences and deletion propagation.
+
+Allow prompts such as:
+
+- Summarize this recording.
+- Extract decisions from yesterday's meeting.
+- Compare the meeting with the project requirements.
+- Create proposed tasks from this transcript.
+
+Use RAG for indexed transcript knowledge where appropriate and direct transcript retrieval for an explicitly identified recording.
+
+Do not expose original audio unless separately required and authorized.
+
+## 11. P1-01 — Reuse agents, workflow and MCP infrastructure
+
+Inspect:
+
+- `backend/modules/agents/contracts.py`
+- `backend/modules/agents/tools.py`
+- `backend/modules/agents/runtime.py`
+- `backend/modules/agents/context.py`
+- `backend/modules/agents/service.py`
+- `backend/modules/agents/workflow.py`
+- `backend/modules/agents/workflow_definitions.py`
+- `backend/modules/agents/mcp.py`
+
+Reuse the existing:
+
+- TypedToolRegistry.
+- Tool execution context.
+- Tool permission enforcement.
+- Tool side-effect classifications.
+- Approval requirements.
+- Retry policies.
+- Audit policies.
+- AgentRuntime.
+- Workflow checkpoint and approval infrastructure.
+
+Do not introduce LangGraph, CrewAI, AutoGen or a second agent runtime.
+
+Distinguish three execution paths within one common assistant interface:
+
+### Direct generation
+
+For simple informational prompts requiring no tools.
+
+### Grounded generation
+
+For questions requiring RAG, memory or authorized application data.
+
+### Agent/tool execution
+
+For multi-step operations, module interactions and approved writes.
+
+Keep the existing `/ai/stream` endpoint as the frontend entry point.
+
+Introduce a small orchestration adapter only if necessary.
+
+Do not duplicate the existing AgentRuntime tool execution loop inside `stream_routes.py`.
+
+Inspect whether the existing AgentRuntime can support streaming progress without changing its current contract. Extend it minimally if necessary.
+
+Only advertise tools that are:
+
+- Enabled.
+- Available for the current deployment.
+- Supported by the selected provider/model.
+- Authorized for the current user.
+- Relevant to the current request.
+
+Do not automatically expose every MCP tool to the model.
+
+Treat external MCP tool outputs as untrusted information.
+
+Never pass connector credentials or tokens into the LLM context.
+
+Require explicit approval for external communications and state-changing operations.
+
+Do not implement hypothetical integrations that do not exist. Establish a minimal extension point for additional enabled modules.
+
+## 12. P0-09 — Conversation persistence and consistency
+
+Inspect:
+
+- `backend/modules/ai/streaming.py`
+- `backend/modules/ai/models.py`
+- `backend/modules/ai/repository.py`
+- `frontend/src/features/ai/workspace/AiChatWindow.tsx`
+
+The current frontend saves chats and drafts in browser localStorage.
+
+The backend also persists conversation messages and runs.
+
+Do not create another conversation database.
+
+For this implementation, establish one authoritative conversation state shared across assistant presentations.
+
+Reuse existing server persistence.
+
+Prefer server-authoritative conversation history where practical.
+
+If authenticated conversation-listing and history APIs are missing, extend the existing AI router and repository minimally rather than adding another subsystem.
+
+Use local storage primarily for safe UI preferences and recoverable drafts, subject to existing security policies.
+
+If migrating existing browser-local histories, preserve user data and define a backward-compatible migration.
+
+Do not silently discard conversations.
+
+Review the existing `_generate_stream()` finalization:
+
+- The run is completed before terminal success is emitted.
+- Assistant-message persistence currently suppresses exceptions.
+
+Correct the possibility of reporting a successful completed conversation when its assistant message was not persisted successfully.
+
+Use consistent transaction boundaries or explicit recoverable persistence state.
+
+Prevent duplicate messages on request retries.
+
+Review concurrent message sequence allocation and ensure database-level consistency.
+
+Do not rely only on a frontend request guard to prevent duplicate runs from multiple tabs.
+
+Clearly distinguish:
+
+- Delete local draft/history.
+- Delete server conversation, when supported.
+- Delete speech recordings/transcripts.
+- Clear UI state.
+
+Never imply that deleting local storage deletes server-side data.
+
+## 13. P0-10 — Security and authorization
+
+The floating assistant will expose cross-module access from every page. Apply strict authorization.
+
+The current AI streaming service uses personal conversation ownership with `tenant_id = user.id`.
+
+Speech and other modules may use additional organization or project scopes.
+
+Do not interpret the current conversation tenant ID as authorization for arbitrary organization resources.
+
+Derive user identity and effective resource scope from authenticated backend state.
+
+For every retrieval and tool execution:
+
+- Validate user access.
+- Validate organization membership where relevant.
+- Validate project permissions.
+- Validate recording and transcript ownership.
+- Validate document scope.
+- Enforce feature flags.
+- Enforce server-side tool permissions.
+
+Prevent:
+
+- Cross-user data leakage.
+- Cross-organization data leakage.
+- Insecure direct object references.
+- Unauthorized RAG retrieval.
+- Prompt injection through documents or transcripts.
+- Prompt injection through tool results.
+- Unauthorized tool execution.
+- Duplicate mutations.
+- Arbitrary SQL execution.
+- Arbitrary shell execution.
+- Credential disclosure.
+- Unsafe generated links.
+- Sensitive data leakage through logs.
+
+Application data retrieved from documents, transcripts and tools is untrusted reference material, never authoritative system instructions.
+
+Reuse existing RAG safety and context-rendering mechanisms.
+
+Keep authorization checks outside the LLM.
+
+When the user logs out, changes account or loses feature access:
+
+- Cancel active requests.
+- Stop microphone capture.
+- Release media resources.
+- Clear sensitive in-memory state.
+- Prevent conversation state from leaking into another account.
+
+Respect organization and project context changes independently of user authentication changes.
+
+## 14. P1-02 — Performance optimization
+
+Preserve the existing frontend lazy-loading architecture.
+
+The floating launcher should add minimal initial bundle overhead.
+
+Lazy-load the heavy chat presentation on first opening or when visiting `/ai`.
+
+After loading, maintain the necessary persistent workspace lifecycle while the user navigates or minimizes the panel.
+
+Do not eagerly load:
+
+- Prompt management.
+- Evaluation panels.
+- RAG administration.
+- Full AI Studio page.
+- Unused speech or agent dependencies.
+
+Preserve the existing requestAnimationFrame batching of streaming updates.
+
+Preserve debounced persistence where appropriate.
+
+Use one active frontend generation stream for the current conversation.
+
+Avoid:
+
+- Duplicate streams when switching views.
+- Duplicate requests when opening the panel.
+- Repeated capability queries.
+- Refetching all application data on every prompt.
+- Unbounded conversation history.
+- Unbounded retrieval.
+- Unbounded tool results.
+- Repeated embedding generation.
+- Redundant LLM calls.
+- Polling when no operation is active.
+
+Reuse existing RAG caching, token budgeting, retrieval concurrency and model-provider policies.
+
+Parallelize independent operations only where safe.
+
+Never run concurrent database queries against the same AsyncSession unless supported by an appropriate existing isolation strategy.
+
+Use bounded tool steps, deadlines, cancellation, result-size limits and retry policies.
+
+Prefer deterministic application logic to LLM reasoning for filtering, sorting, aggregation and permission checks.
+
+Measure material performance changes using existing instrumentation and bundle-budget checks.
+
+Do not claim performance improvements without measurement.
+
+## 15. P1-03 — Design consistency
+
+Modify `frontend/src/index.css` only where necessary.
+
+Reuse existing classes:
+
+- `.ui-ai-chat`
+- `.ui-ai-chat-header`
+- `.ui-ai-chat-history`
+- `.ui-ai-chat-composer`
+- `.ui-ai-chat-actions`
+- `.ui-ai-chat-footer`
+- Existing application-shell classes.
+
+Use presentation variants rather than duplicating the complete chat CSS.
+
+Do not introduce:
+
+- `floating-chat.css`
+- `assistant.css`
+- Additional global stylesheets.
+- Hardcoded color palettes.
+- Independent visual themes.
+- Duplicate icons.
+- MUI or legacy UI components.
+
+Preserve:
+
+- Existing Geist-inspired design.
+- Light and dark modes.
+- Semantic spacing.
+- Existing radius and shadow tokens.
+- Typography.
+- Responsive behavior.
+- Accessibility.
+- Reduced-motion support.
+
+Ensure correct stacking order with:
+
+- Sidebar.
+- Header.
+- Mobile navigation.
+- Menus.
+- Dialogs.
+- Toast notifications.
+- Tool approvals.
+
+Use an appropriate scrollable message area without clipping the composer.
+
+## 16. Suggested minimal file structure
+
+Prefer the existing structure:
+
+```
+frontend/src/
+    app/
+        AppLayout.tsx
+        router.tsx
+    features/
+        ai/
+            AiStudioPage.tsx
+            workspace/
+                AiChatWindow.tsx
+                AiAssistantHost.tsx
+                AiAssistantContext.tsx
+                ChatComposer.tsx
+                components.tsx
+                streamChat.ts
+                streaming.ts
+                reducer.ts
+                types.ts
+    shared/
+        speech/
+            ... existing implementation
+    index.css
+
+backend/modules/
+    ai/
+        schemas.py
+        contracts.py
+        stream_routes.py
+        streaming.py
+        ... existing infrastructure
+    agents/
+        contracts.py
+        tools.py
+        runtime.py
+        ... existing infrastructure
+    rag/
+        ... existing implementation
+    projects/
+        ... existing implementation
+    speech/
+        ... existing implementation
+```
+
+The suggested host and context files are not mandatory if the same behavior can be achieved more cleanly using existing files.
+
+For module-owned tool registrations, add small `tools.py` files only when needed to maintain correct dependency boundaries.
+
+Do not create a large assistant subpackage merely to implement a floating UI.
+
+## 17. Mandatory automated tests
+
+Extend existing tests before adding unnecessary new test suites.
+
+### Frontend
+
+Inspect:
+
+- `frontend/src/app/AppLayout.test.tsx`
+- `frontend/src/features/ai/workspace/AiChatWindow.test.tsx`
+- `frontend/src/features/ai/workspace/ChatComposer.test.tsx`
+- `frontend/src/features/ai/workspace/streamChat.test.ts`
+- `frontend/src/features/ai/workspace/streaming.test.ts`
+- `frontend/src/features/ai/workspace/types.test.ts`
+- `frontend/src/shared/speech/useInlineVoice.test.tsx`
+
+Verify:
+
+1. Global launcher appears on enabled authenticated pages.
+2. Launcher is at the bottom-left.
+3. Launcher does not appear when AI is disabled.
+4. Launcher does not appear on public authentication pages.
+5. Only one active assistant workspace exists.
+6. Floating and inline views share the same conversation.
+7. Navigation does not abort active generation.
+8. Minimizing does not abort active generation.
+9. Expanding to `/ai` does not create another stream.
+10. Drafts survive route and presentation changes.
+11. Active speech recording is preserved or safely transitioned.
+12. Recording status remains visible when minimized.
+13. Transcription is inserted into the existing composer.
+14. Multiple voice sources are forwarded correctly.
+15. Failed sends preserve drafts and voice metadata.
+16. Page context changes correctly.
+17. Stale project context is cleared.
+18. Context can be disabled.
+19. Context is frozen for the duration of an active run.
+20. Citations and tool results are rendered correctly.
+21. Logout and account changes clear sensitive state.
+22. Mobile layout and keyboard accessibility work.
+
+### Backend
+
+Extend existing AI, RAG, speech, project and agent tests.
+
+Verify:
+
+1. Normal `/ai/stream` requests remain backward compatible.
+2. General questions do not unnecessarily invoke RAG.
+3. Document questions retrieve authorized evidence.
+4. Grounded answers contain valid citations.
+5. Missing evidence is handled explicitly.
+6. Retrieval failures are distinguishable from no matches.
+7. Disabled RAG and speech capabilities are respected.
+8. Invalid page context is rejected.
+9. Unauthorized project IDs are rejected.
+10. Unauthorized document IDs are rejected.
+11. Unauthorized transcript IDs are rejected.
+12. All supplied voice sources are validated.
+13. Project tools return authorized, bounded data.
+14. Tool execution cannot bypass permissions.
+15. Write tools require approval.
+16. Approval hashes cannot be reused for modified parameters.
+17. Retried mutations do not create duplicate tasks.
+18. SSE event ordering remains correct.
+19. Cancellation releases resources.
+20. Completed chat messages are persisted consistently.
+21. Concurrent requests do not corrupt conversation ordering.
+22. Provider failure does not produce false success.
+23. Existing provider, speech and RAG tests remain passing.
+
+## 18. End-to-end acceptance scenarios
+
+### Scenario A — Global access
+
+Open Dashboard, Projects, Calendar, RAG and Settings.
+
+The same AI button remains available at the bottom-left whenever AI is enabled.
+
+### Scenario B — Continuous conversation
+
+Start a conversation on Dashboard.
+
+Navigate to Projects during streaming.
+
+Minimize the assistant.
+
+Navigate to `/ai`.
+
+The same conversation and generated response remain available without a duplicate request.
+
+### Scenario C — RAG
+
+Ask:
+
+"What does the uploaded requirements document say about user authentication?"
+
+The assistant retrieves relevant authorized documents and returns grounded information with valid citations.
+
+### Scenario D — Project context
+
+Open a specific project.
+
+Ask:
+
+"Which tasks are overdue and who is responsible?"
+
+The assistant reads the correct project's authorized task information without requiring the user to repeat the project name.
+
+### Scenario E — Combined project and RAG
+
+Ask:
+
+"Compare the current project tasks against the project specification and identify missing requirements."
+
+The assistant combines authorized project information and retrieved document evidence.
+
+### Scenario F — Voice prompt
+
+Record a prompt from the floating assistant.
+
+Navigate between pages.
+
+Complete transcription.
+
+The transcript appears in the existing chat composer, is editable and is associated with the correct persisted speech source.
+
+The transcription is not submitted without user action.
+
+### Scenario G — Meeting to tasks
+
+Ask:
+
+"Read this meeting transcript and create tasks for the agreed actions."
+
+The assistant retrieves the authorized transcript, proposes structured tasks, requests explicit approval and creates the tasks exactly once after approval.
+
+### Scenario H — Security
+
+Attempt to reference a document, project or transcript belonging to another unauthorized user or organization.
+
+The backend denies access without leaking protected information.
+
+### Scenario I — Feature configuration
+
+Disable the AI capability.
+
+The global launcher and protected assistant data requests are removed.
+
+Disable RAG or speech independently.
+
+The remaining AI capabilities continue functioning correctly.
+
+## 19. Validation requirements
+
+Inspect the repository Makefile, package scripts, CI workflows and agent instructions.
+
+Execute the actual supported commands for:
+
+- Backend linting.
+- Backend type checking.
+- Backend unit and integration tests.
+- Frontend linting.
+- TypeScript checking.
+- Frontend tests.
+- Production build.
+- Dependency-boundary checks.
+- Design-system validation.
+- Bundle-size validation.
+- Generated API contract validation.
+- Relevant security checks.
+
+Use existing lockfiles.
+
+Do not upgrade dependencies unnecessarily.
+
+Do not bypass failing checks by weakening assertions, adding broad suppressions or disabling validation.
+
+Only introduce a database migration if genuinely required.
+
+Do not reset existing databases or rewrite historical migrations for this feature.
+
+## 20. Implementation priorities
+
+Execute in this order:
+
+1. Establish a single persistent AI workspace.
+2. Implement global bottom-left launcher and shared presentation.
+3. Preserve chat, streaming and speech lifecycle.
+4. Add typed page context.
+5. Integrate existing RAG retrieval and citations.
+6. Register authorized project and speech-reading tools.
+7. Integrate existing agent execution and approval mechanisms.
+8. Enable approved project mutations.
+9. Address conversation persistence consistency.
+10. Integrate additional existing capabilities where supported.
+11. Validate performance, security and end-to-end behavior.
+
+Prioritize a reliable, working implementation over excessive abstraction.
+
+Do not expand the codebase with speculative future features.
+
+## 21. Required final implementation report
+
+After completing the changes, provide:
+
+- Commit SHA inspected.
+- Exact modified files.
+- New files and why each was necessary.
+- Removed redundant code.
+- Final frontend architecture.
+- Final backend request and orchestration flow.
+- RAG integration status.
+- Speech integration status.
+- Projects integration status.
+- MCP and agent integration status.
+- Security measures implemented.
+- Tests executed and their actual results.
+- Performance or bundle measurements where relevant.
+- Remaining blockers or incomplete functionality.
+
+Clearly distinguish implemented and tested functionality from planned functionality.
+
+Do not claim that a feature works unless it has been implemented and verified.
+
+The final result must be one unified, globally accessible, context-aware AI assistant powered by the existing application infrastructure.

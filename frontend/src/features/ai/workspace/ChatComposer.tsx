@@ -14,6 +14,7 @@ type Props = {
     onSend: (text: string, voiceSources?: VoiceSource[]) => void;
     recoveryScope?: string;
     initialVoiceSources?: VoiceSource[];
+    onRecordingChange?: (recording: boolean) => void;
     onStop: () => void;
     generating: boolean;
     speechEnabled: boolean;
@@ -50,6 +51,7 @@ export function ChatComposer({
     speechLimits,
     recoveryScope,
     initialVoiceSources = [],
+    onRecordingChange,
 }: Props) {
     const { t } = useTranslation();
     const draft = useRef(value);
@@ -118,6 +120,10 @@ export function ChatComposer({
         },
     );
     const recording = voiceStatus !== "idle";
+
+    useEffect(() => {
+        onRecordingChange?.(recording);
+    }, [onRecordingChange, recording]);
 
     useEffect(() => {
         if (!speechEnabled || !recoveryScope) return;

@@ -622,6 +622,8 @@ class SpeechRepository:
             )
             .returning(SpeechJob.id)
         )
+        # UPDATE ... RETURNING count; this is not a SELECT * materialization.
+        # nosemgrep
         return len(result.scalars().all())
 
     async def cancel_jobs_for_recording(self, recording_id: str) -> None:

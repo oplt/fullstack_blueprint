@@ -10,8 +10,12 @@ import { TaskEditorSection } from "./TaskEditorSection";
 import { useProjectDetail } from "./useProjectDetail";
 import { ResponsiveDrawer } from "@/components/ui/responsive-drawer";
 
+import { useAssistantResources } from "@/features/ai/workspace/AiAssistantContext";
+
+// eslint-disable-next-line complexity
 export default function ProjectDetailPage() {
     const m = useProjectDetail();
+    useAssistantResources({ projectId: m.projectQuery.data?.id });
 
     if (m.projectQuery.isLoading) {
         return (

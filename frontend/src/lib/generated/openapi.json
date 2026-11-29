@@ -1496,6 +1496,114 @@
         "title": "AiModuleOverviewResponse",
         "type": "object"
       },
+      "AiPageContext": {
+        "properties": {
+          "document_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Document Ids",
+            "type": "array"
+          },
+          "include_page_context": {
+            "default": true,
+            "title": "Include Page Context",
+            "type": "boolean"
+          },
+          "module": {
+            "default": "other",
+            "enum": [
+              "dashboard",
+              "projects",
+              "calendar",
+              "ai",
+              "rag",
+              "memory",
+              "agent",
+              "observability",
+              "profile",
+              "notifications",
+              "admin",
+              "other"
+            ],
+            "title": "Module",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          },
+          "retrieval_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "required",
+              "disabled"
+            ],
+            "title": "Retrieval Mode",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "transcript_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript Id"
+          }
+        },
+        "title": "AiPageContext",
+        "type": "object"
+      },
       "AiPromptTemplateCreate": {
         "additionalProperties": false,
         "properties": {
@@ -2483,6 +2591,16 @@
             "title": "Content",
             "type": "string"
           },
+          "page_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiPageContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "role": {
             "enum": [
               "user",
@@ -2565,6 +2683,16 @@
               }
             ],
             "title": "Model"
+          },
+          "page_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiPageContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provider_key": {
             "anyOf": [

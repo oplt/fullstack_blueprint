@@ -38,6 +38,8 @@ import { getConfiguredNavigation } from "./configuration";
 import { serverStateFromPlatformMetadata, visibleNavigation } from "../lib/capabilities";
 import { useApplicationConfiguration } from "./configuration";
 import type { NavigationIcon } from "@/app/configuration";
+import { AiAssistantProvider } from "@/features/ai/workspace/AiAssistantContext";
+import { AiAssistantHost } from "@/features/ai/workspace/AiAssistantHost";
 
 const NAV_ICONS: Record<NavigationIcon, typeof LayoutDashboard> = {
     dashboard: LayoutDashboard,
@@ -164,59 +166,64 @@ export function AppLayout() {
         },
     };
     return (
-        <div className="ui-app-shell" data-collapsed={collapsed}>
-            <SkipToContentLink />
-            <aside className="ui-app-sidebar">
-                <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
-            </aside>
-            <div className="ui-app-workspace">
-                <header className="ui-app-header">
-                    {isMobile && <MobileNavigation {...sidebarProps} />}
-                    <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="hidden md:block"
-                        aria-label={t(collapsed ? "navigation.expandSidebar" : "navigation.collapseSidebar")}
-                        onClick={() => setCollapsed((value) => !value)}
-                    >
-                        {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
-                    </Button>
-                    <div className="min-w-0 flex-1">
-                        <nav aria-label={t("navigation.breadcrumb")} className="ui-app-breadcrumb">
-                            <Link to={ROUTES.dashboard} className="hover:text-foreground">
-                                {t("navigation.workspace")}
-                            </Link>
-                            {crumbs.map((crumb, i) => (
-                                <span key={crumb + i}>
-                                    {" "}
-                                    /{" "}
-                                    <span className={i === crumbs.length - 1 ? "text-foreground" : ""}>
-                                        {i === 1 && selectedProject ? selectedProject.name : crumb.replaceAll("-", " ")}
+        <AiAssistantProvider>
+            <div className="ui-app-shell" data-collapsed={collapsed}>
+                <SkipToContentLink />
+                <aside className="ui-app-sidebar">
+                    <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
+                </aside>
+                <div className="ui-app-workspace">
+                    <header className="ui-app-header">
+                        {isMobile && <MobileNavigation {...sidebarProps} />}
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="hidden md:block"
+                            aria-label={t(collapsed ? "navigation.expandSidebar" : "navigation.collapseSidebar")}
+                            onClick={() => setCollapsed((value) => !value)}
+                        >
+                            {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
+                        </Button>
+                        <div className="min-w-0 flex-1">
+                            <nav aria-label={t("navigation.breadcrumb")} className="ui-app-breadcrumb">
+                                <Link to={ROUTES.dashboard} className="hover:text-foreground">
+                                    {t("navigation.workspace")}
+                                </Link>
+                                {crumbs.map((crumb, i) => (
+                                    <span key={crumb + i}>
+                                        {" "}
+                                        /{" "}
+                                        <span className={i === crumbs.length - 1 ? "text-foreground" : ""}>
+                                            {i === 1 && selectedProject
+                                                ? selectedProject.name
+                                                : crumb.replaceAll("-", " ")}
+                                        </span>
                                     </span>
-                                </span>
-                            ))}
-                        </nav>
-                        <ShellPageTitle pathname={location.pathname} title={navigation.title} />
-                    </div>
-                    <PageSearch pages={navigation.commands} />
-                    <OptionalNotificationMenu enabled={notificationsEnabled} />
-                    <ProfileMenu signOut={signOut} />
-                    <LanguageSelector compact />
-                    <ThemeSelector />
-                </header>
-                <main
-                    id="main-content"
-                    tabIndex={-1}
-                    className={layoutContentClass(
-                        layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
-                    )}
-                >
-                    <RouteErrorBoundary key={location.pathname}>
-                        <Outlet />
-                    </RouteErrorBoundary>
-                </main>
+                                ))}
+                            </nav>
+                            <ShellPageTitle pathname={location.pathname} title={navigation.title} />
+                        </div>
+                        <PageSearch pages={navigation.commands} />
+                        <OptionalNotificationMenu enabled={notificationsEnabled} />
+                        <ProfileMenu signOut={signOut} />
+                        <LanguageSelector compact />
+                        <ThemeSelector />
+                    </header>
+                    <main
+                        id="main-content"
+                        tabIndex={-1}
+                        className={layoutContentClass(
+                            layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
+                        )}
+                    >
+                        <RouteErrorBoundary key={location.pathname}>
+                            <Outlet />
+                        </RouteErrorBoundary>
+                    </main>
+                </div>
             </div>
-        </div>
+            <AiAssistantHost />
+        </AiAssistantProvider>
     );
 }
 function MobileNavigation(props: Omit<React.ComponentProps<typeof WorkspaceSidebar>, "collapsed" | "close">) {

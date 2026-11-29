@@ -28,7 +28,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
-from backend.core.db.session import SessionLocal
 from backend.core.processing_policy import recording_policy, resolve_policy, strictest
 from backend.modules.identity.dependencies import (
     get_authorized_organization_id,
@@ -39,8 +38,8 @@ from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.speech.admission import enforce_speech_rate_limit
 from backend.modules.speech.config import normalize_mode
+from backend.modules.speech.context import refresh_live_policy
 from backend.modules.speech.provider import SpeechError
-from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import (
     FinalizeResponse,
     JobResponse,
@@ -69,6 +68,7 @@ from backend.modules.speech.streaming import (
 )
 
 router = APIRouter()
+_refresh_live_policy = refresh_live_policy
 IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 
@@ -584,22 +584,3 @@ async def _send_live_result(
             event("transcript.final" if final else "transcript.partial", payload)
         )
     return True
-
-
-async def _refresh_live_policy(session: LiveSession) -> None:
-    if not session.organization_id and not session.recording_id:
-        return
-    async with SessionLocal() as db:
-        policy = await resolve_for_organization(db, session.organization_id)
-        if session.recording_id:
-            recording = await SpeechRepository(db).get_recording(
-                session.recording_id,
-                session.user_id,
-                organization_id=session.organization_id,
-            )
-            if recording is None:
-                raise SpeechError(404, "Recording is no longer available")
-            policy = strictest(policy, recording_policy(recording))
-    session.processing_policy = strictest(
-        resolve_policy(requested=session.processing_policy), policy
-    ).value

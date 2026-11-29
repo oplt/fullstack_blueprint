@@ -733,6 +733,18 @@ export type AiModuleOverviewResponse = {
     "recent_runs": Array<AiRunResponse>;
   };
 
+export type AiPageContext = {
+    "document_ids"?: Array<string>;
+    "include_page_context"?: boolean;
+    "module"?: "dashboard" | "projects" | "calendar" | "ai" | "rag" | "memory" | "agent" | "observability" | "profile" | "notifications" | "admin" | "other";
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "retrieval_mode"?: "auto" | "required" | "disabled";
+    "route"?: string | null;
+    "task_id"?: string | null;
+    "transcript_id"?: string | null;
+  };
+
 export type AiPromptTemplateCreate = {
     "description"?: string | null;
     "key": string;
@@ -884,6 +896,7 @@ export type AiRunResponse = {
 
 export type AiStreamHistoryMessage = {
     "content": string;
+    "page_context"?: AiPageContext | null;
     "role": "user" | "assistant";
     "voice_source"?: AiVoiceSource | null;
     "voice_sources"?: Array<AiVoiceSource>;
@@ -894,6 +907,7 @@ export type AiStreamRequest = {
     "history"?: Array<AiStreamHistoryMessage>;
     "max_output_tokens"?: number | null;
     "model"?: string | null;
+    "page_context"?: AiPageContext | null;
     "provider_key"?: string | null;
     "response_format"?: "text" | "json";
     "system_prompt"?: string;

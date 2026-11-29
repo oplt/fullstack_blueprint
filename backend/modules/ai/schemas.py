@@ -159,6 +159,35 @@ class AiStreamHistoryMessage(RequestModel):
     content: str = Field(min_length=1, max_length=32_000)
     voice_source: AiVoiceSource | None = None
     voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
+    page_context: AiPageContext | None = None
+
+
+AssistantModule = Literal[
+    "dashboard",
+    "projects",
+    "calendar",
+    "ai",
+    "rag",
+    "memory",
+    "agent",
+    "observability",
+    "profile",
+    "notifications",
+    "admin",
+    "other",
+]
+
+
+class AiPageContext(BaseModel):
+    module: AssistantModule = "other"
+    route: str | None = Field(default=None, max_length=512)
+    project_id: str | None = Field(default=None, max_length=64)
+    task_id: str | None = Field(default=None, max_length=64)
+    document_ids: list[str] = Field(default_factory=list, max_length=20)
+    recording_id: str | None = Field(default=None, max_length=64)
+    transcript_id: str | None = Field(default=None, max_length=64)
+    include_page_context: bool = True
+    retrieval_mode: Literal["auto", "required", "disabled"] = "auto"
 
 
 class AiStreamRequest(RequestModel):
@@ -174,6 +203,7 @@ class AiStreamRequest(RequestModel):
     history: list[AiStreamHistoryMessage] = Field(default_factory=list, max_length=40)
     voice_source: AiVoiceSource | None = None
     voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
+    page_context: AiPageContext | None = None
 
 
 class AiAgentDefinitionCreate(RequestModel):

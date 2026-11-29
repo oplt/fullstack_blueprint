@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, History, Plus, Trash2 } from "lucide-react";
+import { Bot, Globe2, History, Maximize2, Minimize2, Plus, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/identity/authContext";
@@ -8,6 +8,7 @@ import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConversationHistory } from "./components";
 import { streamChat, type ChatContextMessage } from "./streamChat.ts";
+import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import type { AiMessage } from "./types";
 
 const MAX_CHATS = 10;
@@ -52,7 +53,16 @@ const storedWorkspace = z.object({
 type StoredMessage = z.infer<typeof storedMessage>;
 type Chat = z.infer<typeof storedChat>;
 type Workspace = z.infer<typeof storedWorkspace>;
-type Props = { speechEnabled?: boolean; speechLimits?: SpeechLimits };
+type Props = {
+    speechEnabled?: boolean;
+    speechLimits?: SpeechLimits;
+    pageContext?: AssistantPageContext;
+    contextEnabled?: boolean;
+    onToggleContext?: () => void;
+    onMinimize?: () => void;
+    onExpand?: () => void;
+    onActivityChange?: (activity: { generating: boolean; recording: boolean }) => void;
+};
 type PendingUpdate = { controller: AbortController; content: string };
 type PendingTurn = { user: StoredMessage; assistant: AiMessage };
 
@@ -103,7 +113,17 @@ export function AiChatWindow(props: Props) {
 }
 
 // eslint-disable-next-line complexity
-function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Props & { storageKey: string | null }) {
+function ChatWorkspace({
+    speechEnabled = false,
+    speechLimits,
+    storageKey,
+    pageContext,
+    contextEnabled = true,
+    onToggleContext,
+    onMinimize,
+    onExpand,
+    onActivityChange,
+}: Props & { storageKey: string | null }) {
     const { t } = useTranslation();
     const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
     const workspaceRef = useRef(workspace);
@@ -121,6 +141,11 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
     const chat = workspace.chats.find((item) => item.id === workspace.activeId)!;
     const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
     const generating = turn !== null;
+    const [voiceRecording, setVoiceRecording] = useState(false);
+
+    useEffect(() => {
+        onActivityChange?.({ generating, recording: voiceRecording });
+    }, [generating, onActivityChange, voiceRecording]);
 
     const clearPending = useCallback(() => {
         if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -268,6 +293,7 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
     // eslint-disable-next-line complexity
     async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[]) {
         const voiceSource = voiceSources?.[0];
+        const contextForRun = contextEnabled ? pageContext : undefined;
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
         const current = workspaceRef.current.chats.find((item) => item.id === workspaceRef.current.activeId);
         if (!current) return;
@@ -304,6 +330,8 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                     history: context,
                     conversationId: current.serverConversationId,
                     ...(voiceSource ? { voiceSource } : {}),
+                    ...(voiceSources?.length ? { voiceSources } : {}),
+                    ...(contextForRun ? { pageContext: contextForRun } : {}),
                 },
             );
             if (request.current !== controller || controller.signal.aborted) return;
@@ -314,7 +342,15 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                     ...value,
                     draft: "",
                     serverConversationId: final.conversationId ?? value.serverConversationId,
-                    messages: [...value.messages, user, { ...assistant, content: final.content }].slice(-MAX_MESSAGES),
+                    messages: [
+                        ...value.messages,
+                        user,
+                        {
+                            ...assistant,
+                            content: final.content,
+                            citations: final.citations,
+                        },
+                    ].slice(-MAX_MESSAGES),
                 }),
                 true,
             );
@@ -345,6 +381,23 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                     </h2>
                 </div>
                 <div className="flex items-center gap-ui-xs">
+                    {onToggleContext && (
+                        <Button
+                            type="button"
+                            variant={contextEnabled ? "secondary" : "ghost"}
+                            size="sm"
+                            aria-pressed={contextEnabled}
+                            title={t("ai.chat.contextTitle", {
+                                defaultValue: "Include current page context",
+                            })}
+                            onClick={onToggleContext}
+                        >
+                            <Globe2 />
+                            {contextEnabled
+                                ? (pageContext?.module ?? "context")
+                                : t("ai.chat.contextOff", { defaultValue: "Context off" })}
+                        </Button>
+                    )}
                     <Button
                         type="button"
                         variant="ghost"
@@ -357,6 +410,28 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                     <Button type="button" variant="ghost" size="sm" onClick={newChat}>
                         <Plus /> {t("ai.chat.newChat", { defaultValue: "New chat" })}
                     </Button>
+                    {onMinimize && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("ai.assistant.minimize", { defaultValue: "Minimize assistant" })}
+                            onClick={onMinimize}
+                        >
+                            <Minimize2 />
+                        </Button>
+                    )}
+                    {onExpand && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("ai.assistant.expand", { defaultValue: "Open full AI workspace" })}
+                            onClick={onExpand}
+                        >
+                            <Maximize2 />
+                        </Button>
+                    )}
                 </div>
             </header>
             {showHistory && (
@@ -439,6 +514,7 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                 generating={generating}
                 speechEnabled={speechEnabled}
                 speechLimits={speechLimits}
+                onRecordingChange={setVoiceRecording}
             />
             <p className="ui-ai-chat-footer">
                 {storageKey

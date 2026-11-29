@@ -4,11 +4,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from fastapi import HTTPException
 
+from backend.modules.ai import stream_routes
 from backend.modules.ai.errors import AiProviderError
 from backend.modules.ai.providers import LocalHeuristicProvider
-from backend.modules.ai.schemas import AiStreamRequest
+from backend.modules.ai.schemas import AiPageContext, AiStreamRequest
 from backend.modules.ai.stream_routes import stream_ai_run
+from backend.modules.projects.service import ProjectsService
 
 
 @pytest.mark.asyncio
@@ -68,3 +71,36 @@ async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None
     assert "event: run.failed" in body
     assert "AI provider execution failed" in body
     assert "secret provider response" not in body
+
+
+@pytest.mark.asyncio
+async def test_page_context_rejects_unauthorized_project(monkeypatch) -> None:
+
+    async def deny(_self, _user_id, _project_id):
+        raise HTTPException(status_code=404, detail="not found")
+
+    monkeypatch.setattr(ProjectsService, "get_project", deny)
+    with pytest.raises(HTTPException) as error:
+        await stream_routes._validate_page_context(
+            None,
+            SimpleNamespace(id="user-1"),
+            AiPageContext(module="projects", project_id="project-1"),
+        )
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_disabled_page_context_fetches_nothing() -> None:
+    assert (
+        await stream_routes._validate_page_context(
+            None,
+            SimpleNamespace(id="user-1"),
+            AiPageContext(module="projects", project_id="project-1", include_page_context=False),
+        )
+        is None
+    )
+
+
+def test_retrieval_selection_avoids_general_questions() -> None:
+    assert not stream_routes._needs_retrieval("Say hello", None)
+    assert stream_routes._needs_retrieval("Summarize the uploaded requirements document", None)

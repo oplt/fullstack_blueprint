@@ -61,7 +61,7 @@ describe("structured conversation transport", () => {
             ],
         });
 
-        expect(result).toEqual({ content: "Hello", conversationId: "conv-1" });
+        expect(result).toEqual({ content: "Hello", conversationId: "conv-1", citations: [] });
         const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
         expect(body.conversation_id).toBe("conv-0");
         expect(body.voice_source).toEqual({ recording_id: "rec-1", transcript_id: "tr-1" });
@@ -76,5 +76,49 @@ describe("structured conversation transport", () => {
         await expect(streamChat("   ", vi.fn(), new AbortController().signal)).rejects.toThrow(
             "Invalid AI prompt length",
         );
+    });
+});
+
+describe("assistant sources", () => {
+    beforeEach(() => mock.mockReset());
+
+    it("collects source metadata and forwards page context", async () => {
+        mock.mockResolvedValue(
+            response([
+                {
+                    ...base,
+                    sequence: 0,
+                    type: "sources",
+                    sources: [
+                        {
+                            id: "chunk-1",
+                            title: "requirements.pdf",
+                            snippet: "Authentication uses sessions",
+                            sourceType: "document",
+                        },
+                    ],
+                },
+                { ...base, sequence: 1, type: "text.delta", delta: "Answer" },
+                { ...base, sequence: 2, type: "run.completed", response: { output_text: "Answer" } },
+            ]),
+        );
+        const result = await streamChat("What do the docs say?", vi.fn(), new AbortController().signal, {
+            pageContext: {
+                module: "projects",
+                projectId: "project-1",
+                includePageContext: true,
+            },
+        });
+        expect(result.citations).toEqual([
+            {
+                id: "chunk-1",
+                title: "requirements.pdf",
+                snippet: "Authentication uses sessions",
+                sourceType: "document",
+            },
+        ]);
+        const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
+        expect(body.page_context.project_id).toBe("project-1");
+        expect(body.page_context.include_page_context).toBe(true);
     });
 });
