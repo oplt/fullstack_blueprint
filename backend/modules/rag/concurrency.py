@@ -4,7 +4,7 @@ Deployment capacity multiplies these limits by API/worker process counts.
 """
 
 import asyncio
-from typing import Literal
+from typing import Any, Literal, cast
 
 from backend.core.config import settings
 
@@ -22,5 +22,5 @@ def resource_budget(resource: Literal["database", "embedding", "reranking"]) -> 
             "embedding": asyncio.Semaphore(max(1, settings.RAG_EMBEDDING_BATCH_CONCURRENCY)),
             "reranking": asyncio.Semaphore(max(1, settings.RAG_RETRIEVAL_BRANCH_CONCURRENCY)),
         }
-        loop._rag_resource_budgets = budgets
+        cast(Any, loop)._rag_resource_budgets = budgets
     return budgets[resource]

@@ -14,7 +14,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.url.path.startswith("/api/"):
+            permissions_policy = "camera=(), microphone=(), geolocation=()"
+        else:
+            # Frontend documents need same-origin microphone access for voice input.
+            permissions_policy = "camera=(), microphone=(self), geolocation=()"
+        response.headers["Permissions-Policy"] = permissions_policy
         response.headers["Content-Security-Policy"] = settings.content_security_policy
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"

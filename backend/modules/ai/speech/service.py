@@ -11,9 +11,9 @@ from fastapi import UploadFile
 from backend.core.config import settings
 from backend.core.observability import prometheus_metrics
 from backend.core.rate_limit import (
-    acquire_concurrency_slot,
-    increment_rate_limit_amount,
-    release_concurrency_slot,
+    acquire_concurrency_lease,
+    release_concurrency_lease,
+    reserve_audio_quota,
 )
 from backend.modules.ai.reliability import ProviderConcurrency
 from backend.modules.ai.speech.media import AudioInfo, inspect_audio
@@ -24,7 +24,8 @@ from backend.modules.ai.speech.schemas import TranscriptionResponse
 # Browser recording containers. These signatures are a prefilter, not a media decoder.
 _WEBM = b"\x1a\x45\xdf\xa3"
 _DAILY_QUOTA_WINDOW_SECONDS = 86_400
-_PROVIDER_ADMISSION_KEY = "rate_limit:stt:provider:concurrency"
+_PROVIDER_ADMISSION_KEY = "rate_limit:stt:provider:leases"
+_MEDIA_ADMISSION_KEY = "rate_limit:stt:media:leases"
 
 Inspector = Callable[[bytes, str], Awaitable[AudioInfo]]
 _concurrency = ProviderConcurrency(settings.STT_MAX_CONCURRENT_REQUESTS)
@@ -43,36 +44,23 @@ def _audio_format(audio: bytes) -> tuple[str, str]:
     raise SpeechError(415, "Unsupported audio container")
 
 
-async def _consume_quota(key: str, limit: int, duration_seconds: float) -> None:
-    if limit <= 0:
-        return
-    used = await increment_rate_limit_amount(
-        key,
-        max(1, math.ceil(duration_seconds)),
-        _DAILY_QUOTA_WINDOW_SECONDS,
-    )
-    if used > limit:
-        raise SpeechError(429, "Daily transcription limit reached")
-
-
-async def _enforce_daily_audio_quota(
+async def _reserve_daily_audio_quota(
     user_id: str | None,
     organization_id: str | None,
     duration_seconds: float,
 ) -> None:
     day = datetime.now(UTC).date().isoformat()
-    if user_id is not None:
-        await _consume_quota(
-            f"rate_limit:stt:audio:{user_id}:{day}",
-            settings.STT_DAILY_AUDIO_SECONDS_PER_USER,
-            duration_seconds,
-        )
-    if organization_id is not None:
-        await _consume_quota(
-            f"rate_limit:stt:audio:org:{organization_id}:{day}",
-            settings.STT_DAILY_AUDIO_SECONDS_PER_ORGANIZATION,
-            duration_seconds,
-        )
+    prefix = f"rate_limit:stt:audio:{{{day}}}"
+    reserved = await reserve_audio_quota(
+        user_key=f"{prefix}:user:{user_id}" if user_id else f"{prefix}:unused:user",
+        org_key=(f"{prefix}:org:{organization_id}" if organization_id else f"{prefix}:unused:org"),
+        user_limit=settings.STT_DAILY_AUDIO_SECONDS_PER_USER,
+        org_limit=settings.STT_DAILY_AUDIO_SECONDS_PER_ORGANIZATION,
+        amount=max(1, math.ceil(duration_seconds)),
+        window_seconds=_DAILY_QUOTA_WINDOW_SECONDS,
+    )
+    if not reserved:
+        raise SpeechError(429, "Daily transcription limit reached")
 
 
 class SpeechService:
@@ -90,27 +78,53 @@ class SpeechService:
         )
         try:
             async with asyncio.timeout(budget):
-                return await _media_concurrency.run(lambda: self.inspector(audio, filename))
+                await _media_concurrency.acquire()
+                try:
+                    lease = await acquire_concurrency_lease(
+                        _MEDIA_ADMISSION_KEY,
+                        settings.STT_MAX_MEDIA_CONCURRENCY,
+                        settings.STT_CONCURRENCY_SLOT_TTL_SECONDS,
+                    )
+                    if lease is None:
+                        raise SpeechError(429, "Too many concurrent transcription requests")
+                except BaseException:
+                    _media_concurrency.release()
+                    raise
         except TimeoutError:
             raise SpeechError(503, "Speech service is busy") from None
+
+        try:
+            return await self.inspector(audio, filename)
+        finally:
+            await release_concurrency_lease(_MEDIA_ADMISSION_KEY, lease)
+            _media_concurrency.release()
 
     async def _provider_transcribe(
         self, audio: bytes, filename: str, content_type: str
     ) -> TranscriptionResponse:
-        async def call() -> TranscriptionResponse:
-            acquired = await acquire_concurrency_slot(
-                _PROVIDER_ADMISSION_KEY,
-                settings.STT_MAX_CONCURRENT_REQUESTS,
-                settings.STT_CONCURRENCY_SLOT_TTL_SECONDS,
-            )
-            if not acquired:
-                raise SpeechError(429, "Too many concurrent transcription requests")
-            try:
-                return await self.provider.transcribe(audio, filename, content_type)
-            finally:
-                await release_concurrency_slot(_PROVIDER_ADMISSION_KEY)
+        try:
+            async with asyncio.timeout(settings.STT_PROVIDER_QUEUE_TIMEOUT_SECONDS):
+                await _concurrency.acquire()
+                try:
+                    lease = await acquire_concurrency_lease(
+                        _PROVIDER_ADMISSION_KEY,
+                        settings.STT_MAX_CONCURRENT_REQUESTS,
+                        settings.STT_CONCURRENCY_SLOT_TTL_SECONDS,
+                    )
+                    if lease is None:
+                        raise SpeechError(429, "Too many concurrent transcription requests")
+                except BaseException:
+                    _concurrency.release()
+                    raise
+        except TimeoutError:
+            raise SpeechError(503, "Speech service is busy") from None
 
-        return await _concurrency.run(call)
+        try:
+            # The provider execution timeout starts only after admission.
+            return await self.provider.transcribe(audio, filename, content_type)
+        finally:
+            await release_concurrency_lease(_PROVIDER_ADMISSION_KEY, lease)
+            _concurrency.release()
 
     async def transcribe(
         self,
@@ -133,15 +147,18 @@ class SpeechService:
                 raise SpeechError(422, "Recording is empty")
             if len(audio) > settings.STT_MAX_AUDIO_BYTES:
                 raise SpeechError(413, "Recording is too large")
-            filename, content_type = _audio_format(audio)
+            filename, _content_type = _audio_format(audio)
 
             info = await self._inspect(audio, filename)
             prometheus_metrics.stt_audio_duration_seconds.observe(info.duration_seconds)
             prometheus_metrics.stt_audio_size_bytes.observe(len(audio))
-            await _enforce_daily_audio_quota(user_id, organization_id, info.duration_seconds)
+            await _reserve_daily_audio_quota(user_id, organization_id, info.duration_seconds)
 
             provider_started = time.perf_counter()
-            result = await self._provider_transcribe(audio, filename, content_type)
+            # Only the validated, normalized audio is forwarded to the provider.
+            result = await self._provider_transcribe(
+                info.normalized_audio, "recording.wav", "audio/wav"
+            )
             prometheus_metrics.stt_provider_duration_seconds.observe(
                 time.perf_counter() - provider_started
             )

@@ -28,6 +28,7 @@ from backend.modules.platform.schemas import (
     ModulePackResponse,
     PlatformConfigResponse,
     PlatformMetadataResponse,
+    SpeechMetadataResponse,
 )
 
 
@@ -106,6 +107,7 @@ class PlatformConfigService:
             if available(definition.identifier)
         ]
 
+        speech_enabled = available("speech")
         return PlatformMetadataResponse(
             app_name=config.app_name,
             core_domain_singular=config.core_domain_singular,
@@ -117,6 +119,11 @@ class PlatformConfigService:
             capabilities=config.capabilities,
             mfa_enabled=config.mfa_enabled,
             available_features=available_features,
+            speech=SpeechMetadataResponse(
+                enabled=speech_enabled,
+                max_duration_seconds=settings.STT_MAX_DURATION_SECONDS,
+                max_audio_bytes=settings.STT_MAX_AUDIO_BYTES,
+            ),
         )
 
     async def get_platform_config(self) -> PlatformConfigResponse:

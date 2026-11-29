@@ -73,6 +73,12 @@ class ProviderConcurrency:
     def __init__(self, limit: int = 16) -> None:
         self._semaphore = asyncio.Semaphore(max(1, limit))
 
+    async def acquire(self) -> None:
+        await self._semaphore.acquire()
+
+    def release(self) -> None:
+        self._semaphore.release()
+
     async def run(self, operation: Callable[[], Awaitable[T]]) -> T:
         async with self._semaphore:
             return await operation()
@@ -92,6 +98,7 @@ async def execute_provider_call[T](
     operation: Callable[[], Awaitable[T]],
     timeout_seconds: float | None = None,
     retry_attempts: int | None = None,
+    queue_timeout_seconds: float | None = None,
 ) -> T:
     breaker_key = f"{provider_key}:{model}"
     _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
@@ -123,7 +130,24 @@ async def execute_provider_call[T](
             _breakers.record_success(breaker_key)
             return result
 
-    return await _concurrency.run(guarded)
+    try:
+        if queue_timeout_seconds is None:
+            await _concurrency.acquire()
+        else:
+            async with asyncio.timeout(queue_timeout_seconds):
+                await _concurrency.acquire()
+    except TimeoutError as exc:
+        raise AiProviderError(
+            "AI provider is busy",
+            kind=AiErrorKind.RATE_LIMIT,
+            provider_key=provider_key,
+            retryable=False,
+        ) from exc
+
+    try:
+        return await guarded()
+    finally:
+        _concurrency.release()
 
 
 def redact_text(value: str, *, max_chars: int = 2000) -> str:

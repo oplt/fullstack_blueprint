@@ -2,8 +2,9 @@
 
 Container signatures are handled by the service as a cheap prefilter. This
 module performs the authoritative validation: ffprobe inspects the container
-and stream layout, then a bounded ffmpeg decode measures the actual audio
-duration. Container metadata is never trusted for duration enforcement.
+and stream layout, then a bounded ffmpeg decode produces the normalized audio
+that is measured, quota-checked and finally sent to the provider. Container
+metadata is never trusted for duration enforcement.
 """
 
 from __future__ import annotations
@@ -36,9 +37,18 @@ _ALLOWED_CODECS = frozenset(
         "vorbis",
     }
 )
+_DEMUXERS = {
+    "m4a": "mov",
+    "mp4": "mov",
+    "oga": "ogg",
+    "ogg": "ogg",
+    "wav": "wav",
+    "webm": "matroska",
+}
 _DURATION_TOLERANCE_SECONDS = 0.5
 _DECODE_SAMPLE_RATE = 16_000
 _DECODE_CHANNELS = 1
+_MAX_PROBE_OUTPUT_BYTES = 1_000_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +57,7 @@ class AudioInfo:
     codec: str
     channels: int
     sample_rate: int
+    normalized_audio: bytes
 
 
 def _as_int(value: object) -> int:
@@ -63,6 +74,12 @@ def _tool(name: str) -> str:
     return path
 
 
+def _input_format_args(filename: str) -> list[str]:
+    suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    demuxer = _DEMUXERS.get(suffix)
+    return ["-f", demuxer] if demuxer else []
+
+
 async def _terminate(process: asyncio.subprocess.Process) -> None:
     if process.returncode is None:
         with contextlib.suppress(ProcessLookupError):
@@ -71,7 +88,12 @@ async def _terminate(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
-async def _run(command: list[str], *, timeout_seconds: float) -> tuple[int, bytes]:
+async def _run(
+    command: list[str],
+    *,
+    timeout_seconds: float,
+    stdout_limit: int = _MAX_PROBE_OUTPUT_BYTES,
+) -> tuple[int, bytes]:
     process = await asyncio.create_subprocess_exec(
         *command,
         stdin=asyncio.subprocess.DEVNULL,
@@ -79,7 +101,20 @@ async def _run(command: list[str], *, timeout_seconds: float) -> tuple[int, byte
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+        async with asyncio.timeout(timeout_seconds):
+            chunks: list[bytes] = []
+            total = 0
+            while process.stdout is not None:
+                chunk = await process.stdout.read(65_536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > stdout_limit:
+                    await _terminate(process)
+                    raise SpeechError(415, "Unsupported audio file")
+                chunks.append(chunk)
+            await process.wait()
+            stdout = b"".join(chunks)
     except TimeoutError:
         await _terminate(process)
         raise SpeechError(422, "Recording could not be inspected") from None
@@ -89,7 +124,7 @@ async def _run(command: list[str], *, timeout_seconds: float) -> tuple[int, byte
     return process.returncode or 0, stdout
 
 
-async def _probe(path: str) -> dict[str, Any]:
+async def _probe(path: str, filename: str) -> dict[str, Any]:
     ffprobe = _tool("ffprobe")
     returncode, stdout = await _run(
         [
@@ -98,6 +133,7 @@ async def _probe(path: str) -> dict[str, Any]:
             "error",
             "-protocol_whitelist",
             "file",
+            *_input_format_args(filename),
             "-print_format",
             "json",
             "-show_format",
@@ -118,8 +154,13 @@ async def _probe(path: str) -> dict[str, Any]:
     return payload
 
 
-async def _decoded_duration(path: str) -> float:
-    """Decode a bounded, normalized PCM stream and count its samples."""
+def _read_normalized(path: Path) -> tuple[int, int, bytes]:
+    with wave.open(str(path), "rb") as decoded:
+        return decoded.getframerate(), decoded.getnframes(), path.read_bytes()
+
+
+async def _decode_normalized(path: str, filename: str) -> tuple[float, bytes]:
+    """Decode a bounded, normalized PCM stream and return it with its duration."""
 
     ffmpeg = _tool("ffmpeg")
     cap = settings.STT_MAX_DURATION_SECONDS + 1.0
@@ -134,15 +175,21 @@ async def _decoded_duration(path: str) -> float:
                 "-nostdin",
                 "-protocol_whitelist",
                 "file",
+                *_input_format_args(filename),
+                "-threads",
+                "1",
                 "-i",
                 path,
                 "-map",
                 "0:a:0",
                 "-vn",
+                "-xerror",
                 "-ac",
                 str(_DECODE_CHANNELS),
                 "-ar",
                 str(_DECODE_SAMPLE_RATE),
+                "-c:a",
+                "pcm_s16le",
                 "-t",
                 f"{cap:.3f}",
                 "-f",
@@ -151,13 +198,12 @@ async def _decoded_duration(path: str) -> float:
                 str(output_path),
             ],
             timeout_seconds=settings.STT_MEDIA_INSPECTION_SECONDS,
+            stdout_limit=1024,
         )
         if returncode != 0:
             raise SpeechError(415, "Unsupported audio file")
         try:
-            with wave.open(str(output_path), "rb") as decoded:
-                frame_rate = decoded.getframerate()
-                frames = decoded.getnframes()
+            frame_rate, frames, normalized = await asyncio.to_thread(_read_normalized, output_path)
         except (wave.Error, EOFError) as exc:
             raise SpeechError(415, "Unsupported audio file") from exc
     finally:
@@ -165,7 +211,9 @@ async def _decoded_duration(path: str) -> float:
 
     if frame_rate <= 0:
         raise SpeechError(415, "Unsupported audio file")
-    return frames / frame_rate
+    if len(normalized) > settings.STT_MAX_NORMALIZED_BYTES:
+        raise SpeechError(413, "Normalized recording is too large")
+    return frames / frame_rate, normalized
 
 
 async def inspect_audio(audio: bytes, filename: str) -> AudioInfo:
@@ -173,7 +221,7 @@ async def inspect_audio(audio: bytes, filename: str) -> AudioInfo:
     with tempfile.NamedTemporaryFile(suffix=suffix) as handle:
         handle.write(audio)
         handle.flush()
-        payload = await _probe(handle.name)
+        payload = await _probe(handle.name, filename)
 
         streams = payload.get("streams")
         if not isinstance(streams, list):
@@ -207,7 +255,7 @@ async def inspect_audio(audio: bytes, filename: str) -> AudioInfo:
         if not settings.STT_MIN_SAMPLE_RATE <= sample_rate <= settings.STT_MAX_SAMPLE_RATE:
             raise SpeechError(415, "Unsupported audio sample rate")
 
-        duration = await _decoded_duration(handle.name)
+        duration, normalized = await _decode_normalized(handle.name, filename)
 
     if not math.isfinite(duration) or duration <= 0:
         raise SpeechError(422, "Recording duration could not be determined")
@@ -219,4 +267,5 @@ async def inspect_audio(audio: bytes, filename: str) -> AudioInfo:
         codec=codec,
         channels=channels,
         sample_rate=sample_rate,
+        normalized_audio=normalized,
     )

@@ -88,6 +88,7 @@ class OpenAISpeechProvider:
                 model=settings.STT_MODEL,
                 operation=operation,
                 retry_attempts=1,
+                queue_timeout_seconds=settings.STT_PROVIDER_QUEUE_TIMEOUT_SECONDS,
             )
         except AiProviderError as exc:
             raise _speech_error(exc) from exc

@@ -8,7 +8,10 @@ from backend.modules.ai.dependencies import enforce_speech_rate_limit
 from backend.modules.ai.speech.providers.base import SpeechError
 from backend.modules.ai.speech.schemas import TranscriptionResponse
 from backend.modules.ai.speech.service import SpeechService
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import (
+    get_authorized_organization_id,
+    get_current_user,
+)
 from backend.modules.identity.models import User
 
 router = APIRouter(prefix="/audio", tags=["speech"])
@@ -37,8 +40,15 @@ async def transcribe_audio(
     request: Request,
     file: Annotated[UploadFile, File()],
     current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptionResponse:
-    task = asyncio.create_task(SpeechService().transcribe(file, user_id=current_user.id))
+    task = asyncio.create_task(
+        SpeechService().transcribe(
+            file,
+            user_id=current_user.id,
+            organization_id=organization_id,
+        )
+    )
     try:
         return await _run_until_disconnect(request, task)
     except SpeechError as exc:

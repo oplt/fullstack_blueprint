@@ -19,6 +19,10 @@ def _app() -> FastAPI:
     async def private_response(request: Request):
         return {"correlation_id": request.state.correlation_id}
 
+    @app.get("/app")
+    async def frontend_document():
+        return {"ok": True}
+
     return app
 
 
@@ -76,3 +80,25 @@ async def test_production_public_rate_limit_cannot_be_disabled(monkeypatch) -> N
         response = await client.get("/api/v1/private")
 
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_api_responses_keep_microphone_disabled() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/v1/private")
+
+    assert response.headers["permissions-policy"] == ("camera=(), microphone=(), geolocation=()")
+
+
+@pytest.mark.asyncio
+async def test_frontend_documents_allow_same_origin_microphone() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_app()), base_url="http://test"
+    ) as client:
+        response = await client.get("/app")
+
+    assert response.headers["permissions-policy"] == (
+        "camera=(), microphone=(self), geolocation=()"
+    )

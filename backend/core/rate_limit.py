@@ -1,5 +1,8 @@
 import hashlib
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from fastapi import HTTPException, Request
 
@@ -16,33 +19,59 @@ if ttl < 0 then
 end
 return {count, ttl}
 """
-_INCREMENT_AMOUNT_WITH_TTL = """
-local count = redis.call('INCRBY', KEYS[1], ARGV[2])
-local ttl = redis.call('TTL', KEYS[1])
-if ttl < 0 then
-    redis.call('EXPIRE', KEYS[1], ARGV[1])
-    ttl = redis.call('TTL', KEYS[1])
-end
-return {count, ttl}
-"""
-_ACQUIRE_CONCURRENCY_SLOT = """
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then
-    redis.call('EXPIRE', KEYS[1], ARGV[2])
-end
-if count > tonumber(ARGV[1]) then
-    redis.call('DECR', KEYS[1])
+_ACQUIRE_CONCURRENCY_LEASE = """
+local now = redis.call('TIME')
+local now_ms = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now_ms)
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
     return 0
+end
+local ttl_ms = tonumber(ARGV[2]) * 1000
+redis.call('ZADD', KEYS[1], now_ms + ttl_ms, ARGV[3])
+redis.call('PEXPIRE', KEYS[1], ttl_ms + 1000)
+return 1
+"""
+_RELEASE_CONCURRENCY_LEASE = """
+local removed = redis.call('ZREM', KEYS[1], ARGV[1])
+if redis.call('ZCARD', KEYS[1]) == 0 then
+    redis.call('DEL', KEYS[1])
+end
+return removed
+"""
+_RESERVE_AUDIO_QUOTA = """
+local user_limit = tonumber(ARGV[1])
+local org_limit = tonumber(ARGV[2])
+local amount = tonumber(ARGV[3])
+local window = tonumber(ARGV[4])
+local user_enabled = tonumber(ARGV[5])
+local org_enabled = tonumber(ARGV[6])
+local user_used = 0
+local org_used = 0
+if user_enabled == 1 and user_limit > 0 then
+    user_used = tonumber(redis.call('GET', KEYS[1]) or '0')
+end
+if org_enabled == 1 and org_limit > 0 then
+    org_used = tonumber(redis.call('GET', KEYS[2]) or '0')
+end
+if (user_enabled == 1 and user_limit > 0 and user_used + amount > user_limit)
+   or (org_enabled == 1 and org_limit > 0 and org_used + amount > org_limit) then
+    return 0
+end
+if user_enabled == 1 and user_limit > 0 then
+    redis.call('INCRBY', KEYS[1], amount)
+    if redis.call('TTL', KEYS[1]) < 0 then
+        redis.call('EXPIRE', KEYS[1], window)
+    end
+end
+if org_enabled == 1 and org_limit > 0 then
+    redis.call('INCRBY', KEYS[2], amount)
+    if redis.call('TTL', KEYS[2]) < 0 then
+        redis.call('EXPIRE', KEYS[2], window)
+    end
 end
 return 1
 """
-_RELEASE_CONCURRENCY_SLOT = """
-local count = redis.call('DECR', KEYS[1])
-if count <= 0 then
-    redis.call('DEL', KEYS[1])
-end
-return count
-"""
+_UNUSED_KEY = "rate_limit:unused"
 
 
 async def _increment_with_ttl(key: str, window_seconds: int) -> tuple[int, int]:
@@ -115,24 +144,6 @@ async def increment_rate_limit(key: str, window_seconds: int) -> int:
         return 0
 
 
-async def increment_rate_limit_amount(key: str, amount: int, window_seconds: int) -> int:
-    """Add a non-negative amount to a usage counter, returning the new total."""
-    if window_seconds <= 0 or not key:
-        raise ValueError("rate limit key and positive window are required")
-    if amount < 0:
-        raise ValueError("rate limit amount must not be negative")
-    try:
-        count, _ = await get_redis_client().eval(
-            _INCREMENT_AMOUNT_WITH_TTL, 1, key, window_seconds, amount
-        )
-        return int(count)
-    except Exception:
-        if not settings.RATE_LIMIT_FAIL_OPEN:
-            raise _service_unavailable() from None
-        logger.warning("rate limit amount increment skipped (redis unavailable)")
-        return 0
-
-
 async def clear_rate_limit(key: str) -> None:
     try:
         await get_redis_client().delete(key)
@@ -140,36 +151,96 @@ async def clear_rate_limit(key: str) -> None:
         logger.warning("rate limit clear skipped (redis unavailable)")
 
 
-async def acquire_concurrency_slot(key: str, limit: int, ttl_seconds: int) -> bool:
-    """Acquire a distributed slot, returning False when the limit is reached.
+class ConcurrencyLimitExceeded(Exception):
+    """Raised when the distributed concurrency limit is saturated."""
 
-    Slots carry a TTL so a crashed process cannot hold a slot forever. Redis
-    failures fail open, matching the existing rate-limit behavior.
+
+async def reserve_audio_quota(
+    *,
+    user_key: str | None,
+    org_key: str | None,
+    user_limit: int,
+    org_limit: int,
+    amount: int,
+    window_seconds: int,
+) -> bool:
+    """Atomically reserve user and organization audio seconds.
+
+    Reservation either increments both enabled counters or neither, so a
+    rejected organization quota never silently consumes the user quota.
     """
 
-    if limit <= 0:
-        return False
-    if ttl_seconds <= 0 or not key:
-        raise ValueError("concurrency key and positive ttl are required")
+    if amount < 0:
+        raise ValueError("quota amount must not be negative")
+    if window_seconds <= 0:
+        raise ValueError("quota window must be positive")
+    user_enabled = int(bool(user_key) and user_limit > 0)
+    org_enabled = int(bool(org_key) and org_limit > 0)
+    if not user_enabled and not org_enabled:
+        return True
     try:
-        acquired = await get_redis_client().eval(
-            _ACQUIRE_CONCURRENCY_SLOT, 1, key, limit, ttl_seconds
+        reserved = await get_redis_client().eval(
+            _RESERVE_AUDIO_QUOTA,
+            2,
+            user_key or _UNUSED_KEY,
+            org_key or _UNUSED_KEY,
+            user_limit,
+            org_limit,
+            amount,
+            window_seconds,
+            user_enabled,
+            org_enabled,
         )
-        return int(acquired) == 1
+        return int(reserved) == 1
     except Exception:
         if not settings.RATE_LIMIT_FAIL_OPEN:
             raise _service_unavailable() from None
-        logger.warning("concurrency slot acquire skipped (redis unavailable)")
+        logger.warning("audio quota reservation skipped (redis unavailable)")
         return True
 
 
-async def release_concurrency_slot(key: str) -> None:
-    if not key:
+async def acquire_concurrency_lease(key: str, limit: int, ttl_seconds: int) -> str | None:
+    """Acquire a per-request Redis lease, returning its id or None when full."""
+
+    if limit <= 0:
+        return None
+    if ttl_seconds <= 0 or not key:
+        raise ValueError("concurrency key and positive ttl are required")
+    lease = uuid4().hex
+    try:
+        acquired = await get_redis_client().eval(
+            _ACQUIRE_CONCURRENCY_LEASE, 1, key, limit, ttl_seconds, lease
+        )
+        return lease if int(acquired) == 1 else None
+    except Exception:
+        if not settings.RATE_LIMIT_FAIL_OPEN:
+            raise _service_unavailable() from None
+        logger.warning("concurrency lease acquire skipped (redis unavailable)")
+        return lease
+
+
+async def release_concurrency_lease(key: str, lease: str) -> None:
+    if not key or not lease:
         return
     try:
-        await get_redis_client().eval(_RELEASE_CONCURRENCY_SLOT, 1, key)
+        await get_redis_client().eval(_RELEASE_CONCURRENCY_LEASE, 1, key, lease)
     except Exception:
-        logger.warning("concurrency slot release skipped (redis unavailable)")
+        logger.warning("concurrency lease release skipped (redis unavailable)")
+
+
+@asynccontextmanager
+async def distributed_concurrency_slot(
+    *, key: str, limit: int, ttl_seconds: int
+) -> AsyncIterator[None]:
+    """Reusable distributed admission control backed by Redis leases."""
+
+    lease = await acquire_concurrency_lease(key, limit, ttl_seconds)
+    if lease is None:
+        raise ConcurrencyLimitExceeded(key)
+    try:
+        yield
+    finally:
+        await release_concurrency_lease(key, lease)
 
 
 def auth_rate_limit_key(request: Request, email: str, *, namespace: str = "auth") -> str:

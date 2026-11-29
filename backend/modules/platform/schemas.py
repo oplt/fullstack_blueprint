@@ -42,6 +42,12 @@ class CapabilityManifestResponse(BaseModel):
     user_visible: bool
 
 
+class SpeechMetadataResponse(BaseModel):
+    enabled: bool
+    max_duration_seconds: float
+    max_audio_bytes: int
+
+
 class PlatformMetadataResponse(BaseModel):
     app_name: str
     core_domain_singular: str
@@ -53,6 +59,7 @@ class PlatformMetadataResponse(BaseModel):
     capabilities: list[CapabilityManifestResponse] = Field(default_factory=list)
     mfa_enabled: bool = False
     available_features: list[str] = Field(default_factory=list)
+    speech: SpeechMetadataResponse | None = None
 
 
 class PlatformConfigResponse(PlatformMetadataResponse):

@@ -62,31 +62,84 @@ def test_auth_rate_limit_keys_hash_normalized_email():
 
 
 @pytest.mark.asyncio
-async def test_concurrency_slot_acquire_and_release(monkeypatch):
+async def test_concurrency_lease_acquire_and_release(monkeypatch):
     client = AsyncMock()
     client.eval.return_value = 1
     monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
 
-    assert await rate_limit.acquire_concurrency_slot("rate_limit:stt:slots", 2, 60) is True
-    await rate_limit.release_concurrency_slot("rate_limit:stt:slots")
+    lease = await rate_limit.acquire_concurrency_lease("rate_limit:stt:slots", 2, 60)
+    assert isinstance(lease, str)
+    await rate_limit.release_concurrency_lease("rate_limit:stt:slots", lease)
 
     assert client.eval.await_count == 2
 
 
 @pytest.mark.asyncio
-async def test_concurrency_slot_rejects_when_full(monkeypatch):
+async def test_concurrency_lease_rejects_when_full(monkeypatch):
     client = AsyncMock()
     client.eval.return_value = 0
     monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
 
-    assert await rate_limit.acquire_concurrency_slot("rate_limit:stt:slots", 2, 60) is False
+    assert await rate_limit.acquire_concurrency_lease("rate_limit:stt:slots", 2, 60) is None
 
 
 @pytest.mark.asyncio
-async def test_concurrency_slot_fails_open(monkeypatch):
+async def test_concurrency_lease_fails_open(monkeypatch):
     client = AsyncMock()
     client.eval.side_effect = ConnectionError("unreachable")
     monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
     monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_FAIL_OPEN", True)
 
-    assert await rate_limit.acquire_concurrency_slot("rate_limit:stt:slots", 2, 60) is True
+    assert isinstance(
+        await rate_limit.acquire_concurrency_lease("rate_limit:stt:slots", 2, 60), str
+    )
+
+
+@pytest.mark.asyncio
+async def test_distributed_slot_releases_lease(monkeypatch):
+    client = AsyncMock()
+    client.eval.return_value = 1
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+
+    async with rate_limit.distributed_concurrency_slot(
+        key="rate_limit:stt:slots", limit=1, ttl_seconds=60
+    ):
+        pass
+
+    assert client.eval.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_audio_quota_reservation_is_atomic(monkeypatch):
+    client = AsyncMock()
+    client.eval.return_value = 1
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+
+    assert await rate_limit.reserve_audio_quota(
+        user_key="rate_limit:user",
+        org_key="rate_limit:org",
+        user_limit=20,
+        org_limit=10,
+        amount=5,
+        window_seconds=60,
+    )
+    args = client.eval.await_args
+    assert args is not None
+    # Both counters are reserved in one Redis call.
+    assert args.args[1] == 2
+
+
+@pytest.mark.asyncio
+async def test_audio_quota_rejects_when_org_limit_exceeded(monkeypatch):
+    client = AsyncMock()
+    client.eval.return_value = 0
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+
+    assert not await rate_limit.reserve_audio_quota(
+        user_key="rate_limit:user",
+        org_key="rate_limit:org",
+        user_limit=100,
+        org_limit=5,
+        amount=10,
+        window_seconds=60,
+    )
