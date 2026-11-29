@@ -37,10 +37,20 @@ class ProjectsService:
         self.users_repo = UsersRepository(db)
         self.notifications_repo = NotificationsRepository(db)
 
-    async def create_project(self, owner_id: str, name: str, description: str | None) -> Project:
+    async def create_project(
+        self,
+        owner_id: str,
+        name: str,
+        description: str | None,
+        *,
+        commit: bool = True,
+    ) -> Project:
         project = await self.repo.create(owner_id, name, description)
-        await self.db.commit()
-        await self.db.refresh(project)
+        if commit:
+            await self.db.commit()
+            await self.db.refresh(project)
+        else:
+            await self.db.flush()
         await invalidate_project_list_cache(owner_id)
         return project
 
@@ -149,6 +159,8 @@ class ProjectsService:
         actor: User,
         project_id: str,
         payload: ProjectTaskCreate,
+        *,
+        commit: bool = True,
     ) -> tuple[ProjectTask, User | None]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
         assignee = await self._get_assignee_or_404(project.id, payload.assignee_id)
@@ -167,7 +179,10 @@ class ProjectsService:
         await self._notify_assignment(project, task, actor, None, assignee)
         await self._notify_due_date_change(project, task, actor, None, assignee)
 
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise HTTPException(status_code=500, detail="Failed to load created task")

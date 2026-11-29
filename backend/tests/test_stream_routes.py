@@ -18,9 +18,22 @@ async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None
             raise AiProviderError("secret provider response")
 
     class StreamService:
+        async def ensure_conversation(self, _user, _conversation_id, **_kwargs):
+            return SimpleNamespace(id="conv-1")
+
+        async def validate_voice_sources(self, _user_id, _history):
+            return None
+
+        async def validate_voice_source(self, _user_id, _recording_id, _transcript_id):
+            return None
+
+        async def persist_message(self, **_kwargs):
+            return SimpleNamespace(id="msg-1")
+
         async def create_run(self, _user, **kwargs):
             return SimpleNamespace(
                 id="run-1",
+                user_id="user-1",
                 model_name=kwargs["model_name"],
                 input_tokens=0,
                 output_tokens=0,

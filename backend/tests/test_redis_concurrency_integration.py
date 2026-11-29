@@ -5,6 +5,7 @@ import pytest
 import pytest_asyncio
 import redis.asyncio as redis
 
+from backend.core.cache import redis_client_override
 from backend.core.config import settings
 from backend.core.rate_limit import (
     acquire_concurrency_lease,
@@ -23,8 +24,12 @@ async def redis_client():
     except Exception:
         await client.aclose()
         pytest.skip("Redis is not available for integration tests")
-    yield client
-    await client.aclose()
+    token = redis_client_override.set(client)
+    try:
+        yield client
+    finally:
+        redis_client_override.reset(token)
+        await client.aclose()
 
 
 def _key() -> str:

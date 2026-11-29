@@ -12,7 +12,7 @@ from backend.core.config import settings
 from backend.modules.ai import reliability
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.reliability import CircuitBreaker
-from backend.modules.ai.speech import provider as provider_module
+from backend.modules.speech import provider as provider_module
 
 
 def _segment(text: str, start: float, end: float) -> SimpleNamespace:

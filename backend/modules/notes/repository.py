@@ -19,14 +19,17 @@ class NotesRepository:
         await self.db.flush()
         return note
 
-    async def get(self, note_id: str, user_id: str) -> VoiceNote | None:
-        result = await self.db.execute(
-            select(VoiceNote).where(
-                VoiceNote.id == note_id,
-                VoiceNote.user_id == user_id,
-                VoiceNote.deleted_at.is_(None),
-            )
-        )
+    async def get(
+        self, note_id: str, user_id: str, *, organization_id: str | None = None
+    ) -> VoiceNote | None:
+        conditions = [
+            VoiceNote.id == note_id,
+            VoiceNote.user_id == user_id,
+            VoiceNote.deleted_at.is_(None),
+        ]
+        if organization_id is not None:
+            conditions.append(VoiceNote.organization_id == organization_id)
+        result = await self.db.execute(select(VoiceNote).where(*conditions))
         return result.scalar_one_or_none()
 
     async def list(
@@ -37,8 +40,11 @@ class NotesRepository:
         offset: int,
         category: str | None = None,
         status: str | None = None,
+        organization_id: str | None = None,
     ) -> tuple[list[VoiceNote], int]:
         conditions = [VoiceNote.user_id == user_id, VoiceNote.deleted_at.is_(None)]
+        if organization_id is not None:
+            conditions.append(VoiceNote.organization_id == organization_id)
         if category:
             conditions.append(VoiceNote.category == category)
         if status:
@@ -54,7 +60,13 @@ class NotesRepository:
         return list(result.scalars().all()), int(total or 0)
 
     async def search(
-        self, user_id: str, query: str, *, limit: int, offset: int
+        self,
+        user_id: str,
+        query: str,
+        *,
+        limit: int,
+        offset: int,
+        organization_id: str | None = None,
     ) -> tuple[list[VoiceNote], int]:
         pattern = f"%{query.strip()}%"
         conditions = [
@@ -62,6 +74,8 @@ class NotesRepository:
             VoiceNote.deleted_at.is_(None),
             or_(VoiceNote.title.ilike(pattern), VoiceNote.body.ilike(pattern)),
         ]
+        if organization_id is not None:
+            conditions.append(VoiceNote.organization_id == organization_id)
         total = await self.db.scalar(select(func.count()).select_from(VoiceNote).where(*conditions))
         result = await self.db.execute(
             select(VoiceNote)

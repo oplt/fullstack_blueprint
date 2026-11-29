@@ -21,19 +21,22 @@ const storedMessage = z.object({
     id: z.string().min(1),
     role: z.enum(["user", "assistant"]),
     content: z.string(),
-    citations: z.array(z.object({
-        id: z.string().min(1),
-        title: z.string().min(1),
-        url: z.string().optional(),
-        snippet: z.string().optional(),
-        sourceType: z.string().optional(),
-    })),
+    citations: z.array(
+        z.object({
+            id: z.string().min(1),
+            title: z.string().min(1),
+            url: z.string().optional(),
+            snippet: z.string().optional(),
+            sourceType: z.string().optional(),
+        }),
+    ),
     voiceSource: z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }).optional(),
 });
 const storedChat = z.object({
     id: z.string().min(1),
     draft: z.string().max(MAX_PROMPT_LENGTH),
     messages: z.array(storedMessage).max(MAX_MESSAGES),
+    serverConversationId: z.string().min(1).optional(),
 });
 const storedWorkspace = z.object({
     version: z.literal(1),
@@ -65,10 +68,16 @@ function loadWorkspace(key: string | null): Workspace {
                 const result = storedWorkspace.safeParse(JSON.parse(raw));
                 if (result.success) {
                     const { chats, activeId } = result.data;
-                    const valid = chats.some((chat) => chat.id === activeId) &&
+                    const valid =
+                        chats.some((chat) => chat.id === activeId) &&
                         new Set(chats.map((chat) => chat.id)).size === chats.length &&
-                        chats.every((chat) => chat.messages.length % 2 === 0 &&
-                            chat.messages.every((message, index) => message.role === (index % 2 === 0 ? "user" : "assistant")));
+                        chats.every(
+                            (chat) =>
+                                chat.messages.length % 2 === 0 &&
+                                chat.messages.every(
+                                    (message, index) => message.role === (index % 2 === 0 ? "user" : "assistant"),
+                                ),
+                        );
                     if (valid) return result.data;
                 }
             }
@@ -83,9 +92,8 @@ function loadWorkspace(key: string | null): Workspace {
 export function AiChatWindow(props: Props) {
     const { currentUser, isAuthenticated } = useAuth();
     // The current /ai/stream endpoint is personal (tenant_id = user.id).
-    const storageKey = isAuthenticated && currentUser?.id
-        ? `${STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}`
-        : null;
+    const storageKey =
+        isAuthenticated && currentUser?.id ? `${STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}` : null;
     return <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} {...props} />;
 }
 
@@ -130,18 +138,23 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
         }
     }, [storageKey]);
 
-    const commit = useCallback((next: Workspace, immediate = false) => {
-        workspaceRef.current = next;
-        setWorkspace(next);
-        if (!storageKey) return;
-        dirty.current = true;
-        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
-        if (immediate) setStorageError(!flushSave());
-        else saveTimer.current = setTimeout(() => setStorageError(!flushSave()), 250);
-    }, [flushSave, storageKey]);
+    const commit = useCallback(
+        (next: Workspace, immediate = false) => {
+            workspaceRef.current = next;
+            setWorkspace(next);
+            if (!storageKey) return;
+            dirty.current = true;
+            if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+            if (immediate) setStorageError(!flushSave());
+            else saveTimer.current = setTimeout(() => setStorageError(!flushSave()), 250);
+        },
+        [flushSave, storageKey],
+    );
 
     useEffect(() => {
-        const onPageHide = () => { flushSave(); };
+        const onPageHide = () => {
+            flushSave();
+        };
         window.addEventListener("pagehide", onPageHide);
         return () => {
             window.removeEventListener("pagehide", onPageHide);
@@ -159,7 +172,7 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
 
     function updateChat(id: string, update: (value: Chat) => Chat, immediate = false) {
         const previous = workspaceRef.current;
-        commit({ ...previous, chats: previous.chats.map((item) => item.id === id ? update(item) : item) }, immediate);
+        commit({ ...previous, chats: previous.chats.map((item) => (item.id === id ? update(item) : item)) }, immediate);
     }
 
     function cancelTurn() {
@@ -181,7 +194,9 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
     function newChat() {
         if (workspaceRef.current.chats.length >= MAX_CHATS) {
             setShowHistory(true);
-            setError(t("ai.chat.localChatLimit", { defaultValue: "Local chat limit reached. Delete an old chat first." }));
+            setError(
+                t("ai.chat.localChatLimit", { defaultValue: "Local chat limit reached. Delete an old chat first." }),
+            );
             return;
         }
         cancelTurn();
@@ -201,7 +216,15 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
             stickToBottom.current = true;
         }
         if (remaining.length === 0) commit(emptyWorkspace(), true);
-        else commit({ version: 1, activeId: id === previous.activeId ? remaining[0]!.id : previous.activeId, chats: remaining }, true);
+        else
+            commit(
+                {
+                    version: 1,
+                    activeId: id === previous.activeId ? remaining[0]!.id : previous.activeId,
+                    chats: remaining,
+                },
+                true,
+            );
     }
 
     function clearLocalChats() {
@@ -231,7 +254,9 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
             const next = pending.current;
             pending.current = null;
             if (!next || request.current !== next.controller) return;
-            setTurn((value) => value ? { ...value, assistant: { ...value.assistant, content: next.content } } : value);
+            setTurn((value) =>
+                value ? { ...value, assistant: { ...value.assistant, content: next.content } } : value,
+            );
         });
     }
 
@@ -256,23 +281,43 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
         stickToBottom.current = true;
         setTurn({ user, assistant: { ...assistant, streaming: true } });
         const context: ChatContextMessage[] = current.messages.map(({ role, content, voiceSource }) => ({
-            role, content, ...(voiceSource ? { voiceSource } : {}),
+            role,
+            content,
+            ...(voiceSource ? { voiceSource } : {}),
         }));
         try {
             // The existing ChatComposer only emits text. Do not infer recording IDs.
-            const final = await streamChat(text, (content) => {
-                if (request.current === controller) scheduleStreamingUpdate(controller, content);
-            }, controller.signal, { history: context });
+            const final = await streamChat(
+                text,
+                (content) => {
+                    if (request.current === controller) scheduleStreamingUpdate(controller, content);
+                },
+                controller.signal,
+                {
+                    history: context,
+                    conversationId: current.serverConversationId,
+                    ...(voiceSource ? { voiceSource } : {}),
+                },
+            );
             if (request.current !== controller || controller.signal.aborted) return;
-            if (!final.trim()) throw new Error("Empty AI response");
-            updateChat(current.id, (value) => ({
-                ...value,
-                draft: "",
-                messages: [...value.messages, user, { ...assistant, content: final }].slice(-MAX_MESSAGES),
-            }), true);
+            if (!final.content.trim()) throw new Error("Empty AI response");
+            updateChat(
+                current.id,
+                (value) => ({
+                    ...value,
+                    draft: "",
+                    serverConversationId: final.conversationId ?? value.serverConversationId,
+                    messages: [...value.messages, user, { ...assistant, content: final.content }].slice(-MAX_MESSAGES),
+                }),
+                true,
+            );
         } catch {
             if (request.current === controller && !controller.signal.aborted) {
-                setError(t("ai.chat.responseFailed", { defaultValue: "The AI response could not be completed. Your draft has been kept." }));
+                setError(
+                    t("ai.chat.responseFailed", {
+                        defaultValue: "The AI response could not be completed. Your draft has been kept.",
+                    }),
+                );
             }
         } finally {
             if (request.current === controller) {
@@ -288,10 +333,18 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
             <header className="ui-ai-chat-header">
                 <div className="flex items-center gap-ui-sm">
                     <Bot aria-hidden="true" />
-                    <h2 className="text-body-lg font-semibold">{t("ai.chat.title", { defaultValue: "AI Assistant" })}</h2>
+                    <h2 className="text-body-lg font-semibold">
+                        {t("ai.chat.title", { defaultValue: "AI Assistant" })}
+                    </h2>
                 </div>
                 <div className="flex items-center gap-ui-xs">
-                    <Button type="button" variant="ghost" size="sm" aria-expanded={showHistory} onClick={() => setShowHistory((value) => !value)}>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={showHistory}
+                        onClick={() => setShowHistory((value) => !value)}
+                    >
                         <History /> {t("ai.chat.history", { defaultValue: "History" })}
                     </Button>
                     <Button type="button" variant="ghost" size="sm" onClick={newChat}>
@@ -303,10 +356,29 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                 <div className="grid gap-ui-xs rounded-lg border border-border p-ui-xs">
                     {workspace.chats.map((item) => (
                         <div key={item.id} className="flex items-center gap-ui-xs">
-                            <Button type="button" variant={item.id === chat.id ? "secondary" : "ghost"} size="sm" className="min-w-0 flex-1 justify-start" aria-pressed={item.id === chat.id} onClick={() => switchChat(item.id)}>
-                                <span className="truncate">{item.messages[0]?.content.slice(0, 80) || item.draft.slice(0, 80) || t("ai.chat.untitled", { defaultValue: "Untitled chat" })}</span>
+                            <Button
+                                type="button"
+                                variant={item.id === chat.id ? "secondary" : "ghost"}
+                                size="sm"
+                                className="min-w-0 flex-1 justify-start"
+                                aria-pressed={item.id === chat.id}
+                                onClick={() => switchChat(item.id)}
+                            >
+                                <span className="truncate">
+                                    {item.messages[0]?.content.slice(0, 80) ||
+                                        item.draft.slice(0, 80) ||
+                                        t("ai.chat.untitled", { defaultValue: "Untitled chat" })}
+                                </span>
                             </Button>
-                            <Button type="button" variant="ghost" size="icon" aria-label={t("ai.chat.deleteLocalChat", { defaultValue: "Delete local chat" })} onClick={() => deleteChat(item.id)}><Trash2 /></Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t("ai.chat.deleteLocalChat", { defaultValue: "Delete local chat" })}
+                                onClick={() => deleteChat(item.id)}
+                            >
+                                <Trash2 />
+                            </Button>
                         </div>
                     ))}
                     <Button type="button" variant="outline" size="sm" onClick={clearLocalChats}>
@@ -315,32 +387,62 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
                 </div>
             )}
             {messages.length === 0 ? (
-                <p className="ui-ai-chat-greeting">{t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}</p>
+                <p className="ui-ai-chat-greeting">
+                    {t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}
+                </p>
             ) : (
-                <div ref={history} className="ui-ai-chat-history" onScroll={(event) => {
-                    const element = event.currentTarget;
-                    stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX;
-                }}>
+                <div
+                    ref={history}
+                    className="ui-ai-chat-history"
+                    onScroll={(event) => {
+                        const element = event.currentTarget;
+                        stickToBottom.current =
+                            element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX;
+                    }}
+                >
                     <ConversationHistory messages={messages} />
                 </div>
             )}
-            {error && <p role="alert" className="text-body-sm text-destructive-deep">{error}</p>}
-            {storageError && <p role="alert" className="text-body-sm text-destructive-deep">{t("ai.chat.storageFailed", { defaultValue: "Browser storage could not be updated. Changes may not survive reload. Delete old chats or copy your draft." })}</p>}
+            {error && (
+                <p role="alert" className="text-body-sm text-destructive-deep">
+                    {error}
+                </p>
+            )}
+            {storageError && (
+                <p role="alert" className="text-body-sm text-destructive-deep">
+                    {t("ai.chat.storageFailed", {
+                        defaultValue:
+                            "Browser storage could not be updated. Changes may not survive reload. Delete old chats or copy your draft.",
+                    })}
+                </p>
+            )}
             <ChatComposer
                 key={chat.id}
                 value={generating ? "" : chat.draft}
                 onChange={(draft) => updateChat(chat.id, (value) => ({ ...value, draft }))}
-                onSend={(text, voiceSource) => { void send(text, voiceSource); }}
+                onSend={(text, voiceSource) => {
+                    void send(text, voiceSource);
+                }}
                 onStop={() => {
                     cancelTurn();
-                    setError(t("ai.chat.responseStopped", { defaultValue: "Response stopped. Your draft has been kept." }));
+                    setError(
+                        t("ai.chat.responseStopped", { defaultValue: "Response stopped. Your draft has been kept." }),
+                    );
                 }}
                 generating={generating}
                 speechEnabled={speechEnabled}
                 speechLimits={speechLimits}
             />
             <p className="ui-ai-chat-footer">
-                {storageKey ? t("ai.chat.localPersistence", { defaultValue: "Chats and drafts are saved on this browser, not synced or encrypted by the app. Recent completed turns are sent as context. Avoid sensitive information on shared devices. Clearing local chats does not delete server runs." }) : t("ai.chat.ephemeralContext", { defaultValue: "Recent completed turns are sent as context. Chats are not saved without an authenticated account." })}
+                {storageKey
+                    ? t("ai.chat.localPersistence", {
+                          defaultValue:
+                              "Chats and drafts are saved on this browser, not synced or encrypted by the app. Recent completed turns are sent as context. Avoid sensitive information on shared devices. Clearing local chats does not delete server runs.",
+                      })
+                    : t("ai.chat.ephemeralContext", {
+                          defaultValue:
+                              "Recent completed turns are sent as context. Chats are not saved without an authenticated account.",
+                      })}
             </p>
         </section>
     );

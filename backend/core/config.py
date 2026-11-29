@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     DB_WORKER_MAX_OVERFLOW: int = 2
     DB_WORKER_POOL_TIMEOUT: int = 30
     DB_WORKER_POOL_RECYCLE: int = 1800
+    # Aggregate connection budget validation. These describe the deployment so
+    # pool sizing can be checked without guessing replica counts.
+    DB_MAX_CONNECTIONS_BUDGET: int = Field(default=100, ge=1)
+    API_INSTANCE_COUNT: int = Field(default=1, ge=1)
+    CELERY_WORKER_INSTANCE_COUNT: int = Field(default=1, ge=1)
     REDIS_URL: str
     CACHE_ENABLED: bool = True
     CACHE_EMBEDDING_TTL_SECONDS: int = 600
@@ -89,6 +94,7 @@ class Settings(BaseSettings):
     CELERY_SPEECH_INTERACTIVE_QUEUE: str = "speech-interactive"
     CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
     CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
+    CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
     CELERY_RESULT_EXPIRES_SECONDS: int = 3600
     # Worker delivery safeguards. Late acknowledgements plus a single-message
@@ -298,6 +304,18 @@ class Settings(BaseSettings):
     STT_MEETING_MAX_DURATION_SECONDS: float = Field(default=14_400.0, gt=0, le=86_400)
     STT_MEETING_MAX_AUDIO_BYTES: int = Field(default=512 * 1024 * 1024, ge=1)
     STT_STREAM_CHUNK_SECONDS: float = Field(default=5.0, gt=0, le=60)
+    STT_MAX_SEGMENT_BYTES: int = Field(default=8 * 1024 * 1024, ge=1)
+    STT_LIVE_ENABLED: bool = False
+    STT_LIVE_MAX_CONNECTIONS_PER_USER: int = Field(default=1, ge=1, le=8)
+    STT_LIVE_MAX_FRAME_BYTES: int = Field(default=1 * 1024 * 1024, ge=1024)
+    STT_LIVE_MAX_BUFFER_BYTES: int = Field(default=2 * 1024 * 1024, ge=1024)
+    STT_LIVE_IDLE_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=600)
+    STT_LIVE_MAX_SESSION_SECONDS: float = Field(default=3600.0, gt=0, le=21_600)
+    STT_LIVE_WINDOW_SECONDS: float = Field(default=10.0, gt=0, le=60)
+    STT_LIVE_OVERLAP_SECONDS: float = Field(default=2.0, ge=0, le=10)
+    STT_LIVE_SESSION_TTL_SECONDS: int = Field(default=3600, ge=60, le=21_600)
+    STT_TEMPORARY_RETENTION_HOURS: int = Field(default=24, ge=1)
+    STT_STANDARD_RETENTION_DAYS: int = Field(default=90, ge=1)
 
     # Dedicated speech-adjacent domain modules.
     NOTES_ENABLED: bool = True

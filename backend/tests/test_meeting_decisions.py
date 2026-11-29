@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.modules.ai.speech.provider import SpeechError
 from backend.modules.meetings.models import Meeting
 from backend.modules.meetings.service import MeetingsService
+from backend.modules.speech.provider import SpeechError
 
 
 def _meeting() -> Meeting:

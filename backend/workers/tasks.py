@@ -2,7 +2,11 @@ from backend.modules.ai.jobs import run_evaluation_sync
 from backend.modules.memory.jobs import extract_turn_memories_sync
 from backend.modules.notifications.jobs import send_email_sync
 from backend.modules.rag.jobs import cleanup_document_sync, index_document_sync
-from backend.modules.speech.jobs import transcribe_recording_sync
+from backend.modules.speech.jobs import (
+    enforce_speech_retention_sync,
+    recover_speech_jobs_sync,
+    transcribe_recording_sync,
+)
 from backend.workers.celery_app import celery_app
 
 
@@ -127,12 +131,22 @@ def transcribe_speech_recording_task(
     *,
     recording_id: str,
     user_id: str,
-    idempotency_key: str | None = None,
+    job_id: str,
     reprocess: bool = False,
 ) -> None:
     transcribe_recording_sync(
         recording_id=recording_id,
         user_id=user_id,
-        idempotency_key=idempotency_key,
+        job_id=job_id,
         reprocess=reprocess,
     )
+
+
+@celery_app.task(name="backend.workers.tasks.recover_speech_jobs_task")
+def recover_speech_jobs_task(*, limit: int = 100) -> None:
+    recover_speech_jobs_sync(limit=limit)
+
+
+@celery_app.task(name="backend.workers.tasks.enforce_speech_retention_task")
+def enforce_speech_retention_task(*, limit: int = 100) -> None:
+    enforce_speech_retention_sync(limit=limit)

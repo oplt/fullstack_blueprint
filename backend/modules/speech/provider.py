@@ -20,7 +20,7 @@ from enum import StrEnum
 from functools import lru_cache, partial
 from io import BytesIO
 from threading import BoundedSemaphore
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -29,7 +29,7 @@ from backend.core.config import settings
 from backend.modules.ai.errors import AiErrorKind, AiProviderError, classify_http_status
 from backend.modules.ai.providers.common import provider_http_client
 from backend.modules.ai.reliability import execute_provider_call
-from backend.modules.ai.speech.schemas import (
+from backend.modules.speech.schemas import (
     TranscriptionResponse,
     TranscriptionSegment,
     TranscriptionWord,
@@ -384,7 +384,7 @@ def _transcribe_local(audio: bytes, pcm: bytes | None = None) -> TranscriptionRe
     )
 
 
-def _observe_future(future: asyncio.Future[object]) -> None:
+def _observe_future(future: asyncio.Future[Any]) -> None:
     # A caller may already have timed out or disconnected. Retrieve exceptions
     # from the orphaned asyncio wrapper to prevent unhandled-future warnings.
     if not future.cancelled():

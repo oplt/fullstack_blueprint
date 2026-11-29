@@ -9,15 +9,18 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from backend.core.config import settings
-from backend.modules.ai.speech.provider import SpeechError
 from backend.modules.speech import service as service_module
 from backend.modules.speech.config import mode_limits
 from backend.modules.speech.models import SpeechRecording, SpeechSegment, SpeechTranscript
+from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.service import SpeechService, _owner_scope, _suffix_for
 
 
 class _FakeDB:
     async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
         return None
 
 
@@ -116,31 +119,37 @@ def test_unsupported_mode_is_rejected() -> None:
 
 @pytest.mark.asyncio
 async def test_completed_job_is_idempotent(service: SpeechService) -> None:
-    service.repo.get_recording.return_value = _recording()
-    service.repo.get_or_create_job.return_value = (
-        SimpleNamespace(
-            status="completed",
-            result_json={"transcript_id": "tr-1", "recording_id": "rec-1"},
-        ),
-        False,
+    job = SimpleNamespace(
+        id="job-1",
+        recording_id="rec-1",
+        status="completed",
+        result_json={"transcript_id": "tr-1", "recording_id": "rec-1"},
     )
-    service.repo.get_transcript.return_value = _transcript()
+    service.repo.get_recording.return_value = _recording()
+    service.repo.get_or_create_job.return_value = (job, False)
+    service.repo.get_job_for_user.return_value = job
+    service.repo.get_transcript_for_user.return_value = _transcript()
     service.repo.list_segments.return_value = [_segment()]
 
     result = await service.transcribe(recording_id="rec-1", user_id="user-1")
 
     assert result.text == "hello"
     assert result.segments[0].text == "hello"
-    service.provider.transcribe.assert_not_awaited()
+    service.repo.claim_job.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_running_job_is_rejected(service: SpeechService) -> None:
-    service.repo.get_recording.return_value = _recording()
-    service.repo.get_or_create_job.return_value = (
-        SimpleNamespace(status="running", result_json={}),
-        False,
+    job = SimpleNamespace(
+        id="job-1",
+        recording_id="rec-1",
+        status="running",
+        result_json={},
     )
+    service.repo.get_recording.return_value = _recording()
+    service.repo.get_or_create_job.return_value = (job, False)
+    service.repo.get_job_for_user.return_value = job
+    service.repo.claim_job.return_value = False
 
     with pytest.raises(SpeechError) as error:
         await service.transcribe(recording_id="rec-1", user_id="user-1")
@@ -158,10 +167,9 @@ async def test_missing_recording_is_not_found(service: SpeechService) -> None:
 
 @pytest.mark.asyncio
 async def test_segment_upload_enforces_total_size(service: SpeechService) -> None:
-    service.repo.get_recording.return_value = _recording(mode="dictation")
-    service.repo.list_assets.return_value = [
-        SimpleNamespace(size_bytes=settings.STT_MAX_AUDIO_BYTES)
-    ]
+    service.repo.get_recording.return_value = _recording(mode="dictation", status="recording")
+    service.repo.get_asset.return_value = None
+    service.repo.reserve_audio_bytes.return_value = False
     with pytest.raises(SpeechError) as error:
         await service.upload_segment(
             recording_id="rec-1",

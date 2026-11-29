@@ -1,4 +1,3 @@
-import asyncio
 from io import BytesIO
 from unittest.mock import AsyncMock
 
@@ -6,11 +5,11 @@ import pytest
 from fastapi import UploadFile
 
 from backend.core.config import settings
-from backend.modules.ai.speech import service as service_module
-from backend.modules.ai.speech.media import AudioInfo
-from backend.modules.ai.speech.provider import SpeechError
-from backend.modules.ai.speech.schemas import TranscriptionResponse
-from backend.modules.ai.speech.service import SpeechService
+from backend.modules.speech import admission
+from backend.modules.speech.engine import TranscriptionEngine
+from backend.modules.speech.media import AudioInfo
+from backend.modules.speech.provider import SpeechError
+from backend.modules.speech.schemas import TranscriptionResponse
 
 
 @pytest.fixture(autouse=True)
@@ -29,9 +28,9 @@ def _admission(monkeypatch):
     async def reserve(**_kwargs):
         return True
 
-    monkeypatch.setattr("backend.modules.ai.speech.service.acquire_concurrency_lease", acquire)
-    monkeypatch.setattr("backend.modules.ai.speech.service.release_concurrency_lease", release)
-    monkeypatch.setattr("backend.modules.ai.speech.service.reserve_audio_quota", reserve)
+    monkeypatch.setattr(admission, "acquire_concurrency_lease", acquire)
+    monkeypatch.setattr(admission, "release_concurrency_lease", release)
+    monkeypatch.setattr(admission, "reserve_audio_quota", reserve)
 
 
 @pytest.mark.asyncio
@@ -46,9 +45,12 @@ async def test_transcription(monkeypatch):
     content = b"\x1a\x45\xdf\xa3sample"
     file = UploadFile(BytesIO(content), filename="untrusted.txt")
     try:
-        result = await SpeechService(provider, inspector).transcribe(file)
-        assert result.text == "hello"
-        inspector.assert_awaited_once_with(content, "recording.webm")
+        result = await TranscriptionEngine(provider, inspector).transcribe_upload(
+            file, user_id=None, organization_id=None
+        )
+        assert result.response.text == "hello"
+        assert inspector.await_args.args == (content, "recording.webm")
+        assert inspector.await_args.kwargs["max_audio_bytes"] > 0
         provider.transcribe.assert_awaited_once_with(normalized, "recording.wav", "audio/wav")
     finally:
         await file.close()
@@ -71,7 +73,9 @@ async def test_reject_before_provider(monkeypatch, enabled, content, limit, stat
     file = UploadFile(BytesIO(content), filename="recording.webm")
     try:
         with pytest.raises(SpeechError) as error:
-            await SpeechService(provider).transcribe(file)
+            await TranscriptionEngine(provider).transcribe_upload(
+                file, user_id=None, organization_id=None
+            )
         assert error.value.status_code == status
         provider.transcribe.assert_not_awaited()
     finally:
@@ -89,13 +93,13 @@ async def test_organization_daily_quota_is_enforced(monkeypatch):
         captured.update(kwargs)
         return False
 
-    monkeypatch.setattr("backend.modules.ai.speech.service.reserve_audio_quota", fake_reserve)
+    monkeypatch.setattr(admission, "reserve_audio_quota", fake_reserve)
     provider = AsyncMock()
     inspector = AsyncMock(return_value=AudioInfo(2.0, "opus", 1, 48_000, b"wav"))
     file = UploadFile(BytesIO(b"\x1a\x45\xdf\xa3sample"), filename="recording.webm")
     try:
         with pytest.raises(SpeechError) as error:
-            await SpeechService(provider, inspector).transcribe(
+            await TranscriptionEngine(provider, inspector).transcribe_upload(
                 file, user_id="user-1", organization_id="org-1"
             )
         assert error.value.status_code == 429
@@ -111,18 +115,17 @@ async def test_organization_daily_quota_is_enforced(monkeypatch):
 async def test_provider_queue_wait_is_bounded(monkeypatch):
     monkeypatch.setattr(settings, "STT_ENABLED", True)
     monkeypatch.setattr(settings, "STT_PROVIDER_QUEUE_TIMEOUT_SECONDS", 0.01)
-
-    async def slow_acquire():
-        await asyncio.sleep(1)
-
-    monkeypatch.setattr(service_module._concurrency, "acquire", slow_acquire)
+    admission._PROVIDER_CAPACITY.acquire(blocking=False)
     provider = AsyncMock()
     inspector = AsyncMock(return_value=AudioInfo(1.0, "opus", 1, 48_000, b"wav"))
     file = UploadFile(BytesIO(b"\x1a\x45\xdf\xa3sample"), filename="recording.webm")
     try:
         with pytest.raises(SpeechError) as error:
-            await SpeechService(provider, inspector).transcribe(file)
+            await TranscriptionEngine(provider, inspector).transcribe_upload(
+                file, user_id=None, organization_id=None
+            )
         assert error.value.status_code == 503
         provider.transcribe.assert_not_awaited()
     finally:
+        admission._PROVIDER_CAPACITY.release()
         await file.close()

@@ -166,6 +166,8 @@ class AgentWorkflowService:
         now = datetime.now(UTC)
         if approval.status != "pending" or approval.expires_at <= now:
             raise HTTPException(status_code=409, detail="Approval is expired or already decided")
+        if workflow.agent_definition_id is None:
+            raise HTTPException(status_code=409, detail="Workflow has no agent definition")
         definition = await self.repo.get_agent_definition_for_user(
             user.id, workflow.agent_definition_id
         )
@@ -198,6 +200,8 @@ class AgentWorkflowService:
             WorkflowStatus.FAILED.value,
         }:
             raise HTTPException(status_code=409, detail="Workflow is not resumable")
+        if workflow.agent_definition_id is None:
+            raise HTTPException(status_code=409, detail="Workflow has no agent definition")
         definition = await self.repo.get_agent_definition_for_user(
             user.id, workflow.agent_definition_id
         )

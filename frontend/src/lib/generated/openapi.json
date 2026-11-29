@@ -7,6 +7,11 @@
             "title": "Action Type",
             "type": "string"
           },
+          "analysis_version": {
+            "default": 0,
+            "title": "Analysis Version",
+            "type": "integer"
+          },
           "assignee_id": {
             "anyOf": [
               {
@@ -2469,9 +2474,64 @@
         "title": "AiRunResponse",
         "type": "object"
       },
+      "AiStreamHistoryMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 32000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "voice_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiVoiceSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "AiStreamHistoryMessage",
+        "type": "object"
+      },
       "AiStreamRequest": {
         "additionalProperties": false,
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AiStreamHistoryMessage"
+            },
+            "maxItems": 40,
+            "title": "History",
+            "type": "array"
+          },
           "max_output_tokens": {
             "anyOf": [
               {
@@ -2546,6 +2606,16 @@
             "minLength": 1,
             "title": "User Prompt",
             "type": "string"
+          },
+          "voice_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiVoiceSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2610,6 +2680,28 @@
           "name"
         ],
         "title": "AiVariableDefinition",
+        "type": "object"
+      },
+      "AiVoiceSource": {
+        "properties": {
+          "recording_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Recording Id",
+            "type": "string"
+          },
+          "transcript_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Transcript Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recording_id",
+          "transcript_id"
+        ],
+        "title": "AiVoiceSource",
         "type": "object"
       },
       "AiWorkflowRunCreate": {
@@ -2756,6 +2848,13 @@
             "title": "Actions",
             "type": "array"
           },
+          "commitments": {
+            "items": {
+              "$ref": "#/components/schemas/ActionProposalResponse"
+            },
+            "title": "Commitments",
+            "type": "array"
+          },
           "decisions": {
             "items": {
               "$ref": "#/components/schemas/DecisionResponse"
@@ -2766,6 +2865,20 @@
           "meeting_id": {
             "title": "Meeting Id",
             "type": "string"
+          },
+          "open_questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
+          "risks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risks",
+            "type": "array"
           },
           "summary": {
             "title": "Summary",
@@ -3308,6 +3421,28 @@
             "default": "dictation",
             "title": "Mode",
             "type": "string"
+          },
+          "persist_audio": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persist Audio"
+          },
+          "persist_transcript": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persist Transcript"
           }
         },
         "required": [
@@ -3980,6 +4115,11 @@
       },
       "DecisionResponse": {
         "properties": {
+          "analysis_version": {
+            "default": 0,
+            "title": "Analysis Version",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -4520,6 +4660,28 @@
       },
       "FinalizeResponse": {
         "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "job_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Status"
+          },
           "recording": {
             "$ref": "#/components/schemas/RecordingResponse"
           },
@@ -4579,6 +4741,136 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "JobResponse": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_type": {
+            "title": "Job Type",
+            "type": "string"
+          },
+          "recording_id": {
+            "title": "Recording Id",
+            "type": "string"
+          },
+          "result_json": {
+            "additionalProperties": true,
+            "title": "Result Json",
+            "type": "object"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recording_id",
+          "job_type",
+          "status",
+          "attempts",
+          "created_at"
+        ],
+        "title": "JobResponse",
+        "type": "object"
+      },
+      "LiveSessionCreate": {
+        "properties": {
+          "mode": {
+            "default": "dictation",
+            "enum": [
+              "dictation",
+              "chat",
+              "meeting"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          }
+        },
+        "title": "LiveSessionCreate",
+        "type": "object"
+      },
+      "LiveSessionResponse": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "websocket_path": {
+            "title": "Websocket Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "websocket_path",
+          "expires_in"
+        ],
+        "title": "LiveSessionResponse",
         "type": "object"
       },
       "MeetingCreate": {
@@ -5863,6 +6155,69 @@
           "updated_at"
         ],
         "title": "NoteDetail",
+        "type": "object"
+      },
+      "NoteEnrichmentResponse": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "improved_text": {
+            "title": "Improved Text",
+            "type": "string"
+          },
+          "key_points": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Key Points",
+            "type": "array"
+          },
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "llm",
+              "fallback"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "suggested_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggested Actions",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note_id",
+          "source",
+          "title",
+          "summary",
+          "category",
+          "improved_text"
+        ],
+        "title": "NoteEnrichmentResponse",
         "type": "object"
       },
       "NoteListResponse": {
@@ -10064,6 +10419,17 @@
             "title": "Mode",
             "type": "string"
           },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
           "project_id": {
             "anyOf": [
               {
@@ -10202,6 +10568,17 @@
           "mode": {
             "title": "Mode",
             "type": "string"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
           },
           "project_id": {
             "anyOf": [
@@ -10959,6 +11336,17 @@
             ],
             "title": "Model"
           },
+          "parent_transcript_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Transcript Id"
+          },
           "processing_ms": {
             "anyOf": [
               {
@@ -11023,7 +11411,7 @@
         "type": "object"
       },
       "TranscriptionResponse": {
-        "description": "Final or provisional text with optional provider and recording metadata.\n\nThe original text/provider/model contract remains valid. Unknown metadata\nis represented by None, and unavailable segment/word data by empty lists.\nAll timestamps are milliseconds relative to the start of the recording.",
+        "description": "Final or provisional text with optional provider and recording metadata.\n\nUnknown metadata is represented by None and unavailable segment/word data by\nempty lists. Timestamps are milliseconds relative to recording start.",
         "properties": {
           "duration_ms": {
             "anyOf": [
@@ -11145,6 +11533,7 @@
         "type": "object"
       },
       "TranscriptionSegment": {
+        "description": "Timestamped transcript segment; empty words means unavailable.",
         "properties": {
           "avg_logprob": {
             "anyOf": [
@@ -11234,6 +11623,7 @@
         "type": "object"
       },
       "TranscriptionWord": {
+        "description": "Word-level timestamp from a provider that supports it.",
         "properties": {
           "end_ms": {
             "minimum": 0.0,
@@ -12784,6 +13174,72 @@
         "tags": [
           "ai",
           "speech"
+        ]
+      }
+    },
+    "/api/v1/ai/conversations/{conversation_id}/messages": {
+      "get": {
+        "operationId": "list_conversation_messages_api_v1_ai_conversations__conversation_id__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversation Messages",
+        "tags": [
+          "ai"
         ]
       }
     },
@@ -15302,6 +15758,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -15433,6 +15905,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -15488,6 +15976,22 @@
             "schema": {
               "title": "Meeting Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -15550,6 +16054,22 @@
             "schema": {
               "title": "Meeting Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -15625,6 +16145,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -15693,6 +16229,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -15748,6 +16300,22 @@
             "schema": {
               "title": "Meeting Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -15819,6 +16387,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -15878,6 +16462,22 @@
             "schema": {
               "title": "Meeting Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -15949,6 +16549,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -16007,6 +16623,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -16062,6 +16694,22 @@
             "schema": {
               "title": "Meeting Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -16778,6 +17426,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -16895,6 +17559,80 @@
         ]
       }
     },
+    "/api/v1/notes/from-transcript/{transcript_id}": {
+      "post": {
+        "operationId": "create_note_from_transcript_api_v1_notes_from_transcript__transcript_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transcript_id",
+            "required": true,
+            "schema": {
+              "title": "Transcript Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Note From Transcript",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/api/v1/notes/search": {
       "get": {
         "operationId": "search_notes_api_v1_notes_search_get",
@@ -16931,6 +17669,22 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -16992,6 +17746,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17038,6 +17808,22 @@
             "schema": {
               "title": "Note Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -17094,6 +17880,22 @@
             "schema": {
               "title": "Note Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -17165,6 +17967,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17209,6 +18027,80 @@
         ]
       }
     },
+    "/api/v1/notes/{note_id}/enrich": {
+      "post": {
+        "operationId": "enrich_note_api_v1_notes__note_id__enrich_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteEnrichmentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enrich Note",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/api/v1/notes/{note_id}/propose-actions": {
       "post": {
         "operationId": "propose_note_actions_api_v1_notes__note_id__propose_actions_post",
@@ -17220,6 +18112,22 @@
             "schema": {
               "title": "Note Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -17293,6 +18201,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17352,6 +18276,22 @@
             "schema": {
               "title": "Note Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -21645,6 +22585,155 @@
         ]
       }
     },
+    "/api/v1/speech/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_speech_job_api_v1_speech_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Speech Job",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/api/v1/speech/live/sessions": {
+      "post": {
+        "operationId": "create_live_transcription_session_api_v1_speech_live_sessions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSessionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Live Transcription Session",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
     "/api/v1/speech/recordings": {
       "get": {
         "operationId": "list_recordings_api_v1_speech_recordings_get",
@@ -21718,6 +22807,22 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -21852,6 +22957,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -21898,6 +23019,22 @@
             "schema": {
               "title": "Recording Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -21956,6 +23093,22 @@
             "schema": {
               "title": "Recording Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -22043,6 +23196,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -22060,7 +23229,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -22098,6 +23267,22 @@
             "schema": {
               "title": "Recording Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -22244,6 +23429,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -22297,6 +23498,22 @@
             "schema": {
               "title": "Transcript Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -22381,6 +23598,22 @@
                 }
               ],
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {

@@ -36,6 +36,7 @@ dependencies = [
     "cryptography>=43.0.0",
     "tzdata>=2026.6",
     "faster-whisper>=1.2.1",
+    "numpy>=1.24",
 ]
 
 [project.optional-dependencies]
@@ -141,6 +142,7 @@ allowed-confusables = ["ı"]
 # CLI stdout; subprocess runs repo-controlled make stage targets, never user input.
 "scripts/run_stage_matrix.py" = ["T201", "S603"]
 "scripts/check_db.py" = ["T201"]
+"scripts/import_legacy_speech_manifests.py" = ["T201"]
 "scripts/validate_openapi.py" = ["T201"]
 "tests/rag/chunking_experiments.py" = ["T201"]
 "tests/rag/citation_entailment_experiment.py" = ["T201"]
@@ -151,6 +153,7 @@ allowed-confusables = ["ı"]
 "tests/rag/live_benchmark.py" = ["S311", "C901", "PLR0915"]
 # These are fake unusable hashes in one auth test fixture, not credentials.
 "tests/test_rag_answer_run.py" = ["S106"]
+"tests/test_speech_regressions.py" = ["S106"]
 # Documented structural-complexity exceptions. These orchestration and
 # algorithmic modules intentionally coordinate many explicit inputs or long
 # staged pipelines (retrieval, ingestion, run finalization, provider adapters).
@@ -165,14 +168,20 @@ allowed-confusables = ["ı"]
 "modules/agents/context.py" = ["PLR0913"]
 "modules/ai/speech/service.py" = ["PLR0913", "PLR0917"]
 "modules/speech/repository.py" = ["PLR0913"]
-"modules/speech/service.py" = ["C901", "PLR0912", "PLR0913"]
-"modules/speech/router.py" = ["PLR0913", "PLR0917"]
+"modules/speech/service.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"modules/speech/router.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"modules/speech/engine.py" = ["PLR0913", "PLR0917"]
+"modules/notes/service.py" = ["C901", "PLR0913"]
+"modules/notes/router.py" = ["PLR0913", "PLR0917"]
+"modules/meetings/service.py" = ["PLR0913"]
+"modules/meetings/router.py" = ["PLR0913", "PLR0917"]
 "modules/agents/runtime.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 "modules/agents/service.py" = ["PLR0913"]
 "modules/ai/document_service.py" = ["PLR0913"]
 "modules/ai/errors.py" = ["PLR0913"]
 "modules/ai/runs.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
 "modules/ai/streaming.py" = ["PLR0913"]
+"modules/ai/stream_routes.py" = ["C901"]
 "modules/calendar/repository.py" = ["PLR0913", "PLR0917"]
 "modules/integrations/api_keys.py" = ["PLR0913"]
 "modules/integrations/storage.py" = ["PLR0913"]

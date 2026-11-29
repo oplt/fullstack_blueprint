@@ -223,6 +223,20 @@ class ObjectStorage:
             put_kwargs["Metadata"] = metadata
         self._client.put_object(**put_kwargs)
 
+    def list_object_keys_sync(self, prefix: str) -> list[str]:
+        if not self.is_configured:
+            raise StorageNotConfiguredError(
+                "Object storage is not configured. Set STORAGE_BUCKET and storage credentials."
+            )
+        paginator = self._client.get_paginator("list_objects_v2")
+        keys: list[str] = []
+        for page in paginator.paginate(Bucket=settings.STORAGE_BUCKET, Prefix=prefix):
+            for item in page.get("Contents", []):
+                key = item.get("Key")
+                if key:
+                    keys.append(str(key))
+        return keys
+
     def delete_object_sync(self, object_key: str, *, bucket: str | None = None) -> None:
         if not self.is_configured and not bucket:
             return

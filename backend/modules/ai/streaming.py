@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -19,11 +20,12 @@ from backend.modules.ai.contracts import (
     AiTextDeltaEvent,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
-from backend.modules.ai.models import AiRun
+from backend.modules.ai.models import AiConversation, AiConversationMessage, AiRun
 from backend.modules.ai.providers import BaseAiProvider
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.routing import ModelRegistry, estimate_cost_micros
 from backend.modules.identity.models import User
+from backend.modules.speech.repository import SpeechRepository
 
 AI_STREAM_PROTOCOL_VERSION = "1"
 MAX_AI_STREAM_EVENT_BYTES = 64 * 1024
@@ -45,7 +47,7 @@ class AiStreamingService:
         request: AiProviderRequest,
     ) -> AsyncIterator[AiStreamEvent]:
         completed = False
-        async with aclosing(self._provider_events(provider, request)) as upstream:
+        async with aclosing(self._provider_events(provider, request)) as upstream:  # pyright: ignore[reportArgumentType]
             async for event in upstream:
                 if completed:
                     raise AiProviderError(
@@ -162,6 +164,110 @@ class AiStreamService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = AiRepository(db)
+
+    async def ensure_conversation(
+        self, user: User, conversation_id: str | None, *, title: str | None = None
+    ) -> AiConversation:
+        if conversation_id:
+            conversation = await self.repo.get_conversation_for_user(user.id, conversation_id)
+            if conversation is None:
+                raise AiProviderError(
+                    "Conversation not found",
+                    kind=AiErrorKind.INVALID_REQUEST,
+                    provider_key="conversation",
+                )
+            return conversation
+        conversation = await self.repo.create_conversation(
+            user_id=user.id,
+            tenant_id=user.id,
+            title=(title or "AI chat")[:255],
+            metadata_json={},
+        )
+        await self.db.commit()
+        return conversation
+
+    async def validate_voice_sources(self, user_id: str, history: list) -> None:
+        speech = SpeechRepository(self.db)
+        for message in history:
+            source = getattr(message, "voice_source", None)
+            if source is None:
+                continue
+            transcript = await speech.get_transcript_for_user(source.transcript_id, user_id)
+            if transcript is None or transcript.recording_id != source.recording_id:
+                raise AiProviderError(
+                    "Voice source does not belong to the conversation owner",
+                    kind=AiErrorKind.INVALID_REQUEST,
+                    provider_key="conversation",
+                )
+
+    async def validate_voice_source(
+        self, user_id: str, recording_id: str, transcript_id: str
+    ) -> None:
+        transcript = await SpeechRepository(self.db).get_transcript_for_user(transcript_id, user_id)
+        if transcript is None or transcript.recording_id != recording_id:
+            raise AiProviderError(
+                "Voice source does not belong to the conversation owner",
+                kind=AiErrorKind.INVALID_REQUEST,
+                provider_key="conversation",
+            )
+
+    async def persist_message(
+        self,
+        *,
+        conversation_id: str,
+        user_id: str,
+        role: str,
+        content: str,
+        run_id: str | None = None,
+        voice_source: dict | None = None,
+    ) -> AiConversationMessage:
+        sequence = int(
+            await self.db.scalar(
+                select(func.coalesce(func.max(AiConversationMessage.sequence), -1) + 1).where(
+                    AiConversationMessage.conversation_id == conversation_id
+                )
+            )
+            or 0
+        )
+        parts = [{"type": "text", "text": content}]
+        if voice_source:
+            parts.append({"type": "voice_source", **voice_source})
+        message = await self.repo.create_message(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            user_id=user_id,
+            role=role,
+            sequence=sequence,
+            content_json=parts,
+            redacted=False,
+        )
+        for index, part in enumerate(parts):
+            await self.repo.create_message_part(
+                message_id=message.id,
+                part_type=str(part["type"]),
+                content_json=part,
+                sequence=index,
+            )
+        await self.db.commit()
+        return message
+
+    async def list_messages(
+        self, *, user_id: str, conversation_id: str, limit: int = 100
+    ) -> list[AiConversationMessage]:
+        conversation = await self.repo.get_conversation_for_user(user_id, conversation_id)
+        if conversation is None:
+            raise AiProviderError(
+                "Conversation not found",
+                kind=AiErrorKind.INVALID_REQUEST,
+                provider_key="conversation",
+            )
+        result = await self.db.execute(
+            select(AiConversationMessage)
+            .where(AiConversationMessage.conversation_id == conversation_id)
+            .order_by(AiConversationMessage.sequence.asc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
 
     async def create_run(
         self,

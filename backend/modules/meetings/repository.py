@@ -10,7 +10,7 @@ from backend.modules.meetings.models import (
     MeetingDecision,
     MeetingParticipant,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -24,14 +24,17 @@ class MeetingsRepository:
         await self.db.flush()
         return meeting
 
-    async def get(self, meeting_id: str, user_id: str) -> Meeting | None:
-        result = await self.db.execute(
-            select(Meeting).where(
-                Meeting.id == meeting_id,
-                Meeting.user_id == user_id,
-                Meeting.deleted_at.is_(None),
-            )
-        )
+    async def get(
+        self, meeting_id: str, user_id: str, *, organization_id: str | None = None
+    ) -> Meeting | None:
+        conditions = [
+            Meeting.id == meeting_id,
+            Meeting.user_id == user_id,
+            Meeting.deleted_at.is_(None),
+        ]
+        if organization_id is not None:
+            conditions.append(Meeting.organization_id == organization_id)
+        result = await self.db.execute(select(Meeting).where(*conditions))
         return result.scalar_one_or_none()
 
     async def get_by_recording(self, recording_id: str, user_id: str) -> Meeting | None:
@@ -45,9 +48,17 @@ class MeetingsRepository:
         return result.scalar_one_or_none()
 
     async def list(
-        self, user_id: str, *, limit: int, offset: int, status: str | None = None
+        self,
+        user_id: str,
+        *,
+        limit: int,
+        offset: int,
+        status: str | None = None,
+        organization_id: str | None = None,
     ) -> tuple[list[Meeting], int]:
         conditions = [Meeting.user_id == user_id, Meeting.deleted_at.is_(None)]
+        if organization_id is not None:
+            conditions.append(Meeting.organization_id == organization_id)
         if status:
             conditions.append(Meeting.status == status)
         total = await self.db.scalar(select(func.count()).select_from(Meeting).where(*conditions))
@@ -115,9 +126,54 @@ class MeetingsRepository:
         )
         return list(result.scalars().all())
 
-    async def clear_proposals(self, meeting_id: str) -> None:
-        for decision in await self.list_decisions(meeting_id):
-            await self.db.delete(decision)
-        for action in await self.list_actions(meeting_id):
-            await self.db.delete(action)
+    async def next_analysis_version(self, meeting_id: str) -> int:
+        result = await self.db.execute(
+            update(Meeting)
+            .where(Meeting.id == meeting_id)
+            .values(analysis_version=Meeting.analysis_version + 1)
+            .returning(Meeting.analysis_version)
+        )
+        return int(result.scalar_one())
+
+    async def supersede_unapproved(self, meeting_id: str, analysis_version: int) -> None:
+        await self.db.execute(
+            update(MeetingDecision)
+            .where(
+                MeetingDecision.meeting_id == meeting_id,
+                MeetingDecision.status == "proposed",
+                MeetingDecision.analysis_version < analysis_version,
+            )
+            .values(status="superseded")
+        )
+        await self.db.execute(
+            update(MeetingActionProposal)
+            .where(
+                MeetingActionProposal.meeting_id == meeting_id,
+                MeetingActionProposal.status == "proposed",
+                MeetingActionProposal.analysis_version < analysis_version,
+            )
+            .values(status="superseded")
+        )
         await self.db.flush()
+
+    async def claim_action(self, meeting_id: str, action_id: str) -> bool:
+        result = await self.db.execute(
+            update(MeetingActionProposal)
+            .where(
+                MeetingActionProposal.id == action_id,
+                MeetingActionProposal.meeting_id == meeting_id,
+                MeetingActionProposal.status == "approved",
+            )
+            .values(status="executing")
+            .returning(MeetingActionProposal.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def finish_action(
+        self, action_id: str, *, status: str, execution_ref: str | None
+    ) -> None:
+        await self.db.execute(
+            update(MeetingActionProposal)
+            .where(MeetingActionProposal.id == action_id)
+            .values(status=status, execution_ref=execution_ref)
+        )

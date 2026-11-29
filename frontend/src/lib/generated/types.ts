@@ -49,6 +49,9 @@ export type ApiPaths = {
   "/api/v1/ai/audio/transcriptions": {
     post: {"operationId":"transcribe_audio_api_v1_ai_audio_transcriptions_post","tags":["ai","speech"]};
   };
+  "/api/v1/ai/conversations/{conversation_id}/messages": {
+    get: {"operationId":"list_conversation_messages_api_v1_ai_conversations__conversation_id__messages_get","tags":["ai"]};
+  };
   "/api/v1/ai/documents": {
     get: {"operationId":"list_documents_api_v1_ai_documents_get","tags":["ai"]};
     post: {"operationId":"create_document_api_v1_ai_documents_post","tags":["ai"]};
@@ -231,6 +234,9 @@ export type ApiPaths = {
   "/api/v1/notes/{note_id}/classify": {
     post: {"operationId":"classify_note_api_v1_notes__note_id__classify_post","tags":["notes"]};
   };
+  "/api/v1/notes/{note_id}/enrich": {
+    post: {"operationId":"enrich_note_api_v1_notes__note_id__enrich_post","tags":["notes"]};
+  };
   "/api/v1/notes/{note_id}/propose-actions": {
     post: {"operationId":"propose_note_actions_api_v1_notes__note_id__propose_actions_post","tags":["notes"]};
   };
@@ -239,6 +245,9 @@ export type ApiPaths = {
   };
   "/api/v1/notes/{note_id}/transform": {
     post: {"operationId":"transform_note_api_v1_notes__note_id__transform_post","tags":["notes"]};
+  };
+  "/api/v1/notes/from-transcript/{transcript_id}": {
+    post: {"operationId":"create_note_from_transcript_api_v1_notes_from_transcript__transcript_id__post","tags":["notes"]};
   };
   "/api/v1/notes/search": {
     get: {"operationId":"search_notes_api_v1_notes_search_get","tags":["notes"]};
@@ -414,6 +423,12 @@ export type ApiPaths = {
     delete: {"operationId":"delete_database_setting_api_v1_settings_database__setting_id__delete","tags":["settings"]};
     patch: {"operationId":"update_database_setting_api_v1_settings_database__setting_id__patch","tags":["settings"]};
   };
+  "/api/v1/speech/jobs/{job_id}": {
+    get: {"operationId":"get_speech_job_api_v1_speech_jobs__job_id__get","tags":["speech"]};
+  };
+  "/api/v1/speech/live/sessions": {
+    post: {"operationId":"create_live_transcription_session_api_v1_speech_live_sessions_post","tags":["speech"]};
+  };
   "/api/v1/speech/recordings": {
     get: {"operationId":"list_recordings_api_v1_speech_recordings_get","tags":["speech"]};
     post: {"operationId":"create_recording_api_v1_speech_recordings_post","tags":["speech"]};
@@ -473,6 +488,7 @@ export type ApiPaths = {
 
 export type ActionProposalResponse = {
     "action_type": string;
+    "analysis_version"?: number;
     "assignee_id"?: string | null;
     "description"?: string | null;
     "due_date"?: string | null;
@@ -863,7 +879,15 @@ export type AiRunResponse = {
     "variables": Record<string, unknown>;
   };
 
+export type AiStreamHistoryMessage = {
+    "content": string;
+    "role": "user" | "assistant";
+    "voice_source"?: AiVoiceSource | null;
+  };
+
 export type AiStreamRequest = {
+    "conversation_id"?: string | null;
+    "history"?: Array<AiStreamHistoryMessage>;
     "max_output_tokens"?: number | null;
     "model"?: string | null;
     "provider_key"?: string | null;
@@ -872,6 +896,7 @@ export type AiStreamRequest = {
     "temperature"?: number;
     "tools"?: Array<AiToolDefinition>;
     "user_prompt": string;
+    "voice_source"?: AiVoiceSource | null;
   };
 
 export type AiToolDefinition = {
@@ -884,6 +909,11 @@ export type AiVariableDefinition = {
     "description"?: string | null;
     "name": string;
     "required"?: boolean;
+  };
+
+export type AiVoiceSource = {
+    "recording_id": string;
+    "transcript_id": string;
   };
 
 export type AiWorkflowRunCreate = {
@@ -913,8 +943,11 @@ export type AiWorkflowRunResponse = {
 
 export type AnalyzeResponse = {
     "actions"?: Array<ActionProposalResponse>;
+    "commitments"?: Array<ActionProposalResponse>;
     "decisions"?: Array<DecisionResponse>;
     "meeting_id": string;
+    "open_questions"?: Array<string>;
+    "risks"?: Array<string>;
     "summary": string;
   };
 
@@ -1012,6 +1045,8 @@ export type Body_transcribe_audio_api_v1_ai_audio_transcriptions_post = {
 export type Body_transcribe_upload_api_v1_speech_transcriptions_post = {
     "file": string;
     "mode"?: string;
+    "persist_audio"?: boolean | null;
+    "persist_transcript"?: boolean | null;
   };
 
 export type Body_upload_avatar_api_v1_profile_avatar_post = {
@@ -1124,6 +1159,7 @@ export type DatabaseSettingUpdate = {
   };
 
 export type DecisionResponse = {
+    "analysis_version"?: number;
     "created_at": string;
     "evidence_json"?: Array<unknown>;
     "id": string;
@@ -1216,6 +1252,8 @@ export type FeatureFlagUpdate = {
   };
 
 export type FinalizeResponse = {
+    "job_id"?: string | null;
+    "job_status"?: string | null;
     "recording": RecordingResponse;
     "transcript"?: TranscriptResponse | null;
   };
@@ -1230,6 +1268,30 @@ export type GenericMessageResponse = {
 
 export type HTTPValidationError = {
     "detail"?: Array<ValidationError>;
+  };
+
+export type JobResponse = {
+    "attempts": number;
+    "created_at": string;
+    "error_code"?: string | null;
+    "finished_at"?: string | null;
+    "id": string;
+    "job_type": string;
+    "recording_id": string;
+    "result_json"?: Record<string, unknown>;
+    "started_at"?: string | null;
+    "status": string;
+  };
+
+export type LiveSessionCreate = {
+    "mode"?: "dictation" | "chat" | "meeting";
+    "recording_id"?: string | null;
+  };
+
+export type LiveSessionResponse = {
+    "expires_in": number;
+    "session_id": string;
+    "websocket_path": string;
   };
 
 export type MeetingCreate = {
@@ -1433,6 +1495,18 @@ export type NoteDetail = {
     "transcript_id"?: string | null;
     "updated_at": string;
     "versions"?: Array<NoteVersionResponse>;
+  };
+
+export type NoteEnrichmentResponse = {
+    "category": string;
+    "improved_text": string;
+    "key_points"?: Array<string>;
+    "note_id": string;
+    "source": "llm" | "fallback";
+    "suggested_actions"?: Array<string>;
+    "summary": string;
+    "tags"?: Array<string>;
+    "title": string;
   };
 
 export type NoteListResponse = {
@@ -2140,6 +2214,7 @@ export type RecordingDetail = {
     "id": string;
     "language"?: string | null;
     "mode": string;
+    "organization_id"?: string | null;
     "project_id"?: string | null;
     "retention": string;
     "source": string;
@@ -2162,6 +2237,7 @@ export type RecordingResponse = {
     "id": string;
     "language"?: string | null;
     "mode": string;
+    "organization_id"?: string | null;
     "project_id"?: string | null;
     "retention": string;
     "source": string;
@@ -2325,6 +2401,7 @@ export type TranscriptResponse = {
     "kind": string;
     "language"?: string | null;
     "model"?: string | null;
+    "parent_transcript_id"?: string | null;
     "processing_ms"?: number | null;
     "provider"?: string | null;
     "recording_id": string;

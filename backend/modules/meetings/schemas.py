@@ -39,6 +39,7 @@ class DecisionResponse(BaseModel):
     title: str
     rationale: str | None = None
     status: str
+    analysis_version: int = 0
     evidence_json: list = Field(default_factory=list)
     created_at: datetime
 
@@ -55,6 +56,7 @@ class ActionProposalResponse(BaseModel):
     due_date: date | None = None
     status: str
     requires_approval: bool
+    analysis_version: int = 0
     evidence_json: list = Field(default_factory=list)
     execution_ref: str | None = None
 
@@ -90,6 +92,9 @@ class AnalyzeResponse(BaseModel):
     summary: str
     decisions: list[DecisionResponse] = Field(default_factory=list)
     actions: list[ActionProposalResponse] = Field(default_factory=list)
+    commitments: list[ActionProposalResponse] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
 
 
 class ApproveActionsRequest(BaseModel):

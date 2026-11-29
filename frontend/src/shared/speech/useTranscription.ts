@@ -25,7 +25,7 @@ type Request = {
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 
-export class TranscriptionTimeoutError extends Error {
+class TranscriptionTimeoutError extends Error {
     constructor() {
         super("Transcription timed out.");
         this.name = "TranscriptionTimeoutError";
@@ -83,6 +83,7 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
     }, [publish]);
 
     const transcribe = useCallback(
+        // eslint-disable-next-line complexity
         async (audio: Blob): Promise<TranscriptionResponse> => {
             if (!mounted.current) throw cancelled();
             if (audio.size === 0) throw new Error("Recording is empty.");
@@ -157,5 +158,13 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
         publish(null);
     }, [cancel, publish]);
 
-    return { transcribe, cancel, retry, reset, job, isPending: job?.status === "running", canRetry: job?.canRetry ?? false };
+    return {
+        transcribe,
+        cancel,
+        retry,
+        reset,
+        job,
+        isPending: job?.status === "running",
+        canRetry: job?.canRetry ?? false,
+    };
 }

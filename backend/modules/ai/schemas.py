@@ -149,6 +149,17 @@ class AiRunRequest(RequestModel):
     review_required: bool = False
 
 
+class AiVoiceSource(BaseModel):
+    recording_id: str = Field(min_length=1, max_length=64)
+    transcript_id: str = Field(min_length=1, max_length=64)
+
+
+class AiStreamHistoryMessage(RequestModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=32_000)
+    voice_source: AiVoiceSource | None = None
+
+
 class AiStreamRequest(RequestModel):
     provider_key: str | None = Field(default=None, min_length=2, max_length=64)
     model: str | None = Field(default=None, min_length=2, max_length=128)
@@ -158,6 +169,9 @@ class AiStreamRequest(RequestModel):
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_output_tokens: int | None = Field(default=None, ge=1, le=32_000)
     tools: list[AiToolDefinition] = Field(default_factory=list, max_length=32)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    history: list[AiStreamHistoryMessage] = Field(default_factory=list, max_length=40)
+    voice_source: AiVoiceSource | None = None
 
 
 class AiAgentDefinitionCreate(RequestModel):

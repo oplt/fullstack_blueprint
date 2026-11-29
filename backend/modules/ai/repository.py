@@ -1,3 +1,6 @@
+"""AI persistence repository facade."""
+# pylint: disable=too-many-public-methods
+
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4

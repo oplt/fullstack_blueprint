@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from backend.core.config import settings
-from backend.modules.ai.speech import provider as provider_module
-from backend.modules.ai.speech import service as service_module
-from backend.modules.ai.speech.media import AudioInfo
+from backend.modules.speech import engine as engine_module
+from backend.modules.speech import provider as provider_module
+from backend.modules.speech.media import AudioInfo
 
 
 def test_engine_is_local_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,14 +66,14 @@ def test_quota_modes_are_independent(
 
 
 def test_mp3_and_flac_signatures_are_accepted() -> None:
-    assert service_module._audio_format(b"ID3\x04\x00")[0] == "recording.mp3"
-    assert service_module._audio_format(b"\xff\xfb\x90\x00")[0] == "recording.mp3"
-    assert service_module._audio_format(b"fLaC\x00\x00")[0] == "recording.flac"
+    assert engine_module.audio_format(b"ID3\x04\x00")[0] == "recording.mp3"
+    assert engine_module.audio_format(b"\xff\xfb\x90\x00")[0] == "recording.mp3"
+    assert engine_module.audio_format(b"fLaC\x00\x00")[0] == "recording.flac"
 
 
 def test_unknown_container_is_rejected() -> None:
     with pytest.raises(provider_module.SpeechError) as error:
-        service_module._audio_format(b"not-audio")
+        engine_module.audio_format(b"not-audio")
     assert error.value.status_code == 415
 
 

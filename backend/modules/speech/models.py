@@ -51,8 +51,12 @@ class SpeechRecording(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     organization_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    project_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    conversation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("ai_conversations.id", ondelete="SET NULL"), nullable=True
+    )
     mode: Mapped[str] = mapped_column(String(24), default="dictation")
     source: Mapped[str] = mapped_column(String(24), default="upload")
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -61,6 +65,8 @@ class SpeechRecording(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     retention: Mapped[str] = mapped_column(String(24), default="standard")
+    total_audio_bytes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    transcript_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(
@@ -112,6 +118,7 @@ class SpeechTranscript(Base):
     __table_args__ = (
         UniqueConstraint("recording_id", "version", name="uq_speech_transcripts_version"),
         Index("ix_speech_transcripts_recording_kind", "recording_id", "kind"),
+        Index("ix_speech_transcripts_parent", "parent_transcript_id"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
@@ -127,6 +134,7 @@ class SpeechTranscript(Base):
     model: Mapped[str | None] = mapped_column(String(128), nullable=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     processing_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    parent_transcript_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -154,20 +162,33 @@ class SpeechSegment(Base):
 
 
 class SpeechJob(Base):
-    """Processing state and idempotency for one recording operation."""
+    """Processing state and idempotency scoped to one recording operation."""
 
     __tablename__ = "speech_jobs"
-    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_speech_jobs_idempotency"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "recording_id",
+            "job_type",
+            "idempotency_key",
+            name="uq_speech_jobs_recording_operation_key",
+        ),
+        Index("ix_speech_jobs_claim", "status", "lease_expires_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     recording_id: Mapped[str] = mapped_column(
         ForeignKey("speech_recordings.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    organization_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     job_type: Mapped[str] = mapped_column(String(32), default="transcribe")
     status: Mapped[str] = mapped_column(String(16), default="pending")
     idempotency_key: Mapped[str] = mapped_column(String(128))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     result_json: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

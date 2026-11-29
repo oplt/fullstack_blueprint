@@ -1,32 +1,44 @@
-"""Phase 4: live streaming session helpers and bounded cadence."""
+"""P0/P1: bounded live streaming session helpers."""
 
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from backend.core.config import settings
-from backend.modules.ai.speech.provider import SpeechError
-from backend.modules.ai.speech.schemas import TranscriptionResponse
 from backend.modules.speech import streaming
+from backend.modules.speech.provider import SpeechError
+from backend.modules.speech.schemas import TranscriptionResponse
 
 
 def test_session_append_reset_and_revision() -> None:
     session = streaming.LiveSession(session_id="s1", user_id="u1")
-    assert session.append(b"abc") == 3
+    session.append(b"abc")
     session.revision = 4
-    assert session.bytes == b"abc"
+    assert session.buffer_bytes == 3
+    assert session.media_bytes() == b"abc"
     session.reset()
-    assert session.bytes == b""
+    assert session.buffer_bytes == 0
     assert session.revision == 0
 
 
-def test_should_flush_uses_configured_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "STT_STREAM_CHUNK_SECONDS", 1.0)
-    assert streaming.should_flush(32_000)
-    assert not streaming.should_flush(31_999)
+def test_should_flush_uses_wall_clock_not_byte_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "STT_LIVE_WINDOW_SECONDS", 1.0)
+    session = streaming.LiveSession(session_id="s1", user_id="u1")
+    session.window_started_at = time.monotonic()
+    assert not session.should_flush()
+    session.window_started_at = time.monotonic() - 2
+    assert session.should_flush()
+
+
+def test_origin_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "CORS_ALLOWED_ORIGINS", ["https://app.example"])
+    assert streaming.origin_is_allowed("https://app.example", "api.example")
+    assert not streaming.origin_is_allowed("https://evil.example", "app.example")
+    assert not streaming.origin_is_allowed(None, "app.example")
 
 
 def test_event_is_json() -> None:
@@ -38,20 +50,18 @@ def test_event_is_json() -> None:
 async def test_transcribe_live_marks_partial_then_final(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _inspect(*_args, **_kwargs):
-        return SimpleNamespace(
-            duration_seconds=1.0,
-            normalized_audio=b"wav",
-            normalized_pcm=b"\x00\x00",
-        )
+    class _FakeEngine:
+        async def transcribe_bytes(self, *_args, **_kwargs):
+            return SimpleNamespace(
+                response=TranscriptionResponse(
+                    text="hello",
+                    provider="test",
+                    model="test",
+                    duration_ms=1000,
+                )
+            )
 
-    monkeypatch.setattr(streaming, "inspect_audio", _inspect)
-
-    class _Provider:
-        async def transcribe(self, *_args, **_kwargs):
-            return TranscriptionResponse(text="hello", provider="test", model="test")
-
-    monkeypatch.setattr(streaming, "ConfigurableSpeechProvider", _Provider)
+    monkeypatch.setattr(streaming, "TranscriptionEngine", _FakeEngine)
     session = streaming.LiveSession(session_id="s1", user_id="u1")
     session.append(b"audio")
 

@@ -15,6 +15,7 @@ ENV LOG_TO_FILE=false \
     LOG_TO_CONSOLE=true \
     LOG_FORMAT=json \
     PYTHONUNBUFFERED=1
+# hadolint ignore=DL3008  # ffmpeg is pinned by the digest-pinned base image
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*

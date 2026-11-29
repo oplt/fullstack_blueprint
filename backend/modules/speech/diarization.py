@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from backend.core.config import settings
-from backend.modules.ai.speech.provider import SpeechError, SpeechErrorKind
+from backend.modules.speech.provider import SpeechError, SpeechErrorKind
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +46,10 @@ class PyannoteDiarizationProvider:
 
     async def diarize(self, *, audio_path: str, language: str | None = None) -> list[SpeakerTurn]:
         del language
+        from importlib import import_module  # noqa: PLC0415 - optional dependency
+
         try:
-            from pyannote.audio import Pipeline  # noqa: PLC0415 - optional dependency
+            pipeline_cls = import_module("pyannote.audio").Pipeline
         except ImportError as exc:
             raise SpeechError(
                 503,
@@ -55,7 +57,7 @@ class PyannoteDiarizationProvider:
                 kind=SpeechErrorKind.CONFIGURATION,
             ) from exc
         try:
-            pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-community-1")
+            pipeline = pipeline_cls.from_pretrained("pyannote/speaker-diarization-community-1")
             annotation = pipeline(audio_path)
             return [
                 SpeakerTurn(
@@ -77,19 +79,35 @@ def get_diarization_provider() -> DiarizationProvider:
 
 
 def assign_speakers(segments: list[dict], turns: list[SpeakerTurn]) -> list[dict]:
-    """Assign each segment the speaker with the greatest overlap."""
+    """Assign each segment the speaker with the greatest overlap.
+
+    Uses a sorted interval sweep so cost is O((segments + turns) log turns)
+    instead of comparing every segment with every turn. Overlapping speakers are
+    resolved by maximum overlap, not first match.
+    """
     if not turns:
         return segments
-    for segment in segments:
+    ordered_turns = sorted(turns, key=lambda turn: (turn.start_ms, turn.end_ms))
+    indexed = sorted(
+        enumerate(segments),
+        key=lambda item: (int(item[1].get("start_ms") or 0), item[0]),
+    )
+    cursor = 0
+    for _index, segment in indexed:
         start = int(segment.get("start_ms") or 0)
         end = int(segment.get("end_ms") or start)
+        while cursor < len(ordered_turns) and ordered_turns[cursor].end_ms <= start:
+            cursor += 1
         best_label = None
         best_overlap = 0
-        for turn in turns:
+        scan = cursor
+        while scan < len(ordered_turns) and ordered_turns[scan].start_ms < end:
+            turn = ordered_turns[scan]
             overlap = max(0, min(end, turn.end_ms) - max(start, turn.start_ms))
             if overlap > best_overlap:
                 best_overlap = overlap
                 best_label = turn.speaker_label
+            scan += 1
         if best_label:
             segment["speaker_id"] = best_label
     return segments

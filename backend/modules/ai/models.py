@@ -290,8 +290,10 @@ class AiWorkflowRun(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     tenant_id: Mapped[str] = mapped_column(String(128), index=True)
-    agent_definition_id: Mapped[str] = mapped_column(
-        ForeignKey("ai_agent_definitions.id", ondelete="RESTRICT"), index=True
+    agent_definition_id: Mapped[str | None] = mapped_column(
+        ForeignKey("ai_agent_definitions.id", ondelete="RESTRICT"),
+        index=True,
+        nullable=True,
     )
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     current_step: Mapped[int] = mapped_column(Integer, default=0)

@@ -31,6 +31,7 @@ const transcriptionSchema = z.object({
 
 export type TranscriptionResponse = z.infer<typeof transcriptionSchema>;
 
+// eslint-disable-next-line complexity
 function audioExtension(mimeType: string): string {
     const mime = mimeType.split(";", 1)[0].trim().toLowerCase();
     switch (mime) {
@@ -66,7 +67,7 @@ export async function transcribeAudio(audio: Blob, signal?: AbortSignal): Promis
     body.append("file", audio, `recording.${audioExtension(audio.type)}`);
     // Keep authentication/CSRF handling in apiFetch; do not set multipart
     // Content-Type manually or automatically replay a potentially billable POST.
-    const result = await apiFetch<unknown>("/ai/audio/transcriptions", { method: "POST", body, signal }, false);
+    const result = await apiFetch<unknown>("/speech/transcriptions", { method: "POST", body, signal }, false);
     signal?.throwIfAborted();
     return transcriptionSchema.parse(result);
 }

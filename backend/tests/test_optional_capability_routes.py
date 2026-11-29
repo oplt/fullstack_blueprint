@@ -26,6 +26,9 @@ class OptionalCapabilityRouteTests(TestCase):
                 "OBSERVABILITY_ENABLED": False,
                 "SETTINGS_API_ENABLED": False,
                 "ADMIN_API_ENABLED": False,
+                "STT_ENABLED": False,
+                "NOTES_ENABLED": False,
+                "MEETINGS_ENABLED": False,
             }
         )
 

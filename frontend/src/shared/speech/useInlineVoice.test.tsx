@@ -129,3 +129,57 @@ describe("useInlineVoice", () => {
         expect(onTranscript).not.toHaveBeenCalled();
     });
 });
+
+describe("useInlineVoice persistence and structured results", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        Object.assign(mocks.recorderState, {
+            status: "idle",
+            audio: null,
+            elapsedMs: 0,
+            error: "",
+        });
+    });
+
+    it("passes structured metadata to onResult and persists independently", async () => {
+        const save = vi.fn().mockResolvedValue(undefined);
+        const onResult = vi.fn();
+        mocks.transcribe.mockResolvedValue({
+            text: "hello",
+            provider: "test",
+            model: "test",
+            recording_id: "rec-1",
+            transcript_id: "tr-1",
+            language: "en",
+        });
+        mocks.recorderState.status = "recorded";
+        mocks.recorderState.audio = new Blob(["audio"]);
+
+        const { result } = renderHook(() => useInlineVoice(vi.fn(), undefined, { persistence: { save }, onResult }));
+
+        await waitFor(() => expect(result.current.saveStatus).toBe("saved"));
+        expect(onResult).toHaveBeenCalledWith(
+            expect.objectContaining({
+                text: "hello",
+                recordingId: "rec-1",
+                transcriptId: "tr-1",
+                language: "en",
+            }),
+        );
+        expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a failed save retryable without retranscribing", async () => {
+        const save = vi.fn().mockRejectedValueOnce(new Error("disk")).mockResolvedValueOnce(undefined);
+        mocks.transcribe.mockResolvedValue({ text: "hello", provider: "test", model: "test" });
+        mocks.recorderState.status = "recorded";
+        mocks.recorderState.audio = new Blob(["audio"]);
+
+        const { result } = renderHook(() => useInlineVoice(vi.fn(), undefined, { persistence: { save } }));
+
+        await waitFor(() => expect(result.current.saveStatus).toBe("failed"));
+        await act(async () => result.current.retrySave());
+        expect(result.current.saveStatus).toBe("saved");
+        expect(mocks.transcribe).toHaveBeenCalledTimes(1);
+    });
+});

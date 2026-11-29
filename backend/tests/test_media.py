@@ -6,9 +6,9 @@ from io import BytesIO
 import pytest
 
 from backend.core.config import settings
-from backend.modules.ai.speech import media
-from backend.modules.ai.speech.media import inspect_audio
-from backend.modules.ai.speech.provider import SpeechError
+from backend.modules.speech import media
+from backend.modules.speech.media import inspect_audio
+from backend.modules.speech.provider import SpeechError
 
 _FFMPEG_AVAILABLE = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,

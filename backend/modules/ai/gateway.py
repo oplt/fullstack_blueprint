@@ -114,7 +114,7 @@ class AiModelGateway:
             )
             self._check_cancellation(request)
             normalized = request.model_copy(update={"model": model})
-            async with aclosing(AiStreamingService().stream(provider, normalized)) as upstream:
+            async with aclosing(AiStreamingService().stream(provider, normalized)) as upstream:  # pyright: ignore[reportArgumentType]
                 async for event in upstream:
                     self._check_cancellation(request)
                     yield event

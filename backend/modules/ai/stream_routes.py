@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -22,7 +22,7 @@ from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.providers import AiProviderRegistry
 from backend.modules.ai.routing import RoutingPolicy
-from backend.modules.ai.schemas import AiStreamRequest
+from backend.modules.ai.schemas import AiStreamHistoryMessage, AiStreamRequest
 from backend.modules.ai.streaming import AiStreamService, sse_encode
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
@@ -60,6 +60,22 @@ async def stream_ai_run(
             detail="AI provider request could not be routed",
         ) from exc
     service = AiStreamService(db)
+    history = _bounded_history(payload.history)
+    try:
+        conversation = await service.ensure_conversation(
+            current_user,
+            payload.conversation_id,
+            title=payload.user_prompt[:80],
+        )
+        await service.validate_voice_sources(current_user.id, history)
+        if payload.voice_source is not None:
+            await service.validate_voice_source(
+                current_user.id,
+                payload.voice_source.recording_id,
+                payload.voice_source.transcript_id,
+            )
+    except AiProviderError as exc:
+        raise HTTPException(status_code=422, detail="Invalid conversation context") from exc
     run = await service.create_run(
         current_user,
         provider_key=provider.key,
@@ -68,11 +84,25 @@ async def stream_ai_run(
         system_prompt=payload.system_prompt,
         user_prompt=payload.user_prompt,
     )
-
+    await service.persist_message(
+        conversation_id=conversation.id,
+        user_id=current_user.id,
+        role="user",
+        content=payload.user_prompt,
+        run_id=run.id,
+        voice_source=payload.voice_source.model_dump() if payload.voice_source else None,
+    )
     provider_request = AiProviderRequest(
         model=run.model_name,
         messages=[
             AiMessage(role=AiMessageRole.SYSTEM, content=payload.system_prompt),
+            *[
+                AiMessage(
+                    role=AiMessageRole(message.role),
+                    content=message.content,
+                )
+                for message in history
+            ],
             AiMessage(role=AiMessageRole.USER, content=payload.user_prompt),
         ],
         response_format=payload.response_format,
@@ -87,15 +117,33 @@ async def stream_ai_run(
     )
 
     return StreamingResponse(
-        _generate_stream(service, run, request, gateway, provider_request),
+        _generate_stream(service, run, request, gateway, provider_request, conversation.id),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-store",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
             "X-AI-Stream-Protocol": "1",
+            "X-AI-Conversation-Id": conversation.id,
         },
     )
+
+
+def _bounded_history(
+    history: list[AiStreamHistoryMessage],
+    *,
+    max_messages: int = 20,
+    max_chars: int = 16_000,
+) -> list[AiStreamHistoryMessage]:
+    selected: list[AiStreamHistoryMessage] = []
+    total = 0
+    for message in reversed(history[-max_messages:]):
+        if total + len(message.content) > max_chars:
+            break
+        selected.append(message)
+        total += len(message.content)
+    selected.reverse()
+    return selected
 
 
 async def _cancel_stream(service, run, output_text):
@@ -120,7 +168,9 @@ async def _cancel_stream(service, run, output_text):
         await asyncio.gather(cleanup, return_exceptions=True)
 
 
-async def _generate_stream(service, run, request, gateway, provider_request) -> AsyncIterator[str]:
+async def _generate_stream(
+    service, run, request, gateway, provider_request, conversation_id: str
+) -> AsyncIterator[str]:
     text_parts: list[str] = []
     last_sequence = 0
     completed_output: str | None = None
@@ -162,6 +212,14 @@ async def _generate_stream(service, run, request, gateway, provider_request) -> 
             output_tokens=run.output_tokens,
             provider_request_id=run.provider_request_id,
         )
+        with suppress(Exception):
+            await service.persist_message(
+                conversation_id=conversation_id,
+                user_id=run.user_id,
+                role="assistant",
+                content=output_text,
+                run_id=run.id,
+            )
         if terminal_event is not None:
             yield sse_encode(terminal_event)
     except asyncio.CancelledError:
@@ -189,3 +247,34 @@ async def _generate_stream(service, run, request, gateway, provider_request) -> 
                 message=safe_message,
             )
         )
+
+
+@router.get("/conversations/{conversation_id}/messages")
+async def list_conversation_messages(
+    conversation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    limit: int = 100,
+):
+    service = AiStreamService(db)
+    try:
+        messages = await service.list_messages(
+            user_id=current_user.id,
+            conversation_id=conversation_id,
+            limit=min(max(limit, 1), 200),
+        )
+    except AiProviderError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+    return {
+        "conversation_id": conversation_id,
+        "messages": [
+            {
+                "id": message.id,
+                "role": message.role,
+                "sequence": message.sequence,
+                "content": message.content_json,
+                "created_at": message.created_at,
+            }
+            for message in messages
+        ],
+    }

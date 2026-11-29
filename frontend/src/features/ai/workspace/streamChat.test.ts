@@ -22,11 +22,59 @@ describe("streamChat backend wire adapter", () => {
             ]),
         );
         const onText = vi.fn();
-        await expect(streamChat("Hello", onText, new AbortController().signal)).resolves.toBe("Hello");
+        await expect(streamChat("Hello", onText, new AbortController().signal)).resolves.toMatchObject({
+            content: "Hello",
+        });
         expect(onText.mock.calls).toEqual([["Hi"], ["Hello"]]);
     });
     it("rejects a truncated stream", async () => {
         mock.mockResolvedValue(response([{ ...base, sequence: 1, type: "text.delta", delta: "Hi" }]));
         await expect(streamChat("Hello", vi.fn(), new AbortController().signal)).rejects.toThrow("before completion");
+    });
+});
+
+describe("structured conversation transport", () => {
+    beforeEach(() => mock.mockReset());
+
+    it("sends structured history, voice source and conversation id", async () => {
+        mock.mockResolvedValue(
+            new Response(
+                [
+                    `data: ${JSON.stringify({ ...base, sequence: 1, type: "text.delta", delta: "Hi" })}\n\n`,
+                    `data: ${JSON.stringify({ ...base, sequence: 2, type: "run.completed", response: { output_text: "Hello" } })}\n\n`,
+                ].join(""),
+                {
+                    headers: {
+                        "Content-Type": "text/event-stream",
+                        "x-ai-conversation-id": "conv-1",
+                    },
+                },
+            ),
+        );
+
+        const result = await streamChat("Hello", vi.fn(), new AbortController().signal, {
+            conversationId: "conv-0",
+            voiceSource: { recordingId: "rec-1", transcriptId: "tr-1" },
+            history: [
+                { role: "user", content: "Earlier", voiceSource: { recordingId: "rec-2", transcriptId: "tr-2" } },
+                { role: "assistant", content: "Answer" },
+            ],
+        });
+
+        expect(result).toEqual({ content: "Hello", conversationId: "conv-1" });
+        const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
+        expect(body.conversation_id).toBe("conv-0");
+        expect(body.voice_source).toEqual({ recording_id: "rec-1", transcript_id: "tr-1" });
+        expect(body.history).toEqual([
+            { role: "user", content: "Earlier", voice_source: { recording_id: "rec-2", transcript_id: "tr-2" } },
+            { role: "assistant", content: "Answer" },
+        ]);
+        expect(body.user_prompt).toBe("Hello");
+    });
+
+    it("bounds history and rejects invalid prompts", async () => {
+        await expect(streamChat("   ", vi.fn(), new AbortController().signal)).rejects.toThrow(
+            "Invalid AI prompt length",
+        );
     });
 });

@@ -37,10 +37,18 @@ class VoiceNote(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     organization_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    project_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    conversation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    recording_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    transcript_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
+    )
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("ai_conversations.id", ondelete="SET NULL"), nullable=True
+    )
+    recording_id: Mapped[str | None] = mapped_column(
+        ForeignKey("speech_recordings.id", ondelete="SET NULL"), nullable=True
+    )
+    transcript_id: Mapped[str | None] = mapped_column(
+        ForeignKey("speech_transcripts.id", ondelete="SET NULL"), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(255), default="Untitled note")
     body: Mapped[str] = mapped_column(Text, default="")
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)

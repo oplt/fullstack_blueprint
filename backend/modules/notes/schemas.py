@@ -110,6 +110,18 @@ class NoteActionsResponse(BaseModel):
     actions: list[ProposedAction] = Field(default_factory=list)
 
 
+class NoteEnrichmentResponse(BaseModel):
+    note_id: str
+    source: Literal["llm", "fallback"]
+    title: str
+    summary: str
+    category: str
+    tags: list[str] = Field(default_factory=list)
+    key_points: list[str] = Field(default_factory=list)
+    improved_text: str
+    suggested_actions: list[str] = Field(default_factory=list)
+
+
 class RelatedNoteResponse(BaseModel):
     note_id: str
     title: str

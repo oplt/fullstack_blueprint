@@ -44,6 +44,35 @@ def database_engine_kwargs(*, role: DatabaseRole = "api") -> dict[str, Any]:
     }
 
 
+def aggregate_connection_budget() -> dict[str, Any]:
+    """Aggregate the worst-case connection demand across API and worker processes.
+
+    Celery prefork multiplies worker pools by concurrency, and deployments may
+    run multiple API or worker instances. This function makes that math explicit
+    so it can be validated against the configured database budget.
+    """
+    api = database_engine_kwargs(role="api")
+    worker = database_engine_kwargs(role="worker")
+    api_per_process = api["pool_size"] + api["max_overflow"]
+    worker_per_process = worker["pool_size"] + worker["max_overflow"]
+    api_total = settings.API_INSTANCE_COUNT * api_per_process
+    worker_total = (
+        settings.CELERY_WORKER_INSTANCE_COUNT * settings.CELERY_CONCURRENCY * worker_per_process
+    )
+    total = api_total + worker_total
+    budget = settings.DB_MAX_CONNECTIONS_BUDGET
+    return {
+        "api_per_process": api_per_process,
+        "worker_per_process": worker_per_process,
+        "api_total": api_total,
+        "worker_total": worker_total,
+        "total": total,
+        "budget": budget,
+        "within_budget": total <= budget,
+        "headroom": budget - total,
+    }
+
+
 def describe_database_pool_policy() -> dict[str, Any]:
     """Ops snapshot: API vs worker pool math + PgBouncer guidance."""
     api = database_engine_kwargs(role="api")

@@ -55,6 +55,7 @@ def test_speech_capability_requires_ai_and_stt(
     monkeypatch.setattr(settings, "STT_ENABLED", False)
     assert not CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
 
+    # Speech is canonical and independent of the AI module.
     monkeypatch.setattr(settings, "STT_ENABLED", True)
     monkeypatch.setattr(settings, "AI_ENABLED", False)
-    assert not CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
+    assert CAPABILITY_REGISTRY.deployment_enabled("speech", settings)

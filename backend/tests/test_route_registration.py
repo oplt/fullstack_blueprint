@@ -36,6 +36,7 @@ class AiRouteRegistrationTest(unittest.TestCase):
             ("POST", "/evaluation-datasets/{dataset_id}/cases"),
             ("GET", "/evaluation-runs"),
             ("POST", "/evaluation-datasets/{dataset_id}/run"),
+            ("GET", "/conversations/{conversation_id}/messages"),
         }
         if not settings.RAG_ENABLED:
             expected -= {

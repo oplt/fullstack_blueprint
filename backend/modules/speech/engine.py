@@ -1,0 +1,256 @@
+"""Canonical speech validation, admission and provider execution.
+
+There is exactly one transcription pipeline. Both the compatibility endpoint and
+the durable recording service call this engine; neither reimplements media
+validation, quotas, concurrency or provider invocation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import UploadFile
+
+from backend.core.config import settings
+from backend.core.observability import prometheus_metrics
+from backend.modules.speech import admission
+from backend.modules.speech.config import SpeechModeLimits, mode_limits, normalize_mode
+from backend.modules.speech.media import AudioInfo, inspect_audio
+from backend.modules.speech.provider import (
+    ConfigurableSpeechProvider,
+    SpeechError,
+    SpeechErrorKind,
+    SpeechProvider,
+)
+
+logger = logging.getLogger(__name__)
+_WEBM = b"\x1a\x45\xdf\xa3"
+_MP3_SYNC_BYTE = 0xFF
+_MP3_SYNC_MASK = 0xE0
+_MP3_MIN_BYTES = 2
+_INFLIGHT: set[asyncio.Task[Any]] = set()
+
+
+@dataclass(frozen=True, slots=True)
+class EngineResult:
+    response: Any
+    audio: bytes
+    filename: str
+    content_type: str
+    info: AudioInfo
+    limits: SpeechModeLimits
+
+
+def audio_format(audio: bytes) -> tuple[str, str]:
+    """Cheap signature prefilter; FFmpeg remains authoritative."""
+    if audio.startswith(_WEBM):
+        return "recording.webm", "audio/webm"
+    if audio[4:8] == b"ftyp":
+        return "recording.m4a", "audio/mp4"
+    if audio.startswith(b"OggS"):
+        return "recording.ogg", "audio/ogg"
+    if audio.startswith(b"RIFF") and audio[8:12] == b"WAVE":
+        return "recording.wav", "audio/wav"
+    if audio.startswith(b"fLaC"):
+        return "recording.flac", "audio/flac"
+    if audio.startswith(b"ID3") or (
+        len(audio) >= _MP3_MIN_BYTES
+        and audio[0] == _MP3_SYNC_BYTE
+        and (audio[1] & _MP3_SYNC_MASK) == _MP3_SYNC_MASK
+    ):
+        return "recording.mp3", "audio/mpeg"
+    raise SpeechError(415, "Unsupported audio container")
+
+
+def execution_timeout() -> float:
+    return float(
+        getattr(settings, "STT_EXECUTION_TIMEOUT_SECONDS", settings.AI_REQUEST_TIMEOUT_SECONDS)
+    )
+
+
+class TranscriptionEngine:
+    def __init__(
+        self,
+        provider: SpeechProvider | None = None,
+        inspector: Any | None = None,
+    ) -> None:
+        self.provider = provider if provider is not None else ConfigurableSpeechProvider()
+        self.inspector = inspector if inspector is not None else inspect_audio
+
+    async def transcribe_upload(
+        self,
+        file: UploadFile,
+        *,
+        user_id: str | None,
+        organization_id: str | None,
+        mode: str = "dictation",
+    ) -> EngineResult:
+        normalized = normalize_mode(mode)
+        limits = mode_limits(normalized)
+        if not settings.STT_ENABLED:
+            raise SpeechError(404, "Speech transcription is disabled")
+        if file.size is not None and file.size > limits.max_audio_bytes:
+            raise SpeechError(413, "Recording is too large")
+        audio = await file.read(limits.max_audio_bytes + 1)
+        if not audio:
+            raise SpeechError(422, "Recording is empty")
+        if len(audio) > limits.max_audio_bytes:
+            raise SpeechError(413, "Recording is too large")
+        filename, content_type = audio_format(audio)
+        return await self.transcribe_bytes(
+            audio,
+            filename,
+            content_type,
+            user_id=user_id,
+            organization_id=organization_id,
+            mode=normalized,
+        )
+
+    async def transcribe_bytes(
+        self,
+        audio: bytes,
+        filename: str,
+        content_type: str,
+        *,
+        user_id: str | None,
+        organization_id: str | None,
+        mode: str = "dictation",
+        enforce_quota: bool = True,
+    ) -> EngineResult:
+        normalized = normalize_mode(mode)
+        limits = mode_limits(normalized)
+        if not settings.STT_ENABLED:
+            raise SpeechError(404, "Speech transcription is disabled")
+        if not audio:
+            raise SpeechError(422, "Recording is empty")
+        if len(audio) > limits.max_audio_bytes:
+            raise SpeechError(413, "Recording is too large")
+        started = time.perf_counter()
+        status = "error"
+        prometheus_metrics.stt_active_requests.inc()
+        try:
+            info = await self._inspect(audio, filename, limits)
+            prometheus_metrics.stt_audio_duration_seconds.observe(info.duration_seconds)
+            prometheus_metrics.stt_audio_size_bytes.observe(len(audio))
+            response = await self._run_admitted(
+                info, user_id, organization_id, normalized, enforce_quota
+            )
+            status = "success"
+            return EngineResult(
+                response=response,
+                audio=audio,
+                filename=filename,
+                content_type=content_type,
+                info=info,
+                limits=limits,
+            )
+        except SpeechError as exc:
+            prometheus_metrics.stt_errors_total.labels(kind=str(exc.status_code)).inc()
+            raise
+        except asyncio.CancelledError:
+            prometheus_metrics.stt_errors_total.labels(kind="499").inc()
+            raise
+        finally:
+            prometheus_metrics.stt_requests_total.labels(status=status).inc()
+            prometheus_metrics.stt_request_duration_seconds.observe(time.perf_counter() - started)
+            prometheus_metrics.stt_active_requests.dec()
+
+    async def _inspect(self, audio: bytes, filename: str, limits: SpeechModeLimits) -> AudioInfo:
+        async with admission.media_slot():
+            try:
+                async with asyncio.timeout(2 * settings.STT_MEDIA_INSPECTION_SECONDS + 5):
+                    return await self.inspector(
+                        audio,
+                        filename,
+                        max_audio_bytes=limits.max_audio_bytes,
+                        max_duration_seconds=limits.max_duration_seconds,
+                        max_normalized_bytes=limits.max_normalized_bytes,
+                    )
+            except TimeoutError as exc:
+                raise SpeechError(422, "Recording could not be inspected") from exc
+
+    async def _run_admitted(
+        self,
+        info: AudioInfo,
+        user_id: str | None,
+        organization_id: str | None,
+        mode: str,
+        enforce_quota: bool,
+    ) -> Any:
+        async with admission.request_slot():
+            lease = await admission.acquire_provider_lease()
+            task = asyncio.create_task(
+                self._owned_inference(lease, info, user_id, organization_id, mode, enforce_quota)
+            )
+            _track_task(task)
+            try:
+                return await asyncio.wait_for(asyncio.shield(task), timeout=execution_timeout())
+            except TimeoutError as exc:
+                raise SpeechError(
+                    504, "Transcription timed out", kind=SpeechErrorKind.TIMEOUT
+                ) from exc
+
+    async def _owned_inference(
+        self,
+        lease: admission.SlotLease,
+        info: AudioInfo,
+        user_id: str | None,
+        organization_id: str | None,
+        mode: str,
+        enforce_quota: bool,
+    ) -> Any:
+        started = time.perf_counter()
+        async with admission.hold_slot(lease):
+            if enforce_quota:
+                await admission.reserve_speech_quota(
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    duration_seconds=info.duration_seconds,
+                    mode=mode,
+                )
+            try:
+                if info.normalized_pcm:
+                    response = await self.provider.transcribe(
+                        info.normalized_audio,
+                        "recording.wav",
+                        "audio/wav",
+                        pcm=info.normalized_pcm,
+                    )
+                else:
+                    response = await self.provider.transcribe(
+                        info.normalized_audio, "recording.wav", "audio/wav"
+                    )
+                return response.model_copy(
+                    update={"processing_ms": int((time.perf_counter() - started) * 1000)}
+                )
+            except SpeechError:
+                raise
+            except Exception as exc:
+                logger.error("Speech provider failed: %s", type(exc).__name__)
+                raise SpeechError(
+                    502, "Speech provider request failed", kind=SpeechErrorKind.PROVIDER
+                ) from exc
+            finally:
+                prometheus_metrics.stt_provider_duration_seconds.observe(
+                    time.perf_counter() - started
+                )
+
+
+def _track_task(task: asyncio.Task[Any]) -> None:
+    _INFLIGHT.add(task)
+
+    def done(completed: asyncio.Task[Any]) -> None:
+        _INFLIGHT.discard(completed)
+        if not completed.cancelled():
+            completed.exception()
+
+    task.add_done_callback(done)
+
+
+def shutdown_engine() -> None:
+    """Cancel nothing: native work is allowed to finish; just stop admitting."""
+    admission.close()

@@ -54,7 +54,7 @@ async def lifespan(_app: FastAPI):
 
             validate_speech_config()
         if settings.STT_ENABLED and settings.STT_PRELOAD_MODEL:
-            from backend.modules.ai.speech.provider import (  # noqa: PLC0415 - stt-gated
+            from backend.modules.speech.provider import (  # noqa: PLC0415 - stt-gated
                 ConfigurableSpeechProvider,
                 shutdown_local_executor,
             )

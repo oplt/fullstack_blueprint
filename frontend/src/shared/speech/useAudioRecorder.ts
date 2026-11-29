@@ -83,10 +83,7 @@ function openRecoveryDb(): Promise<IDBDatabase> {
     });
 }
 
-async function withStore<T>(
-    mode: IDBTransactionMode,
-    operation: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
+async function withStore<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     const db = await openRecoveryDb();
     try {
         return await new Promise<T>((resolve, reject) => {
@@ -149,11 +146,16 @@ function checkpoint(journal: Journal, blob: Blob, elapsedMs: number, final: bool
         createdAt: journal.createdAt,
         expiresAt: journal.createdAt + RECOVERY_TTL_MS,
     };
-    enqueueCheckpoint(journal, () => withStore("readwrite", (store) => {
-        // Replace all partial chunks atomically with the authoritative complete Blob.
-        if (final) store.delete(recordingRange(entry.scope, entry.id));
-        return store.put(entry);
-    }), onError);
+    enqueueCheckpoint(
+        journal,
+        () =>
+            withStore("readwrite", (store) => {
+                // Replace all partial chunks atomically with the authoritative complete Blob.
+                if (final) store.delete(recordingRange(entry.scope, entry.id));
+                return store.put(entry);
+            }),
+        onError,
+    );
 }
 
 function summarize(entries: Checkpoint[]): Recovery[] {
@@ -186,14 +188,20 @@ function nextFrame(): Promise<void> {
             resolve();
         };
         const timer = setTimeout(finish, 150);
-        first = requestAnimationFrame(() => { second = requestAnimationFrame(finish); });
+        first = requestAnimationFrame(() => {
+            second = requestAnimationFrame(finish);
+        });
     });
 }
 
 function stopMicOnce(session: Session) {
     if (session.micStopped) return;
     session.micStopped = true;
-    try { session.recorder.stopMic(); } catch { /* already released */ }
+    try {
+        session.recorder.stopMic();
+    } catch {
+        /* already released */
+    }
 }
 
 function dispose(session: Session) {
@@ -205,10 +213,18 @@ function dispose(session: Session) {
     session.listeners = [];
     if (session.started && !session.finishing && !session.recorded) {
         session.finishing = true;
-        try { session.recorder.stopRecording(); } catch { /* already stopped */ }
+        try {
+            session.recorder.stopRecording();
+        } catch {
+            /* already stopped */
+        }
     }
     stopMicOnce(session);
-    try { session.wave.destroy(); } catch { /* already destroyed */ }
+    try {
+        session.wave.destroy();
+    } catch {
+        /* already destroyed */
+    }
 }
 
 /**
@@ -220,7 +236,8 @@ function dispose(session: Session) {
 // eslint-disable-next-line complexity
 export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOptions) {
     const maxAudioMs = limits?.maxAudioMs ?? MAX_AUDIO_MS;
-    const maxSessionMs = limits?.maxSessionMs ?? (limits?.maxAudioMs ? Math.max(maxAudioMs * 2, 60_000) : MAX_SESSION_MS);
+    const maxSessionMs =
+        limits?.maxSessionMs ?? (limits?.maxAudioMs ? Math.max(maxAudioMs * 2, 60_000) : MAX_SESSION_MS);
     const maxAudioBytes = limits?.maxAudioBytes ?? MAX_AUDIO_BYTES;
     const scope = options?.recoveryScope?.trim() || undefined;
     const waveformRef = useRef<HTMLDivElement>(null);
@@ -248,11 +265,15 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         journalRef.current = null;
         // Reset is an explicit discard/consumed recording, unlike unmount.
         if (journal) {
-            enqueueCheckpoint(journal, () => deleteRecording(journal.scope, journal.id), () => {
-                if (mountedRef.current && attemptRef.current === generation) {
-                    setRecoveryError("Could not delete the local recovery copy.");
-                }
-            });
+            enqueueCheckpoint(
+                journal,
+                () => deleteRecording(journal.scope, journal.id),
+                () => {
+                    if (mountedRef.current && attemptRef.current === generation) {
+                        setRecoveryError("Could not delete the local recovery copy.");
+                    }
+                },
+            );
             setRecoveries((previous) => previous.filter((item) => item.id !== journal.id));
         }
         setStatus("idle");
@@ -306,7 +327,11 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             if (sessionRef.current !== session || session.recorded) return;
             fail(session, "Recording could not be finalized. Please try again.");
         }, STOP_WATCHDOG_MS);
-        try { session.recorder.stopRecording(); } catch { fail(session, "Recording could not be stopped."); }
+        try {
+            session.recorder.stopRecording();
+        } catch {
+            fail(session, "Recording could not be stopped.");
+        }
     }, [fail]);
 
     const pause = useCallback(() => {
@@ -317,7 +342,9 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                 session.recorder.pauseRecording();
                 setStatus("paused");
             }
-        } catch { fail(session, "Recording could not be paused."); }
+        } catch {
+            fail(session, "Recording could not be paused.");
+        }
     }, [fail]);
 
     const resume = useCallback(() => {
@@ -328,7 +355,9 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                 session.recorder.resumeRecording();
                 setStatus("recording");
             }
-        } catch { fail(session, "Recording could not be resumed."); }
+        } catch {
+            fail(session, "Recording could not be resumed.");
+        }
     }, [fail]);
 
     // eslint-disable-next-line complexity
@@ -356,19 +385,39 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         let session: Session | null = null;
         try {
             wave = WaveSurfer.create({
-                container, height: 56, waveColor: getComputedStyle(container).color,
-                progressColor: getComputedStyle(container).color, barWidth: 3,
-                barGap: 3, barRadius: 2, cursorWidth: 0, interact: false,
+                container,
+                height: 56,
+                waveColor: getComputedStyle(container).color,
+                progressColor: getComputedStyle(container).color,
+                barWidth: 3,
+                barGap: 3,
+                barRadius: 2,
+                cursorWidth: 0,
+                interact: false,
             });
-            const recorder = wave.registerPlugin(RecordPlugin.create({
-                renderRecordedAudio: false, scrollingWaveform: true, scrollingWaveformWindow: 5,
-                mediaRecorderTimeslice: CHUNK_MS,
-            }));
+            const recorder = wave.registerPlugin(
+                RecordPlugin.create({
+                    renderRecordedAudio: false,
+                    scrollingWaveform: true,
+                    scrollingWaveformWindow: 5,
+                    mediaRecorderTimeslice: CHUNK_MS,
+                }),
+            );
             const journal = scope ? createJournal(scope) : null;
             journalRef.current = journal;
             const current: Session = {
-                wave, recorder, journal, disposed: false, finishing: false, micStopped: false,
-                recorded: false, started: false, bytes: 0, elapsedMs: 0, listeners: [], stop,
+                wave,
+                recorder,
+                journal,
+                disposed: false,
+                finishing: false,
+                micStopped: false,
+                recorded: false,
+                started: false,
+                bytes: 0,
+                elapsedMs: 0,
+                listeners: [],
+                stop,
             };
             session = current;
             sessionRef.current = current;
@@ -383,7 +432,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                 recorder.on("record-progress", (ms) => {
                     if (!isCurrent()) return;
                     current.elapsedMs = ms;
-                    setElapsedMs((previous) => Math.floor(previous / 1000) === Math.floor(ms / 1000) ? previous : ms);
+                    setElapsedMs((previous) => (Math.floor(previous / 1000) === Math.floor(ms / 1000) ? previous : ms));
                     if (ms >= maxAudioMs) current.stop();
                 }),
                 recorder.on("record-data-available", (blob) => {
@@ -437,14 +486,20 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             current.started = true;
             if (!current.finishing && !current.recorded) {
                 setStatus("recording");
-                current.sessionTimer = setTimeout(() => { if (isCurrent()) stop(); }, maxSessionMs);
+                current.sessionTimer = setTimeout(() => {
+                    if (isCurrent()) stop();
+                }, maxSessionMs);
             }
         } catch {
             if (session) {
                 dispose(session);
                 if (sessionRef.current === session) sessionRef.current = null;
             } else if (wave) {
-                try { wave.destroy(); } catch { /* already destroyed */ }
+                try {
+                    wave.destroy();
+                } catch {
+                    /* already destroyed */
+                }
             }
             if (attemptRef.current === attempt) {
                 setError("Microphone unavailable. Check your browser permissions and HTTPS.");
@@ -461,75 +516,112 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         try {
             await journalRef.current?.tail;
             await pruneExpired();
-            const entries = await withStore("readonly", (store) => store.index("scope").getAll(scope)) as Checkpoint[];
+            const entries = (await withStore("readonly", (store) =>
+                store.index("scope").getAll(scope),
+            )) as Checkpoint[];
             const items = summarize(entries);
             if (mountedRef.current && attemptRef.current === attempt) setRecoveries(items);
             return items;
         } catch {
-            if (mountedRef.current && attemptRef.current === attempt) setRecoveryError("Could not read local recording recovery.");
+            if (mountedRef.current && attemptRef.current === attempt)
+                setRecoveryError("Could not read local recording recovery.");
             return [];
         }
     }, [scope]);
 
-    // eslint-disable-next-line complexity
-    const recoverRecording = useCallback(async (id: string) => {
-        if (!scope || pendingRef.current || sessionRef.current) return false;
-        const attempt = ++attemptRef.current;
-        pendingRef.current = true;
-        try {
-            const journal = journalRef.current;
-            if (journal?.id === id) await journal.tail;
-            const entries = await withStore("readonly", (store) => store.getAll(recordingRange(scope, id))) as Checkpoint[];
-            if (!mountedRef.current || attemptRef.current !== attempt) return false;
-            const valid = entries.filter((entry) => entry.expiresAt > Date.now()).sort((a, b) => a.sequence - b.sequence);
-            const final = valid.find((entry) => entry.sequence === -1);
-            const parts = final ? [final] : valid;
-            if (!parts.length || (!final && parts.some((part, index) => part.sequence !== index))) {
-                throw new Error("Missing recording chunks");
+    const recoverRecording = useCallback(
+        // eslint-disable-next-line complexity
+        async (id: string) => {
+            if (!scope || pendingRef.current || sessionRef.current) return false;
+            const attempt = ++attemptRef.current;
+            pendingRef.current = true;
+            try {
+                const journal = journalRef.current;
+                if (journal?.id === id) await journal.tail;
+                const entries = (await withStore("readonly", (store) =>
+                    store.getAll(recordingRange(scope, id)),
+                )) as Checkpoint[];
+                if (!mountedRef.current || attemptRef.current !== attempt) return false;
+                const valid = entries
+                    .filter((entry) => entry.expiresAt > Date.now())
+                    .sort((a, b) => a.sequence - b.sequence);
+                const final = valid.find((entry) => entry.sequence === -1);
+                const parts = final ? [final] : valid;
+                if (!parts.length || (!final && parts.some((part, index) => part.sequence !== index))) {
+                    throw new Error("Missing recording chunks");
+                }
+                const blob =
+                    final?.blob ??
+                    new Blob(
+                        parts.map((part) => part.blob),
+                        {
+                            type: parts.find((part) => part.blob.type)?.blob.type ?? "",
+                        },
+                    );
+                const duration = parts.reduce((max, part) => Math.max(max, part.elapsedMs), 0);
+                if (!blob.size || blob.size > maxAudioBytes || duration > maxAudioMs + CHUNK_MS) {
+                    throw new Error("Recording exceeds current limits");
+                }
+                journalRef.current = {
+                    scope,
+                    id,
+                    createdAt: parts[0].createdAt,
+                    nextSequence: parts.length,
+                    tail: Promise.resolve(),
+                };
+                setError("");
+                setRecoveryError(final ? "" : "Recovered incomplete audio. Playback or transcription may fail.");
+                setRecordedBytes(blob.size);
+                setElapsedMs(duration);
+                setAudio(blob);
+                setStatus("recorded");
+                return true;
+            } catch {
+                if (mountedRef.current && attemptRef.current === attempt)
+                    setRecoveryError("Could not recover this recording.");
+                return false;
+            } finally {
+                if (attemptRef.current === attempt) pendingRef.current = false;
             }
-            const blob = final?.blob ?? new Blob(parts.map((part) => part.blob), {
-                type: parts.find((part) => part.blob.type)?.blob.type ?? "",
-            });
-            const duration = parts.reduce((max, part) => Math.max(max, part.elapsedMs), 0);
-            if (!blob.size || blob.size > maxAudioBytes || duration > maxAudioMs + CHUNK_MS) {
-                throw new Error("Recording exceeds current limits");
-            }
-            journalRef.current = {
-                scope, id, createdAt: parts[0].createdAt, nextSequence: parts.length,
-                tail: Promise.resolve(),
-            };
-            setError("");
-            setRecoveryError(final ? "" : "Recovered incomplete audio. Playback or transcription may fail.");
-            setRecordedBytes(blob.size);
-            setElapsedMs(duration);
-            setAudio(blob);
-            setStatus("recorded");
-            return true;
-        } catch {
-            if (mountedRef.current && attemptRef.current === attempt) setRecoveryError("Could not recover this recording.");
-            return false;
-        } finally {
-            if (attemptRef.current === attempt) pendingRef.current = false;
-        }
-    }, [scope, maxAudioBytes, maxAudioMs]);
+        },
+        [scope, maxAudioBytes, maxAudioMs],
+    );
 
-    const discardRecovery = useCallback(async (id: string) => {
-        if (!scope || journalRef.current?.id === id) return false;
-        const attempt = attemptRef.current;
-        try {
-            await deleteRecording(scope, id);
-            if (mountedRef.current && attemptRef.current === attempt) {
-                setRecoveries((previous) => previous.filter((item) => item.id !== id));
+    const discardRecovery = useCallback(
+        async (id: string) => {
+            if (!scope || journalRef.current?.id === id) return false;
+            const attempt = attemptRef.current;
+            try {
+                await deleteRecording(scope, id);
+                if (mountedRef.current && attemptRef.current === attempt) {
+                    setRecoveries((previous) => previous.filter((item) => item.id !== id));
+                }
+                return true;
+            } catch {
+                if (mountedRef.current && attemptRef.current === attempt)
+                    setRecoveryError("Could not delete the local recovery copy.");
+                return false;
             }
-            return true;
-        } catch {
-            if (mountedRef.current && attemptRef.current === attempt) setRecoveryError("Could not delete the local recovery copy.");
-            return false;
-        }
-    }, [scope]);
+        },
+        [scope],
+    );
 
     return {
-        waveformRef, status, audio, elapsedMs, error, start, stop, pause, resume, reset,
-        recordedBytes, recoveryError, recoveries, listRecoveries, recoverRecording, discardRecovery,
+        waveformRef,
+        status,
+        audio,
+        elapsedMs,
+        error,
+        start,
+        stop,
+        pause,
+        resume,
+        reset,
+        recordedBytes,
+        recoveryError,
+        recoveries,
+        listRecoveries,
+        recoverRecording,
+        discardRecovery,
     };
 }

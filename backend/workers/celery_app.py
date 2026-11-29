@@ -32,6 +32,16 @@ celery_app.conf.update(
             "schedule": settings.CELERY_OUTBOX_PUBLISH_INTERVAL_SECONDS,
             "kwargs": {"limit": 100},
         },
+        "recover-speech-jobs": {
+            "task": "backend.workers.tasks.recover_speech_jobs_task",
+            "schedule": settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS,
+            "kwargs": {"limit": 100},
+        },
+        "enforce-speech-retention": {
+            "task": "backend.workers.tasks.enforce_speech_retention_task",
+            "schedule": 3600,
+            "kwargs": {"limit": 100},
+        },
     },
     task_serializer="json",
     accept_content=["json"],

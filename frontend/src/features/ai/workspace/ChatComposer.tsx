@@ -64,21 +64,26 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
         togglePause: togglePauseVoice,
         cancel: cancelVoice,
         retry: retryVoice,
-    } = useInlineVoice((text) => {
-        if (!text.trim()) return;
-        if (generating) {
-            // Preserve text if another component starts generation during capture.
-            setPendingTranscript(text);
-            return;
-        }
-        applyTranscript(text);
-    }, speechLimits, {
-        onResult: (result) => {
-            voiceSourceRef.current = result.recordingId && result.transcriptId
-                ? { recordingId: result.recordingId, transcriptId: result.transcriptId }
-                : null;
+    } = useInlineVoice(
+        (text) => {
+            if (!text.trim()) return;
+            if (generating) {
+                // Preserve text if another component starts generation during capture.
+                setPendingTranscript(text);
+                return;
+            }
+            applyTranscript(text);
         },
-    });
+        speechLimits,
+        {
+            onResult: (result) => {
+                voiceSourceRef.current =
+                    result.recordingId && result.transcriptId
+                        ? { recordingId: result.recordingId, transcriptId: result.transcriptId }
+                        : null;
+            },
+        },
+    );
     const recording = voiceStatus !== "idle";
 
     // Focus only after the recorder has reset and the composer is visible.
