@@ -22,6 +22,9 @@ celery_app.conf.update(
         "backend.workers.tasks.run_ai_evaluation_task": {
             "queue": settings.CELERY_TASK_DEFAULT_QUEUE
         },
+        "backend.workers.tasks.transcribe_speech_recording_task": {
+            "queue": settings.CELERY_SPEECH_TRANSCRIBE_QUEUE
+        },
     },
     beat_schedule={
         "publish-outbox-events": {

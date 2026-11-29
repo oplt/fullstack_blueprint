@@ -43,17 +43,18 @@ def test_module_pack_excludes_deployment_disabled_modules(
     ]
 
 
-def test_speech_capability_requires_ai_stt_and_provider_key(
+def test_speech_capability_requires_ai_and_stt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "STT_ENABLED", True)
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-key")
+    # Local faster-whisper works without a cloud provider key.
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
     assert CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
 
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "STT_ENABLED", False)
     assert not CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
 
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
     monkeypatch.setattr(settings, "AI_ENABLED", False)
     assert not CAPABILITY_REGISTRY.deployment_enabled("speech", settings)

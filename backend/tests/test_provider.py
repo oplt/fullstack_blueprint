@@ -1,13 +1,14 @@
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
 from backend.core.config import settings
 from backend.modules.ai import reliability
 from backend.modules.ai.reliability import CircuitBreaker
-from modules.ai.speech import provider as provider_module
+from backend.modules.ai.speech import provider as provider_module
+from backend.modules.ai.speech.provider import ConfigurableSpeechProvider as SpeechProvider
 from backend.modules.ai.speech.provider import SpeechError
-from modules.ai.speech.provider import SpeechProvider
 
 
 class _Response:
@@ -31,8 +32,11 @@ class _Client:
 
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "test-key")
-    monkeypatch.setattr(settings, "STT_MODEL", "test-model")
+    monkeypatch.setattr(settings, "STT_ENGINE", "http")
+    monkeypatch.setattr(settings, "STT_API_KEY", SecretStr("test-key"))
+    monkeypatch.setattr(settings, "STT_HTTP_PROVIDER", "openai")
+    monkeypatch.setattr(settings, "STT_HTTP_MODEL", "test-model")
+    monkeypatch.setattr(settings, "STT_HTTP_VERBOSE_JSON", False)
     monkeypatch.setattr(
         provider_module,
         "provider_http_client",
@@ -84,7 +88,7 @@ async def test_invalid_provider_payload(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_missing_configuration(monkeypatch):
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "STT_API_KEY", SecretStr(""))
     with pytest.raises(SpeechError) as error:
         await SpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
     assert error.value.status_code == 503

@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,19 +7,34 @@ import type { SpeechLimits } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
 
 const MAX_PROMPT = 32_000;
+export type VoiceSource = { recordingId: string; transcriptId: string };
 type Props = {
     value: string;
     onChange: (value: string) => void;
-    onSend: (text: string) => void;
+    onSend: (text: string, voiceSource?: VoiceSource) => void;
     onStop: () => void;
     generating: boolean;
     speechEnabled: boolean;
     speechLimits?: SpeechLimits;
 };
 
+type InsertionAnchor = { value: string; offset: number };
+
 function duration(ms: number) {
     const seconds = Math.floor(ms / 1000);
     return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Preserve the entire existing draft, including selection and whitespace. */
+function mergeTranscript(draft: string, transcript: string, anchor: InsertionAnchor | null) {
+    const offset = anchor?.value === draft ? Math.max(0, Math.min(anchor.offset, draft.length)) : draft.length;
+    const before = draft.slice(0, offset);
+    const after = draft.slice(offset);
+    const text = transcript.trim();
+    const prefix = before && !/\s$/.test(before) && !/^[,.;:!?)]/.test(text) ? " " : "";
+    const suffix = after && !/^\s/.test(after) && !/^[,.;:!?)]/.test(after) ? " " : "";
+    const inserted = before + prefix + text;
+    return { text: inserted + suffix + after, cursor: inserted.length };
 }
 
 // eslint-disable-next-line complexity
@@ -27,8 +42,17 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
     const { t } = useTranslation();
     const draft = useRef(value);
     const inputRef = useRef<HTMLTextAreaElement>(null);
+    const anchorRef = useRef<InsertionAnchor | null>(null);
+    const focusPosition = useRef<number | null>(null);
     const [voiceNotice, setVoiceNotice] = useState("");
     const [pendingTranscript, setPendingTranscript] = useState<string | null>(null);
+    const voiceSourceRef = useRef<VoiceSource | null>(null);
+
+    // Synchronize external changes (restored drafts, failed sends, chat updates).
+    useEffect(() => {
+        draft.current = value;
+    }, [value]);
+
     const {
         waveformRef,
         status: voiceStatus,
@@ -41,20 +65,48 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
         cancel: cancelVoice,
         retry: retryVoice,
     } = useInlineVoice((text) => {
-        setPendingTranscript(text);
-        setVoiceNotice("");
-    }, speechLimits);
+        if (!text.trim()) return;
+        if (generating) {
+            // Preserve text if another component starts generation during capture.
+            setPendingTranscript(text);
+            return;
+        }
+        applyTranscript(text);
+    }, speechLimits, {
+        onResult: (result) => {
+            voiceSourceRef.current = result.recordingId && result.transcriptId
+                ? { recordingId: result.recordingId, transcriptId: result.transcriptId }
+                : null;
+        },
+    });
     const recording = voiceStatus !== "idle";
+
+    // Focus only after the recorder has reset and the composer is visible.
+    useEffect(() => {
+        if (recording || generating || focusPosition.current === null) return;
+        const frame = requestAnimationFrame(() => {
+            const position = focusPosition.current;
+            const input = inputRef.current;
+            if (position === null || !input) return;
+            focusPosition.current = null;
+            input.focus();
+            const cursor = Math.min(position, input.value.length);
+            input.setSelectionRange(cursor, cursor);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [recording, generating, value]);
 
     function update(text: string) {
         draft.current = text;
         onChange(text);
     }
 
-    function insertTranscript() {
-        if (pendingTranscript === null) return;
-        const combined = [draft.current.trimEnd(), pendingTranscript.trim()].filter(Boolean).join(" ");
-        if (combined.length > MAX_PROMPT) {
+    function applyTranscript(transcript: string) {
+        if (!transcript.trim()) return;
+        const merged = mergeTranscript(draft.current, transcript, anchorRef.current);
+        if (merged.text.length > MAX_PROMPT) {
+            // Never silently truncate a transcription or overwrite typed text.
+            setPendingTranscript(transcript);
             setVoiceNotice(
                 t("speech.limitReached", {
                     defaultValue:
@@ -63,21 +115,44 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
             );
             return;
         }
-        update(combined);
+        anchorRef.current = null;
+        focusPosition.current = merged.cursor;
+        update(merged.text);
         setPendingTranscript(null);
         setVoiceNotice("");
-        requestAnimationFrame(() => inputRef.current?.focus());
     }
 
     function discardTranscript() {
+        anchorRef.current = null;
+        voiceSourceRef.current = null;
         setPendingTranscript(null);
         setVoiceNotice("");
+    }
+
+    function beginRecording() {
+        draft.current = value;
+        const input = inputRef.current;
+        // Insert after a selection instead of deleting the selected text.
+        anchorRef.current = { value, offset: input?.selectionEnd ?? value.length };
+        focusPosition.current = null;
+        setVoiceNotice("");
+        void startVoice();
+    }
+
+    function discardRecording() {
+        anchorRef.current = null;
+        focusPosition.current = null;
+        cancelVoice();
     }
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        if (recording || generating || pendingTranscript !== null || !value.trim()) return;
-        onSend(value.trim());
+        if (recording || generating || pendingTranscript !== null || !value.trim() || value.length > MAX_PROMPT) return;
+        const voiceSource = voiceSourceRef.current;
+        voiceSourceRef.current = null;
+        onSend(value.trim(), voiceSource ?? undefined);
+        anchorRef.current = null;
+        focusPosition.current = null;
         draft.current = "";
         setVoiceNotice("");
     }
@@ -94,6 +169,8 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                 return t("speech.stopping", { defaultValue: "Finishing…" });
             case "recorded":
                 return t("speech.recordingReady", { defaultValue: "Recording ready" });
+            case "error":
+                return t("speech.error", { defaultValue: "Recording failed" });
             default:
                 return t("speech.recording", { defaultValue: "Recording" });
         }
@@ -129,10 +206,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                                 size="icon"
                                 aria-label={t("speech.record", { defaultValue: "Record voice" })}
                                 disabled={generating || pendingTranscript !== null}
-                                onClick={() => {
-                                    draft.current = value;
-                                    void startVoice();
-                                }}
+                                onClick={beginRecording}
                             >
                                 <Mic />
                             </Button>
@@ -154,13 +228,14 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                                 size="icon"
                                 className="ui-ai-chat-send"
                                 aria-label={t("ai.chat.send", { defaultValue: "Send message" })}
-                                disabled={!value.trim() || pendingTranscript !== null}
+                                disabled={!value.trim() || value.length > MAX_PROMPT || pendingTranscript !== null}
                             >
                                 <ArrowUp />
                             </Button>
                         )}
                     </div>
                 </div>
+                {/* Review is now a fallback, not a mandatory step for dictation. */}
                 {pendingTranscript !== null && (
                     <div className="mt-ui-xs grid gap-ui-xs rounded-lg border border-border bg-muted/20 p-ui-xs">
                         <Textarea
@@ -174,7 +249,11 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                             <Button type="button" variant="ghost" onClick={discardTranscript}>
                                 {t("speech.discardTranscript", { defaultValue: "Discard transcript" })}
                             </Button>
-                            <Button type="button" onClick={insertTranscript} disabled={!pendingTranscript.trim()}>
+                            <Button
+                                type="button"
+                                onClick={() => applyTranscript(pendingTranscript)}
+                                disabled={generating || !pendingTranscript.trim()}
+                            >
                                 {t("speech.insert", { defaultValue: "Insert text" })}
                             </Button>
                         </div>
@@ -197,7 +276,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                         variant="ghost"
                         size="icon"
                         aria-label={t("speech.discard", { defaultValue: "Discard recording" })}
-                        onClick={cancelVoice}
+                        onClick={discardRecording}
                     >
                         <Trash2 />
                     </Button>
@@ -218,6 +297,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                             variant="ghost"
                             size="icon"
                             aria-label={t("speech.retryTranscription", { defaultValue: "Retry transcription" })}
+                            disabled={voiceStatus === "transcribing"}
                             onClick={retryVoice}
                         >
                             <RotateCcw />

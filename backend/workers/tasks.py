@@ -2,6 +2,7 @@ from backend.modules.ai.jobs import run_evaluation_sync
 from backend.modules.memory.jobs import extract_turn_memories_sync
 from backend.modules.notifications.jobs import send_email_sync
 from backend.modules.rag.jobs import cleanup_document_sync, index_document_sync
+from backend.modules.speech.jobs import transcribe_recording_sync
 from backend.workers.celery_app import celery_app
 
 
@@ -113,3 +114,25 @@ def publish_outbox_events_task(*, limit: int = 100) -> int:
     from backend.modules.events.jobs import publish_outbox_events_sync  # noqa: PLC0415 - worker task boundary
 
     return publish_outbox_events_sync(limit=limit)
+
+
+@celery_app.task(
+    name="backend.workers.tasks.transcribe_speech_recording_task",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_jitter=True,
+    max_retries=3,
+)
+def transcribe_speech_recording_task(
+    *,
+    recording_id: str,
+    user_id: str,
+    idempotency_key: str | None = None,
+    reprocess: bool = False,
+) -> None:
+    transcribe_recording_sync(
+        recording_id=recording_id,
+        user_id=user_id,
+        idempotency_key=idempotency_key,
+        reprocess=reprocess,
+    )

@@ -1,7 +1,7 @@
 import logging
 from typing import Annotated
 
-from fastapi import Cookie, Depends, Header, HTTPException
+from fastapi import Cookie, Depends, Header, HTTPException, WebSocket
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -55,6 +55,18 @@ async def get_authenticated_user(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     return await _get_authenticated_user(access_token, db)
+
+
+async def get_websocket_user(
+    websocket: WebSocket,
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Authenticate a WebSocket using the same access cookie as HTTP routes."""
+    token = websocket.cookies.get(settings.ACCESS_COOKIE_NAME)
+    user = await _get_authenticated_user(token, db)
+    if settings.REQUIRE_EMAIL_VERIFICATION and not user.is_verified:
+        raise HTTPException(status_code=403, detail="Verify your email before accessing the app")
+    return user
 
 
 async def get_authorized_organization_id(

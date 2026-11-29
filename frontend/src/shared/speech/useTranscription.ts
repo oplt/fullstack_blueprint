@@ -1,42 +1,161 @@
-import { useEffect, useRef } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { transcribeAudio } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { isAbortError, isRetryableTranscriptionError, transcribeAudio } from "./api";
+import type { TranscriptionResponse } from "./api";
 
-export function useTranscription() {
-    const controller = useRef<AbortController | null>(null);
-    const mutation = useMutation({
-        mutationFn: ({ audio, signal }: { audio: Blob; signal: AbortSignal }) => transcribeAudio(audio, signal),
-        retry: false,
-        gcTime: 0,
-    });
-    const { reset } = mutation;
-    useEffect(
-        () => () => {
-            controller.current?.abort();
-            reset();
+export type TranscriptionJob = {
+    /** Client-generated identifier, not a server job ID. */
+    id: string;
+    attempt: number;
+    status: "running" | "succeeded" | "failed" | "cancelled";
+    startedAt: number;
+    finishedAt: number | null;
+    result: TranscriptionResponse | null;
+    error: unknown;
+    canRetry: boolean;
+};
+
+type Options = {
+    timeoutMs?: number;
+};
+
+type Request = {
+    controller: AbortController;
+    job: TranscriptionJob;
+};
+
+const DEFAULT_TIMEOUT_MS = 180_000;
+
+export class TranscriptionTimeoutError extends Error {
+    constructor() {
+        super("Transcription timed out.");
+        this.name = "TranscriptionTimeoutError";
+    }
+}
+
+function cancelled() {
+    return new DOMException("Transcription cancelled", "AbortError");
+}
+
+/**
+ * One in-flight transcription per hook. The current API is synchronous HTTP,
+ * so job status is client-side only. Explicit retries avoid duplicate provider
+ * charges and quota consumption caused by automatic retries.
+ */
+export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {}) {
+    const [job, setJob] = useState<TranscriptionJob | null>(null);
+    const active = useRef<Request | null>(null);
+    const lastJob = useRef<TranscriptionJob | null>(null);
+    const retryAudio = useRef<Blob | null>(null);
+    const mounted = useRef(true);
+
+    const publish = useCallback((next: TranscriptionJob | null) => {
+        lastJob.current = next;
+        if (mounted.current) setJob(next);
+    }, []);
+
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+            const request = active.current;
+            active.current = null;
+            request?.controller.abort(cancelled());
+            retryAudio.current = null;
+            lastJob.current = null;
+        };
+    }, []);
+
+    const cancel = useCallback(() => {
+        const request = active.current;
+        active.current = null;
+        request?.controller.abort(cancelled());
+        retryAudio.current = null;
+        const previous = lastJob.current;
+        if (previous && (previous.status === "running" || previous.status === "failed")) {
+            publish({
+                ...previous,
+                status: "cancelled",
+                finishedAt: Date.now(),
+                error: null,
+                canRetry: false,
+            });
+        }
+    }, [publish]);
+
+    const transcribe = useCallback(
+        async (audio: Blob): Promise<TranscriptionResponse> => {
+            if (!mounted.current) throw cancelled();
+            if (audio.size === 0) throw new Error("Recording is empty.");
+
+            const previous = lastJob.current;
+            const isRetry = previous?.status === "failed" && previous.canRetry && retryAudio.current === audio;
+            // Invalidate an older request before aborting it. Its settlement must
+            // never overwrite the state of a newer request.
+            const superseded = active.current;
+            active.current = null;
+            superseded?.controller.abort(cancelled());
+            const controller = new AbortController();
+            const request: Request = {
+                controller,
+                job: {
+                    id: isRetry && previous ? previous.id : crypto.randomUUID(),
+                    attempt: isRetry && previous ? previous.attempt + 1 : 1,
+                    status: "running",
+                    startedAt: Date.now(),
+                    finishedAt: null,
+                    result: null,
+                    error: null,
+                    canRetry: false,
+                },
+            };
+            active.current = request;
+            retryAudio.current = audio;
+            publish(request.job);
+
+            const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
+            const timer = setTimeout(() => controller.abort(new TranscriptionTimeoutError()), effectiveTimeout);
+            try {
+                const result = await transcribeAudio(audio, controller.signal);
+                controller.signal.throwIfAborted();
+                if (active.current !== request || !mounted.current) throw cancelled();
+                retryAudio.current = null;
+                publish({ ...request.job, status: "succeeded", finishedAt: Date.now(), result });
+                return result;
+            } catch (cause) {
+                const error: unknown = controller.signal.aborted ? controller.signal.reason : cause;
+                if (active.current === request && mounted.current) {
+                    const wasCancelled = isAbortError(error);
+                    const canRetry = !wasCancelled && isRetryableTranscriptionError(error);
+                    if (!canRetry) retryAudio.current = null;
+                    publish({
+                        ...request.job,
+                        status: wasCancelled ? "cancelled" : "failed",
+                        finishedAt: Date.now(),
+                        error: wasCancelled ? null : error,
+                        canRetry,
+                    });
+                }
+                throw error;
+            } finally {
+                clearTimeout(timer);
+                if (active.current === request) active.current = null;
+            }
         },
-        [reset],
+        [publish, timeoutMs],
     );
 
-    function cancel() {
-        controller.current?.abort();
-        controller.current = null;
-    }
-
-    async function transcribe(audio: Blob) {
-        controller.current?.abort();
-        const request = new AbortController();
-        controller.current = request;
-        try {
-            const result = await mutation.mutateAsync({ audio, signal: request.signal });
-            request.signal.throwIfAborted();
-            return result;
-        } finally {
-            if (controller.current === request) {
-                controller.current = null;
-                reset();
-            }
+    const retry = useCallback((): Promise<TranscriptionResponse> => {
+        const audio = retryAudio.current;
+        if (lastJob.current?.status !== "failed" || !lastJob.current.canRetry || !audio) {
+            return Promise.reject(new Error("No retryable transcription job."));
         }
-    }
-    return { transcribe, cancel, isPending: mutation.isPending };
+        return transcribe(audio);
+    }, [transcribe]);
+
+    const reset = useCallback(() => {
+        cancel();
+        publish(null);
+    }, [cancel, publish]);
+
+    return { transcribe, cancel, retry, reset, job, isPending: job?.status === "running", canRetry: job?.canRetry ?? false };
 }

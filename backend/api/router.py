@@ -37,6 +37,9 @@ def build_api_router(capability_settings: Settings = settings) -> APIRouter:
     for identifier, prefix, tag in (
         ("memory", "/memory", "memory"),
         ("rag", "/rag", "rag"),
+        ("speech", "/speech", "speech"),
+        ("notes", "/notes", "notes"),
+        ("meetings", "/meetings", "meetings"),
         ("calendar", "/calendar", "calendar"),
         ("organizations", "/organizations", "organizations"),
         ("projects", "/projects", "projects"),

@@ -453,7 +453,7 @@ class AiRepository:
         stmt = (
             select(AiEvaluationDataset)
             .where(AiEvaluationDataset.user_id == user_id)
-            .order_by(AiEvaluationDataset.updated_at.desc())
+            .order_by(AiEvaluationDataset.updated_at.desc(), AiEvaluationDataset.id.desc())
         )
         return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)
 

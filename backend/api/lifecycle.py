@@ -49,6 +49,22 @@ async def lifespan(_app: FastAPI):
             from backend.modules.memory.config import validate_memory_config  # noqa: PLC0415 - memory-gated
 
             validate_memory_config()
+        if settings.STT_ENABLED:
+            from backend.modules.speech.config import validate_speech_config  # noqa: PLC0415 - stt-gated
+
+            validate_speech_config()
+        if settings.STT_ENABLED and settings.STT_PRELOAD_MODEL:
+            from backend.modules.ai.speech.provider import (  # noqa: PLC0415 - stt-gated
+                ConfigurableSpeechProvider,
+                shutdown_local_executor,
+            )
+
+            resources.push_async_callback(asyncio.to_thread, shutdown_local_executor)
+            try:
+                await ConfigurableSpeechProvider().warmup()
+                logger.info("Local speech model preloaded")
+            except Exception as exc:
+                logger.warning("Local speech model preload failed: %s", type(exc).__name__)
         if settings.STORAGE_BUCKET:
             async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
                 await object_storage.ensure_bucket()

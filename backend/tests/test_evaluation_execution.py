@@ -153,6 +153,18 @@ async def test_list_dataset_cases_keyset_orders_by_created_at_and_id() -> None:
     assert "id" in order_by
 
 
+@pytest.mark.asyncio
+async def test_dataset_pagination_has_a_unique_ordering_tiebreaker():
+    repo = _repo(AsyncMock())
+    with patch(
+        "backend.modules.ai.repository.paginate_scalars", new_callable=AsyncMock
+    ) as paginate:
+        await repo.list_datasets_for_user("user")
+    statement = paginate.await_args.args[1]
+    sql = str(statement).split("ORDER BY", 1)[1].strip()
+    assert sql == "ai_evaluation_datasets.updated_at DESC, ai_evaluation_datasets.id DESC"
+
+
 # --------------------------------------------------------------------------- #
 # FIX-15: real PostgreSQL integration coverage for the evaluation pipeline.
 # --------------------------------------------------------------------------- #

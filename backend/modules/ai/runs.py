@@ -235,6 +235,7 @@ class AiRunService(AiBaseService):
     ) -> AiRun:
         started = perf_counter()
         run_id, user_id = run.id, run.user_id
+        provider_completed = False
         if commit:
             # Persist the initial "running" state and release the checked-out
             # database connection before the external provider call so a slow
@@ -254,6 +255,7 @@ class AiRunService(AiBaseService):
                     metadata={"provider_key": run.provider_key, "run_id": run.id},
                 )
             )
+            provider_completed = True
             if commit:
                 persisted = await self.repo.lock_running_run(user_id, run_id)
                 if persisted is None:
@@ -357,6 +359,11 @@ class AiRunService(AiBaseService):
             raise
         except Exception as exc:
             metrics.ai_run_failed_total.inc()
+            message = (
+                "AI result persistence failed"
+                if provider_completed
+                else "AI provider execution failed"
+            )
             if commit:
                 await self.db.rollback()
                 persisted = await self.repo.lock_running_run(user_id, run_id)
@@ -364,11 +371,13 @@ class AiRunService(AiBaseService):
                     raise
                 run = persisted
             run.status = "failed"
-            run.error_message = "AI provider execution failed"
+            run.error_message = message
             run.completed_at = datetime.now(UTC)
             if commit:
                 await self.db.commit()
-            raise HTTPException(status_code=502, detail="AI provider execution failed") from exc
+            raise HTTPException(
+                status_code=500 if provider_completed else 502, detail=message
+            ) from exc
 
         return run
 

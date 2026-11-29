@@ -159,6 +159,43 @@ export type ApiPaths = {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
   };
+  "/api/v1/meetings": {
+    get: {"operationId":"list_meetings_api_v1_meetings_get","tags":["meetings"]};
+    post: {"operationId":"create_meeting_api_v1_meetings_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}": {
+    get: {"operationId":"get_meeting_api_v1_meetings__meeting_id__get","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/actions": {
+    get: {"operationId":"list_actions_api_v1_meetings__meeting_id__actions_get","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/actions/approve": {
+    post: {"operationId":"approve_actions_api_v1_meetings__meeting_id__actions_approve_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/actions/execute": {
+    post: {"operationId":"execute_actions_api_v1_meetings__meeting_id__actions_execute_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/analyze": {
+    post: {"operationId":"analyze_meeting_api_v1_meetings__meeting_id__analyze_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/ask": {
+    post: {"operationId":"ask_meeting_api_v1_meetings__meeting_id__ask_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/decisions": {
+    get: {"operationId":"list_decisions_api_v1_meetings__meeting_id__decisions_get","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/participants": {
+    post: {"operationId":"add_participant_api_v1_meetings__meeting_id__participants_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/start": {
+    post: {"operationId":"start_meeting_api_v1_meetings__meeting_id__start_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/stop": {
+    post: {"operationId":"stop_meeting_api_v1_meetings__meeting_id__stop_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/transcript": {
+    get: {"operationId":"get_meeting_transcript_api_v1_meetings__meeting_id__transcript_get","tags":["meetings"]};
+  };
   "/api/v1/memory": {
     get: {"operationId":"list_memories_api_v1_memory_get","tags":["memory"]};
     post: {"operationId":"create_memory_api_v1_memory_post","tags":["memory"]};
@@ -181,6 +218,30 @@ export type ApiPaths = {
   };
   "/api/v1/memory/search": {
     post: {"operationId":"search_memories_api_v1_memory_search_post","tags":["memory"]};
+  };
+  "/api/v1/notes": {
+    get: {"operationId":"list_notes_api_v1_notes_get","tags":["notes"]};
+    post: {"operationId":"create_note_api_v1_notes_post","tags":["notes"]};
+  };
+  "/api/v1/notes/{note_id}": {
+    delete: {"operationId":"delete_note_api_v1_notes__note_id__delete","tags":["notes"]};
+    get: {"operationId":"get_note_api_v1_notes__note_id__get","tags":["notes"]};
+    patch: {"operationId":"update_note_api_v1_notes__note_id__patch","tags":["notes"]};
+  };
+  "/api/v1/notes/{note_id}/classify": {
+    post: {"operationId":"classify_note_api_v1_notes__note_id__classify_post","tags":["notes"]};
+  };
+  "/api/v1/notes/{note_id}/propose-actions": {
+    post: {"operationId":"propose_note_actions_api_v1_notes__note_id__propose_actions_post","tags":["notes"]};
+  };
+  "/api/v1/notes/{note_id}/related": {
+    get: {"operationId":"related_notes_api_v1_notes__note_id__related_get","tags":["notes"]};
+  };
+  "/api/v1/notes/{note_id}/transform": {
+    post: {"operationId":"transform_note_api_v1_notes__note_id__transform_post","tags":["notes"]};
+  };
+  "/api/v1/notes/search": {
+    get: {"operationId":"search_notes_api_v1_notes_search_get","tags":["notes"]};
   };
   "/api/v1/notifications": {
     get: {"operationId":"list_notifications_api_v1_notifications_get","tags":["notifications"]};
@@ -353,6 +414,33 @@ export type ApiPaths = {
     delete: {"operationId":"delete_database_setting_api_v1_settings_database__setting_id__delete","tags":["settings"]};
     patch: {"operationId":"update_database_setting_api_v1_settings_database__setting_id__patch","tags":["settings"]};
   };
+  "/api/v1/speech/recordings": {
+    get: {"operationId":"list_recordings_api_v1_speech_recordings_get","tags":["speech"]};
+    post: {"operationId":"create_recording_api_v1_speech_recordings_post","tags":["speech"]};
+  };
+  "/api/v1/speech/recordings/{recording_id}": {
+    delete: {"operationId":"delete_recording_api_v1_speech_recordings__recording_id__delete","tags":["speech"]};
+    get: {"operationId":"get_recording_api_v1_speech_recordings__recording_id__get","tags":["speech"]};
+  };
+  "/api/v1/speech/recordings/{recording_id}/audio": {
+    get: {"operationId":"get_recording_audio_api_v1_speech_recordings__recording_id__audio_get","tags":["speech"]};
+  };
+  "/api/v1/speech/recordings/{recording_id}/finalize": {
+    post: {"operationId":"finalize_recording_api_v1_speech_recordings__recording_id__finalize_post","tags":["speech"]};
+  };
+  "/api/v1/speech/recordings/{recording_id}/segments": {
+    post: {"operationId":"upload_segment_api_v1_speech_recordings__recording_id__segments_post","tags":["speech"]};
+  };
+  "/api/v1/speech/transcriptions": {
+    post: {"operationId":"transcribe_upload_api_v1_speech_transcriptions_post","tags":["speech"]};
+  };
+  "/api/v1/speech/transcripts/{transcript_id}": {
+    get: {"operationId":"get_transcript_api_v1_speech_transcripts__transcript_id__get","tags":["speech"]};
+    patch: {"operationId":"update_transcript_api_v1_speech_transcripts__transcript_id__patch","tags":["speech"]};
+  };
+  "/api/v1/speech/transcripts/{transcript_id}/reprocess": {
+    post: {"operationId":"reprocess_transcript_api_v1_speech_transcripts__transcript_id__reprocess_post","tags":["speech"]};
+  };
   "/api/v1/users/directory": {
     get: {"operationId":"list_directory_api_v1_users_directory_get","tags":["users"]};
   };
@@ -382,6 +470,20 @@ export type ApiPaths = {
     get: {"operationId":"workers_health_workers_get","tags":["health"]};
   };
 };
+
+export type ActionProposalResponse = {
+    "action_type": string;
+    "assignee_id"?: string | null;
+    "description"?: string | null;
+    "due_date"?: string | null;
+    "evidence_json"?: Array<unknown>;
+    "execution_ref"?: string | null;
+    "id": string;
+    "priority": string;
+    "requires_approval": boolean;
+    "status": string;
+    "title": string;
+  };
 
 export type AdminUserListResponse = {
     "items": Array<AdminUserResponse>;
@@ -809,6 +911,13 @@ export type AiWorkflowRunResponse = {
     "user_id": string;
   };
 
+export type AnalyzeResponse = {
+    "actions"?: Array<ActionProposalResponse>;
+    "decisions"?: Array<DecisionResponse>;
+    "meeting_id": string;
+    "summary": string;
+  };
+
 export type ApiKeyCreateRequest = {
     "expires_at"?: string | null;
     "name": string;
@@ -846,6 +955,33 @@ export type ApiKeyRotateRequest = {
     "rate_limit_per_minute"?: number;
   };
 
+export type ApproveActionsRequest = {
+    "action_ids"?: Array<string>;
+  };
+
+export type AskMeetingRequest = {
+    "question": string;
+  };
+
+export type AskMeetingResponse = {
+    "answer": string;
+    "citations"?: Array<Record<string, unknown>>;
+  };
+
+export type AudioAssetResponse = {
+    "channels"?: number | null;
+    "codec"?: string | null;
+    "content_type": string;
+    "created_at": string;
+    "duration_ms"?: number | null;
+    "id": string;
+    "sample_rate"?: number | null;
+    "sequence": number;
+    "sha256": string;
+    "size_bytes": number;
+    "track_id": string;
+  };
+
 export type AuditLogResponse = {
     "action": string;
     "created_at": string;
@@ -873,6 +1009,11 @@ export type Body_transcribe_audio_api_v1_ai_audio_transcriptions_post = {
     "file": string;
   };
 
+export type Body_transcribe_upload_api_v1_speech_transcriptions_post = {
+    "file": string;
+    "mode"?: string;
+  };
+
 export type Body_upload_avatar_api_v1_profile_avatar_post = {
     "file": string;
   };
@@ -885,6 +1026,12 @@ export type Body_upload_document_api_v1_ai_documents_upload_post = {
 export type Body_upload_document_api_v1_rag_documents_upload_post = {
     "file": string;
     "project_id"?: string | null;
+  };
+
+export type Body_upload_segment_api_v1_speech_recordings__recording_id__segments_post = {
+    "file": string;
+    "sequence"?: number;
+    "track_id"?: string;
   };
 
 export type CalendarItemCreate = {
@@ -976,6 +1123,15 @@ export type DatabaseSettingUpdate = {
     "value"?: string | null;
   };
 
+export type DecisionResponse = {
+    "created_at": string;
+    "evidence_json"?: Array<unknown>;
+    "id": string;
+    "rationale"?: string | null;
+    "status": string;
+    "title": string;
+  };
+
 export type EffectiveFeatureFlagResponse = {
     "description": string | null;
     "effective_enabled": boolean;
@@ -1021,6 +1177,16 @@ export type EntitlementResponse = {
     "key": string;
   };
 
+export type ExecuteActionsRequest = {
+    "action_ids"?: Array<string>;
+    "idempotency_key"?: string | null;
+  };
+
+export type ExecuteActionsResponse = {
+    "executed"?: Array<ActionProposalResponse>;
+    "skipped"?: Array<string>;
+  };
+
 export type FeatureFlagCreate = {
     "description"?: string | null;
     "is_enabled"?: boolean;
@@ -1049,6 +1215,11 @@ export type FeatureFlagUpdate = {
     "rollout_percentage"?: number | null;
   };
 
+export type FinalizeResponse = {
+    "recording": RecordingResponse;
+    "transcript"?: TranscriptResponse | null;
+  };
+
 export type ForgotPasswordRequest = {
     "email": string;
   };
@@ -1059,6 +1230,48 @@ export type GenericMessageResponse = {
 
 export type HTTPValidationError = {
     "detail"?: Array<ValidationError>;
+  };
+
+export type MeetingCreate = {
+    "language"?: string | null;
+    "metadata"?: Record<string, unknown>;
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "title"?: string;
+  };
+
+export type MeetingDetail = {
+    "actions"?: Array<ActionProposalResponse>;
+    "created_at": string;
+    "decisions"?: Array<DecisionResponse>;
+    "ended_at"?: string | null;
+    "id": string;
+    "language"?: string | null;
+    "participants"?: Array<ParticipantResponse>;
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "started_at"?: string | null;
+    "status": string;
+    "summary"?: string | null;
+    "title": string;
+  };
+
+export type MeetingListResponse = {
+    "items": Array<MeetingResponse>;
+    "total": number;
+  };
+
+export type MeetingResponse = {
+    "created_at": string;
+    "ended_at"?: string | null;
+    "id": string;
+    "language"?: string | null;
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "started_at"?: string | null;
+    "status": string;
+    "summary"?: string | null;
+    "title": string;
   };
 
 export type MemoryAuditLogResponse = {
@@ -1180,6 +1393,96 @@ export type ModulePackResponse = {
     "key": string;
     "label": string;
     "modules": Array<string>;
+  };
+
+export type NoteActionsResponse = {
+    "actions"?: Array<ProposedAction>;
+    "note_id": string;
+  };
+
+export type NoteClassifyResponse = {
+    "category": string;
+    "confidence": number;
+    "note_id": string;
+    "tags"?: Array<string>;
+  };
+
+export type NoteCreate = {
+    "body"?: string;
+    "category"?: "idea" | "task" | "project" | "bug" | "reminder" | "research" | "journal" | "meeting" | "content" | "prompt" | null;
+    "conversation_id"?: string | null;
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "tags"?: Array<string>;
+    "title"?: string | null;
+    "transcript_id"?: string | null;
+  };
+
+export type NoteDetail = {
+    "body": string;
+    "category": string;
+    "conversation_id"?: string | null;
+    "created_at": string;
+    "id": string;
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "status": string;
+    "summary"?: string | null;
+    "tags"?: Array<string>;
+    "title": string;
+    "transcript_id"?: string | null;
+    "updated_at": string;
+    "versions"?: Array<NoteVersionResponse>;
+  };
+
+export type NoteListResponse = {
+    "items": Array<NoteResponse>;
+    "total": number;
+  };
+
+export type NoteResponse = {
+    "body": string;
+    "category": string;
+    "conversation_id"?: string | null;
+    "created_at": string;
+    "id": string;
+    "project_id"?: string | null;
+    "recording_id"?: string | null;
+    "status": string;
+    "summary"?: string | null;
+    "tags"?: Array<string>;
+    "title": string;
+    "transcript_id"?: string | null;
+    "updated_at": string;
+  };
+
+export type NoteTransformRequest = {
+    "persist"?: boolean;
+    "style"?: "organized" | "improved" | "summary" | "outline";
+  };
+
+export type NoteTransformResponse = {
+    "content": string;
+    "note_id": string;
+    "version"?: NoteVersionResponse | null;
+  };
+
+export type NoteUpdate = {
+    "body"?: string | null;
+    "category"?: "idea" | "task" | "project" | "bug" | "reminder" | "research" | "journal" | "meeting" | "content" | "prompt" | null;
+    "project_id"?: string | null;
+    "status"?: "active" | "archived" | null;
+    "tags"?: Array<string> | null;
+    "title"?: string | null;
+  };
+
+export type NoteVersionResponse = {
+    "content": string;
+    "created_at": string;
+    "created_by_user_id"?: string | null;
+    "id": string;
+    "kind": string;
+    "version": number;
   };
 
 export type NotificationPreferenceResponse = {
@@ -1424,6 +1727,21 @@ export type PaginatedResponse_WebhookEndpointResponse_ = {
     "total": number;
   };
 
+export type ParticipantCreate = {
+    "display_name": string;
+    "role"?: string;
+    "speaker_label": string;
+    "user_id"?: string | null;
+  };
+
+export type ParticipantResponse = {
+    "display_name": string;
+    "id": string;
+    "role": string;
+    "speaker_label": string;
+    "user_id"?: string | null;
+  };
+
 export type PasswordChangeRequest = {
     "current_password": string;
     "new_password": string;
@@ -1557,6 +1875,14 @@ export type ProjectTaskUpdate = {
     "priority"?: "low" | "medium" | "high" | "urgent" | null;
     "status"?: "backlog" | "todo" | "in_progress" | "review" | "done" | null;
     "title"?: string | null;
+  };
+
+export type ProposedAction = {
+    "description"?: string | null;
+    "priority"?: "low" | "medium" | "high";
+    "requires_approval"?: boolean;
+    "title": string;
+    "type": "project.create" | "task.create" | "note.link";
   };
 
 export type RagAskRequest = {
@@ -1789,6 +2115,69 @@ export type RagSourcePreviewResponse = {
     "table_row_start"?: number | null;
   };
 
+export type RecordingAudioResponse = {
+    "expires_in": number;
+    "recording_id": string;
+    "url": string;
+  };
+
+export type RecordingCreate = {
+    "conversation_id"?: string | null;
+    "metadata"?: Record<string, unknown>;
+    "mode"?: "dictation" | "chat" | "meeting";
+    "project_id"?: string | null;
+    "retention"?: "standard" | "private" | "temporary";
+    "source"?: string;
+    "title"?: string | null;
+  };
+
+export type RecordingDetail = {
+    "assets"?: Array<AudioAssetResponse>;
+    "conversation_id"?: string | null;
+    "created_at": string;
+    "duration_ms"?: number | null;
+    "error_code"?: string | null;
+    "id": string;
+    "language"?: string | null;
+    "mode": string;
+    "project_id"?: string | null;
+    "retention": string;
+    "source": string;
+    "status": string;
+    "title"?: string | null;
+    "transcripts"?: Array<TranscriptResponse>;
+    "updated_at": string;
+  };
+
+export type RecordingListResponse = {
+    "items": Array<RecordingResponse>;
+    "total": number;
+  };
+
+export type RecordingResponse = {
+    "conversation_id"?: string | null;
+    "created_at": string;
+    "duration_ms"?: number | null;
+    "error_code"?: string | null;
+    "id": string;
+    "language"?: string | null;
+    "mode": string;
+    "project_id"?: string | null;
+    "retention": string;
+    "source": string;
+    "status": string;
+    "title"?: string | null;
+    "updated_at": string;
+  };
+
+export type RelatedNoteResponse = {
+    "category": string;
+    "note_id": string;
+    "score": number;
+    "shared_tags"?: Array<string>;
+    "title": string;
+  };
+
 export type ResendVerificationRequest = {
     "email": string;
   };
@@ -1805,6 +2194,26 @@ export type RetrievalMetadataFilter = {
     "languages"?: Array<string> | null;
     "page_from"?: number | null;
     "page_to"?: number | null;
+  };
+
+export type SegmentResponse = {
+    "confidence"?: number | null;
+    "end_ms": number;
+    "id": string;
+    "language"?: string | null;
+    "sequence": number;
+    "speaker_id"?: string | null;
+    "start_ms": number;
+    "text": string;
+    "words_json"?: Array<unknown>;
+  };
+
+export type SegmentUploadResponse = {
+    "asset_id": string;
+    "recording_id": string;
+    "sequence": number;
+    "size_bytes": number;
+    "track_id": string;
   };
 
 export type SessionResponse = {
@@ -1871,9 +2280,59 @@ export type SubscriptionSelectionRequest = {
   };
 
 export type TranscriptionResponse = {
+    "duration_ms"?: number | null;
+    "language"?: string | null;
+    "language_probability"?: number | null;
     "model": string;
+    "processing_ms"?: number | null;
     "provider": string;
+    "recording_id"?: string | null;
+    "revision"?: number | null;
+    "segments"?: Array<TranscriptionSegment>;
+    "status"?: "partial" | "final";
     "text": string;
+    "transcript_id"?: string | null;
+  };
+
+export type TranscriptionSegment = {
+    "avg_logprob"?: number | null;
+    "end_ms": number;
+    "id"?: string | null;
+    "language"?: string | null;
+    "no_speech_probability"?: number | null;
+    "speaker_id"?: string | null;
+    "start_ms": number;
+    "text": string;
+    "words"?: Array<TranscriptionWord>;
+  };
+
+export type TranscriptionWord = {
+    "end_ms": number;
+    "probability"?: number | null;
+    "start_ms": number;
+    "text": string;
+  };
+
+export type TranscriptPatch = {
+    "language"?: string | null;
+    "text": string;
+  };
+
+export type TranscriptResponse = {
+    "created_at": string;
+    "created_by_user_id"?: string | null;
+    "id": string;
+    "kind": string;
+    "language"?: string | null;
+    "model"?: string | null;
+    "processing_ms"?: number | null;
+    "provider"?: string | null;
+    "recording_id": string;
+    "revision": number;
+    "segments"?: Array<SegmentResponse>;
+    "status": string;
+    "text": string;
+    "version": number;
   };
 
 export type UserDirectoryResponse = {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -44,20 +45,23 @@ class AiStreamingService:
         request: AiProviderRequest,
     ) -> AsyncIterator[AiStreamEvent]:
         completed = False
-        async for event in self._provider_events(provider, request):
-            if completed:
-                raise AiProviderError(
-                    "Provider sent events after terminal event",
-                    kind=AiErrorKind.PROVIDER,
-                    provider_key=provider.key,
-                )
-            if event.type == "run.failed":
-                raise AiProviderError(
-                    "Provider stream failed", kind=AiErrorKind.PROVIDER, provider_key=provider.key
-                )
-            if isinstance(event, AiRunCompletedEvent):
-                completed = True
-            yield event
+        async with aclosing(self._provider_events(provider, request)) as upstream:
+            async for event in upstream:
+                if completed:
+                    raise AiProviderError(
+                        "Provider sent events after terminal event",
+                        kind=AiErrorKind.PROVIDER,
+                        provider_key=provider.key,
+                    )
+                if event.type == "run.failed":
+                    raise AiProviderError(
+                        "Provider stream failed",
+                        kind=AiErrorKind.PROVIDER,
+                        provider_key=provider.key,
+                    )
+                if isinstance(event, AiRunCompletedEvent):
+                    completed = True
+                yield event
         if not completed:
             raise AiProviderError(
                 "Provider stream ended without a successful terminal event",

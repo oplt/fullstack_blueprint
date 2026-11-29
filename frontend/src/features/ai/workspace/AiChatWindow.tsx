@@ -1,151 +1,284 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Plus } from "lucide-react";
+import { Bot, History, Plus, Trash2 } from "lucide-react";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/features/identity/authContext";
+import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConversationHistory } from "./components";
-import { streamChat } from "./streamChat.ts";
-import type { SpeechLimits } from "@/shared/speech/types";
+import { streamChat, type ChatContextMessage } from "./streamChat.ts";
 import type { AiMessage } from "./types";
 
-const MAX_MESSAGES = 200;
+const MAX_CHATS = 10;
+const MAX_MESSAGES = 40;
+const MAX_PROMPT_LENGTH = 32_000;
+const MAX_STORED_LENGTH = 1_000_000;
 const BOTTOM_THRESHOLD_PX = 80;
+const STORAGE_PREFIX = "blueprint:ai-chat:v1:";
 
-type PendingUpdate = { controller: AbortController; id: string; content: string };
+const storedMessage = z.object({
+    id: z.string().min(1),
+    role: z.enum(["user", "assistant"]),
+    content: z.string(),
+    citations: z.array(z.object({
+        id: z.string().min(1),
+        title: z.string().min(1),
+        url: z.string().optional(),
+        snippet: z.string().optional(),
+        sourceType: z.string().optional(),
+    })),
+    voiceSource: z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }).optional(),
+});
+const storedChat = z.object({
+    id: z.string().min(1),
+    draft: z.string().max(MAX_PROMPT_LENGTH),
+    messages: z.array(storedMessage).max(MAX_MESSAGES),
+});
+const storedWorkspace = z.object({
+    version: z.literal(1),
+    activeId: z.string(),
+    chats: z.array(storedChat).min(1).max(MAX_CHATS),
+});
 
-export function AiChatWindow({
-    speechEnabled = false,
-    speechLimits,
-}: {
-    speechEnabled?: boolean;
-    speechLimits?: SpeechLimits;
-}) {
+type StoredMessage = z.infer<typeof storedMessage>;
+type Chat = z.infer<typeof storedChat>;
+type Workspace = z.infer<typeof storedWorkspace>;
+type Props = { speechEnabled?: boolean; speechLimits?: SpeechLimits };
+type PendingUpdate = { controller: AbortController; content: string };
+type PendingTurn = { user: StoredMessage; assistant: AiMessage };
+
+function emptyChat(): Chat {
+    return { id: crypto.randomUUID(), draft: "", messages: [] };
+}
+
+function emptyWorkspace(): Workspace {
+    const chat = emptyChat();
+    return { version: 1, activeId: chat.id, chats: [chat] };
+}
+
+function loadWorkspace(key: string | null): Workspace {
+    if (key && typeof window !== "undefined") {
+        try {
+            const raw = window.localStorage.getItem(key);
+            if (raw && raw.length <= MAX_STORED_LENGTH) {
+                const result = storedWorkspace.safeParse(JSON.parse(raw));
+                if (result.success) {
+                    const { chats, activeId } = result.data;
+                    const valid = chats.some((chat) => chat.id === activeId) &&
+                        new Set(chats.map((chat) => chat.id)).size === chats.length &&
+                        chats.every((chat) => chat.messages.length % 2 === 0 &&
+                            chat.messages.every((message, index) => message.role === (index % 2 === 0 ? "user" : "assistant")));
+                    if (valid) return result.data;
+                }
+            }
+        } catch {
+            // Invalid or unavailable browser storage must not prevent chat.
+        }
+    }
+    return emptyWorkspace();
+}
+
+/** Authentication changes remount the entire chat, including microphone and pending requests. */
+export function AiChatWindow(props: Props) {
+    const { currentUser, isAuthenticated } = useAuth();
+    // The current /ai/stream endpoint is personal (tenant_id = user.id).
+    const storageKey = isAuthenticated && currentUser?.id
+        ? `${STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}`
+        : null;
+    return <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} {...props} />;
+}
+
+// eslint-disable-next-line complexity
+function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Props & { storageKey: string | null }) {
     const { t } = useTranslation();
-    const [draft, setDraft] = useState("");
-    const [messages, setMessages] = useState<AiMessage[]>([]);
-    const [generating, setGenerating] = useState(false);
+    const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
+    const workspaceRef = useRef(workspace);
+    const [turn, setTurn] = useState<PendingTurn | null>(null);
     const [error, setError] = useState("");
-    const [chatSession, setChatSession] = useState(0);
+    const [storageError, setStorageError] = useState(false);
+    const [showHistory, setShowHistory] = useState(false);
     const request = useRef<AbortController | null>(null);
     const history = useRef<HTMLDivElement>(null);
     const stickToBottom = useRef(true);
     const frame = useRef<number | null>(null);
     const pending = useRef<PendingUpdate | null>(null);
+    const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const dirty = useRef(false);
+    const chat = workspace.chats.find((item) => item.id === workspace.activeId)!;
+    const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
+    const generating = turn !== null;
 
-    const clearPending = useCallback((controller?: AbortController) => {
-        if (controller && pending.current && pending.current.controller !== controller) return;
+    const clearPending = useCallback(() => {
         if (frame.current !== null) cancelAnimationFrame(frame.current);
         frame.current = null;
         pending.current = null;
     }, []);
 
-    useEffect(
-        () => () => {
+    const flushSave = useCallback((): boolean => {
+        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        if (!storageKey || !dirty.current) return true;
+        try {
+            const serialized = JSON.stringify(workspaceRef.current);
+            if (serialized.length > MAX_STORED_LENGTH) throw new Error("Chat storage limit reached");
+            window.localStorage.setItem(storageKey, serialized);
+            dirty.current = false;
+            return true;
+        } catch {
+            return false;
+        }
+    }, [storageKey]);
+
+    const commit = useCallback((next: Workspace, immediate = false) => {
+        workspaceRef.current = next;
+        setWorkspace(next);
+        if (!storageKey) return;
+        dirty.current = true;
+        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+        if (immediate) setStorageError(!flushSave());
+        else saveTimer.current = setTimeout(() => setStorageError(!flushSave()), 250);
+    }, [flushSave, storageKey]);
+
+    useEffect(() => {
+        const onPageHide = () => { flushSave(); };
+        window.addEventListener("pagehide", onPageHide);
+        return () => {
+            window.removeEventListener("pagehide", onPageHide);
             request.current?.abort();
             request.current = null;
             clearPending();
-        },
-        [clearPending],
-    );
+            flushSave();
+        };
+    }, [clearPending, flushSave]);
 
     useEffect(() => {
         const element = history.current;
         if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
-    }, [messages]);
+    }, [workspace, turn]);
 
-    function scheduleStreamingUpdate(controller: AbortController, id: string, content: string) {
-        pending.current = { controller, id, content };
+    function updateChat(id: string, update: (value: Chat) => Chat, immediate = false) {
+        const previous = workspaceRef.current;
+        commit({ ...previous, chats: previous.chats.map((item) => item.id === id ? update(item) : item) }, immediate);
+    }
+
+    function cancelTurn() {
+        const controller = request.current;
+        request.current = null;
+        controller?.abort();
+        clearPending();
+        setTurn(null);
+    }
+
+    function switchChat(id: string) {
+        cancelTurn();
+        setError("");
+        stickToBottom.current = true;
+        commit({ ...workspaceRef.current, activeId: id }, true);
+        setShowHistory(false);
+    }
+
+    function newChat() {
+        if (workspaceRef.current.chats.length >= MAX_CHATS) {
+            setShowHistory(true);
+            setError(t("ai.chat.localChatLimit", { defaultValue: "Local chat limit reached. Delete an old chat first." }));
+            return;
+        }
+        cancelTurn();
+        setError("");
+        stickToBottom.current = true;
+        const next = emptyChat();
+        commit({ version: 1, activeId: next.id, chats: [next, ...workspaceRef.current.chats] }, true);
+        setShowHistory(false);
+    }
+
+    function deleteChat(id: string) {
+        const previous = workspaceRef.current;
+        const remaining = previous.chats.filter((item) => item.id !== id);
+        if (id === previous.activeId) {
+            cancelTurn();
+            setError("");
+            stickToBottom.current = true;
+        }
+        if (remaining.length === 0) commit(emptyWorkspace(), true);
+        else commit({ version: 1, activeId: id === previous.activeId ? remaining[0]!.id : previous.activeId, chats: remaining }, true);
+    }
+
+    function clearLocalChats() {
+        cancelTurn();
+        setError("");
+        stickToBottom.current = true;
+        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+        dirty.current = false;
+        const next = emptyWorkspace();
+        workspaceRef.current = next;
+        setWorkspace(next);
+        setShowHistory(false);
+        try {
+            if (storageKey) window.localStorage.removeItem(storageKey);
+            setStorageError(false);
+        } catch {
+            setStorageError(true);
+        }
+    }
+
+    function scheduleStreamingUpdate(controller: AbortController, content: string) {
+        pending.current = { controller, content };
         if (frame.current !== null) return;
         frame.current = requestAnimationFrame(() => {
             frame.current = null;
             const next = pending.current;
             pending.current = null;
             if (!next || request.current !== next.controller) return;
-            setMessages((items) =>
-                items.map((item) => (item.id === next.id ? { ...item, content: next.content, streaming: true } : item)),
-            );
+            setTurn((value) => value ? { ...value, assistant: { ...value.assistant, content: next.content } } : value);
         });
     }
 
-    function flushStreamingUpdate(controller: AbortController, id: string, content: string, streaming: boolean) {
-        clearPending(controller);
-        if (request.current !== controller) return;
-        setMessages((items) => items.map((item) => (item.id === id ? { ...item, content, streaming } : item)));
-    }
-
-    function newChat() {
-        request.current?.abort();
-        request.current = null;
-        clearPending();
-        setGenerating(false);
-        setMessages([]);
-        setDraft("");
-        setError("");
-        stickToBottom.current = true;
-        setChatSession((previous) => previous + 1);
-    }
-
-    async function send(text: string) {
-        if (request.current || !text.trim()) return;
+    // eslint-disable-next-line complexity
+    async function send(text: string, voiceSource?: { recordingId: string; transcriptId: string }) {
+        if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
+        const current = workspaceRef.current.chats.find((item) => item.id === workspaceRef.current.activeId);
+        if (!current) return;
         const controller = new AbortController();
         request.current = controller;
-        const userId = crypto.randomUUID();
-        const assistantId = crypto.randomUUID();
-        setDraft("");
+        const user: StoredMessage = {
+            id: crypto.randomUUID(),
+            role: "user",
+            content: text,
+            citations: [],
+            ...(voiceSource ? { voiceSource } : {}),
+        };
+        const assistant: StoredMessage = { id: crypto.randomUUID(), role: "assistant", content: "", citations: [] };
+        // Retain the draft durably until the backend emits a successful terminal event.
+        updateChat(current.id, (value) => ({ ...value, draft: text }), true);
         setError("");
-        setGenerating(true);
         stickToBottom.current = true;
-        setMessages((items) => {
-            const next: AiMessage[] = [
-                ...items,
-                { id: userId, role: "user", content: text, citations: [] },
-                { id: assistantId, role: "assistant", content: "", citations: [], streaming: true },
-            ];
-            return next.length > MAX_MESSAGES ? next.slice(-MAX_MESSAGES) : next;
-        });
+        setTurn({ user, assistant: { ...assistant, streaming: true } });
+        const context: ChatContextMessage[] = current.messages.map(({ role, content, voiceSource }) => ({
+            role, content, ...(voiceSource ? { voiceSource } : {}),
+        }));
         try {
-            const final = await streamChat(
-                text,
-                (content) => {
-                    if (request.current === controller) {
-                        scheduleStreamingUpdate(controller, assistantId, content);
-                    }
-                },
-                controller.signal,
-            );
-            if (request.current === controller) {
-                flushStreamingUpdate(controller, assistantId, final, false);
-            }
+            // The existing ChatComposer only emits text. Do not infer recording IDs.
+            const final = await streamChat(text, (content) => {
+                if (request.current === controller) scheduleStreamingUpdate(controller, content);
+            }, controller.signal, { history: context });
+            if (request.current !== controller || controller.signal.aborted) return;
+            if (!final.trim()) throw new Error("Empty AI response");
+            updateChat(current.id, (value) => ({
+                ...value,
+                draft: "",
+                messages: [...value.messages, user, { ...assistant, content: final }].slice(-MAX_MESSAGES),
+            }), true);
         } catch {
             if (request.current === controller && !controller.signal.aborted) {
-                clearPending(controller);
-                setError(
-                    t("ai.chat.responseFailed", {
-                        defaultValue: "The AI response could not be completed. Try sending your message again.",
-                    }),
-                );
-                setDraft(text);
+                setError(t("ai.chat.responseFailed", { defaultValue: "The AI response could not be completed. Your draft has been kept." }));
             }
         } finally {
             if (request.current === controller) {
-                clearPending(controller);
                 request.current = null;
-                setMessages((items) =>
-                    items.map((item) =>
-                        item.id === assistantId
-                            ? {
-                                  ...item,
-                                  streaming: false,
-                                  content:
-                                      item.content ||
-                                      (controller.signal.aborted
-                                          ? t("ai.chat.responseStopped", { defaultValue: "Response stopped." })
-                                          : t("ai.chat.noResponse", { defaultValue: "No response received." })),
-                              }
-                            : item,
-                    ),
-                );
-                setGenerating(false);
+                clearPending();
+                setTurn(null);
             }
         }
     }
@@ -155,52 +288,59 @@ export function AiChatWindow({
             <header className="ui-ai-chat-header">
                 <div className="flex items-center gap-ui-sm">
                     <Bot aria-hidden="true" />
-                    <h2 className="text-body-lg font-semibold">
-                        {t("ai.chat.title", { defaultValue: "AI Assistant" })}
-                    </h2>
+                    <h2 className="text-body-lg font-semibold">{t("ai.chat.title", { defaultValue: "AI Assistant" })}</h2>
                 </div>
-                <Button type="button" variant="ghost" size="sm" onClick={newChat}>
-                    <Plus /> {t("ai.chat.newChat", { defaultValue: "New chat" })}
-                </Button>
+                <div className="flex items-center gap-ui-xs">
+                    <Button type="button" variant="ghost" size="sm" aria-expanded={showHistory} onClick={() => setShowHistory((value) => !value)}>
+                        <History /> {t("ai.chat.history", { defaultValue: "History" })}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={newChat}>
+                        <Plus /> {t("ai.chat.newChat", { defaultValue: "New chat" })}
+                    </Button>
+                </div>
             </header>
+            {showHistory && (
+                <div className="grid gap-ui-xs rounded-lg border border-border p-ui-xs">
+                    {workspace.chats.map((item) => (
+                        <div key={item.id} className="flex items-center gap-ui-xs">
+                            <Button type="button" variant={item.id === chat.id ? "secondary" : "ghost"} size="sm" className="min-w-0 flex-1 justify-start" aria-pressed={item.id === chat.id} onClick={() => switchChat(item.id)}>
+                                <span className="truncate">{item.messages[0]?.content.slice(0, 80) || item.draft.slice(0, 80) || t("ai.chat.untitled", { defaultValue: "Untitled chat" })}</span>
+                            </Button>
+                            <Button type="button" variant="ghost" size="icon" aria-label={t("ai.chat.deleteLocalChat", { defaultValue: "Delete local chat" })} onClick={() => deleteChat(item.id)}><Trash2 /></Button>
+                        </div>
+                    ))}
+                    <Button type="button" variant="outline" size="sm" onClick={clearLocalChats}>
+                        {t("ai.chat.clearLocalChats", { defaultValue: "Clear all local chats" })}
+                    </Button>
+                </div>
+            )}
             {messages.length === 0 ? (
-                <p className="ui-ai-chat-greeting">
-                    {t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}
-                </p>
+                <p className="ui-ai-chat-greeting">{t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}</p>
             ) : (
-                <div
-                    ref={history}
-                    className="ui-ai-chat-history"
-                    onScroll={(event) => {
-                        const element = event.currentTarget;
-                        stickToBottom.current =
-                            element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX;
-                    }}
-                >
+                <div ref={history} className="ui-ai-chat-history" onScroll={(event) => {
+                    const element = event.currentTarget;
+                    stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < BOTTOM_THRESHOLD_PX;
+                }}>
                     <ConversationHistory messages={messages} />
                 </div>
             )}
-            {error && (
-                <p role="alert" className="text-body-sm text-destructive-deep">
-                    {error}
-                </p>
-            )}
+            {error && <p role="alert" className="text-body-sm text-destructive-deep">{error}</p>}
+            {storageError && <p role="alert" className="text-body-sm text-destructive-deep">{t("ai.chat.storageFailed", { defaultValue: "Browser storage could not be updated. Changes may not survive reload. Delete old chats or copy your draft." })}</p>}
             <ChatComposer
-                key={chatSession}
-                value={draft}
-                onChange={setDraft}
-                onSend={(text) => {
-                    void send(text);
+                key={chat.id}
+                value={generating ? "" : chat.draft}
+                onChange={(draft) => updateChat(chat.id, (value) => ({ ...value, draft }))}
+                onSend={(text, voiceSource) => { void send(text, voiceSource); }}
+                onStop={() => {
+                    cancelTurn();
+                    setError(t("ai.chat.responseStopped", { defaultValue: "Response stopped. Your draft has been kept." }));
                 }}
-                onStop={() => request.current?.abort()}
                 generating={generating}
                 speechEnabled={speechEnabled}
                 speechLimits={speechLimits}
             />
             <p className="ui-ai-chat-footer">
-                {t("ai.chat.independentRequest", {
-                    defaultValue: "Each message is an independent AI request. Conversation context is not sent.",
-                })}
+                {storageKey ? t("ai.chat.localPersistence", { defaultValue: "Chats and drafts are saved on this browser, not synced or encrypted by the app. Recent completed turns are sent as context. Avoid sensitive information on shared devices. Clearing local chats does not delete server runs." }) : t("ai.chat.ephemeralContext", { defaultValue: "Recent completed turns are sent as context. Chats are not saved without an authenticated account." })}
             </p>
         </section>
     );

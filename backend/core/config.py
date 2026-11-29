@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     CELERY_TASK_ALWAYS_EAGER: bool = False
     CELERY_TASK_DEFAULT_QUEUE: str = "default"
     CELERY_EMAIL_QUEUE: str = "email"
+    CELERY_SPEECH_INTERACTIVE_QUEUE: str = "speech-interactive"
+    CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
+    CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
     CELERY_RESULT_EXPIRES_SECONDS: int = 3600
     # Worker delivery safeguards. Late acknowledgements plus a single-message
@@ -269,6 +272,37 @@ class Settings(BaseSettings):
     STT_BASE_URL: str = "http://127.0.0.1:8001/v1"
     STT_API_KEY: SecretStr = SecretStr("")
     DEEPSEEK_API_KEY: str = ""
+    STT_ENGINE: Literal["faster_whisper", "http"] = "faster_whisper"
+
+    STT_HTTP_PROVIDER: str = "openai"
+    STT_HTTP_MODEL: str = "gpt-transcribe"
+
+    STT_EXECUTION_TIMEOUT_SECONDS: float = 120.0
+    STT_PERSIST_RECORDINGS: bool = False
+    STT_LOCAL_WORKERS: int = Field(default=1, ge=1, le=64)
+    STT_CPU_THREADS: int = Field(default=4, ge=1, le=128)
+
+    STT_LANGUAGE: str = "auto"
+    STT_BEAM_SIZE: int = 3
+    STT_VAD_ENABLED: bool = True
+    STT_WORD_TIMESTAMPS: bool = False
+
+    # Phase 1 stabilization: preload the local model, request richer HTTP
+    # responses, and split dictation/meeting quotas.
+    STT_PRELOAD_MODEL: bool = True
+    STT_PRELOAD_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=600)
+    STT_HTTP_VERBOSE_JSON: bool = True
+    STT_DICTATION_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=0, ge=0)
+    STT_MEETING_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=7_200, ge=0)
+    STT_MEETING_DAILY_AUDIO_SECONDS_PER_ORGANIZATION: int = Field(default=0, ge=0)
+    STT_MEETING_MAX_DURATION_SECONDS: float = Field(default=14_400.0, gt=0, le=86_400)
+    STT_MEETING_MAX_AUDIO_BYTES: int = Field(default=512 * 1024 * 1024, ge=1)
+    STT_STREAM_CHUNK_SECONDS: float = Field(default=5.0, gt=0, le=60)
+
+    # Dedicated speech-adjacent domain modules.
+    NOTES_ENABLED: bool = True
+    MEETINGS_ENABLED: bool = True
+    MEETINGS_DIARIZATION_PROVIDER: str = "none"
 
     # Mem0 / agent memory
     MEM0_MODE: str = "hosted"
@@ -363,6 +397,42 @@ class Settings(BaseSettings):
 
     CORS_ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = Field(default_factory=list)
     ALLOWED_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @property
+    def stt_engine(self) -> str:
+        """Resolved speech execution engine.
+
+        ``STT_ENGINE`` is authoritative. Legacy configurations that only set
+        ``STT_PROVIDER`` to a cloud vendor are treated as the HTTP engine so the
+        previous settings keep working without duplicating business logic.
+        """
+        if self.STT_ENGINE == "faster_whisper" and self.STT_PROVIDER in {
+            "openai",
+            "deepseek",
+        }:
+            return "http"
+        return self.STT_ENGINE
+
+    @property
+    def stt_http_provider(self) -> str:
+        return (self.STT_HTTP_PROVIDER or self.STT_PROVIDER).strip()
+
+    @property
+    def stt_http_model(self) -> str:
+        return (self.STT_HTTP_MODEL or self.STT_MODEL).strip()
+
+    def stt_daily_audio_limit(self, mode: str) -> int:
+        """Return the per-user daily audio budget for a recording mode."""
+        if mode == "meeting":
+            return self.STT_MEETING_DAILY_AUDIO_SECONDS_PER_USER
+        if self.STT_DICTATION_DAILY_AUDIO_SECONDS_PER_USER > 0:
+            return self.STT_DICTATION_DAILY_AUDIO_SECONDS_PER_USER
+        return self.STT_DAILY_AUDIO_SECONDS_PER_USER
+
+    def stt_org_audio_limit(self, mode: str) -> int:
+        if mode == "meeting":
+            return self.STT_MEETING_DAILY_AUDIO_SECONDS_PER_ORGANIZATION
+        return self.STT_DAILY_AUDIO_SECONDS_PER_ORGANIZATION
 
     @property
     def celery_broker_url(self) -> str:

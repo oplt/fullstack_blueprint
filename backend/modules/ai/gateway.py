@@ -8,6 +8,7 @@ to each provider's SDK or HTTP API.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 from backend.modules.ai.contracts import (
     AiCapability,
@@ -113,9 +114,10 @@ class AiModelGateway:
             )
             self._check_cancellation(request)
             normalized = request.model_copy(update={"model": model})
-            async for event in AiStreamingService().stream(provider, normalized):
-                self._check_cancellation(request)
-                yield event
+            async with aclosing(AiStreamingService().stream(provider, normalized)) as upstream:
+                async for event in upstream:
+                    self._check_cancellation(request)
+                    yield event
 
         return _stream()
 

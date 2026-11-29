@@ -15,6 +15,11 @@ from backend.modules.ai.speech.service import SpeechService
 
 @pytest.fixture(autouse=True)
 def _admission(monkeypatch):
+    monkeypatch.setattr(settings, "STT_PERSIST_RECORDINGS", False)
+    monkeypatch.setattr(settings, "STT_DAILY_AUDIO_SECONDS_PER_USER", 0)
+    monkeypatch.setattr(settings, "STT_DAILY_AUDIO_SECONDS_PER_ORGANIZATION", 0)
+    monkeypatch.setattr(settings, "STT_DICTATION_DAILY_AUDIO_SECONDS_PER_USER", 0)
+
     async def acquire(*_args, **_kwargs):
         return "lease-1"
 

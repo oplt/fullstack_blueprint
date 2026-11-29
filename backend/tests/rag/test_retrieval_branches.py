@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -79,6 +80,23 @@ def test_noop_branch_does_not_take_branch_semaphore() -> None:
 
     assert result == "done"
     assert semaphore.entered == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_capacity_wait_closes_unstarted_branch():
+    async def branch():
+        pytest.fail("Branch must not start without capacity")
+
+    coroutine = branch()
+    task = asyncio.create_task(_limited_branch(coroutine, asyncio.Semaphore(0), enabled=True))
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    try:
+        assert inspect.getcoroutinestate(coroutine) == inspect.CORO_CLOSED
+    finally:
+        coroutine.close()
 
 
 def test_database_branch_uses_a_fresh_session_for_engine_bound_requests(monkeypatch) -> None:

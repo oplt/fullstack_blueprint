@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass, replace
 from time import perf_counter
 
@@ -115,12 +115,14 @@ async def _completed_branch() -> RetrievalBranchResult:
 async def _limited_branch(branch, semaphore, *, enabled: bool):
     if not enabled:
         return await branch
-    async with semaphore:
-        started = perf_counter()
-        result = await branch
-        if isinstance(result, RetrievalBranchResult):
-            return replace(result, duration_ms=int((perf_counter() - started) * 1000))
-        return result
+    # Own the coroutine even when cancellation happens before capacity is available.
+    with closing(branch):
+        async with semaphore:
+            started = perf_counter()
+            result = await branch
+            if isinstance(result, RetrievalBranchResult):
+                return replace(result, duration_ms=int((perf_counter() - started) * 1000))
+            return result
 
 
 async def _embed_query_variants(

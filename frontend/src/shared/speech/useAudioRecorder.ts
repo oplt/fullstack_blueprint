@@ -3,13 +3,43 @@ import WaveSurfer from "wavesurfer.js";
 import RecordPlugin from "wavesurfer.js/dist/plugins/record.esm.js";
 import type { SpeechLimits, SpeechStatus } from "./types";
 
-/** Actual recorded audio limit. */
 const MAX_AUDIO_MS = 60_000;
-/** Total microphone session limit, including pauses. */
 const MAX_SESSION_MS = 120_000;
-/** Maximum wait for a final record-end event after stopping. */
-const STOP_WATCHDOG_MS = 5_000;
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+const STOP_WATCHDOG_MS = 5_000;
+const CHUNK_MS = 1_000;
+const RECOVERY_TTL_MS = 24 * 60 * 60 * 1_000;
+const DB_NAME = "blueprint-speech-recovery";
+const STORE = "audio-checkpoints";
+
+/** Supply an authenticated user/workspace scope; omit for private, memory-only capture. */
+type RecoveryOptions = { recoveryScope?: string };
+
+type Checkpoint = {
+    scope: string;
+    id: string;
+    sequence: number;
+    blob: Blob;
+    elapsedMs: number;
+    createdAt: number;
+    expiresAt: number;
+};
+
+type Recovery = {
+    id: string;
+    createdAt: number;
+    elapsedMs: number;
+    bytes: number;
+    finalized: boolean;
+};
+
+type Journal = {
+    scope: string;
+    id: string;
+    createdAt: number;
+    nextSequence: number;
+    tail: Promise<void>;
+};
 
 type Session = {
     wave: WaveSurfer;
@@ -18,27 +48,152 @@ type Session = {
     finishing: boolean;
     micStopped: boolean;
     recorded: boolean;
+    started: boolean;
+    bytes: number;
+    elapsedMs: number;
+    journal: Journal | null;
     stop: () => void;
     sessionTimer?: ReturnType<typeof setTimeout>;
     stopWatchdog?: ReturnType<typeof setTimeout>;
     listeners: Array<() => void>;
 };
 
+function openRecoveryDb(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === "undefined") {
+            reject(new Error("IndexedDB is unavailable"));
+            return;
+        }
+        const request = indexedDB.open(DB_NAME, 1);
+        let blocked = false;
+        request.onupgradeneeded = () => {
+            const store = request.result.createObjectStore(STORE, { keyPath: ["scope", "id", "sequence"] });
+            store.createIndex("scope", "scope");
+            store.createIndex("expiresAt", "expiresAt");
+        };
+        request.onblocked = () => {
+            blocked = true;
+            reject(new Error("Recovery database is blocked"));
+        };
+        request.onerror = () => reject(request.error ?? new Error("Recovery database unavailable"));
+        request.onsuccess = () => {
+            if (blocked) request.result.close();
+            else resolve(request.result);
+        };
+    });
+}
+
+async function withStore<T>(
+    mode: IDBTransactionMode,
+    operation: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+    const db = await openRecoveryDb();
+    try {
+        return await new Promise<T>((resolve, reject) => {
+            const transaction = db.transaction(STORE, mode);
+            transaction.onabort = () => reject(transaction.error ?? new Error("Recovery transaction aborted"));
+            transaction.onerror = () => reject(transaction.error ?? new Error("Recovery transaction failed"));
+            const request = operation(transaction.objectStore(STORE));
+            // Resolve only after the transaction commits, not after the individual put succeeds.
+            transaction.oncomplete = () => resolve(request.result);
+        });
+    } finally {
+        db.close();
+    }
+}
+
+function recordingRange(scope: string, id: string): IDBKeyRange {
+    return IDBKeyRange.bound([scope, id, -1], [scope, id, Number.MAX_SAFE_INTEGER]);
+}
+
+async function pruneExpired(): Promise<void> {
+    await withStore("readwrite", (store) => {
+        const request = store.index("expiresAt").openCursor(IDBKeyRange.upperBound(Date.now()));
+        request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) return;
+            cursor.delete();
+            cursor.continue();
+        };
+        return request;
+    });
+}
+
+function deleteRecording(scope: string, id: string): Promise<undefined> {
+    return withStore("readwrite", (store) => store.delete(recordingRange(scope, id)));
+}
+
+function createJournal(scope: string): Journal {
+    const createdAt = Date.now();
+    return { scope, id: crypto.randomUUID(), createdAt, nextSequence: 0, tail: Promise.resolve() };
+}
+
+function enqueueCheckpoint(journal: Journal, operation: () => Promise<unknown>, onError: () => void) {
+    // Serialize writes so finalization and deletion cannot race older chunks.
+    journal.tail = journal.tail.then(async () => {
+        try {
+            await operation();
+        } catch {
+            onError();
+        }
+    });
+}
+
+function checkpoint(journal: Journal, blob: Blob, elapsedMs: number, final: boolean, onError: () => void) {
+    const entry: Checkpoint = {
+        scope: journal.scope,
+        id: journal.id,
+        sequence: final ? -1 : journal.nextSequence++,
+        blob,
+        elapsedMs,
+        createdAt: journal.createdAt,
+        expiresAt: journal.createdAt + RECOVERY_TTL_MS,
+    };
+    enqueueCheckpoint(journal, () => withStore("readwrite", (store) => {
+        // Replace all partial chunks atomically with the authoritative complete Blob.
+        if (final) store.delete(recordingRange(entry.scope, entry.id));
+        return store.put(entry);
+    }), onError);
+}
+
+function summarize(entries: Checkpoint[]): Recovery[] {
+    const result = new Map<string, Recovery>();
+    for (const entry of entries) {
+        if (entry.expiresAt <= Date.now()) continue;
+        const previous = result.get(entry.id);
+        const finalized = entry.sequence === -1;
+        if (previous?.finalized) continue;
+        result.set(entry.id, {
+            id: entry.id,
+            createdAt: entry.createdAt,
+            elapsedMs: Math.max(entry.elapsedMs, previous?.elapsedMs ?? 0),
+            bytes: finalized ? entry.blob.size : (previous?.bytes ?? 0) + entry.blob.size,
+            finalized,
+        });
+    }
+    return Array.from(result.values()).sort((a, b) => b.createdAt - a.createdAt);
+}
+
 function nextFrame(): Promise<void> {
     if (typeof requestAnimationFrame !== "function") return Promise.resolve();
     return new Promise((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        let first = 0;
+        let second = 0;
+        const finish = () => {
+            clearTimeout(timer);
+            cancelAnimationFrame(first);
+            cancelAnimationFrame(second);
+            resolve();
+        };
+        const timer = setTimeout(finish, 150);
+        first = requestAnimationFrame(() => { second = requestAnimationFrame(finish); });
     });
 }
 
 function stopMicOnce(session: Session) {
     if (session.micStopped) return;
     session.micStopped = true;
-    try {
-        session.recorder.stopMic();
-    } catch {
-        /* microphone may already be released */
-    }
+    try { session.recorder.stopMic(); } catch { /* already released */ }
 }
 
 function dispose(session: Session) {
@@ -48,167 +203,202 @@ function dispose(session: Session) {
     clearTimeout(session.stopWatchdog);
     for (const off of session.listeners) off();
     session.listeners = [];
+    if (session.started && !session.finishing && !session.recorded) {
+        session.finishing = true;
+        try { session.recorder.stopRecording(); } catch { /* already stopped */ }
+    }
     stopMicOnce(session);
-    try {
-        session.recorder.stopRecording();
-    } catch {
-        /* recording may already be stopped */
-    }
-    try {
-        session.wave.destroy();
-    } catch {
-        /* waveform may already be destroyed */
-    }
+    try { session.wave.destroy(); } catch { /* already destroyed */ }
 }
 
 /**
- * Shared low-level recorder. It owns the microphone, waveform and timers and
- * produces a Blob. Transcription is a separate concern (see useTranscription)
- * so inline chat, dialogs and other text fields reuse the same lifecycle.
+ * Short-recording capture with optional, local crash recovery.
+ * Existing callers can keep using useAudioRecorder(limits).
+ * Recovery consumers must supply a user/workspace-specific scope and remount
+ * on authentication/workspace changes. Never use a shared/global scope.
  */
-export function useAudioRecorder(limits?: SpeechLimits) {
+// eslint-disable-next-line complexity
+export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOptions) {
     const maxAudioMs = limits?.maxAudioMs ?? MAX_AUDIO_MS;
-    const maxSessionMs =
-        limits?.maxSessionMs ?? (limits?.maxAudioMs ? Math.max(maxAudioMs * 2, 60_000) : MAX_SESSION_MS);
+    const maxSessionMs = limits?.maxSessionMs ?? (limits?.maxAudioMs ? Math.max(maxAudioMs * 2, 60_000) : MAX_SESSION_MS);
     const maxAudioBytes = limits?.maxAudioBytes ?? MAX_AUDIO_BYTES;
+    const scope = options?.recoveryScope?.trim() || undefined;
     const waveformRef = useRef<HTMLDivElement>(null);
     const sessionRef = useRef<Session | null>(null);
+    const journalRef = useRef<Journal | null>(null);
     const attemptRef = useRef(0);
+    const pendingRef = useRef(false);
+    const mountedRef = useRef(false);
+    const lastScopeRef = useRef(scope);
     const [status, setStatus] = useState<SpeechStatus>("idle");
     const [audio, setAudio] = useState<Blob | null>(null);
     const [elapsedMs, setElapsedMs] = useState(0);
+    const [recordedBytes, setRecordedBytes] = useState(0);
     const [error, setError] = useState("");
+    const [recoveryError, setRecoveryError] = useState("");
+    const [recoveries, setRecoveries] = useState<Recovery[]>([]);
 
     const reset = useCallback(() => {
-        attemptRef.current += 1;
+        const generation = ++attemptRef.current;
+        pendingRef.current = false;
         const session = sessionRef.current;
         sessionRef.current = null;
         if (session) dispose(session);
+        const journal = journalRef.current;
+        journalRef.current = null;
+        // Reset is an explicit discard/consumed recording, unlike unmount.
+        if (journal) {
+            enqueueCheckpoint(journal, () => deleteRecording(journal.scope, journal.id), () => {
+                if (mountedRef.current && attemptRef.current === generation) {
+                    setRecoveryError("Could not delete the local recovery copy.");
+                }
+            });
+            setRecoveries((previous) => previous.filter((item) => item.id !== journal.id));
+        }
         setStatus("idle");
         setAudio(null);
         setElapsedMs(0);
+        setRecordedBytes(0);
         setError("");
+        setRecoveryError("");
     }, []);
 
     useEffect(() => {
+        mountedRef.current = true;
+        if (lastScopeRef.current !== scope) {
+            lastScopeRef.current = scope;
+            // Account/workspace changes must not retain another scope's audio in React state.
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setAudio(null);
+            setStatus("idle");
+            setElapsedMs(0);
+            setRecordedBytes(0);
+            setError("");
+            setRecoveryError("");
+            setRecoveries([]);
+        }
         return () => {
+            mountedRef.current = false;
             attemptRef.current += 1;
+            pendingRef.current = false;
             const session = sessionRef.current;
             sessionRef.current = null;
             if (session) dispose(session);
+            // Already queued IndexedDB writes may finish. Do not delete them on unmount.
+            journalRef.current = null;
         };
-    }, []);
+    }, [scope]);
 
     const fail = useCallback((session: Session, message: string) => {
+        if (sessionRef.current !== session) return;
         setError(message);
         setStatus("error");
         dispose(session);
-        if (sessionRef.current === session) sessionRef.current = null;
+        sessionRef.current = null;
     }, []);
 
     const stop = useCallback(() => {
         const session = sessionRef.current;
-        if (!session || session.disposed || session.finishing) return;
+        if (!session || session.disposed || session.finishing || !session.started) return;
         session.finishing = true;
         setStatus("stopping");
         session.stopWatchdog = setTimeout(() => {
             if (sessionRef.current !== session || session.recorded) return;
             fail(session, "Recording could not be finalized. Please try again.");
         }, STOP_WATCHDOG_MS);
-        try {
-            session.recorder.stopRecording();
-        } catch {
-            fail(session, "Recording could not be stopped.");
-        }
+        try { session.recorder.stopRecording(); } catch { fail(session, "Recording could not be stopped."); }
     }, [fail]);
 
     const pause = useCallback(() => {
         const session = sessionRef.current;
-        if (!session || session.disposed) return;
+        if (!session || session.disposed || session.finishing) return;
         try {
             if (session.recorder.isRecording()) {
                 session.recorder.pauseRecording();
                 setStatus("paused");
             }
-        } catch {
-            fail(session, "Recording could not be paused.");
-        }
+        } catch { fail(session, "Recording could not be paused."); }
     }, [fail]);
 
     const resume = useCallback(() => {
         const session = sessionRef.current;
-        if (!session || session.disposed) return;
+        if (!session || session.disposed || session.finishing) return;
         try {
             if (session.recorder.isPaused()) {
                 session.recorder.resumeRecording();
                 setStatus("recording");
             }
-        } catch {
-            fail(session, "Recording could not be resumed.");
-        }
+        } catch { fail(session, "Recording could not be resumed."); }
     }, [fail]);
 
     // eslint-disable-next-line complexity
     const start = useCallback(async () => {
-        if (sessionRef.current) return;
-        if (!waveformRef.current) return;
-
+        if (sessionRef.current || pendingRef.current || !waveformRef.current) return;
         const attempt = ++attemptRef.current;
+        pendingRef.current = true;
         setError("");
+        setRecoveryError("");
         setAudio(null);
         setElapsedMs(0);
+        setRecordedBytes(0);
         setStatus("requesting");
-
-        // The waveform container is often hidden until recording starts. Wait
-        // for React to commit and the browser to lay it out before WaveSurfer
-        // measures its dimensions.
+        journalRef.current = null;
         await nextFrame();
-        if (attemptRef.current !== attempt || !waveformRef.current) return;
-
+        if (attemptRef.current !== attempt) return;
         const container = waveformRef.current;
+        if (!container) {
+            pendingRef.current = false;
+            setStatus("idle");
+            return;
+        }
+
         let wave: WaveSurfer | null = null;
         let session: Session | null = null;
         try {
             wave = WaveSurfer.create({
-                container,
-                height: 56,
-                waveColor: getComputedStyle(container).color,
-                progressColor: getComputedStyle(container).color,
-                barWidth: 3,
-                barGap: 3,
-                barRadius: 2,
-                cursorWidth: 0,
-                interact: false,
+                container, height: 56, waveColor: getComputedStyle(container).color,
+                progressColor: getComputedStyle(container).color, barWidth: 3,
+                barGap: 3, barRadius: 2, cursorWidth: 0, interact: false,
             });
-            const recorder = wave.registerPlugin(
-                RecordPlugin.create({
-                    renderRecordedAudio: false,
-                    scrollingWaveform: true,
-                    scrollingWaveformWindow: 5,
-                }),
-            );
+            const recorder = wave.registerPlugin(RecordPlugin.create({
+                renderRecordedAudio: false, scrollingWaveform: true, scrollingWaveformWindow: 5,
+                mediaRecorderTimeslice: CHUNK_MS,
+            }));
+            const journal = scope ? createJournal(scope) : null;
+            journalRef.current = journal;
             const current: Session = {
-                wave,
-                recorder,
-                disposed: false,
-                finishing: false,
-                micStopped: false,
-                recorded: false,
-                listeners: [],
-                stop: () => stop(),
+                wave, recorder, journal, disposed: false, finishing: false, micStopped: false,
+                recorded: false, started: false, bytes: 0, elapsedMs: 0, listeners: [], stop,
             };
             session = current;
             sessionRef.current = current;
-
+            const isCurrent = () => sessionRef.current === current && !current.disposed;
+            const onStorageError = () => {
+                if (mountedRef.current && attemptRef.current === attempt) {
+                    setRecoveryError("Local audio recovery is unavailable. The recording can still be transcribed.");
+                }
+            };
+            if (journal) enqueueCheckpoint(journal, pruneExpired, onStorageError);
             current.listeners.push(
                 recorder.on("record-progress", (ms) => {
-                    if (sessionRef.current !== current || current.disposed) return;
-                    const seconds = Math.floor(ms / 1000);
-                    setElapsedMs((previous) => (Math.floor(previous / 1000) === seconds ? previous : ms));
+                    if (!isCurrent()) return;
+                    current.elapsedMs = ms;
+                    setElapsedMs((previous) => Math.floor(previous / 1000) === Math.floor(ms / 1000) ? previous : ms);
                     if (ms >= maxAudioMs) current.stop();
                 }),
+                recorder.on("record-data-available", (blob) => {
+                    if (!isCurrent() || current.recorded || !blob.size) return;
+                    current.bytes += blob.size;
+                    setRecordedBytes(current.bytes);
+                    if (current.bytes <= maxAudioBytes && journal) {
+                        checkpoint(journal, blob, current.elapsedMs, false, onStorageError);
+                    }
+                    // Allow a small margin for the final container data. A strict final size check remains mandatory.
+                    const margin = Math.min(64 * 1024, Math.floor(maxAudioBytes / 20));
+                    if (current.bytes >= maxAudioBytes - margin) current.stop();
+                }),
                 recorder.on("record-end", (blob) => {
-                    if (current.recorded || current.disposed) return;
+                    if (!isCurrent() || current.recorded) return;
                     current.recorded = true;
                     current.finishing = true;
                     clearTimeout(current.sessionTimer);
@@ -218,60 +408,128 @@ export function useAudioRecorder(limits?: SpeechLimits) {
                         fail(current, blob.size ? "Recording exceeds the maximum size." : "Recording is empty.");
                         return;
                     }
+                    if (journal) checkpoint(journal, blob, current.elapsedMs, true, onStorageError);
+                    setRecordedBytes(blob.size);
+                    setElapsedMs(current.elapsedMs);
                     setAudio(blob);
                     setStatus("recorded");
                 }),
             );
-
             const stream = await recorder.startMic();
-            if (sessionRef.current !== current || current.disposed) {
+            if (!isCurrent()) {
                 stream.getTracks().forEach((track) => track.stop());
                 return;
             }
-            const track = stream.getAudioTracks()[0];
-            if (track) {
+            for (const track of stream.getAudioTracks()) {
                 const onEnded = () => {
-                    if (sessionRef.current !== current || current.disposed || current.recorded) return;
+                    if (!isCurrent() || current.recorded) return;
+                    // Previously committed chunks remain available for manual recovery.
                     fail(current, "Microphone disconnected.");
                 };
                 track.addEventListener("ended", onEnded);
                 current.listeners.push(() => track.removeEventListener("ended", onEnded));
             }
-
             await recorder.startRecording();
-            if (sessionRef.current !== current || current.disposed) return;
-            setStatus("recording");
-            current.sessionTimer = setTimeout(() => {
-                if (sessionRef.current === current) stop();
-            }, maxSessionMs);
+            if (!isCurrent()) {
+                stream.getTracks().forEach((track) => track.stop());
+                return;
+            }
+            current.started = true;
+            if (!current.finishing && !current.recorded) {
+                setStatus("recording");
+                current.sessionTimer = setTimeout(() => { if (isCurrent()) stop(); }, maxSessionMs);
+            }
         } catch {
             if (session) {
                 dispose(session);
                 if (sessionRef.current === session) sessionRef.current = null;
             } else if (wave) {
-                try {
-                    wave.destroy();
-                } catch {
-                    /* waveform may already be destroyed */
-                }
+                try { wave.destroy(); } catch { /* already destroyed */ }
             }
             if (attemptRef.current === attempt) {
                 setError("Microphone unavailable. Check your browser permissions and HTTPS.");
                 setStatus("error");
             }
+        } finally {
+            if (attemptRef.current === attempt) pendingRef.current = false;
         }
-    }, [stop, fail, maxAudioMs, maxSessionMs, maxAudioBytes]);
+    }, [scope, stop, fail, maxAudioMs, maxSessionMs, maxAudioBytes]);
+
+    const listRecoveries = useCallback(async () => {
+        if (!scope) return [];
+        const attempt = attemptRef.current;
+        try {
+            await journalRef.current?.tail;
+            await pruneExpired();
+            const entries = await withStore("readonly", (store) => store.index("scope").getAll(scope)) as Checkpoint[];
+            const items = summarize(entries);
+            if (mountedRef.current && attemptRef.current === attempt) setRecoveries(items);
+            return items;
+        } catch {
+            if (mountedRef.current && attemptRef.current === attempt) setRecoveryError("Could not read local recording recovery.");
+            return [];
+        }
+    }, [scope]);
+
+    // eslint-disable-next-line complexity
+    const recoverRecording = useCallback(async (id: string) => {
+        if (!scope || pendingRef.current || sessionRef.current) return false;
+        const attempt = ++attemptRef.current;
+        pendingRef.current = true;
+        try {
+            const journal = journalRef.current;
+            if (journal?.id === id) await journal.tail;
+            const entries = await withStore("readonly", (store) => store.getAll(recordingRange(scope, id))) as Checkpoint[];
+            if (!mountedRef.current || attemptRef.current !== attempt) return false;
+            const valid = entries.filter((entry) => entry.expiresAt > Date.now()).sort((a, b) => a.sequence - b.sequence);
+            const final = valid.find((entry) => entry.sequence === -1);
+            const parts = final ? [final] : valid;
+            if (!parts.length || (!final && parts.some((part, index) => part.sequence !== index))) {
+                throw new Error("Missing recording chunks");
+            }
+            const blob = final?.blob ?? new Blob(parts.map((part) => part.blob), {
+                type: parts.find((part) => part.blob.type)?.blob.type ?? "",
+            });
+            const duration = parts.reduce((max, part) => Math.max(max, part.elapsedMs), 0);
+            if (!blob.size || blob.size > maxAudioBytes || duration > maxAudioMs + CHUNK_MS) {
+                throw new Error("Recording exceeds current limits");
+            }
+            journalRef.current = {
+                scope, id, createdAt: parts[0].createdAt, nextSequence: parts.length,
+                tail: Promise.resolve(),
+            };
+            setError("");
+            setRecoveryError(final ? "" : "Recovered incomplete audio. Playback or transcription may fail.");
+            setRecordedBytes(blob.size);
+            setElapsedMs(duration);
+            setAudio(blob);
+            setStatus("recorded");
+            return true;
+        } catch {
+            if (mountedRef.current && attemptRef.current === attempt) setRecoveryError("Could not recover this recording.");
+            return false;
+        } finally {
+            if (attemptRef.current === attempt) pendingRef.current = false;
+        }
+    }, [scope, maxAudioBytes, maxAudioMs]);
+
+    const discardRecovery = useCallback(async (id: string) => {
+        if (!scope || journalRef.current?.id === id) return false;
+        const attempt = attemptRef.current;
+        try {
+            await deleteRecording(scope, id);
+            if (mountedRef.current && attemptRef.current === attempt) {
+                setRecoveries((previous) => previous.filter((item) => item.id !== id));
+            }
+            return true;
+        } catch {
+            if (mountedRef.current && attemptRef.current === attempt) setRecoveryError("Could not delete the local recovery copy.");
+            return false;
+        }
+    }, [scope]);
 
     return {
-        waveformRef,
-        status,
-        audio,
-        elapsedMs,
-        error,
-        start,
-        stop,
-        pause,
-        resume,
-        reset,
+        waveformRef, status, audio, elapsedMs, error, start, stop, pause, resume, reset,
+        recordedBytes, recoveryError, recoveries, listRecoveries, recoverRecording, discardRecovery,
     };
 }
