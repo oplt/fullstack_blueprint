@@ -92,7 +92,7 @@ async def test_organization_local_only_blocks_one_shot_remote_audio(monkeypatch)
         "resolve_for_organization",
         AsyncMock(return_value=ProcessingPolicy.LOCAL_ONLY),
     )
-    service = speech_service.SpeechService(SimpleNamespace())
+    service = speech_service.SpeechService(SimpleNamespace(in_transaction=lambda: False))
     service.engine.transcribe_upload = AsyncMock()
     with pytest.raises(SpeechError):
         await service.transcribe_upload(
@@ -400,3 +400,44 @@ async def test_gateway_blocks_remote_stream_and_embeddings_under_local_only(monk
             await gateway.embed_texts(["secret"], provider_key="openai")
     assert calls == []
     provider.embed_texts.assert_not_awaited()
+
+
+def test_compatible_provider_loopback_is_local(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", "http://127.0.0.1:11434/v1")
+    assert policy.provider_is_remote("openai_compatible") is False
+    monkeypatch.setattr(policy.settings, "PROCESSING_POLICY", "local_only")
+    policy.ensure_text_allowed(ProcessingPolicy.LOCAL_ONLY, provider_key="openai_compatible")
+    policy.ensure_embeddings_allowed(ProcessingPolicy.LOCAL_ONLY, provider_key="openai_compatible")
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://api.example.com/v1",
+        "http://127.0.0.1.evil.example/v1",
+        "http://localhost@evil.example/v1",
+        "ftp://127.0.0.1/v1",
+    ],
+)
+def test_compatible_provider_external_endpoints_are_remote(
+    monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", base_url)
+    assert policy.provider_is_remote("openai_compatible") is True
+
+
+def test_compatible_provider_private_ip_is_local(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", "http://192.168.1.10:8000/v1")
+    assert policy.provider_is_remote("openai_compatible") is False
+
+
+def test_local_only_blocks_external_compatible_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", "https://api.example.com/v1")
+    monkeypatch.setattr(policy.settings, "PROCESSING_POLICY", "local_only")
+    with pytest.raises(PolicyViolation):
+        policy.ensure_text_allowed(ProcessingPolicy.LOCAL_ONLY, provider_key="openai_compatible")
+
+
+def test_link_local_metadata_endpoint_is_remote(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", "http://169.254.169.254/latest")
+    assert policy.provider_is_remote("openai_compatible") is True

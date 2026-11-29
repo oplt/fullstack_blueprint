@@ -228,7 +228,18 @@ class Settings(BaseSettings):
     AI_STREAM_HEARTBEAT_SECONDS: float = Field(default=15.0, gt=0)
     AI_MAX_TOOL_CALLS: int = Field(default=8, ge=0, le=64)
     AI_OPENAI_API_MODE: str = "responses"
-    AI_MODEL_REGISTRY_JSON: str = ""
+    AI_MODEL_REGISTRY_JSON: str = (
+        '[{"provider_key":"local","model_id":"local-heuristic",'
+        '"label":"Local heuristic","capabilities":["text","structured_output",'
+        '"streaming","embeddings"],"context_window":32000,"max_output_tokens":1024},'
+        '{"provider_key":"openai_compatible","model_id":"qwen3.5:4b",'
+        '"label":"Qwen 3.5 4B (Ollama)",'
+        '"capabilities":["text","structured_output","streaming","tool_calling","reasoning"],'
+        '"context_window":8192,"max_output_tokens":2048},'
+        '{"provider_key":"openai_compatible","model_id":"qwen3-embedding:0.6b",'
+        '"label":"Qwen Embedding (Ollama)","capabilities":["embeddings"],'
+        '"context_window":32768,"max_output_tokens":0}]'
+    )
     AI_DEFAULT_REGION: str = ""
     AI_ALLOWED_REGIONS: Annotated[list[str], NoDecode] = Field(default_factory=list)
     AI_TENANT_MAX_COST_MICROS: int | None = Field(default=None, ge=0)
@@ -245,6 +256,7 @@ class Settings(BaseSettings):
     AI_COMPATIBLE_BASE_URL: str = ""
     AI_COMPATIBLE_API_KEY: str = ""
     AI_COMPATIBLE_DEFAULT_MODEL: str = "local-compatible"
+    AI_COMPATIBLE_API_MODE: str = "chat_completions"
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_DEFAULT_MODEL: str = "gpt-4.1-mini"
@@ -339,6 +351,12 @@ class Settings(BaseSettings):
     MEM0_ORG_ID: str = ""
     MEM0_PROJECT_ID: str = ""
     MEM0_BASE_URL: str = ""
+    MEM0_OSS_LLM_PROVIDER: str = "ollama"
+    MEM0_OSS_LLM_MODEL: str = ""
+    MEM0_OSS_EMBEDDER_PROVIDER: str = "ollama"
+    MEM0_OSS_EMBEDDER_MODEL: str = ""
+    MEM0_OSS_VECTOR_STORE_PROVIDER: str = "qdrant"
+    MEM0_OSS_VECTOR_STORE_CONFIG_JSON: str = ""
     MEMORY_ENABLED: bool = False
     MEMORY_WRITE_ENABLED: bool = True
     MEMORY_AUDIT_ENABLED: bool = True

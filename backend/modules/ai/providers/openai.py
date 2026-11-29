@@ -147,13 +147,16 @@ class OpenAIProvider(HttpAiProvider):
         }
     )
 
+    api_mode = "responses"
+
     def __init__(self) -> None:
         super().__init__(
             base_url=settings.OPENAI_BASE_URL, api_key=settings.OPENAI_API_KEY, key=self.key
         )
+        self.api_mode = settings.AI_OPENAI_API_MODE.strip().lower()
 
     async def generate_contract(self, request: AiProviderRequest) -> AiProviderResponse:
-        if settings.AI_OPENAI_API_MODE == "chat_completions":
+        if self.api_mode == "chat_completions":
             payload: dict[str, Any] = {
                 "model": request.model,
                 "temperature": request.temperature,
@@ -259,7 +262,21 @@ class OpenAIProvider(HttpAiProvider):
         )
         return [item["embedding"] for item in data.get("data", [])]
 
-    async def stream_contract(self, request: AiProviderRequest) -> AsyncIterator[AiStreamEvent]:
+    @staticmethod
+    def _response_output_text(payload: dict[str, Any]) -> str:
+        text = str(payload.get("output_text") or "")
+        if text:
+            return text
+        return "".join(
+            str(content.get("text", ""))
+            for item in payload.get("output", [])
+            for content in item.get("content", [])
+            if content.get("type") in {"output_text", "text"}
+        )
+
+    async def stream_contract(  # noqa: C901, PLR0912, PLR0915 - SSE event state machine
+        self, request: AiProviderRequest
+    ) -> AsyncIterator[AiStreamEvent]:
         if not self.api_key:
             raise AiProviderError(
                 "openai API key is not configured",
@@ -270,13 +287,24 @@ class OpenAIProvider(HttpAiProvider):
         yield AiRunStartedEvent(
             run_id=run_id, sequence=0, provider_key=self.key, model=request.model
         )
-        path = (
-            "/chat/completions"
-            if settings.AI_OPENAI_API_MODE == "chat_completions"
-            else "/responses"
-        )
-        if path.endswith("responses"):
+        chat_mode = self.api_mode == "chat_completions"
+        path = "/chat/completions" if chat_mode else "/responses"
+        if chat_mode:
             payload: dict[str, Any] = {
+                "model": request.model,
+                "messages": _openai_messages(request),
+                "temperature": request.temperature,
+                "max_tokens": request.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
+                "stream": True,
+            }
+            if request.response_format == "json":
+                payload["response_format"] = _openai_response_format(request)
+            if request.tools:
+                payload["tools"] = [
+                    {"type": "function", "function": tool.model_dump()} for tool in request.tools
+                ]
+        else:
+            payload = {
                 "model": request.model,
                 "instructions": request.system_prompt,
                 "input": [
@@ -287,15 +315,15 @@ class OpenAIProvider(HttpAiProvider):
                 "max_output_tokens": request.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
                 "stream": True,
             }
-        else:
-            payload = {
-                "model": request.model,
-                "messages": _openai_messages(request),
-                "temperature": request.temperature,
-                "max_completion_tokens": request.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
-                "stream": True,
-            }
+
         sequence = 1
+        output_parts: list[str] = []
+        input_tokens = 0
+        output_tokens = 0
+        cached_input_tokens = 0
+        finish_reason: str | None = None
+        provider_request_id = request.provider_request_id
+
         async with self._client().stream(
             "POST", path, headers=self._headers(), json=payload
         ) as response:
@@ -310,29 +338,75 @@ class OpenAIProvider(HttpAiProvider):
                     data = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
+
+                if chat_mode:
+                    choice = (data.get("choices") or [{}])[0]
+                    delta = (choice.get("delta") or {}).get("content")
+                    if delta:
+                        output_parts.append(str(delta))
+                        yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=str(delta))
+                        sequence += 1
+                    if choice.get("finish_reason"):
+                        finish_reason = str(choice["finish_reason"])
+                    usage = data.get("usage") or {}
+                    if usage:
+                        input_tokens = int(usage.get("prompt_tokens", input_tokens) or 0)
+                        output_tokens = int(usage.get("completion_tokens", output_tokens) or 0)
+                        cached_input_tokens = int(
+                            (usage.get("prompt_tokens_details") or {}).get(
+                                "cached_tokens", cached_input_tokens
+                            )
+                            or 0
+                        )
+                    else:
+                        # Ollama reports token counts directly on the final chunk.
+                        input_tokens = int(data.get("prompt_eval_count", input_tokens) or 0)
+                        output_tokens = int(data.get("eval_count", output_tokens) or 0)
+                    provider_request_id = data.get("id") or provider_request_id
+                    continue
+
                 delta = data.get("delta")
                 if delta is None:
-                    delta = data.get("choices", [{}])[0].get("delta", {}).get("content")
+                    delta = (data.get("choices") or [{}])[0].get("delta", {}).get("content")
                 if delta:
+                    output_parts.append(str(delta))
                     yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=str(delta))
                     sequence += 1
                 if data.get("type") in {"response.completed", "response.done"}:
                     response_payload = data.get("response", data)
-                    usage = response_payload.get("usage", {})
-                    yield AiRunCompletedEvent(
-                        run_id=run_id,
-                        sequence=sequence,
-                        response=AiProviderResponse(
-                            provider_key=self.key,
-                            model=request.model,
-                            usage=AiUsage(
-                                input_tokens=int(usage.get("input_tokens", 0)),
-                                output_tokens=int(usage.get("output_tokens", 0)),
-                            ),
-                            provider_request_id=response_payload.get("id"),
-                        ),
+                    usage = response_payload.get("usage") or {}
+                    input_tokens = int(usage.get("input_tokens", 0) or 0)
+                    output_tokens = int(usage.get("output_tokens", 0) or 0)
+                    cached_input_tokens = int(
+                        (usage.get("input_tokens_details") or {}).get("cached_tokens", 0) or 0
                     )
-                    sequence += 1
+                    provider_request_id = response_payload.get("id") or provider_request_id
+                    output_parts = [
+                        self._response_output_text(response_payload) or "".join(output_parts)
+                    ]
+                    finish_reason = (
+                        response_payload.get("status")
+                        or response_payload.get("finish_reason")
+                        or finish_reason
+                    )
+                    break
+
+        yield AiRunCompletedEvent(
+            run_id=run_id,
+            sequence=sequence,
+            response=AiProviderResponse(
+                provider_key=self.key,
+                model=request.model,
+                output_text="".join(output_parts),
+                usage=AiUsage(
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cached_input_tokens=cached_input_tokens,
+                ),
+                provider_request_id=provider_request_id,
+                finish_reason=finish_reason,
+            ),
+        )
 
 
 class OpenAICompatibleProvider(OpenAIProvider):
@@ -345,3 +419,4 @@ class OpenAICompatibleProvider(OpenAIProvider):
             api_key=settings.AI_COMPATIBLE_API_KEY,
             key=self.key,
         )
+        self.api_mode = settings.AI_COMPATIBLE_API_MODE.strip().lower() or "chat_completions"

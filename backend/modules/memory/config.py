@@ -21,6 +21,12 @@ class MemoryConfig:
     mem0_org_id: str
     mem0_project_id: str
     mem0_base_url: str
+    mem0_oss_llm_provider: str
+    mem0_oss_llm_model: str
+    mem0_oss_embedder_provider: str
+    mem0_oss_embedder_model: str
+    mem0_oss_vector_store_provider: str
+    mem0_oss_vector_store_config_json: str
     app_id: str
 
     @classmethod
@@ -40,6 +46,12 @@ class MemoryConfig:
             mem0_org_id=settings.MEM0_ORG_ID,
             mem0_project_id=settings.MEM0_PROJECT_ID,
             mem0_base_url=settings.MEM0_BASE_URL,
+            mem0_oss_llm_provider=settings.MEM0_OSS_LLM_PROVIDER,
+            mem0_oss_llm_model=settings.MEM0_OSS_LLM_MODEL,
+            mem0_oss_embedder_provider=settings.MEM0_OSS_EMBEDDER_PROVIDER,
+            mem0_oss_embedder_model=settings.MEM0_OSS_EMBEDDER_MODEL,
+            mem0_oss_vector_store_provider=settings.MEM0_OSS_VECTOR_STORE_PROVIDER,
+            mem0_oss_vector_store_config_json=settings.MEM0_OSS_VECTOR_STORE_CONFIG_JSON,
             app_id=settings.APP_NAME,
         )
 

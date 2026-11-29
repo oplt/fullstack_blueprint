@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Bot } from "lucide-react";
+import { MessageSquareMore } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useApplicationConfiguration } from "@/app/configuration";
@@ -31,6 +31,7 @@ export function AiAssistantHost() {
     const available = capabilityAvailability("ai", configuration, serverStateFromPlatformMetadata(metadata)).available;
     const onAiPage = location.pathname === ROUTES.ai;
     const [floatingMode, setFloatingMode] = useState<"closed" | "open">("closed");
+    const [collapsedOverride, setCollapsedOverride] = useState(false);
     const [activated, setActivated] = useState(false);
     const [activity, setActivity] = useState({ generating: false, speechStatus: "idle" });
 
@@ -38,8 +39,19 @@ export function AiAssistantHost() {
         if (onAiPage || floatingMode === "open") setActivated(true);
     }, [floatingMode, onAiPage]);
 
+    useEffect(() => {
+        if (!onAiPage) setCollapsedOverride(false);
+    }, [onAiPage]);
+
     if (!isAuthenticated || !available) return null;
-    const presentation = onAiPage ? "inline" : floatingMode === "open" ? "floating" : "collapsed";
+    const presentation = onAiPage
+        ? collapsedOverride
+            ? "collapsed"
+            : "inline"
+        : floatingMode === "open"
+          ? "floating"
+          : "collapsed";
+    const expanded = presentation !== "collapsed";
 
     const speechEnabled = metadata?.speech?.enabled ?? metadata?.available_features?.includes("speech") === true;
     const speechLimits = metadata?.speech
@@ -49,37 +61,52 @@ export function AiAssistantHost() {
           }
         : undefined;
     const recordingActive = activity.speechStatus === "recording" || activity.speechStatus === "paused";
-    const showLauncher = presentation === "collapsed";
-    const showPanel = activated && presentation !== "collapsed";
+    const showPanel = activated && expanded;
 
     return (
         <>
-            {showLauncher && (
-                <Button
-                    type="button"
-                    className="ui-ai-assistant-launcher"
-                    size="icon"
-                    aria-label={
-                        recordingActive
-                            ? t("ai.assistant.openRecording", {
-                                  defaultValue: "Recording — open AI Assistant",
+            <Button
+                type="button"
+                className="ui-ai-assistant-launcher"
+                size="icon"
+                aria-label={
+                    recordingActive
+                        ? t("ai.assistant.toggleRecording", {
+                              defaultValue: "Recording — toggle AI Assistant",
+                          })
+                        : expanded
+                          ? t("ai.assistant.minimize", {
+                                defaultValue: "Minimize AI Assistant",
+                            })
+                          : activity.generating
+                            ? t("ai.assistant.openGenerating", {
+                                  defaultValue: "AI is preparing an answer — open assistant",
                               })
-                            : activity.generating
-                              ? t("ai.assistant.openGenerating", {
-                                    defaultValue: "AI is preparing an answer — open assistant",
-                                })
-                              : t("ai.assistant.open", { defaultValue: "Open AI Assistant" })
-                    }
-                    data-recording={recordingActive}
-                    data-generating={activity.generating}
-                    onClick={() => {
+                            : t("ai.assistant.open", {
+                                  defaultValue: "Open AI Assistant",
+                              })
+                }
+                aria-expanded={expanded}
+                data-recording={recordingActive}
+                data-generating={activity.generating}
+                data-expanded={expanded}
+                onClick={() => {
+                    if (expanded) {
+                        if (onAiPage) setCollapsedOverride(true);
+                        else setFloatingMode("closed");
+                    } else if (onAiPage) {
+                        setCollapsedOverride(false);
+                    } else {
                         setFloatingMode("open");
-                    }}
-                >
-                    <Bot aria-hidden="true" />
-                    {recordingActive && <span className="ui-ai-assistant-recording-dot" aria-hidden="true" />}
-                </Button>
-            )}
+                    }
+                }}
+            >
+                <MessageSquareMore aria-hidden="true" />
+                {recordingActive && <span className="ui-ai-assistant-recording-dot" aria-hidden="true" />}
+                {!recordingActive && activity.generating && (
+                    <span className="ui-ai-assistant-generating-dot" aria-hidden="true" />
+                )}
+            </Button>
             <div
                 className="ui-ai-assistant-panel"
                 data-presentation={presentation === "inline" ? "inline" : "floating"}

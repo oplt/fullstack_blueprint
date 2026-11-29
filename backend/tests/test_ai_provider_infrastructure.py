@@ -6,6 +6,7 @@ import unittest
 
 import pytest
 
+from backend.core.config import settings
 from backend.modules.ai.contracts import (
     AiCapability,
     AiMessage,
@@ -17,8 +18,10 @@ from backend.modules.ai.contracts import (
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError, classify_http_status
 from backend.modules.ai.providers import LocalHeuristicProvider
+from backend.modules.ai.providers.openai import OpenAICompatibleProvider, OpenAIProvider
 from backend.modules.ai.routing import ModelRegistry, ModelSpec, RoutingPolicy, estimate_cost_micros
 from backend.modules.ai.streaming import AiStreamingService, sse_encode
+from backend.modules.rag.prompts import _default_model_name
 
 
 class AiRoutingTests(unittest.TestCase):
@@ -186,3 +189,79 @@ class AiProviderAndStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(encoded.splitlines()[0], "event: run.started")
         self.assertEqual(payload["protocol_version"], "1")
         self.assertEqual(payload["run_id"], "run-1")
+
+
+class _FakeStreamResponse:
+    status_code = 200
+
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = lines
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+    async def aiter_lines(self):
+        for line in self._lines:
+            yield line
+
+
+class _FakeStreamClient:
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = lines
+        self.payload: dict | None = None
+
+    def stream(self, _method: str, _path: str, *, headers, json):
+        del headers
+        self.payload = json
+        return _FakeStreamResponse(self._lines)
+
+
+def test_chat_completions_stream_emits_completion_with_usage() -> None:
+    async def run():
+        provider = OpenAICompatibleProvider()
+        provider.api_key = "ollama"
+        provider.api_mode = "chat_completions"
+        client = _FakeStreamClient(
+            [
+                'data: {"id":"chat-1","choices":[{"delta":{"content":"Hel"},'
+                '"finish_reason":null}]}',
+                'data: {"id":"chat-1","choices":[{"delta":{"content":"lo"},'
+                '"finish_reason":"stop"}],"usage":{"prompt_tokens":7,'
+                '"completion_tokens":2}}',
+                "data: [DONE]",
+            ]
+        )
+        provider._client = lambda: client
+        request = AiProviderRequest(
+            model="qwen3.5:4b",
+            messages=[AiMessage(role=AiMessageRole.USER, content="Hi")],
+            metadata={"run_id": "run-1"},
+        )
+        return [event async for event in provider.stream_contract(request)]
+
+    events = asyncio.run(run())
+    assert [event.type for event in events] == [
+        "run.started",
+        "text.delta",
+        "text.delta",
+        "run.completed",
+    ]
+    assert events[-1].response.output_text == "Hello"
+    assert events[-1].response.finish_reason == "stop"
+    assert events[-1].response.usage.input_tokens == 7
+    assert events[-1].response.usage.output_tokens == 2
+
+
+def test_compatible_api_mode_is_independent(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_OPENAI_API_MODE", "responses")
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_API_MODE", "chat_completions")
+    assert OpenAIProvider().api_mode == "responses"
+    assert OpenAICompatibleProvider().api_mode == "chat_completions"
+
+
+def test_rag_prompt_default_model_for_compatible_provider(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_DEFAULT_MODEL", "qwen3.5:4b")
+    assert _default_model_name("openai_compatible") == "qwen3.5:4b"

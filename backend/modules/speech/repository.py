@@ -42,6 +42,7 @@ class SpeechRepository:
         title: str | None,
         retention: str,
         metadata: dict[str, Any] | None = None,
+        recording_id: str | None = None,
     ) -> SpeechRecording:
         recording = SpeechRecording(
             user_id=user_id,
@@ -54,6 +55,8 @@ class SpeechRepository:
             retention=retention,
             metadata_json=metadata or {},
         )
+        if recording_id is not None:
+            recording.id = recording_id
         self.db.add(recording)
         await self.db.flush()
         return recording

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime
 from typing import Any, Protocol
 
+from backend.core.config import settings
 from backend.modules.memory import telemetry
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemoryMetadata
@@ -323,11 +325,64 @@ class _HostedMem0Adapter:
         await self._client.delete(memory_id)
 
 
+def _local_ollama_base_url() -> str:
+    base = settings.AI_COMPATIBLE_BASE_URL.strip().rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3].rstrip("/")
+    return base or "http://127.0.0.1:11434"
+
+
+def _provider_config(
+    *, provider: str, model: str, base_url: str, api_key: str = ""
+) -> dict[str, Any]:
+    config: dict[str, Any] = {"model": model}
+    if provider == "ollama":
+        config["ollama_base_url"] = base_url
+    elif provider in {"openai", "openai_compatible"}:
+        config["openai_base_url"] = base_url
+        if api_key:
+            config["api_key"] = api_key
+    return config
+
+
+def _oss_mem0_config(config: MemoryConfig) -> dict[str, Any]:
+    llm_provider = config.mem0_oss_llm_provider.strip().lower() or "ollama"
+    embedder_provider = config.mem0_oss_embedder_provider.strip().lower() or "ollama"
+    ollama_base_url = _local_ollama_base_url()
+    vector_store_config = json.loads(config.mem0_oss_vector_store_config_json or "{}")
+    if not isinstance(vector_store_config, dict):
+        raise RuntimeError("MEM0_OSS_VECTOR_STORE_CONFIG_JSON must be a JSON object")
+    return {
+        "llm": {
+            "provider": llm_provider,
+            "config": _provider_config(
+                provider=llm_provider,
+                model=config.mem0_oss_llm_model.strip() or settings.AI_COMPATIBLE_DEFAULT_MODEL,
+                base_url=ollama_base_url,
+                api_key=settings.AI_COMPATIBLE_API_KEY,
+            ),
+        },
+        "embedder": {
+            "provider": embedder_provider,
+            "config": _provider_config(
+                provider=embedder_provider,
+                model=config.mem0_oss_embedder_model.strip() or settings.RAG_EMBEDDING_MODEL,
+                base_url=ollama_base_url,
+                api_key=settings.AI_COMPATIBLE_API_KEY,
+            ),
+        },
+        "vector_store": {
+            "provider": config.mem0_oss_vector_store_provider.strip().lower() or "qdrant",
+            "config": vector_store_config,
+        },
+    }
+
+
 class _OssMem0Adapter:
     def __init__(self, config: MemoryConfig):
         from mem0 import AsyncMemory  # noqa: PLC0415 - optional memory extra
 
-        self._client = AsyncMemory()
+        self._client = AsyncMemory.from_config(_oss_mem0_config(config))
         self._app_id = config.app_id
 
     @property

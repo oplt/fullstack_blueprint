@@ -33,16 +33,25 @@ describe("AiAssistantHost", () => {
     it("shows the global bottom-left launcher when AI is available", async () => {
         renderHost();
         const launcher = screen.getByRole("button", { name: "Open AI Assistant" });
+        const panel = screen.getByLabelText("AI Assistant panel");
         expect(launcher).toBeInTheDocument();
+        expect(panel).toHaveAttribute("hidden");
         await userEvent.click(launcher);
-        expect(launcher).not.toBeInTheDocument();
+        expect(panel).not.toHaveAttribute("hidden");
+        expect(screen.getByRole("button", { name: "Minimize AI Assistant" })).toBe(launcher);
+        await userEvent.click(launcher);
+        expect(panel).toHaveAttribute("hidden");
     });
 
     it("presents the same single workspace inline on /ai", async () => {
         renderHost("/ai");
         const headings = await screen.findAllByRole("heading", { name: "AI Assistant" });
         expect(headings).toHaveLength(1);
-        expect(screen.queryByRole("button", { name: "Open AI Assistant" })).toBeNull();
+        const toggle = screen.getByRole("button", { name: "Minimize AI Assistant" });
+        const panel = screen.getByLabelText("AI Assistant panel");
+        expect(panel).not.toHaveAttribute("hidden");
+        await userEvent.click(toggle);
+        expect(panel).toHaveAttribute("hidden");
     });
 
     it("does not mount assistant UI when AI is disabled", () => {

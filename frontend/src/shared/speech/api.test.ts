@@ -67,6 +67,7 @@ describe("speech persistence options", () => {
             transcript_id: "tr-1",
         });
         await transcribeAudio(new Blob(["abc"], { type: "audio/webm" }), undefined, {
+            mode: "chat",
             persistAudio: false,
             persistTranscript: true,
             processingPolicy: "local_only",
@@ -75,6 +76,7 @@ describe("speech persistence options", () => {
         const init = mock.mock.calls[0]?.[1];
         const body = init?.body as FormData;
         expect(body.get("persist_audio")).toBe("false");
+        expect(body.get("mode")).toBe("chat");
         expect(body.get("persist_transcript")).toBe("true");
         expect(body.get("processing_policy")).toBe("local_only");
         expect(init?.headers).toEqual({ "Idempotency-Key": "stable-key" });

@@ -547,6 +547,7 @@ function ChatWorkspace({
             )}
             <ChatComposer
                 key={chat.id}
+                recoveryScope={storageKey ?? undefined}
                 value={generating ? "" : chat.draft}
                 onChange={(draft) => updateChat(chat.id, (value) => ({ ...value, draft }))}
                 onSend={(text, voiceSources) => {

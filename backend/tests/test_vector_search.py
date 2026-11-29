@@ -3,12 +3,14 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy import Update
 
+from backend.core.config import settings
 from backend.core.db.vector_search import store_chunk_embeddings_batch
 from backend.modules.rag.models import RagChunk
 
 
 @pytest.mark.asyncio
-async def test_embedding_updates_use_a_bound_sqlalchemy_update() -> None:
+async def test_embedding_updates_use_a_bound_sqlalchemy_update(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "RAG_EMBEDDING_DIMENSIONS", 1536)
     db = AsyncMock()
     db.bind = None
     extension_result = Mock()
@@ -27,7 +29,8 @@ async def test_embedding_updates_use_a_bound_sqlalchemy_update() -> None:
 
 
 @pytest.mark.asyncio
-async def test_embedding_updates_use_one_executemany_call() -> None:
+async def test_embedding_updates_use_one_executemany_call(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "RAG_EMBEDDING_DIMENSIONS", 1536)
     db = AsyncMock()
     db.bind = None
     extension_result = Mock()

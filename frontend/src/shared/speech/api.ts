@@ -58,6 +58,7 @@ function audioExtension(mimeType: string): string {
 }
 
 export type TranscriptionRequestOptions = {
+    mode?: "dictation" | "chat" | "note" | "meeting";
     persistAudio?: boolean;
     persistTranscript?: boolean;
     processingPolicy?: "local_only" | "hybrid" | "cloud_allowed";
@@ -77,6 +78,7 @@ export async function transcribeAudio(
 
     const body = new FormData();
     body.append("file", audio, `recording.${audioExtension(audio.type)}`);
+    if (options?.mode) body.append("mode", options.mode);
     if (options?.persistAudio !== undefined) {
         body.append("persist_audio", String(options.persistAudio));
     }

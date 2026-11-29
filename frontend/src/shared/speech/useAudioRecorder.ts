@@ -249,6 +249,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
     const lastScopeRef = useRef(scope);
     const [status, setStatus] = useState<SpeechStatus>("idle");
     const [audio, setAudio] = useState<Blob | null>(null);
+    const [captureId, setCaptureId] = useState<string | undefined>();
     const [elapsedMs, setElapsedMs] = useState(0);
     const [recordedBytes, setRecordedBytes] = useState(0);
     const [error, setError] = useState("");
@@ -278,6 +279,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         }
         setStatus("idle");
         setAudio(null);
+        setCaptureId(undefined);
         setElapsedMs(0);
         setRecordedBytes(0);
         setError("");
@@ -291,6 +293,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             // Account/workspace changes must not retain another scope's audio in React state.
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setAudio(null);
+            setCaptureId(undefined);
             setStatus("idle");
             setElapsedMs(0);
             setRecordedBytes(0);
@@ -368,6 +371,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         setError("");
         setRecoveryError("");
         setAudio(null);
+        setCaptureId(undefined);
         setElapsedMs(0);
         setRecordedBytes(0);
         setStatus("requesting");
@@ -405,6 +409,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             );
             const journal = scope ? createJournal(scope) : null;
             journalRef.current = journal;
+            setCaptureId(journal?.id ?? crypto.randomUUID());
             const current: Session = {
                 wave,
                 recorder,
@@ -569,6 +574,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                     nextSequence: parts.length,
                     tail: Promise.resolve(),
                 };
+                setCaptureId(id);
                 setError("");
                 setRecoveryError(final ? "" : "Recovered incomplete audio. Playback or transcription may fail.");
                 setRecordedBytes(blob.size);
@@ -610,6 +616,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         waveformRef,
         status,
         audio,
+        captureId,
         elapsedMs,
         error,
         start,

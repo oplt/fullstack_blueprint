@@ -29,7 +29,9 @@ from backend.modules.rag.domain import (
     IngestionStage,
     ParsedDocument,
 )
+from backend.modules.rag.embedding_registry import EmbeddingModelRegistry
 from backend.modules.rag.embeddings import EmbeddingService
+from backend.modules.rag.indexing import EmbeddingIndexService
 from backend.modules.rag.jobs import enqueue_rag_event
 from backend.modules.rag.parsing import DocumentParserService
 from backend.modules.rag.policies import RagPolicyService
@@ -504,6 +506,29 @@ class DocumentIngestionService:
             for chunk, vector in zip(batch, vectors, strict=True):
                 chunk.embedding = vector
 
+    async def _store_versioned_embeddings(self, chunks: list[DocumentChunk]) -> None:
+        """Mirror embeddings into the variable-dimension model-specific index."""
+        if not chunks:
+            return
+        bind = getattr(self.db, "bind", None)
+        if getattr(getattr(bind, "dialect", None), "name", None) != "postgresql":
+            return
+        try:
+            # A savepoint keeps an optional-index failure from aborting the
+            # ingestion transaction; the legacy column remains authoritative.
+            async with self.db.begin_nested():
+                spec = EmbeddingModelRegistry().active
+                service = EmbeddingIndexService(self.db)
+                model = await service.get_or_create_model(spec)
+                index, created = await service.get_or_create_active_index(key=spec.key, model=model)
+                if created:
+                    await service.ensure_ann_index(index=index, model=model)
+                await service.store_embedded_chunks(index, model, chunks)
+                if created:
+                    await service.activate(index)
+        except Exception:
+            logger.warning("Versioned embedding index update failed", exc_info=True)
+
     async def _invalidate_cache(self, *, user_id: str, project_id: str | None) -> None:
         # Post-commit work cannot change the durable ingestion outcome.
         # Durable retry and revision-aware cache keys are a separate integration.
@@ -715,6 +740,7 @@ class DocumentIngestionService:
                 expected_embedding_dimensions=dimensions,
             )
             chunk_ids = [row.id for row in chunk_rows]
+            await self._store_versioned_embeddings(retrieval_chunks)
             await self.repo.activate_document_revision(document, index_revision)
             await self.repo.update_document_status(document, DocumentStatus.INDEXED)
             metadata = json.loads(document.metadata_json or "{}")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     Float,
@@ -39,7 +40,13 @@ from backend.modules.projects.models import ProjectMember
 from backend.modules.rag.domain import RetrievedChunk
 from backend.modules.rag.filters import RetrievalMetadataFilter
 from backend.modules.rag.lexical_languages import POSTGRES_TEXT_SEARCH_CONFIGS
-from backend.modules.rag.models import RagChunk, RagDocument
+from backend.modules.rag.models import (
+    RagChunk,
+    RagChunkEmbedding,
+    RagDocument,
+    RagEmbeddingModel,
+    RagIndexVersion,
+)
 from backend.modules.rag.query import exact_identifier, quoted_phrase
 from backend.modules.rag.scope import (
     RetrievalScope,
@@ -204,6 +211,7 @@ class RagSearchRepository:
             .where(
                 *filters,
                 RagChunk.embedding.is_not(None),
+                func.vector_dims(RagChunk.embedding) == len(query_embedding),
                 score >= bindparam("score_threshold"),
             )
             .order_by(distance)
@@ -217,6 +225,115 @@ class RagSearchRepository:
             raise VectorSearchUnavailable("indexed_search_failed") from exc
 
         rows = result.mappings().all()
+        retrieved: list[RetrievedChunk] = []
+        for row in rows:
+            meta = json.loads(row["metadata_json"] or "{}")
+            retrieved.append(
+                RetrievedChunk(
+                    chunk_id=row["chunk_id"],
+                    document_id=row["document_id"],
+                    content=row["content"],
+                    score=round(float(row["score"]), 4),
+                    filename=row["original_filename"],
+                    chunk_index=row["chunk_index"],
+                    page_number=meta.get("page_number"),
+                    metadata=meta,
+                    retrieval_sources=("dense",),
+                    index_revision_id=row["revision_id"],
+                )
+            )
+        return retrieved
+
+    async def similarity_search_versioned(
+        self,
+        *,
+        scope: RetrievalScope,
+        query_embedding: list[float],
+        top_k: int,
+        score_threshold: float,
+        iterative_scan: bool = False,
+    ) -> list[RetrievedChunk] | None:
+        """Search the active model/index generation when one is registered.
+
+        Returns ``None`` when no active generation matches the query vector
+        dimension, allowing callers to use the legacy fixed column. Callers
+        may merge the result with legacy rows while documents are reindexed.
+        """
+        if not is_valid_embedding(query_embedding) or not any(query_embedding):
+            raise InvalidQueryEmbedding("invalid_query_embedding")
+        filters = self._retrieval_scope_filters(scope)
+        if filters is None:
+            return []
+        if not embedding_is_indexable(query_embedding, expected_dimensions=len(query_embedding)):
+            raise InvalidQueryEmbedding("embedding_dimension_mismatch")
+        if not await check_pgvector_is_available(self.db):
+            return None
+
+        dimensions = len(query_embedding)
+        try:
+            generation = (
+                await self.db.execute(
+                    select(
+                        RagIndexVersion.id,
+                        RagEmbeddingModel.id.label("model_id"),
+                        RagEmbeddingModel.distance_metric,
+                    )
+                    .join(
+                        RagEmbeddingModel,
+                        RagEmbeddingModel.id == RagIndexVersion.embedding_model_id,
+                    )
+                    .where(
+                        RagIndexVersion.status == "active",
+                        RagEmbeddingModel.dimensions == dimensions,
+                        RagEmbeddingModel.distance_metric == "cosine",
+                    )
+                    .order_by(
+                        RagIndexVersion.switched_at.desc().nullslast(),
+                        RagIndexVersion.created_at.desc(),
+                    )
+                    .limit(1)
+                )
+            ).first()
+            if generation is None:
+                return None
+
+            params = {
+                "query_vec": vector_literal(query_embedding),
+                "score_threshold": score_threshold,
+                "top_k": top_k,
+            }
+            indexed_embedding = cast(RagChunkEmbedding.embedding, Vector(dimensions))
+            query_vector = cast(bindparam("query_vec"), Vector(dimensions))
+            distance = cast(indexed_embedding.op("<=>")(query_vector), Float)
+            score = 1 - distance
+            statement = (
+                select(
+                    RagChunk.id.label("chunk_id"),
+                    RagChunk.document_id,
+                    RagChunk.content,
+                    RagChunk.chunk_index,
+                    RagChunk.metadata_json,
+                    RagChunk.revision_id,
+                    RagDocument.original_filename,
+                    score.label("score"),
+                )
+                .join(RagChunkEmbedding, RagChunkEmbedding.chunk_id == RagChunk.id)
+                .join(RagDocument, RagDocument.id == RagChunk.document_id)
+                .where(
+                    *filters,
+                    RagChunkEmbedding.embedding_model_id == generation.model_id,
+                    RagChunkEmbedding.index_version_id == generation.id,
+                    score >= bindparam("score_threshold"),
+                )
+                .order_by(distance)
+                .limit(bindparam("top_k"))
+            )
+            if iterative_scan:
+                await _enable_iterative_scan(self.db)
+            rows = (await self.db.execute(statement, params)).mappings().all()
+        except SQLAlchemyError as exc:
+            raise VectorSearchUnavailable("versioned_search_failed") from exc
+
         retrieved: list[RetrievedChunk] = []
         for row in rows:
             meta = json.loads(row["metadata_json"] or "{}")

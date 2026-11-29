@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
+from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.provider import (
     MemoryProviderUnavailableError,
     NullMem0Adapter,
+    _oss_mem0_config,
 )
 
 
@@ -28,3 +32,23 @@ async def test_null_adapter_reads_degrade_to_empty() -> None:
     assert await adapter.search(query="x", filters={}, top_k=5) == []
     assert await adapter.get_all(filters={}, top_k=5) == []
     assert await adapter.get("memory-id") is None
+
+
+def test_oss_mem0_config_explicitly_sets_local_models_and_vector_store() -> None:
+    config = replace(
+        MemoryConfig.from_settings(),
+        mem0_oss_llm_provider="ollama",
+        mem0_oss_llm_model="qwen3.5:4b",
+        mem0_oss_embedder_provider="ollama",
+        mem0_oss_embedder_model="qwen3-embedding:0.6b",
+        mem0_oss_vector_store_provider="qdrant",
+        mem0_oss_vector_store_config_json='{"host":"localhost","port":6333}',
+    )
+    resolved = _oss_mem0_config(config)
+    assert resolved["llm"]["provider"] == "ollama"
+    assert resolved["llm"]["config"]["model"] == "qwen3.5:4b"
+    assert resolved["embedder"]["config"]["model"] == "qwen3-embedding:0.6b"
+    assert resolved["vector_store"] == {
+        "provider": "qdrant",
+        "config": {"host": "localhost", "port": 6333},
+    }

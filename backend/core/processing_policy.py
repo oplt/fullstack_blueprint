@@ -7,11 +7,13 @@ it can never relax a server-side restriction.
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from enum import StrEnum
 from typing import Any
+from urllib.parse import urlsplit
 
 from backend.core.config import settings
 
@@ -36,6 +38,7 @@ _STRICTNESS = {
 }
 _STT_LOCAL_ENGINES = frozenset({"faster_whisper"})
 _LOCAL_AI_PROVIDERS = frozenset({"local", "local_model", "deterministic", "heuristic"})
+_LOCAL_HOSTNAMES = frozenset({"localhost", "host.docker.internal", "host.containers.internal"})
 _current: ContextVar[ProcessingPolicy | None] = ContextVar("processing_policy", default=None)
 
 
@@ -96,8 +99,56 @@ def use_policy(policy: ProcessingPolicy) -> Iterator[None]:
         _current.reset(token)
 
 
-def provider_is_remote(provider_key: str | None) -> bool:
-    return (provider_key or "").strip().lower() not in _LOCAL_AI_PROVIDERS
+def _provider_endpoint(provider_key: str) -> str:
+    if provider_key in {"openai_compatible", "ollama", "openai-compatible"}:
+        return settings.AI_COMPATIBLE_BASE_URL.strip()
+    if provider_key == "openai":
+        return settings.OPENAI_BASE_URL.strip()
+    if provider_key == "anthropic":
+        return settings.ANTHROPIC_BASE_URL.strip()
+    return ""
+
+
+def _hostname_is_local(hostname: str) -> bool:
+    host = hostname.strip().lower().rstrip(".")
+    if not host:
+        return False
+    if host in _LOCAL_HOSTNAMES or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.is_link_local:
+        # Includes cloud metadata endpoints such as 169.254.169.254.
+        return False
+    return bool(address.is_loopback or address.is_private or address.is_unspecified)
+
+
+def endpoint_is_local(base_url: str | None) -> bool:
+    """Return True only for a trusted server-configured local endpoint."""
+    raw = (base_url or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    return _hostname_is_local(parsed.hostname)
+
+
+def provider_is_remote(
+    provider_key: str | None,
+    *,
+    base_url: str | None = None,
+) -> bool:
+    key = (provider_key or "").strip().lower()
+    if key in _LOCAL_AI_PROVIDERS:
+        return False
+    endpoint = base_url if base_url is not None else _provider_endpoint(key)
+    return not endpoint_is_local(endpoint)
 
 
 def stt_engine_is_remote() -> bool:

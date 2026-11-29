@@ -11,14 +11,13 @@ import shutil
 import tempfile
 from contextlib import suppress
 from datetime import UTC, datetime
-from typing import Any
-from uuid import uuid4
+from typing import Any, Literal, cast
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi import UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.cache import cache_get_json, cache_set_json
 from backend.core.config import settings
 from backend.core.processing_policy import (
     PolicyViolation,
@@ -80,6 +79,7 @@ from backend.modules.speech.schemas import (
     RecordingResponse,
     SegmentResponse,
     TranscriptionResponse,
+    TranscriptionSegment,
     TranscriptResponse,
 )
 
@@ -1006,18 +1006,34 @@ class SpeechService:
     ) -> Any:
         """Transient or persistent one-shot transcription through one pipeline."""
         normalized = normalize_mode(mode)
-        cache_key = None
+        had_transaction = self.db.in_transaction()
+        keep_audio = (
+            settings.STT_PERSIST_RECORDINGS or normalized in {"note", "meeting"}
+            if persist_audio is None
+            else persist_audio
+        )
+        keep_transcript = True if persist_transcript is None else persist_transcript
+        if keep_audio and not keep_transcript:
+            raise SpeechError(422, "Saving audio requires saving its transcript")
+        recording_id = None
         if idempotency_key:
             self._validate_key(idempotency_key)
-            cache_key = f"speech:oneshot:{user_id}:{idempotency_key}"
-            cached = await cache_get_json(cache_key)
-            if cached:
-                return TranscriptionResponse.model_validate(cached)
+            if user_id and keep_transcript:
+                recording_id = str(
+                    uuid5(NAMESPACE_URL, f"speech:oneshot:{user_id}:{idempotency_key}")
+                )
+                existing = await self._existing_one_shot_result(
+                    recording_id, user_id, organization_id, normalized, keep_audio
+                )
+                if existing is not None:
+                    return existing
         requested = parse_policy(processing_policy)
         policy = strictest(
             resolve_policy(requested=requested),
             await resolve_for_organization(self.db, organization_id),
         )
+        if not had_transaction and self.db.in_transaction():
+            await self.db.rollback()
         try:
             ensure_audio_allowed(policy, remote=stt_engine_is_remote())
         except PolicyViolation as exc:
@@ -1032,35 +1048,77 @@ class SpeechService:
                     f"oneshot:{user_id}:{idempotency_key}" if idempotency_key else None
                 ),
             )
-        persist = settings.STT_PERSIST_RECORDINGS if persist_audio is None else persist_audio
-        if persist and user_id:
-            return await self._persist_engine_result(
-                result,
-                user_id=user_id,
-                organization_id=organization_id,
-                mode=normalized,
-                persist_audio=True,
-                persist_transcript=True,
-                processing_policy=policy,
-            )
-        if persist_transcript and user_id:
-            return await self._persist_engine_result(
-                result,
-                user_id=user_id,
-                organization_id=organization_id,
-                mode=normalized,
-                persist_audio=False,
-                persist_transcript=True,
-                processing_policy=policy,
-            )
-        if cache_key and user_id:
+        if keep_transcript and user_id:
             try:
-                await cache_set_json(
-                    cache_key, result.response.model_dump(mode="json"), ttl_seconds=86_400
+                return await self._persist_engine_result(
+                    result,
+                    user_id=user_id,
+                    organization_id=organization_id,
+                    mode=normalized,
+                    persist_audio=keep_audio,
+                    persist_transcript=True,
+                    processing_policy=policy,
+                    recording_id=recording_id,
                 )
-            except Exception:
-                logger.warning("Speech one-shot idempotency cache write failed")
+            except IntegrityError:
+                await self.db.rollback()
+                if recording_id is not None:
+                    existing = await self._existing_one_shot_result(
+                        recording_id, user_id, organization_id, normalized, keep_audio
+                    )
+                    if existing is not None:
+                        return existing
+                raise
         return result.response
+
+    async def _existing_one_shot_result(
+        self,
+        recording_id: str,
+        user_id: str,
+        organization_id: str | None,
+        mode: str,
+        persist_audio: bool,
+    ) -> TranscriptionResponse | None:
+        recording = await self.repo.get_recording_unscoped(recording_id)
+        if recording is None:
+            return None
+        if (
+            recording.user_id != user_id
+            or recording.organization_id != organization_id
+            or recording.deleted_at is not None
+            or recording.mode != mode
+            or (recording.metadata_json or {}).get("one_shot_persist_audio") != persist_audio
+        ):
+            raise SpeechError(409, "Idempotency key belongs to a different recording")
+        transcripts = await self.repo.list_transcripts(recording.id, limit=1)
+        if recording.status != "completed" or not transcripts:
+            raise SpeechError(409, "Recording persistence is incomplete")
+        transcript = transcripts[0]
+        segments = await self.repo.list_segments(transcript.id)
+        return TranscriptionResponse(
+            text=transcript.text,
+            provider=transcript.provider or "unknown",
+            model=transcript.model or "unknown",
+            language=transcript.language,
+            duration_ms=recording.duration_ms,
+            processing_ms=transcript.processing_ms,
+            recording_id=recording.id,
+            transcript_id=transcript.id,
+            status=cast(Literal["partial", "final"], transcript.status),
+            revision=transcript.revision,
+            segments=[
+                TranscriptionSegment(
+                    id=segment.id,
+                    text=segment.text,
+                    start_ms=segment.start_ms,
+                    end_ms=segment.end_ms,
+                    speaker_id=segment.speaker_id,
+                    language=segment.language,
+                    words=segment.words_json,
+                )
+                for segment in segments
+            ],
+        )
 
     async def _persist_engine_result(
         self,
@@ -1072,9 +1130,12 @@ class SpeechService:
         persist_audio: bool,
         persist_transcript: bool,
         processing_policy: ProcessingPolicy | None = None,
+        recording_id: str | None = None,
     ) -> Any:
         response = result.response
         transcript: SpeechTranscript | None = None
+        if persist_audio:
+            self._require_storage()
         recording = await self.repo.create_recording(
             user_id=user_id,
             organization_id=organization_id,
@@ -1083,17 +1144,25 @@ class SpeechService:
             mode=mode,
             source="upload",
             title=None,
-            retention="temporary" if not persist_audio else "standard",
+            retention="standard",
             metadata={
-                "processing_mode": (processing_policy.value if processing_policy else "standard")
+                "processing_mode": (processing_policy.value if processing_policy else "standard"),
+                "one_shot_persist_audio": persist_audio,
             },
+            recording_id=recording_id,
         )
         if persist_audio:
-            self._require_storage()
+            from backend.core.db.session import SessionLocal  # noqa: PLC0415
+
             suffix = _suffix_for(result.content_type)
             key = (
                 f"speech/{_owner_scope(organization_id, user_id)}/{recording.id}/original.{suffix}"
             )
+            async with SessionLocal() as cleanup_db:
+                target_id = await SpeechRepository(cleanup_db).create_upload_cleanup_target(
+                    recording.id, key
+                )
+                await cleanup_db.commit()
             try:
                 await self.storage.upload_bytes(
                     object_key=key,
@@ -1119,6 +1188,7 @@ class SpeechService:
                 channels=result.info.channels,
                 sample_rate=result.info.sample_rate,
             )
+            await self.repo.cancel_upload_cleanup_target(target_id)
         if persist_transcript:
             transcript = await self.repo.add_transcript(
                 recording,

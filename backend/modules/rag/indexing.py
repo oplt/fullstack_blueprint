@@ -11,6 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.modules.rag.domain import DocumentChunk
 from backend.modules.rag.embedding_registry import (
     EmbeddingModelSpec,
     IndexLifecycle,
@@ -51,7 +52,7 @@ _PG_MAX_IDENTIFIER_BYTES = 63
 _INDEX_NAME_PREFIX = "ix_rag_chunk_embeddings_hnsw_"
 
 
-def _content_hash(chunk: RagChunk) -> str:
+def _content_hash(chunk: RagChunk | DocumentChunk) -> str:
     """Return the chunk's content hash, computing it if absent."""
     return chunk.content_hash or hashlib.sha256(chunk.content.encode("utf-8")).hexdigest()
 
@@ -123,6 +124,45 @@ class EmbeddingIndexService:
         self.db.add(row)
         await self.db.flush()
         return row
+
+    async def get_or_create_model(self, spec: EmbeddingModelSpec) -> RagEmbeddingModel:
+        result = await self.db.execute(
+            select(RagEmbeddingModel).where(RagEmbeddingModel.key == spec.key)
+        )
+        existing = result.scalar_one_or_none()
+        if existing is None:
+            return await self.register_model(spec)
+        expected_dimensions = _coerce_dimensions(spec.dimensions, model_key=spec.key)
+        if existing.dimensions != expected_dimensions:
+            raise ValueError(
+                f"embedding model {spec.key!r} is registered with "
+                f"{existing.dimensions} dimensions, not {expected_dimensions}"
+            )
+        if existing.distance_metric != spec.distance_metric:
+            raise ValueError(
+                f"embedding model {spec.key!r} is registered with distance metric "
+                f"{existing.distance_metric!r}, not {spec.distance_metric!r}"
+            )
+        return existing
+
+    async def get_or_create_active_index(
+        self, *, key: str, model: RagEmbeddingModel
+    ) -> tuple[RagIndexVersion, bool]:
+        """Return the current active generation, creating one when absent."""
+        result = await self.db.execute(
+            select(RagIndexVersion)
+            .where(
+                RagIndexVersion.key == key,
+                RagIndexVersion.embedding_model_id == model.id,
+                RagIndexVersion.status == IndexLifecycle.ACTIVE.value,
+            )
+            .order_by(RagIndexVersion.generation.desc())
+            .limit(1)
+        )
+        existing = result.scalars().first()
+        if existing is not None:
+            return existing, False
+        return await self.begin_index(key=key, model=model), True
 
     # -- index generation ---------------------------------------------------
 
@@ -201,6 +241,57 @@ class EmbeddingIndexService:
                 count += 1
         index.vector_count = count
         index.document_count = len({chunk.document_id for chunk in chunks})
+        await self.db.flush()
+        return count
+
+    async def store_embedded_chunks(
+        self,
+        index: RagIndexVersion,
+        model: RagEmbeddingModel,
+        chunks: Sequence[RagChunk | DocumentChunk],
+    ) -> int:
+        """Persist already-computed vectors into a versioned index generation."""
+        dimensions = _coerce_dimensions(model.dimensions, model_key=model.key)
+        candidates = [
+            chunk for chunk in chunks if chunk.embedding is not None and chunk.id is not None
+        ]
+        if not candidates:
+            return 0
+        existing_ids = set(
+            (
+                await self.db.execute(
+                    select(RagChunkEmbedding.chunk_id).where(
+                        RagChunkEmbedding.index_version_id == index.id,
+                        RagChunkEmbedding.embedding_model_id == model.id,
+                        RagChunkEmbedding.chunk_id.in_([chunk.id for chunk in candidates]),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        count = 0
+        for chunk in candidates:
+            if chunk.id in existing_ids:
+                continue
+            vector = chunk.embedding or []
+            if len(vector) != dimensions:
+                raise ValueError(
+                    f"embedding dimensions for {model.key!r} must be "
+                    f"{dimensions}, got {len(vector)}"
+                )
+            self.db.add(
+                RagChunkEmbedding(
+                    chunk_id=chunk.id,
+                    embedding_model_id=model.id,
+                    index_version_id=index.id,
+                    dimensions=dimensions,
+                    embedding=vector,
+                    content_hash=_content_hash(chunk),
+                )
+            )
+            count += 1
+        index.vector_count = (index.vector_count or 0) + count
         await self.db.flush()
         return count
 

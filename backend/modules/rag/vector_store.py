@@ -35,6 +35,17 @@ def _parse_scope(filters: dict | None) -> tuple[list[str] | None, bool]:
     return list(raw), owner_scoped
 
 
+def _merge_dense(
+    primary: list[RetrievedChunk], secondary: list[RetrievedChunk], *, top_k: int
+) -> list[RetrievedChunk]:
+    by_chunk: dict[str, RetrievedChunk] = {}
+    for chunk in [*primary, *secondary]:
+        existing = by_chunk.get(chunk.chunk_id)
+        if existing is None or chunk.score > existing.score:
+            by_chunk[chunk.chunk_id] = chunk
+    return sorted(by_chunk.values(), key=lambda chunk: chunk.score, reverse=True)[:top_k]
+
+
 class PgVectorAdapter:
     """
     Postgres pgvector-backed vector store.
@@ -84,13 +95,33 @@ class PgVectorAdapter:
             else None,
         )
 
-        indexed = await self.search_repo.similarity_search_indexed(
+        versioned = await self.search_repo.similarity_search_versioned(
             scope=scope,
             query_embedding=query_embedding,
             top_k=top_k,
             score_threshold=self.config.score_threshold,
             iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
         )
+        if versioned is None:
+            indexed = await self.search_repo.similarity_search_indexed(
+                scope=scope,
+                query_embedding=query_embedding,
+                top_k=top_k,
+                score_threshold=self.config.score_threshold,
+                iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
+            )
+        else:
+            try:
+                legacy = await self.search_repo.similarity_search_indexed(
+                    scope=scope,
+                    query_embedding=query_embedding,
+                    top_k=top_k,
+                    score_threshold=self.config.score_threshold,
+                    iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
+                )
+            except VectorSearchUnavailable:
+                legacy = []
+            indexed = _merge_dense(versioned, legacy or [], top_k=top_k)
         if indexed is None:
             if settings.is_production:
                 raise VectorSearchUnavailable("pgvector_required_for_production")

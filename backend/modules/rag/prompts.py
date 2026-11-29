@@ -59,11 +59,11 @@ class RagAnswerPromptSpec:
 
 
 def _default_model_name(provider_key: str) -> str:
-    if provider_key == "openai":
-        return settings.OPENAI_DEFAULT_MODEL
-    if provider_key == "anthropic":
-        return settings.ANTHROPIC_DEFAULT_MODEL
-    return settings.AI_LOCAL_MODEL_NAME
+    return {
+        "openai": settings.OPENAI_DEFAULT_MODEL,
+        "anthropic": settings.ANTHROPIC_DEFAULT_MODEL,
+        "openai_compatible": settings.AI_COMPATIBLE_DEFAULT_MODEL,
+    }.get(provider_key, settings.AI_LOCAL_MODEL_NAME)
 
 
 def _default_prompt_spec() -> RagAnswerPromptSpec:

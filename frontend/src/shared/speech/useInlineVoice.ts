@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "@/lib/api";
 import { isAbortError, isRetryableTranscriptionError, transcriptionErrorMessage } from "./api";
 import type { SpeechLimits, SpeechStatus } from "./types";
 import { useAudioRecorder } from "./useAudioRecorder";
@@ -56,6 +57,7 @@ export function useInlineVoice(
         waveformRef,
         status: recorderStatus,
         audio,
+        captureId,
         elapsedMs,
         error: recorderError,
         start,
@@ -68,7 +70,12 @@ export function useInlineVoice(
         listRecoveries,
         recoverRecording,
         discardRecovery,
-    } = useAudioRecorder(limits, options?.recoveryScope ? { recoveryScope: options.recoveryScope } : undefined);
+    } = useAudioRecorder(
+        limits,
+        options?.recoveryScope && options.persistenceMode !== "private"
+            ? { recoveryScope: options.recoveryScope }
+            : undefined,
+    );
     const { transcribe, cancel: cancelTranscription } = useTranscription();
     const { t } = useTranslation();
     const translate = t as unknown as Translate;
@@ -124,6 +131,7 @@ export function useInlineVoice(
                 if (token !== generation.current) return;
                 pendingSave.current = null;
                 setSaveStatus("saved");
+                resetRecorder();
             } catch {
                 if (token !== generation.current || controller.signal.aborted) return;
                 setSaveStatus("failed");
@@ -136,7 +144,7 @@ export function useInlineVoice(
                 if (saveController.current === controller) saveController.current = null;
             }
         },
-        [translate],
+        [resetRecorder, translate],
     );
 
     const runTranscription = useCallback(
@@ -146,7 +154,7 @@ export function useInlineVoice(
             running.current = true;
             const token = ++generation.current;
             if (source.current?.blob !== blob) {
-                source.current = { blob, id: crypto.randomUUID(), createdAt: new Date().toISOString(), durationMs };
+                source.current = { blob, id: captureId ?? crypto.randomUUID(), createdAt: new Date().toISOString(), durationMs };
             }
             const recording = source.current;
             const persistence = optionsRef.current?.persistence;
@@ -155,7 +163,13 @@ export function useInlineVoice(
             setCanRetry(false);
             let response;
             try {
-                response = await transcribe(blob);
+                const mode = optionsRef.current?.persistenceMode ?? "chat";
+                response = await transcribe(blob, {
+                    mode: mode === "private" ? "dictation" : mode,
+                    persistAudio: mode === "private" ? false : mode === "chat" ? (optionsRef.current?.saveAudio ?? false) : true,
+                    persistTranscript: mode !== "private",
+                    idempotencyKey: recording.id,
+                });
                 if (token !== generation.current) return;
                 const text = response.text.trim();
                 if (!text) {
@@ -167,8 +181,14 @@ export function useInlineVoice(
             } catch (error) {
                 if (token !== generation.current || isAbortError(error)) return;
                 const timedOut = error instanceof Error && error.name === "TranscriptionTimeoutError";
+                const storageFailed = error instanceof ApiError && error.status === 503
+                    && error.message === "Recording could not be saved";
                 setTranscribeError(
-                    timedOut
+                    storageFailed
+                        ? translate("speech.errors.storageUnavailable", {
+                            defaultValue: "Recording could not be saved. Audio is still available here for retry.",
+                        })
+                        : timedOut
                         ? translate("speech.errors.timeout", { defaultValue: "Transcription timed out." })
                         : transcriptionErrorMessage(error, translate),
                 );
@@ -200,12 +220,13 @@ export function useInlineVoice(
                 // Saving and transcription are independent. A failed save can be retried
                 // without asking the STT provider to process the same recording again.
                 void persist(token);
+            } else {
+                resetRecorder();
             }
-            resetRecorder();
             callbackRef.current(transcript.text);
             optionsRef.current?.onResult?.(transcript);
         },
-        [transcribe, resetRecorder, translate, persist],
+        [captureId, transcribe, resetRecorder, translate, persist],
     );
 
     useEffect(() => {

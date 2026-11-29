@@ -49,14 +49,9 @@ class AiProviderRegistry:
 
     def embedding_provider_and_model(self) -> tuple[BaseAiProvider, str]:
         provider = self.get(
-            settings.AI_EMBEDDING_PROVIDER or settings.RAG_EMBEDDING_PROVIDER or "local"
+            settings.RAG_EMBEDDING_PROVIDER.strip() or settings.AI_EMBEDDING_PROVIDER
         )
-        model = (
-            settings.OPENAI_EMBEDDING_MODEL
-            if provider.key == "openai"
-            else settings.AI_LOCAL_MODEL_NAME
-        )
-        return provider, model
+        return provider, settings.RAG_EMBEDDING_MODEL
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         provider, model = self.embedding_provider_and_model()

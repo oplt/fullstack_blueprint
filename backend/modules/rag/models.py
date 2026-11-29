@@ -87,15 +87,7 @@ class RagDocument(Base):
 
 class RagChunk(Base):
     __tablename__ = "rag_chunks"
-    __table_args__ = (
-        Index(
-            "ix_rag_chunks_embedding_hnsw",
-            "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
-        Index("ix_rag_chunks_content_tsv", "content_tsv", postgresql_using="gin"),
-    )
+    __table_args__ = (Index("ix_rag_chunks_content_tsv", "content_tsv", postgresql_using="gin"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     document_id: Mapped[str] = mapped_column(
@@ -108,7 +100,7 @@ class RagChunk(Base):
     content: Mapped[str] = mapped_column(Text)
     token_count: Mapped[int] = mapped_column(Integer, default=0)
     metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    embedding: Mapped[list[float] | None] = mapped_column(Vector(1536), deferred=True)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(), deferred=True)
     content_tsv: Mapped[str] = mapped_column(
         TSVECTOR(),
         Computed("to_tsvector('simple'::regconfig, COALESCE(content, ''::text))", persisted=True),

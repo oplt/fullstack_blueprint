@@ -152,6 +152,21 @@ describe("useAudioRecorder", () => {
         expect(result.current.status).toBe("recording");
     });
 
+    it("keeps one capture key through recording and clears it on discard", async () => {
+        const { handlers } = harness();
+        const { result } = await mountRecorder();
+        await act(async () => result.current.start());
+        const captureId = result.current.captureId;
+        expect(captureId).toBeTruthy();
+
+        act(() => handlers.get("record-end")?.(new Blob(["audio"])));
+        expect(result.current.captureId).toBe(captureId);
+        expect(result.current.status).toBe("recorded");
+
+        act(() => result.current.reset());
+        expect(result.current.captureId).toBeUndefined();
+    });
+
     it("fails a stop that never receives record-end after the watchdog", async () => {
         const { recorder } = harness();
         const { result } = await mountRecorder();

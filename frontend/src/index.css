@@ -2627,7 +2627,8 @@
     .ui-ai-assistant-launcher {
         position: fixed;
         /* absolute recording dot anchors to the fixed launcher */
-        left: calc(var(--shell-sidebar-width, var(--sidebar-width)) + var(--space-md));
+        right: calc(var(--space-md) + env(safe-area-inset-right, 0px));
+        left: auto;
         bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
         z-index: var(--z-overlay);
         width: 3.25rem;
@@ -2650,7 +2651,8 @@
 
     .ui-ai-assistant-panel {
         position: fixed;
-        left: calc(var(--shell-sidebar-width, var(--sidebar-width)) + var(--space-md));
+        right: calc(var(--space-md) + env(safe-area-inset-right, 0px));
+        left: auto;
         bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
         z-index: var(--z-overlay);
         display: flex;
@@ -2741,7 +2743,8 @@
 
     @media (max-width: 767px) {
         .ui-ai-assistant-launcher {
-            left: calc(var(--space-sm) + env(safe-area-inset-left, 0px));
+            right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+            left: auto;
         }
 
         .ui-ai-assistant-panel[data-presentation="floating"] {

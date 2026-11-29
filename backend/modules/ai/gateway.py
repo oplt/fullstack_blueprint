@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 
+from backend.core.config import settings
 from backend.core.processing_policy import (
     current_policy,
     ensure_embeddings_allowed,
@@ -70,7 +71,11 @@ class AiModelGateway:
                 self._require_capability(spec, task)
             return provider, spec, selected_model
 
-        spec = self.models.route(task, policy=policy)
+        spec = self.models.route(
+            task,
+            policy=policy,
+            requested_provider=settings.AI_DEFAULT_PROVIDER,
+        )
         return self.providers.get(spec.provider_key), spec, spec.model_id
 
     async def generate(
