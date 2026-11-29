@@ -5,7 +5,7 @@ import json
 import logging
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TypedDict, TypeVar
 from uuid import uuid4
 
@@ -14,7 +14,9 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.core.processing_policy import resolve_policy, strictest, use_policy
 from backend.core.storage import ObjectStorageError, StorageNotConfiguredError
+from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.projects.permissions import ProjectAccessPort, SqlAlchemyProjectAccessPort
 from backend.modules.rag import telemetry as metrics
 from backend.modules.rag.chunking import ChunkingService
@@ -121,12 +123,14 @@ class DocumentIngestionService:
 
         if project_id:
             await self._ensure_project_access(user_id, project_id)
+        organization_policy = await resolve_for_organization(self.db, organization_id)
 
         async def _dedupe_lookup(checksum: str) -> StoredDocument | None:
             existing = await self.repo.find_document_by_checksum(
                 user_id=user_id,
                 checksum_sha256=checksum,
                 project_id=project_id,
+                organization_id=organization_id,
             )
             if existing is None or not existing.storage_path:
                 return None
@@ -139,6 +143,11 @@ class DocumentIngestionService:
                 reused_existing=True,
             )
 
+        # Meeting transcript indexes have an independent deletion lifecycle.
+        dedupe_lookup = (
+            None if isinstance((metadata or {}).get("meeting_id"), str) else _dedupe_lookup
+        )
+
         try:
             if upload is not None:
                 stored = await self._store_upload_stream(
@@ -146,7 +155,7 @@ class DocumentIngestionService:
                     filename=filename,
                     content_type=content_type,
                     upload=upload,
-                    dedupe_lookup=_dedupe_lookup,
+                    dedupe_lookup=dedupe_lookup,
                 )
             else:
                 if content is None:
@@ -161,7 +170,7 @@ class DocumentIngestionService:
                     content=content,
                     content_type=content_type,
                     max_bytes=self.config.max_file_bytes,
-                    dedupe_lookup=_dedupe_lookup,
+                    dedupe_lookup=dedupe_lookup,
                 )
         except FileTooLargeError as exc:
             raise HTTPException(status_code=413, detail="File too large") from exc
@@ -184,6 +193,7 @@ class DocumentIngestionService:
                 user_id=user_id,
                 checksum_sha256=stored.checksum_sha256,
                 project_id=project_id,
+                organization_id=organization_id,
             )
             if document is None:
                 raise HTTPException(status_code=500, detail="Duplicate document lookup failed")
@@ -191,12 +201,33 @@ class DocumentIngestionService:
             if document is None:
                 await self.db.rollback()
                 raise HTTPException(status_code=409, detail="Document changed; retry upload")
+            existing_metadata = json.loads(document.metadata_json or "{}")
+            requested_policy = (metadata or {}).get("processing_policy")
+            new_policy = resolve_policy(
+                requested=requested_policy if isinstance(requested_policy, str) else None
+            )
+            new_policy = strictest(new_policy, organization_policy)
+            saved_policy = existing_metadata.get("_processing_policy")
+            effective_policy = strictest(
+                new_policy,
+                resolve_policy(requested=saved_policy if isinstance(saved_policy, str) else None),
+            )
             active_job = await self.repo.get_active_ingestion_job(document.id)
             if active_job:
+                if effective_policy != resolve_policy(
+                    requested=saved_policy if isinstance(saved_policy, str) else None
+                ):
+                    await self.db.rollback()
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Document is being indexed under a different processing policy",
+                    )
                 await self.db.commit()
                 await self.db.refresh(document)
                 await self.db.refresh(active_job)
                 return document, active_job, None
+            existing_metadata["_processing_policy"] = effective_policy.value
+            document.metadata_json = json.dumps(existing_metadata)
             job = await self.repo.create_ingestion_job(
                 document_id=document.id,
                 user_id=user_id,
@@ -221,6 +252,13 @@ class DocumentIngestionService:
         document_metadata["size_bytes"] = stored.size_bytes
         document_metadata["checksum_sha256"] = stored.checksum_sha256
         document_metadata["storage_key"] = stored.storage_path
+        requested_policy = (metadata or {}).get("processing_policy")
+        document_metadata["_processing_policy"] = strictest(
+            resolve_policy(
+                requested=requested_policy if isinstance(requested_policy, str) else None
+            ),
+            organization_policy,
+        ).value
 
         document = await self.repo.create_document(
             user_id=user_id,
@@ -527,6 +565,14 @@ class DocumentIngestionService:
             filename, content_type = document.original_filename, document.content_type
             storage_path = document.storage_path
             document_metadata = json.loads(document.metadata_json or "{}")
+            persisted_policy = document_metadata.get("_processing_policy")
+            processing_policy = resolve_policy(
+                requested=persisted_policy if isinstance(persisted_policy, str) else None
+            )
+            processing_policy = strictest(
+                processing_policy,
+                await resolve_for_organization(self.db, document.organization_id),
+            )
             if await self.repo.has_published_content(document):
                 await self.repo.update_document_status(document, DocumentStatus.INDEXED)
             else:
@@ -622,7 +668,8 @@ class DocumentIngestionService:
 
             stage = IngestionStage.EMBED
             dimensions = getattr(self.config, "embedding_dimensions", None)
-            await self._embed_retrieval_chunks(retrieval_chunks, attempt_args=attempt_args)
+            with use_policy(processing_policy):
+                await self._embed_retrieval_chunks(retrieval_chunks, attempt_args=attempt_args)
             await self._update_ingestion_progress(**attempt_args, progress=75)
 
             stage = IngestionStage.PERSIST
@@ -796,6 +843,9 @@ class DocumentIngestionService:
                 return
             if document.deleted_at is None or document.user_id != user_id:
                 raise HTTPException(status_code=409, detail="Document is not eligible for cleanup")
+            if document.cleanup_completed_at is not None:
+                await self.db.rollback()
+                return
             actual_path = document.storage_path
             if storage_path != actual_path:
                 raise HTTPException(status_code=409, detail="Document storage reference changed")
@@ -809,6 +859,23 @@ class DocumentIngestionService:
             raise
         if delete_storage and actual_path:
             await self.storage.delete_document(actual_path)
+        try:
+            document = await self.repo.get_document(
+                document_id, for_update=True, include_deleted=True
+            )
+            if (
+                document is None
+                or document.deleted_at is None
+                or document.user_id != user_id
+                or document.storage_path != actual_path
+            ):
+                raise HTTPException(status_code=409, detail="Document cleanup state changed")
+            document.storage_path = None
+            document.cleanup_completed_at = datetime.now(UTC)
+            await self.db.commit()
+        except BaseException:
+            await self.db.rollback()
+            raise
         logger.info("RAG document cleanup completed document=%s user=%s", document_id, user_id)
 
     async def _get_document_for_indexing(

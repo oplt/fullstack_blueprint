@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isAbortError, isRetryableTranscriptionError, transcribeAudio } from "./api";
+import type { TranscriptionRequestOptions } from "./api";
 import type { TranscriptionResponse } from "./api";
 
 export type TranscriptionJob = {
@@ -46,6 +47,7 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
     const active = useRef<Request | null>(null);
     const lastJob = useRef<TranscriptionJob | null>(null);
     const retryAudio = useRef<Blob | null>(null);
+    const retryOptions = useRef<TranscriptionRequestOptions | undefined>(undefined);
     const mounted = useRef(true);
 
     const publish = useCallback((next: TranscriptionJob | null) => {
@@ -61,6 +63,7 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
             active.current = null;
             request?.controller.abort(cancelled());
             retryAudio.current = null;
+            retryOptions.current = undefined;
             lastJob.current = null;
         };
     }, []);
@@ -70,6 +73,7 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
         active.current = null;
         request?.controller.abort(cancelled());
         retryAudio.current = null;
+        retryOptions.current = undefined;
         const previous = lastJob.current;
         if (previous && (previous.status === "running" || previous.status === "failed")) {
             publish({
@@ -84,7 +88,7 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
 
     const transcribe = useCallback(
         // eslint-disable-next-line complexity
-        async (audio: Blob): Promise<TranscriptionResponse> => {
+        async (audio: Blob, options?: TranscriptionRequestOptions): Promise<TranscriptionResponse> => {
             if (!mounted.current) throw cancelled();
             if (audio.size === 0) throw new Error("Recording is empty.");
 
@@ -111,12 +115,13 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
             };
             active.current = request;
             retryAudio.current = audio;
+            retryOptions.current = options;
             publish(request.job);
 
             const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
             const timer = setTimeout(() => controller.abort(new TranscriptionTimeoutError()), effectiveTimeout);
             try {
-                const result = await transcribeAudio(audio, controller.signal);
+                const result = await transcribeAudio(audio, controller.signal, options);
                 controller.signal.throwIfAborted();
                 if (active.current !== request || !mounted.current) throw cancelled();
                 retryAudio.current = null;
@@ -150,7 +155,7 @@ export function useTranscription({ timeoutMs = DEFAULT_TIMEOUT_MS }: Options = {
         if (lastJob.current?.status !== "failed" || !lastJob.current.canRetry || !audio) {
             return Promise.reject(new Error("No retryable transcription job."));
         }
-        return transcribe(audio);
+        return transcribe(audio, retryOptions.current);
     }, [transcribe]);
 
     const reset = useCallback(() => {

@@ -105,6 +105,7 @@ class RagRepository:
         user_id: str,
         checksum_sha256: str,
         project_id: str | None = None,
+        organization_id: str | None = None,
     ) -> RagDocument | None:
         """Return the newest non-deleted document with matching content checksum.
 
@@ -129,6 +130,10 @@ class RagRepository:
             stmt = stmt.where(RagDocument.project_id == project_id)
         else:
             stmt = stmt.where(RagDocument.project_id.is_(None))
+        if organization_id is not None:
+            stmt = stmt.where(RagDocument.organization_id == organization_id)
+        else:
+            stmt = stmt.where(RagDocument.organization_id.is_(None))
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
@@ -234,6 +239,23 @@ class RagRepository:
         document.updated_at = datetime.now(UTC)
         await self.db.flush()
         return document
+
+    async def list_deleted_documents_pending_cleanup(
+        self, *, limit: int = 100
+    ) -> list[RagDocument]:
+        retry_cutoff = datetime.now(UTC) - timedelta(hours=1)
+        result = await self.db.execute(
+            select(RagDocument)
+            .where(
+                RagDocument.deleted_at.is_not(None),
+                RagDocument.cleanup_completed_at.is_(None),
+                RagDocument.updated_at <= retry_cutoff,
+            )
+            .order_by(RagDocument.updated_at.asc())
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list(result.scalars().all())
 
     async def replace_chunks(
         self,

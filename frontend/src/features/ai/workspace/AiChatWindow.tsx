@@ -31,12 +31,17 @@ const storedMessage = z.object({
         }),
     ),
     voiceSource: z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }).optional(),
+    voiceSources: z.array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) })).optional(),
 });
 const storedChat = z.object({
     id: z.string().min(1),
     draft: z.string().max(MAX_PROMPT_LENGTH),
     messages: z.array(storedMessage).max(MAX_MESSAGES),
     serverConversationId: z.string().min(1).optional(),
+    draftVoiceSources: z
+        .array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }))
+        .max(16)
+        .optional(),
 });
 const storedWorkspace = z.object({
     version: z.literal(1),
@@ -261,7 +266,8 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
     }
 
     // eslint-disable-next-line complexity
-    async function send(text: string, voiceSource?: { recordingId: string; transcriptId: string }) {
+    async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[]) {
+        const voiceSource = voiceSources?.[0];
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
         const current = workspaceRef.current.chats.find((item) => item.id === workspaceRef.current.activeId);
         if (!current) return;
@@ -273,6 +279,7 @@ function ChatWorkspace({ speechEnabled = false, speechLimits, storageKey }: Prop
             content: text,
             citations: [],
             ...(voiceSource ? { voiceSource } : {}),
+            ...(voiceSources?.length ? { voiceSources } : {}),
         };
         const assistant: StoredMessage = { id: crypto.randomUUID(), role: "assistant", content: "", citations: [] };
         // Retain the draft durably until the backend emits a successful terminal event.

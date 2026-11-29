@@ -54,3 +54,45 @@ describe("speech api helpers", () => {
         expect(mock).not.toHaveBeenCalled();
     });
 });
+
+describe("speech persistence options", () => {
+    beforeEach(() => mock.mockReset());
+
+    it("sends persistence, policy and idempotency metadata", async () => {
+        mock.mockResolvedValue({
+            text: "hello",
+            provider: "test",
+            model: "test",
+            recording_id: "rec-1",
+            transcript_id: "tr-1",
+        });
+        await transcribeAudio(new Blob(["abc"], { type: "audio/webm" }), undefined, {
+            persistAudio: false,
+            persistTranscript: true,
+            processingPolicy: "local_only",
+            idempotencyKey: "stable-key",
+        });
+        const init = mock.mock.calls[0]?.[1];
+        const body = init?.body as FormData;
+        expect(body.get("persist_audio")).toBe("false");
+        expect(body.get("persist_transcript")).toBe("true");
+        expect(body.get("processing_policy")).toBe("local_only");
+        expect(init?.headers).toEqual({ "Idempotency-Key": "stable-key" });
+    });
+});
+
+describe("speech persistence defaults", () => {
+    beforeEach(() => mock.mockReset());
+
+    it("omits idempotency headers when no key is provided", async () => {
+        mock.mockResolvedValue({ text: "hello", provider: "test", model: "test" });
+        await transcribeAudio(new Blob(["abc"], { type: "audio/ogg" }), undefined, {
+            persistAudio: true,
+        });
+        const init = mock.mock.calls[0]?.[1];
+        const body = init?.body as FormData;
+        expect(body.get("persist_audio")).toBe("true");
+        expect(body.get("persist_transcript")).toBeNull();
+        expect(init?.headers).toBeUndefined();
+    });
+});

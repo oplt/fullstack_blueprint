@@ -42,6 +42,16 @@ celery_app.conf.update(
             "schedule": 3600,
             "kwargs": {"limit": 100},
         },
+        "process-speech-deletions": {
+            "task": "backend.workers.tasks.process_speech_deletions_task",
+            "schedule": 600,
+            "kwargs": {"limit": 100},
+        },
+        "recover-rag-cleanup": {
+            "task": "backend.workers.tasks.recover_rag_cleanup_task",
+            "schedule": 600,
+            "kwargs": {"limit": 100},
+        },
     },
     task_serializer="json",
     accept_content=["json"],

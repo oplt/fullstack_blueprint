@@ -223,6 +223,49 @@ class ObjectStorage:
             put_kwargs["Metadata"] = metadata
         self._client.put_object(**put_kwargs)
 
+    async def download_to_file(self, object_key: str, path: str) -> None:
+        if not self.is_configured:
+            raise StorageNotConfiguredError(
+                "Object storage is not configured. Set STORAGE_BUCKET and storage credentials."
+            )
+
+        def _download() -> None:
+            with open(path, "wb") as handle:
+                self._client.download_fileobj(settings.STORAGE_BUCKET, object_key, handle)
+
+        try:
+            await asyncio.to_thread(_download)
+        except Exception as exc:
+            raise ObjectStorageError("Object download failed") from exc
+
+    async def upload_from_file(
+        self,
+        *,
+        object_key: str,
+        path: str,
+        content_type: str,
+        cache_control: str = PRIVATE_UPLOAD_CACHE_CONTROL,
+    ) -> str:
+        if not self.is_configured:
+            raise StorageNotConfiguredError(
+                "Object storage is not configured. Set STORAGE_BUCKET and storage credentials."
+            )
+
+        def _upload() -> None:
+            with open(path, "rb") as handle:
+                self._client.upload_fileobj(
+                    handle,
+                    settings.STORAGE_BUCKET,
+                    object_key,
+                    ExtraArgs={"ContentType": content_type, "CacheControl": cache_control},
+                )
+
+        try:
+            await asyncio.to_thread(_upload)
+        except Exception as exc:
+            raise ObjectStorageError("Object upload failed") from exc
+        return object_key
+
     def list_object_keys_sync(self, prefix: str) -> list[str]:
         if not self.is_configured:
             raise StorageNotConfiguredError(
@@ -241,6 +284,20 @@ class ObjectStorage:
         if not self.is_configured and not bucket:
             return
         self._client.delete_object(Bucket=bucket or settings.STORAGE_BUCKET, Key=object_key)
+
+    async def delete_object_or_raise(self, object_key: str) -> None:
+        if not object_key:
+            raise StorageNotConfiguredError("Object key is required")
+        if not self.is_configured:
+            raise StorageNotConfiguredError("Object storage is not configured")
+
+        def _delete() -> None:
+            self._client.delete_object(Bucket=settings.STORAGE_BUCKET, Key=object_key)
+
+        try:
+            await asyncio.to_thread(_delete)
+        except Exception as exc:
+            raise ObjectStorageError("Object deletion failed") from exc
 
     async def delete_object(self, object_key: str | None) -> None:
         if not self.is_configured or not object_key:

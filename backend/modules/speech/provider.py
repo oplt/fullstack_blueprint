@@ -136,6 +136,22 @@ def _ms(seconds: float | None) -> int:
     return max(0, round(seconds * 1000))
 
 
+def provider_capabilities() -> dict[str, bool]:
+    engine = settings.stt_engine
+    return {
+        "batch": True,
+        "live": engine == "faster_whisper" or settings.STT_HTTP_SUPPORTS_LIVE,
+        "segment_timestamps": True,
+        "word_timestamps": engine == "faster_whisper" or settings.STT_HTTP_VERBOSE_JSON,
+        "language_hint": True,
+        "diarization": False,
+    }
+
+
+def live_supported() -> bool:
+    return provider_capabilities()["live"]
+
+
 def _http_wants_verbose() -> bool:
     if not settings.STT_HTTP_VERBOSE_JSON:
         return False
@@ -215,7 +231,15 @@ async def _transcribe_http(audio: bytes, filename: str, content_type: str) -> Tr
             return await provider_http_client(base_url).post(
                 "/audio/transcriptions",
                 headers=headers,
-                data={"model": model, "response_format": response_format},
+                data={
+                    "model": model,
+                    "response_format": response_format,
+                    **(
+                        {"language": settings.STT_LANGUAGE}
+                        if settings.STT_LANGUAGE and settings.STT_LANGUAGE.lower() != "auto"
+                        else {}
+                    ),
+                },
                 files={"file": (filename, audio, content_type)},
                 timeout=httpx.Timeout(timeout),
             )
@@ -236,9 +260,6 @@ async def _transcribe_http(audio: bytes, filename: str, content_type: str) -> Tr
 
     async def operation() -> TranscriptionResponse:
         response = await post("verbose_json" if prefer_verbose else "json")
-        if prefer_verbose and response.status_code == _HTTP_BAD_REQUEST:
-            # Some endpoints only accept the plain JSON format.
-            response = await post("json")
         if response.is_error:
             kind, _ = classify_http_status(response.status_code)
             raise AiProviderError(

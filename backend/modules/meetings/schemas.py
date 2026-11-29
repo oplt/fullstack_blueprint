@@ -109,6 +109,7 @@ class ExecuteActionsRequest(BaseModel):
 class ExecuteActionsResponse(BaseModel):
     executed: list[ActionProposalResponse] = Field(default_factory=list)
     skipped: list[str] = Field(default_factory=list)
+    failed: list[str] = Field(default_factory=list)
 
 
 class AskMeetingRequest(BaseModel):

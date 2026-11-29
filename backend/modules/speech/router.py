@@ -10,7 +10,7 @@ import asyncio
 import json
 import time
 from contextlib import suppress
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -28,15 +28,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.core.db.session import SessionLocal
+from backend.core.processing_policy import recording_policy, resolve_policy, strictest
 from backend.modules.identity.dependencies import (
     get_authorized_organization_id,
     get_current_user,
     get_websocket_user,
 )
 from backend.modules.identity.models import User
+from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.speech.admission import enforce_speech_rate_limit
 from backend.modules.speech.config import normalize_mode
 from backend.modules.speech.provider import SpeechError
+from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import (
     FinalizeResponse,
     JobResponse,
@@ -61,6 +65,7 @@ from backend.modules.speech.streaming import (
     origin_is_allowed,
     release_live_session,
     transcribe_live,
+    update_live_session_state,
 )
 
 router = APIRouter()
@@ -229,6 +234,10 @@ async def transcribe_upload(
     mode: str = Form(default="dictation"),
     persist_audio: Annotated[bool | None, Form()] = None,
     persist_transcript: Annotated[bool | None, Form()] = None,
+    processing_policy: Annotated[
+        Literal["local_only", "hybrid", "cloud_allowed"] | None, Form()
+    ] = None,
+    idempotency_key: IdempotencyKey = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     organization_id: str | None = Depends(get_authorized_organization_id),
@@ -243,6 +252,8 @@ async def transcribe_upload(
             mode=normalize_mode(mode),
             persist_audio=persist_audio,
             persist_transcript=persist_transcript,
+            processing_policy=processing_policy,
+            idempotency_key=idempotency_key,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -293,6 +304,9 @@ async def update_transcript(
             current_user.id,
             text=payload.text,
             language=payload.language,
+            segments=[item.model_dump(mode="json") for item in payload.segments]
+            if payload.segments is not None
+            else None,
             organization_id=organization_id,
         )
     except SpeechError as exc:
@@ -324,17 +338,21 @@ async def create_live_transcription_session(
     if not settings.STT_LIVE_ENABLED:
         raise HTTPException(status_code=404, detail="Live transcription is disabled")
     mode = normalize_mode(payload.mode)
+    policy = resolve_policy(requested=payload.processing_policy)
     if payload.recording_id:
-        try:
-            await _service(db).get_recording(payload.recording_id, current_user.id)
-        except SpeechError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        recording = await _service(db).repo.get_recording(
+            payload.recording_id, current_user.id, organization_id=organization_id
+        )
+        if recording is None:
+            raise HTTPException(status_code=404, detail="Recording not found")
+        policy = strictest(policy, recording_policy(recording))
     try:
         session = await create_live_session(
             user_id=current_user.id,
             mode=mode,
             recording_id=payload.recording_id,
             organization_id=organization_id,
+            processing_policy=policy.value,
         )
     except SpeechError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -363,66 +381,175 @@ async def live_transcription(
         await websocket.close(code=4404)
         return
     recording_id = payload.get("recording_id")
+    organization_id = payload.get("organization_id")
+    if organization_id and not await _membership_valid(db, str(organization_id), current_user.id):
+        await websocket.close(code=4403)
+        return
+    organization_policy = await resolve_for_organization(db, organization_id)
     if recording_id:
-        try:
-            await SpeechService(db).get_recording(str(recording_id), current_user.id)
-        except SpeechError:
+        recording = await SpeechService(db).repo.get_recording(
+            str(recording_id), current_user.id, organization_id=organization_id
+        )
+        if recording is None:
             await websocket.close(code=4403)
             return
-    await websocket.accept()
+        policy = strictest(
+            resolve_policy(requested=str(payload.get("processing_policy") or "cloud_allowed")),
+            recording_policy(recording),
+            organization_policy,
+        )
+    else:
+        policy = strictest(
+            resolve_policy(requested=str(payload.get("processing_policy") or "cloud_allowed")),
+            organization_policy,
+        )
     session = LiveSession(
         session_id=session_id,
         user_id=current_user.id,
         mode=str(payload.get("mode") or "dictation"),
         recording_id=str(recording_id) if recording_id else None,
-        organization_id=payload.get("organization_id"),
+        organization_id=organization_id,
+        processing_policy=policy.value,
     )
-    deadline = time.monotonic() + settings.STT_LIVE_MAX_SESSION_SECONDS
-    try:
+    session.restore(payload.get("state") or {})
+    if session.finalized:
+        await websocket.close(code=4409)
+        return
+    await websocket.accept()
+    send_lock = asyncio.Lock()
+    audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=4)
+
+    async def consumer() -> None:
         while True:
-            idle_remaining = min(
-                settings.STT_LIVE_IDLE_TIMEOUT_SECONDS, deadline - time.monotonic()
-            )
-            if idle_remaining <= 0:
-                await websocket.close(code=4408)
-                break
+            chunk = await audio_queue.get()
             try:
-                message = await asyncio.wait_for(websocket.receive(), timeout=idle_remaining)
-            except TimeoutError:
-                await websocket.close(code=4408)
-                break
-            if message.get("type") == "websocket.disconnect":
-                break
-            chunk = message.get("bytes")
-            if chunk:
-                if len(chunk) > settings.STT_LIVE_MAX_FRAME_BYTES:
-                    await websocket.close(code=4409)
-                    break
-                if session.buffer_bytes + len(chunk) > settings.STT_LIVE_MAX_BUFFER_BYTES:
-                    await websocket.close(code=4413)
-                    break
+                if chunk is None:
+                    return
                 session.append(chunk)
                 if session.should_flush():
-                    await _send_live_result(websocket, session, final=False)
-                continue
-            control = _control_message(message.get("text"))
-            if control is None:
-                continue
-            action = control.get("type")
-            if action == "finalize":
-                await _send_live_result(websocket, session, final=True)
-                session.reset()
-            elif action == "reset":
-                session.reset()
-                await websocket.send_text(event("session.reset", {"session_id": session_id}))
-            elif action == "ping":
-                await websocket.send_text(event("pong", {"session_id": session_id}))
+                    await _send_live_result(websocket, session, final=False, lock=send_lock)
+                    await update_live_session_state(session_id, session)
+            finally:
+                audio_queue.task_done()
+
+    deadline = time.monotonic() + settings.STT_LIVE_MAX_SESSION_SECONDS
+    next_membership_check = time.monotonic() + 60
+    finished = False
+    try:
+        async with asyncio.TaskGroup() as task_group:
+            task_group.create_task(consumer())
+
+            async def finish(final: bool) -> None:
+                await audio_queue.put(None)
+                await audio_queue.join()
+                if final and not session.finalized:
+                    ok = await _send_live_result(websocket, session, final=True, lock=send_lock)
+                    if ok:
+                        await update_live_session_state(session_id, session)
+
+            while True:
+                if organization_id and time.monotonic() >= next_membership_check:
+                    if not await _membership_valid(db, str(organization_id), current_user.id):
+                        await websocket.close(code=4403)
+                        break
+                    next_membership_check = time.monotonic() + 60
+                idle_remaining = min(
+                    settings.STT_LIVE_IDLE_TIMEOUT_SECONDS, deadline - time.monotonic()
+                )
+                if idle_remaining <= 0:
+                    await websocket.close(code=4408)
+                    break
+                try:
+                    message = await asyncio.wait_for(websocket.receive(), timeout=idle_remaining)
+                except TimeoutError:
+                    await websocket.close(code=4408)
+                    break
+                if message.get("type") == "websocket.disconnect":
+                    break
+                chunk = message.get("bytes")
+                if chunk:
+                    if len(chunk) > settings.STT_LIVE_MAX_FRAME_BYTES or len(chunk) % 2:
+                        await websocket.close(code=4409)
+                        break
+                    if session.buffer_bytes + len(chunk) > settings.STT_LIVE_MAX_BUFFER_BYTES:
+                        await websocket.close(code=4413)
+                        break
+                    sequence = (
+                        session.pending_sequence
+                        if session.pending_sequence is not None
+                        else session.last_sequence + 1
+                    )
+                    if not session.accept_sequence(sequence):
+                        async with send_lock:
+                            await websocket.send_text(
+                                event(
+                                    "audio.ack",
+                                    {"sequence": sequence, "duplicate": True},
+                                )
+                            )
+                        continue
+                    await audio_queue.put(chunk)
+                    async with send_lock:
+                        await websocket.send_text(
+                            event(
+                                "audio.ack",
+                                {
+                                    "sequence": sequence,
+                                    "buffered_bytes": session.buffer_bytes,
+                                },
+                            )
+                        )
+                    continue
+                control = _control_message(message.get("text"))
+                if control is None:
+                    continue
+                action = control.get("type")
+                if action == "audio.begin":
+                    sequence = control.get("sequence")
+                    if isinstance(sequence, int) and sequence >= 0:
+                        session.pending_sequence = sequence
+                elif action == "resume":
+                    sequence = control.get("sequence")
+                    if isinstance(sequence, int):
+                        session.last_sequence = max(session.last_sequence, sequence)
+                    async with send_lock:
+                        await websocket.send_text(
+                            event(
+                                "session.resumed",
+                                {
+                                    "session_id": session_id,
+                                    "last_sequence": session.last_sequence,
+                                    "offset_samples": session.offset_samples,
+                                },
+                            )
+                        )
+                elif action == "finalize":
+                    await finish(final=True)
+                    finished = True
+                    break
+                elif action == "reset":
+                    session.reset()
+                    await update_live_session_state(session_id, session)
+                    async with send_lock:
+                        await websocket.send_text(
+                            event("session.reset", {"session_id": session_id})
+                        )
+                elif action == "ping":
+                    async with send_lock:
+                        await websocket.send_text(event("pong", {"session_id": session_id}))
+            if not finished:
+                await audio_queue.put(None)
+                await audio_queue.join()
     except WebSocketDisconnect:
         pass
     finally:
         await release_live_session(session_id, current_user.id)
         with suppress(RuntimeError):
             await websocket.close()
+
+
+async def _membership_valid(db: AsyncSession, organization_id: str, user_id: str) -> bool:
+    return await SpeechService(db).organization_membership_valid(organization_id, user_id)
 
 
 def _control_message(raw: str | None) -> dict | None:
@@ -435,11 +562,44 @@ def _control_message(raw: str | None) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
-async def _send_live_result(websocket: WebSocket, session: LiveSession, *, final: bool) -> None:
+async def _send_live_result(
+    websocket: WebSocket,
+    session: LiveSession,
+    *,
+    final: bool,
+    lock: asyncio.Lock,
+) -> bool:
     try:
+        await _refresh_live_policy(session)
         result = await transcribe_live(session, final=final)
     except SpeechError as exc:
-        await websocket.send_text(event("error", {"status": exc.status_code, "message": str(exc)}))
-        return
+        async with lock:
+            await websocket.send_text(
+                event("error", {"status": exc.status_code, "message": str(exc)})
+            )
+        return False
     payload = result.model_dump(mode="json")
-    await websocket.send_text(event("transcript.final" if final else "transcript.partial", payload))
+    async with lock:
+        await websocket.send_text(
+            event("transcript.final" if final else "transcript.partial", payload)
+        )
+    return True
+
+
+async def _refresh_live_policy(session: LiveSession) -> None:
+    if not session.organization_id and not session.recording_id:
+        return
+    async with SessionLocal() as db:
+        policy = await resolve_for_organization(db, session.organization_id)
+        if session.recording_id:
+            recording = await SpeechRepository(db).get_recording(
+                session.recording_id,
+                session.user_id,
+                organization_id=session.organization_id,
+            )
+            if recording is None:
+                raise SpeechError(404, "Recording is no longer available")
+            policy = strictest(policy, recording_policy(recording))
+    session.processing_policy = strictest(
+        resolve_policy(requested=session.processing_policy), policy
+    ).value

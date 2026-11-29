@@ -195,7 +195,7 @@ class Settings(BaseSettings):
     STORAGE_FORCE_PATH_STYLE: bool = True
     STORAGE_PUBLIC_BASE_URL: str = ""
     STORAGE_AUTO_CREATE_BUCKET: bool = True
-    STORAGE_PUBLIC_READ: bool = False
+    STORAGE_PUBLIC_READ: bool = True
     STORAGE_AVATAR_MAX_BYTES: int = 5 * 1024 * 1024
     STORAGE_MAX_OBJECT_BYTES: int = 100 * 1024 * 1024
     STORAGE_PROVIDER: str = "s3"
@@ -298,6 +298,7 @@ class Settings(BaseSettings):
     STT_PRELOAD_MODEL: bool = True
     STT_PRELOAD_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=600)
     STT_HTTP_VERBOSE_JSON: bool = True
+    STT_HTTP_SUPPORTS_LIVE: bool = False
     STT_DICTATION_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=0, ge=0)
     STT_MEETING_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=7_200, ge=0)
     STT_MEETING_DAILY_AUDIO_SECONDS_PER_ORGANIZATION: int = Field(default=0, ge=0)
@@ -305,6 +306,8 @@ class Settings(BaseSettings):
     STT_MEETING_MAX_AUDIO_BYTES: int = Field(default=512 * 1024 * 1024, ge=1)
     STT_STREAM_CHUNK_SECONDS: float = Field(default=5.0, gt=0, le=60)
     STT_MAX_SEGMENT_BYTES: int = Field(default=8 * 1024 * 1024, ge=1)
+    STT_WINDOW_SECONDS: float = Field(default=30.0, gt=0, le=120)
+    STT_WINDOW_OVERLAP_SECONDS: float = Field(default=1.0, ge=0, le=5)
     STT_LIVE_ENABLED: bool = False
     STT_LIVE_MAX_CONNECTIONS_PER_USER: int = Field(default=1, ge=1, le=8)
     STT_LIVE_MAX_FRAME_BYTES: int = Field(default=1 * 1024 * 1024, ge=1024)
@@ -315,7 +318,15 @@ class Settings(BaseSettings):
     STT_LIVE_OVERLAP_SECONDS: float = Field(default=2.0, ge=0, le=10)
     STT_LIVE_SESSION_TTL_SECONDS: int = Field(default=3600, ge=60, le=21_600)
     STT_TEMPORARY_RETENTION_HOURS: int = Field(default=24, ge=1)
+    STT_PRIVATE_RETENTION_HOURS: int = Field(default=24, ge=1)
     STT_STANDARD_RETENTION_DAYS: int = Field(default=90, ge=1)
+    STT_TRANSCRIPT_RETENTION_DAYS: int = Field(default=90, ge=1)
+    # Central confidentiality policy. local_only never allows remote audio,
+    # text, embeddings or tools; hybrid allows remote text after local STT;
+    # cloud_allowed permits configured remote providers.
+    PROCESSING_POLICY: Literal["local_only", "hybrid", "cloud_allowed"] = "cloud_allowed"
+    PROCESSING_HYBRID_EXTERNAL_TOOLS: bool = False
+    MEETING_ANALYSIS_CONCURRENCY: int = Field(default=2, ge=1, le=8)
 
     # Dedicated speech-adjacent domain modules.
     NOTES_ENABLED: bool = True
@@ -420,14 +431,13 @@ class Settings(BaseSettings):
     def stt_engine(self) -> str:
         """Resolved speech execution engine.
 
-        ``STT_ENGINE`` is authoritative. Legacy configurations that only set
-        ``STT_PROVIDER`` to a cloud vendor are treated as the HTTP engine so the
-        previous settings keep working without duplicating business logic.
+        ``STT_ENGINE`` is authoritative whenever it was explicitly configured.
+        Legacy configurations that only set ``STT_PROVIDER`` to a cloud vendor
+        still resolve to HTTP for migration compatibility.
         """
-        if self.STT_ENGINE == "faster_whisper" and self.STT_PROVIDER in {
-            "openai",
-            "deepseek",
-        }:
+        if "STT_ENGINE" in self.model_fields_set:
+            return self.STT_ENGINE
+        if self.STT_PROVIDER in {"openai", "deepseek"}:
             return "http"
         return self.STT_ENGINE
 

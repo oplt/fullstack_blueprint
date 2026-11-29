@@ -1,9 +1,14 @@
 from backend.modules.ai.jobs import run_evaluation_sync
 from backend.modules.memory.jobs import extract_turn_memories_sync
 from backend.modules.notifications.jobs import send_email_sync
-from backend.modules.rag.jobs import cleanup_document_sync, index_document_sync
+from backend.modules.rag.jobs import (
+    cleanup_document_sync,
+    index_document_sync,
+    recover_deleted_document_cleanup_sync,
+)
 from backend.modules.speech.jobs import (
     enforce_speech_retention_sync,
+    process_speech_deletion_targets_sync,
     recover_speech_jobs_sync,
     transcribe_recording_sync,
 )
@@ -61,6 +66,11 @@ def cleanup_rag_document_task(
         user_id=user_id,
         storage_path=storage_path,
     )
+
+
+@celery_app.task(name="backend.workers.tasks.recover_rag_cleanup_task")
+def recover_rag_cleanup_task(*, limit: int = 100) -> None:
+    recover_deleted_document_cleanup_sync(limit=limit)
 
 
 @celery_app.task(name="backend.workers.tasks.run_ai_evaluation_task")
@@ -132,13 +142,11 @@ def transcribe_speech_recording_task(
     recording_id: str,
     user_id: str,
     job_id: str,
-    reprocess: bool = False,
 ) -> None:
     transcribe_recording_sync(
         recording_id=recording_id,
         user_id=user_id,
         job_id=job_id,
-        reprocess=reprocess,
     )
 
 
@@ -150,3 +158,8 @@ def recover_speech_jobs_task(*, limit: int = 100) -> None:
 @celery_app.task(name="backend.workers.tasks.enforce_speech_retention_task")
 def enforce_speech_retention_task(*, limit: int = 100) -> None:
     enforce_speech_retention_sync(limit=limit)
+
+
+@celery_app.task(name="backend.workers.tasks.process_speech_deletions_task")
+def process_speech_deletions_task(*, limit: int = 100) -> None:
+    process_speech_deletion_targets_sync(limit=limit)

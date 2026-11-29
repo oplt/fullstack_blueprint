@@ -14,9 +14,16 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from backend.core.config import settings
+from backend.core.processing_policy import (
+    allows_cloud_text,
+    recording_policy,
+    strictest,
+    use_policy,
+)
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest, AiTaskType
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.repository import AiRepository
+from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.notes.models import VoiceNote
 from backend.modules.notes.repository import NotesRepository
 from backend.modules.notes.schemas import (
@@ -308,7 +315,9 @@ class NotesService:
         )
         if transcript is None:
             raise SpeechError(404, "Transcript not found")
-        recording = await self.speech.get_recording(transcript.recording_id, user_id)
+        recording = await self.speech.get_recording(
+            transcript.recording_id, user_id, organization_id=organization_id
+        )
         if recording is None:
             raise SpeechError(404, "Recording not found")
         payload = NoteCreate(
@@ -328,7 +337,14 @@ class NotesService:
         organization_id: str | None = None,
     ) -> NoteEnrichmentResponse:
         note = await self._owned(note_id, user_id, organization_id)
-        enrichment, source = await self._llm_enrich(note)
+        policy = await resolve_for_organization(self.db, note.organization_id)
+        if note.recording_id:
+            recording = await self.speech.get_recording(
+                note.recording_id, user_id, organization_id=organization_id
+            )
+            if recording is not None:
+                policy = strictest(policy, recording_policy(recording))
+        enrichment, source = await self._llm_enrich(note, policy)
         note.title = enrichment.title
         note.summary = enrichment.summary
         note.category = enrichment.category if enrichment.category in _CATEGORY_KEYWORDS else "idea"
@@ -347,7 +363,7 @@ class NotesService:
         )
 
     async def _llm_enrich(
-        self, note: VoiceNote
+        self, note: VoiceNote, policy
     ) -> tuple[_NoteEnrichment, Literal["llm", "fallback"]]:
         fallback = _NoteEnrichment(
             title=note.title or note.body[:80] or "Untitled note",
@@ -360,33 +376,34 @@ class NotesService:
             improved_text=transform_text(note.body, "improved") or note.body,
             suggested_actions=[],
         )
-        if not settings.AI_ENABLED:
+        if not settings.AI_ENABLED or not allows_cloud_text(policy):
             return fallback, "fallback"
         try:
             gateway = AiModelGateway()
             provider, _spec, model = gateway.select(AiTaskType.STRUCTURED)
-            response = await gateway.generate(
-                AiProviderRequest(
-                    model=model,
-                    messages=[
-                        AiMessage(
-                            role=AiMessageRole.SYSTEM,
-                            content=(
-                                "Enrich a voice note. Return JSON only. Never invent facts, "
-                                "people, dates or tasks that are not present in the note."
+            with use_policy(policy):
+                response = await gateway.generate(
+                    AiProviderRequest(
+                        model=model,
+                        messages=[
+                            AiMessage(
+                                role=AiMessageRole.SYSTEM,
+                                content=(
+                                    "Enrich a voice note. Return JSON only. Never invent facts, "
+                                    "people, dates or tasks that are not present in the note."
+                                ),
                             ),
-                        ),
-                        AiMessage(
-                            role=AiMessageRole.USER,
-                            content=note.body[:12000],
-                        ),
-                    ],
-                    response_format="json",
-                    structured_schema=_NoteEnrichment.model_json_schema(),
-                    max_output_tokens=1200,
-                    metadata={"provider_key": provider.key},
+                            AiMessage(
+                                role=AiMessageRole.USER,
+                                content=note.body[:12000],
+                            ),
+                        ],
+                        response_format="json",
+                        structured_schema=_NoteEnrichment.model_json_schema(),
+                        max_output_tokens=1200,
+                        metadata={"provider_key": provider.key},
+                    )
                 )
-            )
             raw = response.output_json or json.loads(response.output_text)
             return _NoteEnrichment.model_validate(raw), "llm"
         except Exception:
@@ -404,7 +421,9 @@ class NotesService:
         project_id: str | None,
     ) -> str | None:
         if recording_id:
-            recording = await self.speech.get_recording(recording_id, user_id)
+            recording = await self.speech.get_recording(
+                recording_id, user_id, organization_id=organization_id
+            )
             if recording is None:
                 raise SpeechError(404, "Recording not found")
             if (
@@ -414,13 +433,17 @@ class NotesService:
             ):
                 raise SpeechError(403, "Recording belongs to another organization")
         if transcript_id:
-            transcript = await self.speech.get_transcript_for_user(transcript_id, user_id)
+            transcript = await self.speech.get_transcript_for_user(
+                transcript_id, user_id, organization_id=organization_id
+            )
             if transcript is None:
                 raise SpeechError(404, "Transcript not found")
             if recording_id and transcript.recording_id != recording_id:
                 raise SpeechError(422, "Transcript does not belong to the recording")
             recording_id = recording_id or transcript.recording_id
-            recording = await self.speech.get_recording(recording_id, user_id)
+            recording = await self.speech.get_recording(
+                recording_id, user_id, organization_id=organization_id
+            )
             if recording is None:
                 raise SpeechError(404, "Recording not found")
             if (

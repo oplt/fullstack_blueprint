@@ -220,6 +220,7 @@ class AiStreamService:
         content: str,
         run_id: str | None = None,
         voice_source: dict | None = None,
+        voice_sources: list[dict] | None = None,
     ) -> AiConversationMessage:
         sequence = int(
             await self.db.scalar(
@@ -230,8 +231,8 @@ class AiStreamService:
             or 0
         )
         parts = [{"type": "text", "text": content}]
-        if voice_source:
-            parts.append({"type": "voice_source", **voice_source})
+        sources = voice_sources or ([voice_source] if voice_source else [])
+        parts.extend([{"type": "voice_source", **source} for source in sources])
         message = await self.repo.create_message(
             conversation_id=conversation_id,
             run_id=run_id,

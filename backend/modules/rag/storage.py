@@ -146,7 +146,7 @@ class FileStorageAdapter:
 
     async def delete_document(self, storage_path: str | None) -> None:
         if storage_path:
-            await object_storage.delete_object(storage_path)
+            await object_storage.delete_object_or_raise(storage_path)
 
     async def download_document(self, storage_path: str) -> bytes:
         if not object_storage.is_configured:

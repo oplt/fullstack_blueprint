@@ -7,6 +7,7 @@ reference so retries cannot create duplicate tasks or projects.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -15,10 +16,19 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from backend.core.config import settings
+from backend.core.processing_policy import (
+    allows_cloud_embeddings,
+    allows_cloud_text,
+    provider_is_remote,
+    recording_policy,
+    strictest,
+    use_policy,
+)
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest, AiTaskType
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.models import AiToolApproval, AiToolExecution, AiWorkflowRun
 from backend.modules.identity.models import User
+from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.identity.repository import IdentityRepository
 from backend.modules.meetings.models import Meeting, MeetingActionProposal
@@ -37,12 +47,15 @@ from backend.modules.meetings.schemas import (
 )
 from backend.modules.projects.schemas import ProjectTaskCreate, TaskPriority
 from backend.modules.projects.service import ProjectsService
+from backend.modules.rag.domain import RetrievalRequest
+from backend.modules.rag.service import RagDocumentService, RagPipelineService
 from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import RecordingCreate
 from backend.modules.speech.service import SpeechService
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -50,6 +63,7 @@ logger = logging.getLogger(__name__)
 _DECISION_MARKERS = ("decide", "decided", "agreed", "we will", "approved", "rejected")
 _ACTION_MARKERS = ("need to", "should", "must", "will ", "action item", "todo", "follow up")
 _MIN_QUERY_TERM_CHARS = 3
+_MIN_EVIDENCE_PARTS = 2
 _UNPROCESSABLE_STATUS = 422
 
 
@@ -68,6 +82,21 @@ def _chunk_segments(segments: list[dict], *, max_chars: int = 12000) -> list[lis
     if current:
         chunks.append(current)
     return chunks
+
+
+def _dedupe(entries: list) -> list:
+    seen: set[tuple] = set()
+    unique = []
+    for entry in entries:
+        key = (
+            getattr(entry, "title", ""),
+            tuple(getattr(entry, "evidence_segment_ids", [])),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(entry)
+    return unique
 
 
 def _summary(segments: list[dict]) -> str:
@@ -128,7 +157,9 @@ class MeetingsService:
         self, *, user_id: str, organization_id: str | None, payload: MeetingCreate
     ) -> MeetingResponse:
         if payload.recording_id:
-            recording = await self.speech.get_recording(payload.recording_id, user_id)
+            recording = await self.speech.get_recording(
+                payload.recording_id, user_id, organization_id=organization_id
+            )
             if recording is None:
                 raise SpeechError(404, "Recording not found")
             if (
@@ -158,6 +189,7 @@ class MeetingsService:
         self, meeting_id: str, user_id: str, organization_id: str | None = None
     ) -> MeetingDetail:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        await self._refresh_processing_state(meeting, user_id)
         return MeetingDetail(
             **MeetingResponse.model_validate(meeting).model_dump(),
             participants=[
@@ -232,7 +264,9 @@ class MeetingsService:
             except SpeechError as exc:
                 if exc.status_code != _UNPROCESSABLE_STATUS:
                     raise
-                meeting.status = "completed"
+                meeting.status = "failed"
+                await self.db.commit()
+                raise
         else:
             meeting.status = "completed"
         await self.db.commit()
@@ -270,7 +304,12 @@ class MeetingsService:
         meeting = await self._owned(meeting_id, user_id, organization_id)
         if not meeting.recording_id:
             raise SpeechError(422, "Meeting has no recording")
-        detail = await SpeechService(self.db).get_recording(meeting.recording_id, user_id)
+        detail = await SpeechService(self.db).get_recording(
+            meeting.recording_id,
+            user_id,
+            meeting.organization_id,
+            transcript_limit=None,
+        )
         if (
             meeting.organization_id
             and detail.organization_id
@@ -279,13 +318,26 @@ class MeetingsService:
             raise SpeechError(403, "Recording belongs to another organization")
         if not detail.transcripts:
             raise SpeechError(422, "Transcript is not ready")
-        latest = max(detail.transcripts, key=lambda item: item.version)
+        canonical_candidates = [
+            item
+            for item in detail.transcripts
+            if item.kind in {"original", "revised"} and item.segments
+        ]
+        if not canonical_candidates:
+            canonical_candidates = [item for item in detail.transcripts if item.segments]
+        if not canonical_candidates:
+            raise SpeechError(422, "Timestamped transcript is not ready")
+        canonical = max(canonical_candidates, key=lambda item: item.version)
+        edits = [item for item in detail.transcripts if item.kind == "user_edit"]
+        edited = max(edits, key=lambda item: item.version) if edits else None
         return {
             "meeting_id": meeting.id,
             "recording_id": meeting.recording_id,
-            "transcript_id": latest.id,
-            "text": latest.text,
-            "language": latest.language,
+            "transcript_id": canonical.id,
+            "edited_transcript_id": edited.id if edited else None,
+            "text": edited.text if edited else canonical.text,
+            "canonical_text": canonical.text,
+            "language": canonical.language,
             "segments": [
                 {
                     "id": segment.id,
@@ -294,7 +346,7 @@ class MeetingsService:
                     "text": segment.text,
                     "speaker_id": segment.speaker_id,
                 }
-                for segment in latest.segments
+                for segment in canonical.segments
             ],
         }
 
@@ -302,14 +354,23 @@ class MeetingsService:
         self, meeting_id: str, user_id: str, organization_id: str | None = None
     ) -> AnalyzeResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
-        transcript = await self.transcript(meeting_id, user_id)
+        transcript = await self.transcript(meeting_id, user_id, organization_id)
         segments = transcript["segments"]
+        await self._index_transcript(meeting, transcript, segments)
         version = await self.repo.next_analysis_version(meeting.id)
         await self.repo.supersede_unapproved(meeting.id, version)
+        policy = await resolve_for_organization(self.db, meeting.organization_id)
+        if meeting.recording_id:
+            recording = await self.speech.get_recording(
+                meeting.recording_id, user_id, organization_id=meeting.organization_id
+            )
+            if recording is not None:
+                policy = strictest(policy, recording_policy(recording))
         analysis = None
-        if settings.AI_ENABLED:
+        if settings.AI_ENABLED and allows_cloud_text(policy):
             try:
-                analysis = await self._llm_analysis(segments)
+                with use_policy(policy):
+                    analysis = await self._llm_analysis(segments)
             except Exception:
                 logger.warning("Meeting LLM analysis failed; using deterministic fallback")
         if analysis is None:
@@ -344,16 +405,137 @@ class MeetingsService:
             risks=analysis.risks if analysis else [],
         )
 
+    async def _index_transcript(
+        self, meeting: Meeting, transcript: dict, segments: list[dict]
+    ) -> None:
+        if not settings.RAG_ENABLED:
+            return
+        metadata = meeting.metadata_json or {}
+        if metadata.get("rag_document_id"):
+            return
+        policy = await resolve_for_organization(self.db, meeting.organization_id)
+        if meeting.recording_id:
+            recording = await self.speech.get_recording(
+                meeting.recording_id,
+                meeting.user_id,
+                organization_id=meeting.organization_id,
+            )
+            if recording is not None:
+                policy = strictest(policy, recording_policy(recording))
+        if not allows_cloud_embeddings(policy) and provider_is_remote(
+            settings.RAG_EMBEDDING_PROVIDER
+        ):
+            logger.info(
+                "Skipping meeting transcript indexing under %s policy meeting=%s",
+                policy.value,
+                meeting.id,
+            )
+            return
+        lines = [
+            f"[{segment.get('id')} | {segment.get('start_ms')}-{segment.get('end_ms')}ms"
+            f" | {segment.get('speaker_id') or 'unknown'}] {segment.get('text')}"
+            for segment in segments
+        ]
+        if not lines:
+            return
+        try:
+            with use_policy(policy):
+                document = await RagDocumentService(self.db).create_from_text(
+                    user_id=meeting.user_id,
+                    organization_id=meeting.organization_id,
+                    title=f"Meeting transcript: {meeting.title}",
+                    description=meeting.summary,
+                    content="\n".join(lines),
+                    content_type="text/plain",
+                    filename=f"meeting-{meeting.id}.txt",
+                    metadata={
+                        "meeting_id": meeting.id,
+                        "recording_id": meeting.recording_id,
+                        "transcript_id": transcript.get("transcript_id"),
+                        "project_id": meeting.project_id,
+                        "organization_id": meeting.organization_id,
+                    },
+                )
+            meeting.metadata_json = {
+                **metadata,
+                "rag_document_id": getattr(document, "id", None),
+            }
+        except Exception:
+            logger.warning("Meeting transcript RAG indexing failed meeting=%s", meeting.id)
+
     async def _llm_analysis(self, segments: list[dict]) -> _LlmAnalysis:
         gateway = AiModelGateway()
         provider, _spec, model = gateway.select(AiTaskType.STRUCTURED)
-        merged = _LlmAnalysis(summary="")
-        for chunk in _chunk_segments(segments):
+        chunks = _chunk_segments(segments)
+        semaphore = asyncio.Semaphore(settings.MEETING_ANALYSIS_CONCURRENCY)
+
+        async def analyze_chunk(chunk: list[dict]) -> _LlmAnalysis | None:
             lines = [
                 f"[{segment.get('id')}] {segment.get('start_ms')}-"
                 f"{segment.get('end_ms')}ms: {segment.get('text')}"
                 for segment in chunk
             ]
+            async with semaphore:
+                response = await gateway.generate(
+                    AiProviderRequest(
+                        model=model,
+                        messages=[
+                            AiMessage(
+                                role=AiMessageRole.SYSTEM,
+                                content=(
+                                    "Analyze a meeting transcript chunk. Return JSON only. "
+                                    "Every decision/commitment/action must cite existing "
+                                    "evidence_segment_ids from the chunk. Never invent people, "
+                                    "assignees, deadlines or decisions."
+                                ),
+                            ),
+                            AiMessage(
+                                role=AiMessageRole.USER,
+                                content="\n".join(lines)[:16000],
+                            ),
+                        ],
+                        response_format="json",
+                        structured_schema=_LlmAnalysis.model_json_schema(),
+                        max_output_tokens=2000,
+                        metadata={"provider_key": provider.key},
+                    )
+                )
+            raw = response.output_json or json.loads(response.output_text)
+            return _LlmAnalysis.model_validate(raw)
+
+        parts = [
+            part
+            for part in await asyncio.gather(*(analyze_chunk(chunk) for chunk in chunks))
+            if part
+        ]
+        if not parts:
+            raise ValueError("LLM analysis returned no content")
+        merged = parts[0]
+        summaries = [part.summary for part in parts if part.summary]
+        for part in parts[1:]:
+            merged.decisions.extend(part.decisions)
+            merged.commitments.extend(part.commitments)
+            merged.actions.extend(part.actions)
+            merged.rejected_or_superseded.extend(part.rejected_or_superseded)
+            merged.open_questions.extend(part.open_questions)
+            merged.risks.extend(part.risks)
+        merged.decisions = _dedupe(merged.decisions)
+        merged.commitments = _dedupe(merged.commitments)
+        merged.actions = _dedupe(merged.actions)
+        merged.rejected_or_superseded = _dedupe(merged.rejected_or_superseded)
+        merged.summary = await self._merge_summaries(gateway, provider, model, summaries)
+        if not merged.summary:
+            raise ValueError("LLM analysis returned no summary")
+        return merged
+
+    async def _merge_summaries(
+        self, gateway: AiModelGateway, provider, model: str, summaries: list[str]
+    ) -> str:
+        if not summaries:
+            return ""
+        if len(summaries) == 1:
+            return summaries[0]
+        try:
             response = await gateway.generate(
                 AiProviderRequest(
                     model=model,
@@ -361,33 +543,26 @@ class MeetingsService:
                         AiMessage(
                             role=AiMessageRole.SYSTEM,
                             content=(
-                                "Analyze a meeting transcript chunk. Return JSON only. "
-                                "Every decision/commitment/action must cite existing "
-                                "evidence_segment_ids from the chunk. Never invent people, "
-                                "assignees, deadlines or decisions. Unknown values stay null."
+                                "Write one complete meeting summary from these ordered "
+                                "section summaries. Return JSON only."
                             ),
                         ),
-                        AiMessage(role=AiMessageRole.USER, content="\n".join(lines)[:16000]),
+                        AiMessage(role=AiMessageRole.USER, content="\n\n".join(summaries)[:16000]),
                     ],
                     response_format="json",
-                    structured_schema=_LlmAnalysis.model_json_schema(),
-                    max_output_tokens=2000,
+                    structured_schema={
+                        "type": "object",
+                        "properties": {"summary": {"type": "string"}},
+                        "required": ["summary"],
+                    },
+                    max_output_tokens=1200,
                     metadata={"provider_key": provider.key},
                 )
             )
             raw = response.output_json or json.loads(response.output_text)
-            part = _LlmAnalysis.model_validate(raw)
-            if not merged.summary:
-                merged.summary = part.summary
-            merged.decisions.extend(part.decisions)
-            merged.commitments.extend(part.commitments)
-            merged.actions.extend(part.actions)
-            merged.rejected_or_superseded.extend(part.rejected_or_superseded)
-            merged.open_questions.extend(part.open_questions)
-            merged.risks.extend(part.risks)
-        if not merged.summary:
-            raise ValueError("LLM analysis returned no summary")
-        return merged
+            return str(raw.get("summary") or "").strip()
+        except Exception:
+            return " ".join(summaries)[:4000]
 
     def _evidence_map(self, segments: list[dict]) -> dict[str, dict]:
         return {str(segment.get("id")): segment for segment in segments}
@@ -539,50 +714,95 @@ class MeetingsService:
         idempotency_key: str | None = None,
         organization_id: str | None = None,
     ) -> ExecuteActionsResponse:
-        del idempotency_key  # per-action idempotency key is authoritative
+        del idempotency_key
         meeting = await self._owned(meeting_id, actor.id, organization_id)
         actions = await self.repo.get_actions(meeting.id, action_ids)
+        actions.sort(key=lambda item: 0 if item.action_type == "project.create" else 1)
         projects = ProjectsService(self.db)
         executed = []
         skipped: list[str] = []
+        failed: list[str] = []
         for action in actions:
             if action.status == "executed":
                 skipped.append(action.id)
                 continue
             if action.status == "executing":
-                raise SpeechError(409, "Action is already executing")
-            if action.requires_approval and action.status != "approved":
-                raise SpeechError(409, "Action must be approved before execution")
-            if not await self.repo.claim_action(meeting.id, action.id):
-                await self.db.rollback()
-                skipped.append(action.id)
+                failed.append(action.id)
                 continue
-            workflow_key = f"meeting-action:{action.id}"
-            workflow, _approval, execution = await self._start_tool_execution(
-                meeting, action, actor, workflow_key
-            )
+            if action.action_type not in {"project.create", "task.create"}:
+                failed.append(action.id)
+                continue
+            if action.requires_approval and action.status != "approved":
+                failed.append(action.id)
+                continue
+            if not action.evidence_json:
+                failed.append(action.id)
+                continue
             try:
-                reference = await self._execute_one(action, meeting, actor, projects)
-            except Exception as exc:
-                execution.status = "failed"
-                execution.error_message = type(exc).__name__
-                workflow.status = "failed"
-                workflow.last_error = type(exc).__name__
-                await self.repo.finish_action(action.id, status="approved", execution_ref=None)
-                await self.db.commit()
-                raise
-            await self.repo.finish_action(action.id, status="executed", execution_ref=reference)
-            execution.status = "completed"
-            execution.output_json = {"execution_ref": reference}
-            execution.completed_at = datetime.now(UTC)
-            workflow.status = "completed"
-            workflow.completed_at = datetime.now(UTC)
+                async with self.db.begin_nested():
+                    if not await self.repo.claim_action(meeting.id, action.id):
+                        raise SpeechError(409, "Action claim was lost")
+                    workflow_key = f"meeting-action:{action.id}"
+                    workflow, _approval, execution, completed = await self._start_tool_execution(
+                        meeting, action, actor, workflow_key
+                    )
+                    if completed and execution.output_json:
+                        reference = str(execution.output_json.get("execution_ref") or "")
+                    else:
+                        reference = await self._execute_one(action, meeting, actor, projects)
+                        if action.action_type == "project.create" and not meeting.project_id:
+                            meeting.project_id = reference
+                    await self.repo.finish_action(
+                        action.id, status="executed", execution_ref=reference
+                    )
+                    execution.status = "completed"
+                    execution.output_json = {"execution_ref": reference}
+                    execution.completed_at = datetime.now(UTC)
+                    workflow.status = "completed"
+                    workflow.completed_at = datetime.now(UTC)
+            except Exception:
+                failed.append(action.id)
+                continue
             executed.append(action)
         await self.db.commit()
         return ExecuteActionsResponse(
             executed=[ActionProposalResponse.model_validate(a) for a in executed],
             skipped=skipped,
+            failed=failed,
         )
+
+    async def _execute_one(
+        self,
+        action: MeetingActionProposal,
+        meeting: Meeting,
+        actor: User,
+        projects: ProjectsService,
+    ) -> str:
+        if action.action_type == "project.create":
+            project = await projects.create_project(
+                actor.id, action.title, action.description, commit=False
+            )
+            return project.id
+        if action.action_type == "task.create":
+            if not meeting.project_id:
+                raise SpeechError(
+                    409, "Assign the meeting to a project before executing task actions"
+                )
+            task, _ = await projects.create_task(
+                actor.id,
+                actor,
+                meeting.project_id,
+                ProjectTaskCreate(
+                    title=action.title[:255],
+                    description=(action.description or "")[:5000] or None,
+                    priority=cast(TaskPriority, action.priority),
+                    due_date=action.due_date,
+                    assignee_id=action.assignee_id,
+                ),
+                commit=False,
+            )
+            return task.id
+        raise SpeechError(422, "Unsupported action type")
 
     async def _start_tool_execution(
         self,
@@ -590,17 +810,47 @@ class MeetingsService:
         action: MeetingActionProposal,
         actor: User,
         workflow_key: str,
-    ) -> tuple[AiWorkflowRun, AiToolApproval, AiToolExecution]:
+    ) -> tuple[AiWorkflowRun, AiToolApproval, AiToolExecution, bool]:
         tenant = meeting.organization_id or actor.id
         parameters = {
             "meeting_id": meeting.id,
             "action_id": action.id,
             "action_type": action.action_type,
             "title": action.title,
+            "description": action.description,
+            "priority": action.priority,
+            "due_date": action.due_date.isoformat() if action.due_date else None,
+            "assignee_id": action.assignee_id,
+            "project_id": meeting.project_id,
+            "organization_id": meeting.organization_id,
+            "evidence": action.evidence_json,
         }
         parameters_hash = hashlib.sha256(
             json.dumps(parameters, sort_keys=True).encode()
         ).hexdigest()
+        existing_workflow = await self.db.scalar(
+            select(AiWorkflowRun).where(AiWorkflowRun.idempotency_key == workflow_key)
+        )
+        if existing_workflow is not None:
+            execution = await self.db.scalar(
+                select(AiToolExecution).where(AiToolExecution.idempotency_key == workflow_key)
+            )
+            if execution is None:
+                raise SpeechError(409, "Existing execution record is inconsistent")
+            approval = (
+                await self.db.get(AiToolApproval, execution.approval_id)
+                if execution.approval_id
+                else None
+            )
+            if approval is None:
+                raise SpeechError(409, "Existing approval record is inconsistent")
+            completed = execution.status == "completed"
+            if not completed:
+                execution.status = "running"
+                execution.attempts += 1
+                existing_workflow.status = "running"
+                existing_workflow.last_error = None
+            return existing_workflow, approval, execution, completed
         workflow = AiWorkflowRun(
             user_id=actor.id,
             tenant_id=tenant,
@@ -640,40 +890,7 @@ class MeetingsService:
         )
         self.db.add(execution)
         await self.db.flush()
-        return workflow, approval, execution
-
-    async def _execute_one(
-        self,
-        action: MeetingActionProposal,
-        meeting: Meeting,
-        actor: User,
-        projects: ProjectsService,
-    ) -> str:
-        if action.action_type == "project.create":
-            project = await projects.create_project(
-                actor.id, action.title, action.description, commit=False
-            )
-            return project.id
-        if action.action_type == "task.create":
-            if not meeting.project_id:
-                raise SpeechError(
-                    409, "Assign the meeting to a project before executing task actions"
-                )
-            task, _ = await projects.create_task(
-                actor.id,
-                actor,
-                meeting.project_id,
-                ProjectTaskCreate(
-                    title=action.title[:255],
-                    description=(action.description or "")[:5000] or None,
-                    priority=cast(TaskPriority, action.priority),
-                    due_date=action.due_date,
-                    assignee_id=action.assignee_id,
-                ),
-                commit=False,
-            )
-            return task.id
-        raise SpeechError(422, "Unsupported action type")
+        return workflow, approval, execution, False
 
     async def ask(
         self,
@@ -682,6 +899,53 @@ class MeetingsService:
         question: str,
         organization_id: str | None = None,
     ) -> AskMeetingResponse:
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        document_id = (meeting.metadata_json or {}).get("rag_document_id")
+        if settings.RAG_ENABLED and isinstance(document_id, str) and document_id:
+            try:
+                policy = await resolve_for_organization(self.db, meeting.organization_id)
+                if meeting.recording_id:
+                    recording = await self.speech.get_recording(
+                        meeting.recording_id,
+                        user_id,
+                        organization_id=meeting.organization_id,
+                    )
+                    if recording is not None:
+                        policy = strictest(policy, recording_policy(recording))
+                with use_policy(policy):
+                    outcome = await RagPipelineService(self.db).retrieval.retrieve(
+                        RetrievalRequest(
+                            query=question,
+                            user_id=user_id,
+                            project_id=meeting.project_id,
+                            top_k=5,
+                            filters={"document_ids": [document_id]},
+                        )
+                    )
+            except Exception:
+                outcome = None
+            if outcome is not None and outcome.chunks:
+                citations = []
+                for chunk in outcome.chunks:
+                    for line in chunk.content.splitlines():
+                        if not line.startswith("["):
+                            continue
+                        header, _, text = line.partition("] ")
+                        parts = header.removeprefix("[").split("|")
+                        if len(parts) < _MIN_EVIDENCE_PARTS:
+                            continue
+                        segment_id = parts[0].strip()
+                        start = parts[1].strip().split("-")[0]
+                        citations.append(
+                            {
+                                "segment_id": segment_id,
+                                "start_ms": int(start) if start.isdigit() else None,
+                                "text": text,
+                            }
+                        )
+                answer = " ".join(chunk.content for chunk in outcome.chunks)
+                if citations:
+                    return AskMeetingResponse(answer=answer, citations=citations[:5])
         transcript = await self.transcript(meeting_id, user_id, organization_id)
         terms = {
             term
@@ -707,6 +971,22 @@ class MeetingsService:
             for _, segment in scored[:3]
         ]
         return AskMeetingResponse(answer=answer, citations=citations)
+
+    async def _refresh_processing_state(self, meeting: Meeting, user_id: str) -> None:
+        if meeting.status != "processing" or not meeting.recording_id:
+            return
+        recording = await self.speech.get_recording(
+            meeting.recording_id, user_id, organization_id=meeting.organization_id
+        )
+        if recording is None:
+            meeting.status = "failed"
+        elif recording.status == "completed":
+            meeting.status = "ready"
+        elif recording.status == "failed":
+            meeting.status = "failed"
+        else:
+            return
+        await self.db.commit()
 
     async def _owned(
         self, meeting_id: str, user_id: str, organization_id: str | None = None

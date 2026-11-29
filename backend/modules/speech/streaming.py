@@ -1,9 +1,9 @@
-"""Bounded live transcription sessions.
+"""Bounded PCM live transcription sessions.
 
-Compressed MediaRecorder chunks are not independently decodable, so the server
-keeps a small rolling window with overlap instead of re-transcribing the entire
-recording. Duration comes from wall-clock windows, never from compressed byte
-counts. Sessions are server-generated and bound to an authorized user.
+Browser AudioWorklet frames are signed 16-bit little-endian mono PCM at 16 kHz.
+The server keeps a bounded ring buffer, recognizes fixed windows with a small
+sample overlap, and reconciles finalized windows into one session transcript.
+No compressed-byte headers or arbitrary compressed tails are reused.
 """
 
 from __future__ import annotations
@@ -18,14 +18,26 @@ from uuid import uuid4
 
 from backend.core.cache import cache_delete, cache_get_json, cache_set_json, get_redis_client
 from backend.core.config import settings
+from backend.core.processing_policy import (
+    PolicyViolation,
+    ensure_audio_allowed,
+    parse_policy,
+    resolve_policy,
+    stt_engine_is_remote,
+    use_policy,
+)
 from backend.modules.speech.engine import TranscriptionEngine
-from backend.modules.speech.provider import SpeechError
-from backend.modules.speech.schemas import TranscriptionResponse
+from backend.modules.speech.provider import SpeechError, live_supported
+from backend.modules.speech.schemas import (
+    TranscriptionResponse,
+    TranscriptionSegment,
+)
 
 logger = logging.getLogger(__name__)
 _LIVE_SESSION_PREFIX = "speech:live:session:"
 _LIVE_CONNECTION_PREFIX = "speech:live:connections:"
-_HEADER_BYTES = 4096
+SAMPLE_RATE = 16_000
+SAMPLE_WIDTH = 2
 
 
 @dataclass(slots=True)
@@ -35,63 +47,80 @@ class LiveSession:
     mode: str = "dictation"
     recording_id: str | None = None
     organization_id: str | None = None
-    header: bytes = b""
-    window: bytearray = field(default_factory=bytearray)
-    window_started_at: float = field(default_factory=time.monotonic)
-    offset_ms: int = 0
+    processing_policy: str = "cloud_allowed"
+    pcm: bytearray = field(default_factory=bytearray)
+    offset_samples: int = 0
     revision: int = 0
-    frames: int = 0
+    last_sequence: int = -1
+    pending_sequence: int | None = None
+    finalized: bool = False
+    finalized_text: str = ""
+    provider: str = "faster_whisper"
+    model: str = ""
+    finalized_segments: list[TranscriptionSegment] = field(default_factory=list)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     last_activity: float = field(default_factory=time.monotonic)
+    window_started_at: float = field(default_factory=time.monotonic)
 
-    def append(self, chunk: bytes) -> None:
-        if not self.header:
-            self.header = bytes(chunk[:_HEADER_BYTES])
-        self.window.extend(chunk)
-        self.frames += 1
+    def append(self, pcm: bytes) -> None:
+        if not pcm or len(pcm) % SAMPLE_WIDTH:
+            raise SpeechError(422, "Invalid PCM frame")
+        self.pcm.extend(pcm)
         self.last_activity = time.monotonic()
 
     @property
     def buffer_bytes(self) -> int:
-        return len(self.window)
+        return len(self.pcm)
 
     def should_flush(self) -> bool:
+        window_bytes = int(settings.STT_LIVE_WINDOW_SECONDS * SAMPLE_RATE * SAMPLE_WIDTH)
         elapsed = time.monotonic() - self.window_started_at
-        return elapsed >= settings.STT_LIVE_WINDOW_SECONDS or (
-            self.buffer_bytes >= settings.STT_LIVE_MAX_BUFFER_BYTES
+        return self.buffer_bytes >= window_bytes or (
+            self.buffer_bytes > 0 and elapsed >= settings.STT_LIVE_WINDOW_SECONDS
         )
 
     def accept_sequence(self, sequence: int) -> bool:
-        """Reject duplicate/out-of-order frames without buffering them twice."""
-        return sequence >= self.frames
-
-    def media_bytes(self) -> bytes:
-        if self.offset_ms == 0 or not self.header:
-            return bytes(self.window)
-        return self.header + bytes(self.window)
-
-    def advance(self, *, duration_ms: int) -> None:
-        overlap_ms = min(duration_ms, int(settings.STT_LIVE_OVERLAP_SECONDS * 1000))
-        advance_ms = max(0, duration_ms - overlap_ms)
-        self.offset_ms += advance_ms
-        if self.window and duration_ms > 0:
-            keep_ratio = min(
-                1.0, settings.STT_LIVE_OVERLAP_SECONDS / max(1.0, settings.STT_LIVE_WINDOW_SECONDS)
-            )
-            keep = int(len(self.window) * keep_ratio)
-            if keep > 0:
-                del self.window[: max(0, len(self.window) - keep)]
-            else:
-                self.window.clear()
-        self.window_started_at = time.monotonic()
+        if sequence <= self.last_sequence:
+            return False
+        self.last_sequence = sequence
+        self.pending_sequence = None
+        return True
 
     def reset(self) -> None:
-        self.window.clear()
-        self.header = b""
-        self.offset_ms = 0
+        self.pcm.clear()
+        self.offset_samples = 0
         self.revision = 0
-        self.frames = 0
+        self.last_sequence = -1
+        self.pending_sequence = None
+        self.finalized = False
+        self.finalized_text = ""
+        self.finalized_segments = []
         self.window_started_at = time.monotonic()
+
+    def state(self) -> dict:
+        return {
+            "offset_samples": self.offset_samples,
+            "last_sequence": self.last_sequence,
+            "revision": self.revision,
+            "finalized_text": self.finalized_text[-16_000:],
+            "provider": self.provider,
+            "model": self.model,
+            "finalized_segments": [
+                segment.model_dump(mode="json") for segment in self.finalized_segments[-500:]
+            ],
+        }
+
+    def restore(self, state: dict) -> None:
+        self.offset_samples = int(state.get("offset_samples") or 0)
+        self.last_sequence = int(state.get("last_sequence") or -1)
+        self.revision = int(state.get("revision") or 0)
+        self.finalized_text = str(state.get("finalized_text") or "")
+        self.provider = str(state.get("provider") or "faster_whisper")
+        self.model = str(state.get("model") or "")
+        self.finalized_segments = [
+            TranscriptionSegment.model_validate(item)
+            for item in state.get("finalized_segments") or []
+        ]
 
 
 def _connection_key(user_id: str) -> str:
@@ -108,8 +137,9 @@ async def create_live_session(
     mode: str,
     recording_id: str | None,
     organization_id: str | None,
+    processing_policy: str | None = None,
 ) -> dict:
-    if not settings.STT_LIVE_ENABLED:
+    if not settings.STT_LIVE_ENABLED or not live_supported():
         raise SpeechError(404, "Live transcription is disabled")
     redis = get_redis_client()
     key = _connection_key(user_id)
@@ -122,12 +152,18 @@ async def create_live_session(
         await redis.decr(key)
         raise SpeechError(429, "Too many concurrent live transcription sessions")
     session_id = str(uuid4())
+    policy = resolve_policy(requested=processing_policy)
     payload = {
         "session_id": session_id,
         "user_id": user_id,
         "mode": mode,
         "recording_id": recording_id,
         "organization_id": organization_id,
+        "processing_policy": policy.value,
+        "sample_rate": SAMPLE_RATE,
+        "channels": 1,
+        "sample_format": "s16le",
+        "state": {},
         "created_at": datetime.now(UTC).isoformat(),
     }
     try:
@@ -147,6 +183,16 @@ async def get_live_session(session_id: str, user_id: str) -> dict | None:
     return payload
 
 
+async def update_live_session_state(session_id: str, session: LiveSession) -> None:
+    payload = await cache_get_json(_session_key(session_id))
+    if not isinstance(payload, dict) or payload.get("user_id") != session.user_id:
+        return
+    payload["state"] = session.state()
+    await cache_set_json(
+        _session_key(session_id), payload, ttl_seconds=settings.STT_LIVE_SESSION_TTL_SECONDS
+    )
+
+
 async def release_live_session(session_id: str, user_id: str) -> None:
     await cache_delete(_session_key(session_id))
     try:
@@ -160,7 +206,6 @@ async def release_live_session(session_id: str, user_id: str) -> None:
 
 
 def origin_is_allowed(origin: str | None, host: str | None) -> bool:
-    """Validate the Origin header for cookie-authenticated WebSockets."""
     if not origin:
         return False
     parsed = urlparse(origin)
@@ -175,39 +220,76 @@ def origin_is_allowed(origin: str | None, host: str | None) -> bool:
     return parsed.netloc.split(":")[0] == host.split(":")[0]
 
 
+def _combined_response(session: LiveSession, status: str) -> TranscriptionResponse:
+    return TranscriptionResponse(
+        text=session.finalized_text.strip(),
+        provider=session.provider,
+        model=session.model,
+        duration_ms=session.offset_samples * 1000 // SAMPLE_RATE,
+        status="final" if status == "final" else "partial",
+        revision=max(1, session.revision),
+        segments=list(session.finalized_segments),
+    )
+
+
 async def transcribe_live(session: LiveSession, *, final: bool) -> TranscriptionResponse:
-    if not session.window:
+    policy = parse_policy(session.processing_policy) or resolve_policy()
+    try:
+        ensure_audio_allowed(policy, remote=stt_engine_is_remote())
+    except PolicyViolation as exc:
+        raise SpeechError(409, str(exc)) from exc
+    if session.finalized:
+        return _combined_response(session, "final")
+    if not session.pcm and not session.finalized_segments:
         raise SpeechError(422, "No audio was received")
-    audio = session.media_bytes()
-    result = await TranscriptionEngine().transcribe_bytes(
-        audio,
-        "live.webm",
-        "audio/webm",
-        user_id=session.user_id,
-        organization_id=session.organization_id,
-        mode=session.mode,
-    )
-    session.revision += 1
-    segments = [
-        segment.model_copy(
-            update={
-                "start_ms": segment.start_ms + session.offset_ms,
-                "end_ms": segment.end_ms + session.offset_ms,
-            }
-        )
-        for segment in result.response.segments
-    ]
-    response = result.response.model_copy(
-        update={
-            "status": "final" if final else "partial",
-            "revision": session.revision,
-            "duration_ms": session.offset_ms + (result.response.duration_ms or 0),
-            "segments": segments,
-        }
-    )
-    if not final:
-        session.advance(duration_ms=result.response.duration_ms or 0)
-    return response
+    if session.pcm:
+        offset_ms = session.offset_samples * 1000 // SAMPLE_RATE
+        with use_policy(policy):
+            result = await TranscriptionEngine().transcribe_pcm(
+                bytes(session.pcm),
+                user_id=session.user_id,
+                organization_id=session.organization_id,
+                mode=session.mode,
+                sample_rate=SAMPLE_RATE,
+                quota_operation_id=f"live:{session.session_id}:{session.offset_samples}",
+            )
+        response = result.response
+        session.provider = response.provider
+        session.model = response.model
+        adjusted = [
+            segment.model_copy(
+                update={
+                    "start_ms": segment.start_ms + offset_ms,
+                    "end_ms": segment.end_ms + offset_ms,
+                }
+            )
+            for segment in response.segments
+        ]
+        if adjusted:
+            session.finalized_segments.extend(adjusted)
+            session.finalized_text = " ".join(
+                part for part in [session.finalized_text, response.text] if part.strip()
+            ).strip()
+        session.revision += 1
+        if final:
+            session.finalized = True
+            session.pcm.clear()
+        else:
+            overlap = int(settings.STT_LIVE_OVERLAP_SECONDS * SAMPLE_RATE) * SAMPLE_WIDTH
+            keep = min(len(session.pcm), max(0, overlap))
+            dropped_bytes = len(session.pcm) - keep
+            if keep:
+                del session.pcm[:dropped_bytes]
+            else:
+                session.pcm.clear()
+            session.offset_samples += dropped_bytes // SAMPLE_WIDTH
+            session.window_started_at = time.monotonic()
+    elif final:
+        session.finalized = True
+    result = _combined_response(session, "final" if final else "partial")
+    result.revision = max(1, session.revision)
+    result.duration_ms = session.offset_samples * 1000 // SAMPLE_RATE
+    return result
 
 
 def event(event_type: str, payload: dict) -> str:

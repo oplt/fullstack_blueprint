@@ -27,8 +27,11 @@ class NotesRepository:
             VoiceNote.user_id == user_id,
             VoiceNote.deleted_at.is_(None),
         ]
-        if organization_id is not None:
-            conditions.append(VoiceNote.organization_id == organization_id)
+        conditions.append(
+            VoiceNote.organization_id.is_(None)
+            if organization_id is None
+            else VoiceNote.organization_id == organization_id
+        )
         result = await self.db.execute(select(VoiceNote).where(*conditions))
         return result.scalar_one_or_none()
 
@@ -43,8 +46,11 @@ class NotesRepository:
         organization_id: str | None = None,
     ) -> tuple[list[VoiceNote], int]:
         conditions = [VoiceNote.user_id == user_id, VoiceNote.deleted_at.is_(None)]
-        if organization_id is not None:
-            conditions.append(VoiceNote.organization_id == organization_id)
+        conditions.append(
+            VoiceNote.organization_id.is_(None)
+            if organization_id is None
+            else VoiceNote.organization_id == organization_id
+        )
         if category:
             conditions.append(VoiceNote.category == category)
         if status:
@@ -74,8 +80,11 @@ class NotesRepository:
             VoiceNote.deleted_at.is_(None),
             or_(VoiceNote.title.ilike(pattern), VoiceNote.body.ilike(pattern)),
         ]
-        if organization_id is not None:
-            conditions.append(VoiceNote.organization_id == organization_id)
+        conditions.append(
+            VoiceNote.organization_id.is_(None)
+            if organization_id is None
+            else VoiceNote.organization_id == organization_id
+        )
         total = await self.db.scalar(select(func.count()).select_from(VoiceNote).where(*conditions))
         result = await self.db.execute(
             select(VoiceNote)

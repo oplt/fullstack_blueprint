@@ -8,6 +8,7 @@ from backend.modules.identity.organizations.schemas import (
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberResponse,
+    OrganizationPolicyUpdate,
     OrganizationResponse,
 )
 from backend.modules.identity.organizations.service import OrganizationsService
@@ -40,6 +41,18 @@ async def get_organization(
     current_user: User = Depends(get_current_user),
 ):
     return await OrganizationsService(db).get_for_user(organization_id, current_user.id)
+
+
+@router.patch("/{organization_id}/processing-policy", response_model=OrganizationResponse)
+async def update_processing_policy(
+    organization_id: str,
+    payload: OrganizationPolicyUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await OrganizationsService(db).update_processing_policy(
+        organization_id, current_user.id, payload
+    )
 
 
 @router.get("/{organization_id}/members", response_model=list[OrganizationMemberResponse])

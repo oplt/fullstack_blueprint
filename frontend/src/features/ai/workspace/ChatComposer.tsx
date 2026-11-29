@@ -11,7 +11,9 @@ export type VoiceSource = { recordingId: string; transcriptId: string };
 type Props = {
     value: string;
     onChange: (value: string) => void;
-    onSend: (text: string, voiceSource?: VoiceSource) => void;
+    onSend: (text: string, voiceSources?: VoiceSource[]) => void;
+    recoveryScope?: string;
+    initialVoiceSources?: VoiceSource[];
     onStop: () => void;
     generating: boolean;
     speechEnabled: boolean;
@@ -38,7 +40,17 @@ function mergeTranscript(draft: string, transcript: string, anchor: InsertionAnc
 }
 
 // eslint-disable-next-line complexity
-export function ChatComposer({ value, onChange, onSend, onStop, generating, speechEnabled, speechLimits }: Props) {
+export function ChatComposer({
+    value,
+    onChange,
+    onSend,
+    onStop,
+    generating,
+    speechEnabled,
+    speechLimits,
+    recoveryScope,
+    initialVoiceSources = [],
+}: Props) {
     const { t } = useTranslation();
     const draft = useRef(value);
     const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -46,7 +58,12 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
     const focusPosition = useRef<number | null>(null);
     const [voiceNotice, setVoiceNotice] = useState("");
     const [pendingTranscript, setPendingTranscript] = useState<string | null>(null);
-    const voiceSourceRef = useRef<VoiceSource | null>(null);
+    const [saveVoiceAudio, setSaveVoiceAudio] = useState(false);
+    const voiceSourcesRef = useRef<VoiceSource[]>(initialVoiceSources);
+
+    useEffect(() => {
+        voiceSourcesRef.current = initialVoiceSources;
+    }, [initialVoiceSources]);
 
     // Synchronize external changes (restored drafts, failed sends, chat updates).
     useEffect(() => {
@@ -64,6 +81,11 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
         togglePause: togglePauseVoice,
         cancel: cancelVoice,
         retry: retryVoice,
+        recoveries = [],
+        listRecoveries = async () => [],
+        recoverRecording = async () => false,
+        discardRecovery = async () => false,
+        recoveryError = "",
     } = useInlineVoice(
         (text) => {
             if (!text.trim()) return;
@@ -76,15 +98,31 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
         },
         speechLimits,
         {
+            persistenceMode: "chat",
+            saveAudio: saveVoiceAudio,
+            recoveryScope,
             onResult: (result) => {
-                voiceSourceRef.current =
-                    result.recordingId && result.transcriptId
-                        ? { recordingId: result.recordingId, transcriptId: result.transcriptId }
-                        : null;
+                if (!result.recordingId || !result.transcriptId) return;
+                const source = {
+                    recordingId: result.recordingId,
+                    transcriptId: result.transcriptId,
+                };
+                if (
+                    !voiceSourcesRef.current.some(
+                        (item) => item.recordingId === source.recordingId && item.transcriptId === source.transcriptId,
+                    )
+                ) {
+                    voiceSourcesRef.current = [...voiceSourcesRef.current, source];
+                }
             },
         },
     );
     const recording = voiceStatus !== "idle";
+
+    useEffect(() => {
+        if (!speechEnabled || !recoveryScope) return;
+        void listRecoveries();
+    }, [listRecoveries, recoveryScope, speechEnabled]);
 
     // Focus only after the recorder has reset and the composer is visible.
     useEffect(() => {
@@ -129,7 +167,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
 
     function discardTranscript() {
         anchorRef.current = null;
-        voiceSourceRef.current = null;
+        voiceSourcesRef.current = [];
         setPendingTranscript(null);
         setVoiceNotice("");
     }
@@ -153,9 +191,9 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
     function submit(event: FormEvent) {
         event.preventDefault();
         if (recording || generating || pendingTranscript !== null || !value.trim() || value.length > MAX_PROMPT) return;
-        const voiceSource = voiceSourceRef.current;
-        voiceSourceRef.current = null;
-        onSend(value.trim(), voiceSource ?? undefined);
+        const voiceSources = voiceSourcesRef.current;
+        voiceSourcesRef.current = [];
+        onSend(value.trim(), voiceSources.length ? voiceSources : undefined);
         anchorRef.current = null;
         focusPosition.current = null;
         draft.current = "";
@@ -324,6 +362,15 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                         </Button>
                     )}
                 </div>
+                <label className="flex items-center justify-center gap-ui-xs text-body-sm text-muted-foreground">
+                    <input
+                        type="checkbox"
+                        checked={saveVoiceAudio}
+                        onChange={(event) => setSaveVoiceAudio(event.target.checked)}
+                        disabled={generating}
+                    />
+                    {t("speech.saveAudio", { defaultValue: "Keep original audio" })}
+                </label>
                 <p className="text-center text-body-sm text-muted-foreground">
                     {t("speech.hint", {
                         defaultValue: "Audio is sent to the configured transcription provider when stopped.",
@@ -334,6 +381,43 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                 <p role="alert" className="text-body-sm text-destructive-deep">
                     {voiceError}
                 </p>
+            )}
+            {recoveryError && (
+                <p role="alert" className="text-body-sm text-destructive-deep">
+                    {recoveryError}
+                </p>
+            )}
+            {recoveries.length > 0 && (
+                <div role="status" className="flex flex-col gap-ui-xs rounded-ui-md border p-ui-sm">
+                    <span className="text-body-sm text-muted-foreground">
+                        {t("speech.recoveries", { defaultValue: "Recoverable recordings" })}
+                    </span>
+                    {recoveries.map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-ui-sm">
+                            <span className="text-body-sm">
+                                {new Date(item.createdAt).toLocaleString()} · {duration(item.elapsedMs)}
+                            </span>
+                            <span className="flex gap-ui-xs">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => void recoverRecording(item.id)}
+                                >
+                                    {t("speech.recover", { defaultValue: "Recover" })}
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => void discardRecovery(item.id)}
+                                >
+                                    {t("speech.discardRecovery", { defaultValue: "Discard" })}
+                                </Button>
+                            </span>
+                        </div>
+                    ))}
+                </div>
             )}
             {voiceNotice && (
                 <p role="status" className="text-body-sm text-muted-foreground">

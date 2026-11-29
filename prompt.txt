@@ -1,985 +1,935 @@
-# TASK: Consolidate, optimize and complete the Speech Intelligence System
-Act as a senior software architect, Python/FastAPI engineer, React/TypeScript engineer, AI engineer, database engineer and security engineer.
-The application is a reusable production-ready full-stack blueprint, not a single-purpose speech application.
+## 1. Role and objective
+Act as a senior software architect, Python/FastAPI engineer, React/TypeScript engineer, ML inference engineer and application security engineer.
+Improve the existing speech-to-text, voice-note and meeting intelligence modules. Fix correctness, security, performance, persistence, architectural and UX issues.
+The application is a reusable full-stack blueprint, not a single-purpose meeting application.
 
-## 1. Primary objectives
+## 2. Mandatory engineering constraints
 
-Complete and stabilize the existing speech-to-text, voice-note and meeting intelligence features.
+- Do not rewrite working implementations unnecessarily.
+- Minimize total production code and unnecessary abstractions.
+- Remove redundant functions, classes, configuration variables, imports and dependencies.
+- Do not create empty architectural layers or wrapper files without meaningful responsibilities.
+- Reuse existing infrastructure, repositories, services, utilities and components.
+- Keep one canonical speech transcription engine.
+- Do not implement separate speech engines for chat, notes and meetings.
+- Do not introduce another workflow framework, vector database, ORM, message broker or frontend state-management library.
+- Prefer existing Python and browser APIs over new dependencies.
+- Use efficient algorithms with bounded memory and predictable execution.
+- Maintain strict Python and TypeScript typing.
+- Preserve backward compatibility only where required.
+- Follow the existing design.md.
+- Keep frontend styles consistent with index.css.
+- Use shadcn/ui and Lucide components.
+- Do not introduce MUI or duplicate UI libraries.
+- Do not modify unrelated functionality.
+- Do not disable validation or security checks to make tests pass.
+- Add meaningful regression tests for every confirmed defect.
+- Do not report tests as successful unless they were actually executed.
 
-Required outcomes:
+## 3. Canonical speech module
 
-- One canonical speech module.
-- One transcription processing pipeline.
-- One recording persistence implementation.
-- One quota and admission-control implementation.
-- Low-latency local and HTTP transcription.
-- Durable, recoverable recording and transcription jobs.
-- Automatic insertion of transcribed speech into editable AI chat prompts.
-- Persistent voice notes and searchable transcripts.
-- Long-duration meeting recording.
-- Optional speaker diarization.
-- LLM-powered note and meeting analysis.
-- Evidence-backed decisions and action proposals.
-- Safe integration with existing projects, tasks, AI tools and MCP services.
-- Production-grade authentication, authorization, privacy and reliability.
+The reviewed commit already removed backend/modules/ai/speech.
 
-## 2. Mandatory architecture constraints
-
-Do not overpopulate the codebase.
-
-Prefer deletion, consolidation and simplification over adding new abstractions.
-
-Reuse existing infrastructure, including:
-
-- FastAPI.
-- PostgreSQL and SQLAlchemy.
-- Alembic.
-- Redis.
-- Celery.
-- Existing background job dispatcher.
-- Existing object storage abstraction.
-- Existing AI gateway and provider abstractions.
-- Existing RAG module.
-- Existing project and task services.
-- Existing AI tool approval and execution infrastructure.
-- Existing identity and organization permissions.
-- Existing Prometheus metrics.
-- React, TypeScript and TanStack Query.
-- shadcn/ui and Lucide.
-
-Do not introduce Kafka, another vector database, a second task management system, another LLM abstraction, another microphone library or a new workflow framework.
-
-Do not introduce unnecessary manager, facade, factory, controller and adapter classes.
-
-Do not duplicate existing functionality.
-
-Keep design.md authoritative for frontend design. Use index.css and existing design tokens. Do not introduce MUI or additional component libraries or feature-specific CSS files.
-
-Keep optional features independently configurable.
-
-## 3. Consolidate the speech modules
+Keep backend/modules/speech as the only speech implementation.
 
 Inspect:
 
-- backend/modules/ai/speech/
-- backend/modules/speech/
-- backend/modules/meetings/diarization.py
-
-Currently, both speech folders define SpeechService and independently implement transcription orchestration, quotas, concurrency and persistence.
-
-Make backend/modules/speech/ the canonical speech module.
-
-Move and consolidate:
-
-- ai/speech/media.py → speech/media.py
-- ai/speech/provider.py → speech/provider.py
-- ai/speech/schemas.py → speech/schemas.py
-- ai/speech/service.py → reusable portions in speech/engine.py and speech/service.py
-- meetings/diarization.py → speech/diarization.py
-
-Merge duplicated admission and quota logic into speech/admission.py.
-
-Recommended compact structure:
-
-```text
-backend/modules/speech/
-    __init__.py
-    router.py
-    service.py
-    engine.py
-    provider.py
-    media.py
-    admission.py
-    config.py
-    schemas.py
-    models.py
-    repository.py
-    streaming.py
-    diarization.py
-    jobs.py
-```
-
-Responsibilities:
-
-- engine.py: validation, normalization and provider execution.
-- service.py: durable recording lifecycle and processing orchestration.
-- provider.py: local and HTTP inference.
-- admission.py: centralized quotas, capacity and leases.
-- repository.py: persistence and atomic database operations.
-- router.py: transport, authentication and request validation.
-- streaming.py: bounded live transcription.
-- diarization.py: optional speaker segmentation and alignment.
-
-Do not create additional files unless they serve a demonstrably independent responsibility.
-
-Delete backend/modules/ai/speech/ after updating consumers.
-
-Preserve /ai/audio/transcriptions as a thin backward-compatible route temporarily. It must delegate to the canonical speech engine/service.
-
-Update imports in:
-
+- backend/modules/ai/audio_compat.py
 - backend/modules/ai/router.py
 - backend/api/router.py
-- backend/api/lifecycle.py
-- backend/core/features.py
+- backend/modules/speech/
 - backend/modules/ai/dependencies.py
-- backend/modules/notes/
-- backend/modules/meetings/
-- backend/workers/
-- backend/tests/
+- backend/core/features.py
 
-Remove circular architectural dependencies.
+Requirements:
 
-Speech must not depend on notes, meetings or projects.
+1. Remove remaining imports referencing backend.modules.ai.speech.
+2. Ensure all speech consumers use backend.modules.speech.
+3. Keep audio_compat.py as a thin delegation layer only if legacy clients require it.
+4. Ensure legacy endpoints enforce the same feature flags, authorization, quotas, processing policies and limits as canonical endpoints.
+5. Otherwise remove the compatibility endpoint after migrating all consumers.
+6. Keep engine.py responsible for media validation, inference and admission.
+7. Keep service.py responsible for recordings, persistence and job orchestration.
+8. Notes and meetings must consume shared speech services.
+9. Speech must not depend on meeting, project or note business logic.
 
-## 4. P0: Fix job idempotency and authorization vulnerability
+## 4. P0 — Confidential processing policy
 
-Files:
+Inspect:
 
-- speech/models.py
+- backend/modules/speech/service.py
+- backend/modules/speech/router.py
+- backend/modules/speech/streaming.py
+- backend/modules/speech/provider.py
+- backend/modules/notes/service.py
+- backend/modules/meetings/service.py
+- backend/modules/ai/gateway.py
+- existing AI provider registry
+- existing RAG embedding providers
+
+Current _enforce_processing_mode() protects only part of the processing pipeline.
+
+Introduce a single centrally enforced processing-policy mechanism:
+
+- local_only
+- hybrid
+- cloud_allowed
+
+Derive the effective policy from trusted server-side settings, authorized organization configuration and recording restrictions.
+
+Apply the policy before every external data transfer.
+
+Cover:
+
+- Batch transcription.
+- Live transcription.
+- Diarization.
+- Note enrichment.
+- Meeting analysis.
+- Meeting question answering.
+- Embedding generation.
+- MCP and tool execution.
+
+Do not trust arbitrary client metadata to relax confidentiality.
+
+Never fall back silently from local-only processing to cloud providers.
+
+Add tests proving confidential content cannot reach remote providers.
+
+## 5. P0 — Tenant isolation
+
+Inspect:
+
 - speech/repository.py
-- speech/service.py
-
-Current problem:
-
-SpeechJob uses a globally unique idempotency key.
-
-get_job() retrieves jobs without recording or user scope.
-
-_completed_job_result() loads a transcript without sufficient ownership verification.
-
-This can potentially expose another user's transcript.
-
-Required changes:
-
-- Scope job idempotency by recording ID, operation type and idempotency key.
-- Include user and authorized tenant scope in all job retrievals.
-- Verify that returned transcripts belong to the authorized recording.
-- Use PostgreSQL ON CONFLICT for atomic job creation.
-- Use atomic conditional updates or row locking for job claiming.
-- Validate idempotency key length.
-- Never trust client-provided resource identifiers.
-- Add regression tests for collisions between users and recordings.
-
-Use an incremental Alembic migration. Do not rewrite existing applied migrations.
-
-## 5. P0: Eliminate duplicate recording persistence
-
-Files:
-
-- ai/speech/service.py
-- speech/service.py
-- speech/repository.py
-- speech/models.py
-
-Remove the independent JSON-manifest persistence implementation from the legacy speech service.
-
-All durable recordings must use:
-
-- SpeechRecording
-- SpeechAudioAsset
-- SpeechTranscript
-- SpeechSegment
-- SpeechJob
-- Existing private object storage
-
-Return genuine persisted recording_id and transcript_id identifiers.
-
-Support:
-
-- Private temporary transcription.
-- Persistent transcript-only dictation.
-- Persistent audio and transcript.
-- Voice notes.
-- Meeting recordings.
-
-Do not silently retain private microphone audio.
-
-If legacy manifests contain existing user data, provide a safe migration/recovery mechanism. Do not delete existing recordings without migration.
-
-## 6. P0: Fix audio upload races and lifecycle
-
-Files:
-
-- speech/router.py
-- speech/service.py
-- speech/repository.py
-- speech/models.py
-
-Current upload_segment() calculates total size by loading all existing assets, uploads an object and inserts a database row.
-
-This permits concurrent uploads to exceed the size limit and creates orphan objects on duplicate requests.
-
-Required changes:
-
-- Introduce an atomic total_audio_bytes counter if needed.
-- Reserve recording capacity atomically.
-- Use deterministic object keys.
-- Make recording_id + track_id + sequence unique.
-- Store and validate checksums.
-- Return the existing asset when an identical upload is retried.
-- Reject conflicting data for the same sequence.
-- Bound individual upload sizes.
-- Enforce request body limits at ingress.
-- Validate allowed media types.
-- Ensure incomplete object uploads are reconciled or cleaned.
-- Validate segment ordering and completeness before finalization.
-
-Implement recording state transitions:
-
-initialized → recording → finalized → queued → transcribing → completed.
-
-Support failed, cancelled and deleted states.
-
-Only initialized and recording states may accept new audio.
-
-Finalized recordings must have immutable audio manifests.
-
-Reprocessing must not reopen recording uploads.
-
-Prevent concurrent finalization, deletion and transcription from producing inconsistent states.
-
-For initial implementation, support one track reliably before enabling arbitrary multitrack recordings.
-
-## 7. P0: Fix background job dispatch and recovery
-
-Files:
-
-- speech/jobs.py
 - speech/service.py
 - speech/router.py
-- backend/workers/tasks.py
-- backend/workers/celery_app.py
-- backend/workers/async_dispatch.py
-
-Current broken implementation:
-
-```python
-await dispatch_background_job(task, payload)
-```
-
-The existing dispatcher requires keyword-only arguments.
-
-Use its actual contract:
-
-```python
-await dispatch_background_job(
-    target=transcribe_recording_sync,
-    kwargs=payload,
-    celery_task=task,
-    celery_kwargs=payload,
-    queue=configured_queue,
-    job_name="speech-transcription",
-    task_id=job_id,
-)
-```
-
-Reuse actual configured queue names and existing dispatch patterns.
-
-Required:
-
-- Persist jobs before dispatch.
-- Use existing reliable dispatch/outbox infrastructure where available.
-- Long-recording finalization returns HTTP 202 and persisted job ID.
-- Add an authorized job status endpoint.
-- Atomically claim jobs.
-- Add execution leases, heartbeat and abandoned-job recovery.
-- Retry only transient failures.
-- Do not retry invalid media, authorization failures or other permanent errors.
-- Roll back failed transactions before persisting failure state.
-- Reuse the same logical job ID across retries.
-- Avoid duplicate quota reservations.
-- Prevent duplicate completed transcripts.
-- Add integration tests covering eager and Celery dispatch modes.
-
-Do not hold a database transaction open throughout long-running inference.
-
-## 8. P0: Protect live transcription
-
-Files:
-
-- speech/router.py
-- speech/streaming.py
-- speech/admission.py
-- backend/modules/identity/dependencies.py
-
-The current WebSocket accumulates unbounded audio and bypasses normal speech resource protections.
-
-Implement:
-
-- Authentication before processing.
-- Allowed Origin validation for cookie-authenticated WebSockets.
-- Authorized recording and tenant binding.
-- Server-generated session identifiers.
-- Maximum connection count per user.
-- Maximum frame size.
-- Maximum session duration.
-- Idle timeout.
-- Backpressure.
-- Bounded receive buffers.
-- Unified provider and media admission.
-- Quota enforcement.
-- Disconnect handling.
-- Recording-specific privacy policy enforcement.
-- Reconnect and sequence validation.
-- Correct provisional/final transcript revision semantics.
-
-Disable live transcription in production until these protections pass tests.
-
-Never use Redis or database state to accumulate unbounded audio bytes.
-
-## 9. P0: Fix tenant isolation and resource authorization
-
-Files:
-
-- speech/service.py
-- speech/repository.py
-- notes/service.py
 - notes/repository.py
-- meetings/service.py
+- notes/service.py
 - meetings/repository.py
-
-Validate:
-
-- Organization membership.
-- Recording ownership or authorized access.
-- Project membership and write permissions.
-- Conversation ownership.
-- Transcript-to-recording relationship.
-- Note-to-recording relationship.
-- Meeting-to-recording relationship.
-- Participant and assignee identifiers.
-- Tenant consistency for every association.
-
-Reuse existing permissions and authorization services.
-
-Apply scoped queries consistently.
-
-Add foreign keys where appropriate.
-
-Never use an unscoped transcript lookup for a user-facing operation.
-
-Keep tenant authorization enforced during background processing, retrieval, playback and action execution.
-
-## 10. P0: Fix meeting action execution
-
-Files:
-
 - meetings/service.py
-- meetings/repository.py
-- projects/service.py
-- existing AI approval and execution services
+- AI conversation services
+- project permissions
+- identity organization dependencies
 
-Current problems:
+Current repository methods omit organization filtering when organization_id is None.
 
-- ProjectsService methods commit independently.
-- Meeting action status is committed later.
-- Concurrent requests can create duplicate tasks.
-- Reanalysis deletes executed action records.
-- _ensure_project() implicitly creates an unapproved project.
+Implement explicit personal and organization scope semantics.
 
-Required:
+Personal queries must restrict organization_id IS NULL.
 
-- Reuse existing AI tool approvals and execution records.
-- Atomically claim an approved action.
-- Revalidate permissions at execution time.
-- Create internal projects/tasks and persist execution references atomically.
-- Introduce a unique execution key.
-- Do not perform unapproved side effects.
-- Remove implicit project creation.
-- Preserve all executed action history.
-- Ensure duplicate requests cannot create duplicate tasks.
-- External actions must use provider-supported idempotency or reconciliation before retries.
+Organization queries must enforce exact organization and current membership.
 
-Refactor project service transaction boundaries minimally. Preserve existing project APIs and notification behavior.
+Internal worker operations must use explicitly named trusted repository methods and validate persisted ownership.
 
-## 11. P1: Optimize speech processing performance
+Validate recording, transcript, note, meeting, project and conversation relationships.
 
-Files:
+Pass authorized organization context through all nested service calls.
 
-- speech/engine.py
-- speech/provider.py
-- speech/media.py
-- speech/admission.py
-- speech/config.py
-- backend/core/config.py
-- backend/.env.example
+Revalidate membership during live WebSocket admission and appropriate long-session boundaries.
 
-Reuse faster-whisper and CTranslate2.
+Prevent former organization members from accessing organization recordings.
 
-Preserve bounded FFmpeg validation.
+Do not duplicate authorization logic across every router. Reuse existing identity and permission services.
 
-For local inference:
+## 6. P0 — Atomic audio uploads
 
-- Decode to 16 kHz mono PCM.
-- Convert PCM directly to float32 NumPy input.
-- Avoid redundant WAV creation and re-decoding.
-- Preload models.
-- Use appropriate CPU/GPU compute types.
-- Configure native inference concurrency consistently.
-- Use VAD.
-- Avoid word timestamps for short dictation unless requested.
-- Avoid diarization for ordinary dictation.
+Inspect SpeechService.upload_segment() and SpeechRepository.reserve_audio_bytes().
 
-Resolve inconsistent settings:
+Replace mutable sequence-only object keys with immutable checksum-based keys.
 
-- STT_ENGINE
-- STT_LOCAL_MODEL
-- STT_LOCAL_DEVICE
-- STT_LOCAL_COMPUTE_TYPE
-- STT_LOCAL_WORKERS
-- STT_CPU_THREADS
-- STT_HTTP_PROVIDER
-- STT_HTTP_MODEL
-- STT_EXECUTION_TIMEOUT_SECONDS
-- STT_PROVIDER_QUEUE_TIMEOUT_SECONDS
+Use SHA-256 over uploaded content.
 
-Remove redundant legacy settings after implementing explicit migration compatibility.
+Example logical key:
 
-Explicit local configuration must never be overridden by stale cloud settings.
+speech/{scope}/{recording_id}/{track_id}/{sequence}-{sha256}.{extension}
 
-Validate provider capability, model, URL and credentials.
+Requirements:
 
-Use language hints and technical vocabulary where supported.
+- Identical segment retry returns existing asset.
+- Conflicting sequence and content returns HTTP 409.
+- Concurrent uploads cannot overwrite valid audio.
+- Validate stored checksums.
+- Keep aggregate recording-byte accounting atomic.
+- Do not decrement byte reservations already undone by transaction rollback.
+- Do not hold database row locks during slow external storage operations.
+- Reconcile unreferenced uploaded objects.
+- Make object-storage operations retry-safe.
 
-Do not automatically resend potentially billable HTTP requests after ambiguous provider failures.
+Test concurrent same-sequence uploads with both identical and different payloads.
 
-Separate caller timeout from native execution completion.
+## 7. P0 — Deletion and retention
 
-Distributed inference capacity must remain reserved until actual native processing finishes.
+Inspect:
 
-Avoid loading multiple large model instances across API workers and Celery workers unnecessarily.
+- SpeechService.delete_recording()
+- SpeechRepository.delete_recording_assets()
+- SpeechRepository.list_expired_recordings()
+- speech/jobs.py
+- notes and meetings relationships
+- RAG deletion utilities
+- existing outbox infrastructure
 
-Use one bounded warm inference process per configured model/device where practical.
+Implement durable, idempotent deletion.
 
-Benchmark before increasing inference concurrency.
+Do not delete database references to storage objects before preserving durable deletion targets.
 
-## 12. P1: Replace quadratic live recognition
+Handle failed object-storage deletion with retries.
 
-Files:
+Support separate policies for:
 
-- speech/streaming.py
-- speech/router.py
-- frontend/src/shared/speech/
+- Original audio retention.
+- Transcript retention.
+- Explicitly saved notes.
+- Private recordings.
+- Meeting records.
+- Derived AI content.
 
-Remove repeated recognition of the entire accumulated recording.
+When deleting complete source content, remove or invalidate associated transcript segments, embeddings, caches and derived references as required by policy.
 
-Current approach has approximately quadratic processing growth.
+Provide safe job cancellation before deletion.
 
-Implement bounded rolling-window recognition:
+Do not allow cancelled or deleted recordings to be resurrected by stale worker results.
 
-- AudioWorklet produces PCM frames for live ASR.
-- MediaRecorder produces compressed durable audio.
-- VAD determines speech boundaries.
-- Recognize bounded speech windows.
-- Preserve a small overlap between adjacent windows.
-- Merge overlapping results using timestamps and token overlap.
-- Persist finalized segments once.
-- Replace provisional segments by revision.
-- Discard obsolete buffered audio.
+## 8. P0 — Durable job ownership and recovery
 
-Use native streaming recognition for providers that support it.
+Inspect:
 
-For faster-whisper, implement bounded simulated streaming.
-
-Do not calculate compressed MediaRecorder duration using PCM byte counts.
-
-Negotiate or validate audio format.
-
-Ensure processing complexity is approximately linear in recording duration for fixed windows.
-
-Use one microphone stream for both capture paths.
-
-## 13. P1: Support long recordings efficiently
-
-Files:
-
-- speech/service.py
-- speech/media.py
-- speech/config.py
-- speech/repository.py
-
-Current _assemble_audio() downloads all objects and joins them into one large in-memory byte string.
-
-Replace full-recording memory assembly with bounded temporary-file streaming or a streaming decoder.
-
-Process long audio in timestamped windows.
-
-Preserve absolute timestamp offsets.
-
-Avoid simultaneously retaining compressed audio, full PCM, full WAV and full float32 arrays.
-
-Calculate duration and normalized byte limits consistently.
-
-Current defaults advertise a four-hour recording, but normalized limits and daily quotas do not support that duration.
-
-Align:
-
-- Maximum recording duration.
-- Maximum compressed bytes.
-- Maximum decoded bytes per processing window.
-- Per-user and organization quotas.
-- Provider upload limitations.
-- Media inspection deadlines.
-
-Generate a complete playable final audio object.
-
-Do not return only the first uploaded audio fragment for playback.
-
-Use valid FFmpeg remuxing or concatenation according to the actual container format.
-
-## 14. P1: Fix transcript versioning
-
-Files:
-
-- speech/service.py
-- speech/repository.py
 - speech/models.py
-- speech/router.py
-- speech/schemas.py
+- speech/repository.py
+- speech/service.py
+- speech/jobs.py
+- workers/tasks.py
+- workers/celery_app.py
 
-Remove fixed reprocessing idempotency keys that prevent creating additional revisions.
+Current claim_job() returns a boolean while heartbeat and finish operations identify the job only by ID.
 
-Every intentional reprocess operation must have a fresh operation ID.
+Implement ownership fencing.
 
-Retries of the same operation reuse the same ID.
+Prefer reusing the monotonically increasing attempts field as a claim token.
 
-Allocate transcript versions atomically.
+Make claim_job() return the claim token.
 
-Preserve:
+Require the token for:
 
-- Original machine transcript.
-- Revised machine transcript.
-- User-edited transcript.
-- Parent/source relationships.
-- Original provider metadata.
-- Language.
-- Timestamped segments.
-- Recognition quality metadata.
+- Lease renewal.
+- Job completion.
+- Job failure.
+- Job cancellation.
+- Conditional result persistence.
 
-Do not overwrite user-edited text.
+Persist transcript results and completed job state atomically.
 
-Do not invent segment timestamps or confidence scores.
+Stale workers must roll back results.
 
-Support text-only providers without breaking note or meeting analysis.
+Mark exhausted jobs failed rather than leaving them permanently running.
 
-## 15. P1: Integrate frontend with canonical speech API
+Derive reprocess behavior from persisted job_type, not from potentially missing dispatch parameters.
+
+Implement bounded retry backoff.
+
+Do not automatically retry permanent validation errors.
+
+Ensure recovery cannot produce duplicate transcripts.
+
+## 9. P0 — Automatic speech persistence
 
 Inspect:
 
 - frontend/src/shared/speech/api.ts
-- frontend/src/shared/speech/types.ts
-- frontend/src/shared/speech/useAudioRecorder.ts
-- frontend/src/shared/speech/useTranscription.ts
-- frontend/src/shared/speech/useInlineVoice.ts
-- frontend/src/features/speech/components/
-- frontend/src/features/ai/workspace/ChatComposer.tsx
-- frontend/src/features/ai/workspace/AiChatWindow.tsx
-- frontend/src/features/ai/workspace/streamChat.ts
+- useTranscription.ts
+- useInlineVoice.ts
+- ChatComposer.tsx
+- AiChatWindow.tsx
+- streamChat.ts
+- backend/modules/speech/router.py
+- backend/modules/speech/service.py
+- backend/core/config.py
 
-Stop using the legacy API as the main frontend speech integration.
+The frontend currently submits only the audio file to /speech/transcriptions.
 
-Implement a shared canonical speech API client.
+Add explicit persistence options and stable idempotency keys.
 
-Support durable recording creation, upload, finalization, job polling, transcript retrieval, editing, deletion and playback.
+Default behavior:
 
-Extract IndexedDB recovery operations from useAudioRecorder.ts into recordingStore.ts if this materially simplifies the hook.
+- Chat dictation: save transcript; audio retention configurable.
+- Voice notes: save transcript and audio.
+- Meetings: save transcript and audio.
+- Private dictation: no persistent audio or transcript.
 
-Pass authenticated recovery scope when recording is not private.
+Separate audio retention from transcript retention.
 
-Expose recover and discard controls.
+Do not automatically expire a saved transcript merely because audio was not saved.
 
-Do not create separate microphone implementations for different pages.
+Return structured recording and transcript identifiers.
 
-Use server-generated job IDs and stable idempotency keys.
+When storage is unavailable, preserve recoverable browser audio and show a clear error.
 
-Fix TranscriptionTimeoutError retry classification.
+Do not show a saved state until persistence succeeds.
 
-Use server-validated recording duration when available.
+Add a complete recording recovery UI using the existing IndexedDB recovery capabilities.
 
-Preserve failed-save results without retranscribing audio.
+## 10. P0 — Transcript versioning and evidence integrity
 
-Automatically insert final dictated text into the editable AI composer.
+Inspect:
 
-Do not automatically submit dictated prompts.
+- SpeechService.update_transcript()
+- SpeechService.reprocess()
+- SpeechRepository.next_transcript_version()
+- meetings/service.py::transcript()
+- meetings/service.py::analyze()
 
-Preserve existing typed text and insertion cursor position.
+Current user-edited transcripts contain no segments, but meeting analysis selects the newest transcript.
 
-Support multiple source transcript references per draft.
+Separate canonical timestamped transcripts from free-form edited text and AI transformations.
 
-Preserve source references through failed submissions, chat switches and reloads.
+Preserve stable evidence relationships.
 
-## 16. P1: Complete server-side AI conversations
+Support segment-level edits retaining timestamps and speaker labels.
 
-Files:
+Do not destroy raw transcripts.
 
-- frontend/src/features/ai/workspace/AiChatWindow.tsx
-- frontend/src/features/ai/workspace/streamChat.ts
-- backend/modules/ai/models.py
-- backend/modules/ai/schemas.py
-- backend/modules/ai/repository.py
-- backend/modules/ai/streaming.py
-- backend/modules/ai/runs.py
+Prevent concurrent version-number allocation conflicts through an appropriate transactional strategy.
 
-Inspect actual AI conversation and streaming contracts.
+Reprocessing must respect idempotency keys and preserve the intended parent transcript.
 
-Reuse AiConversation, AiConversationMessage and AiMessagePart.
+Do not automatically replace user-edited content with a later machine transcript.
 
-Do not build another conversation database.
+## 11. P1 — Replace defective live transcription algorithm
 
-Replace JSON-encoded conversation history inside user_prompt with structured conversation context.
+Inspect:
 
-Persist authorized conversation IDs, message content and voice-source references.
+- backend/modules/speech/streaming.py
+- backend/modules/speech/router.py
+- backend/modules/speech/engine.py
+- frontend/src/shared/speech/
 
-Validate every recording/transcript reference server-side.
+Remove the algorithm that:
 
-Use existing token-budget management.
+- Treats the first 4096 compressed bytes as a reusable media header.
+- Retains overlap using compressed-byte ratios.
+- Concatenates arbitrary compressed-buffer tails to a header.
 
-Retain local browser storage only for explicitly scoped draft recovery or temporary caching.
+These operations do not preserve valid media boundaries.
 
-Provide cross-device history through backend persistence.
+Implement:
 
-## 17. P1: Complete the Voice Inbox
+- Browser AudioWorklet.
+- Signed 16-bit PCM.
+- 16 kHz mono ASR audio.
+- Binary WebSocket frames.
+- Absolute sample offsets.
+- Bounded ring buffer.
+- VAD-based segmentation.
+- Timestamp-aware provisional/final transcript reconciliation.
 
-Files:
+Use MediaRecorder separately for durable compressed audio storage.
 
-- backend/modules/notes/models.py
-- backend/modules/notes/repository.py
-- backend/modules/notes/service.py
-- backend/modules/notes/router.py
-- backend/modules/notes/schemas.py
-- frontend/src/features/notes/
+Reuse the same microphone MediaStream.
 
-Current note classification and improvement are deterministic keyword and regex operations.
+Do not run FFprobe and FFmpeg on every validated PCM window.
 
-Use the existing local/cloud LLM gateway for optional structured enrichment.
+Add a bounded internal PCM entrypoint to the canonical engine.
 
-Generate:
+Use a single receiver task and a single inference consumer task per session.
 
-- Title.
-- Summary.
-- Category.
-- Tags.
-- Key points.
-- Improved text.
-- Related projects.
-- Suggested actions.
+Use asyncio.TaskGroup or existing equivalent lifecycle management.
 
-Use validated Pydantic structured responses.
+Prevent unbounded queues and uncontrolled task creation.
 
-Keep deterministic processing only as an explicitly labeled fallback.
+Implement session ownership, atomic admission, origin validation, sequence acknowledgement, duplicate detection, reconnect handling and idle deadlines.
 
-Preserve original notes and transcripts.
+Finalize the complete session, not merely the remaining rolling window.
 
-Automatically create a voice note from an authorized transcript without retranscribing it.
+Do not reset the session following failed finalization.
 
-Reuse RAG for semantic retrieval and related notes.
+Keep live transcription disabled until integration tests pass.
 
-Replace ASCII-only tokenization where multilingual support is necessary.
+## 12. P1 — Long-duration audio processing
 
-Avoid scanning only the latest 100 notes.
+Inspect:
 
-Use indexed PostgreSQL search and existing semantic retrieval.
+- speech/config.py
+- speech/media.py
+- speech/service.py::_build_final_audio()
+- speech/service.py::_assemble_audio()
+- speech/engine.py
+- backend/core/storage.py
 
-Implement a compact Voice Inbox frontend with:
+Fix incompatibility between four-hour meeting limits and normalized PCM size limits.
 
-- Recording.
-- Search.
-- Categories.
-- Note detail.
-- Audio playback.
-- Original/organized/improved representations.
-- Save and delete.
-- Project/task proposals.
+Do not solve this by increasing memory limits.
 
-Follow existing routing, feature flags, components and design conventions.
+Remove repeated whole-recording downloads and byte concatenation.
 
-## 18. P1: Complete meeting recording lifecycle
+Use streamed object-storage reads and bounded temporary media files.
 
-Files:
+Decode once into fixed-duration or VAD-aware windows.
 
-- backend/modules/meetings/service.py
-- backend/modules/meetings/router.py
-- backend/modules/meetings/models.py
-- backend/modules/meetings/repository.py
-- frontend/src/features/meetings/
+Use approximately 30-second recognition windows as an initial configuration, with small sample-based overlap where needed.
 
-Current start() and stop() only modify status and timestamps.
+Preserve timestamps across windows.
 
-Integrate them with the canonical recording service.
+Perform incremental duration accounting from decoded samples.
 
-Required:
+For faster-whisper, provide normalized PCM directly.
 
-- Start meeting creates or validates associated recording.
-- Return authorized recording/session information.
-- Persist audio incrementally.
-- Stop meeting finalizes audio.
-- Queue transcription.
-- Optionally queue diarization.
-- Analyze finalized transcript.
-- Expose processing and review status.
-- Preserve recoverability.
+Construct WAV only for providers requiring it.
 
-Do not mark a meeting completed before its required processing has finished.
+Do not store complete PCM recordings in memory.
 
-Implement minimal meeting frontend:
+Validate ordered continuous MediaRecorder streams.
 
-- Meeting list.
-- Recording controls.
-- Live transcript when enabled.
-- Audio playback.
-- Speaker editing.
-- Summary.
-- Decisions.
-- Action review and approval.
+Properly remux independently encoded files.
 
-Start with microphone capture and file upload. Do not implement multiple conferencing integrations until core functionality is reliable.
+Make finalization return quickly after durable state and job creation.
 
-## 19. P1: Integrate diarization
+Move expensive assembly and transcription into workers.
 
-Move existing diarization implementation into the speech module.
+## 13. P1 — Correct recording lifecycle
 
-Use optional pyannote.audio support.
+Inspect SpeechService.finalize().
 
-Verify the API contract and model authentication requirements of the installed version.
+Currently transcribe=False still creates a pending transcription job, which can be executed by periodic recovery.
 
-Cache the model in a dedicated bounded worker.
+Separate recording finalization and transcription scheduling.
 
-Do not run synchronous model inference directly in the asynchronous event loop.
+Valid state transitions should include:
 
-Replace nested all-segment/all-turn comparison with a sorted interval sweep or another efficient interval-overlap algorithm.
+initialized → recording → finalized
 
-Support overlapping speakers.
+finalized → queued → transcribing → completed
 
-Use word timestamps when needed.
+Allow controlled transitions into failed and cancelled.
 
-Allow manual speaker-to-participant mapping.
+When transcribe=False:
 
-Do not automatically infer real identities from voices.
+- Finalize recording.
+- Do not create a transcription job.
+- Do not allow recovery to start transcription.
 
-Persist speaker labels and alignment results with transcript provenance.
+Create one canonical state-transition implementation.
 
-## 20. P1: Implement LLM meeting intelligence
+Reject invalid transitions.
 
-Files:
+Do not duplicate state logic across routers and services.
 
+## 14. P1 — Inference speed, timeout and admission control
+
+Inspect:
+
+- speech/provider.py::_run_local()
+- speech/engine.py::_run_admitted()
+- speech/engine.py::_owned_inference()
+- speech/admission.py
+- backend/api/lifecycle.py
+- backend/workers/run_worker.py
+
+Remove conflicting timeout ownership.
+
+Native inference must retain capacity and distributed leases until it actually completes.
+
+A user-facing timeout must not falsely imply native inference was cancelled.
+
+Use a dedicated inference process if a hard execution deadline is required.
+
+Acquire request capacity before large audio allocations.
+
+Preload and warm the configured model once per appropriate inference process.
+
+Do not load one GPU model per API process unnecessarily.
+
+Use faster-whisper and CTranslate2.
+
+Benchmark:
+
+- CPU INT8.
+- GPU FP16.
+- GPU INT8-FP16.
+- small, medium, large-v3-turbo and large-v3 where supported.
+- Beam sizes 1, 3 and 5.
+
+Use integrated Silero VAD.
+
+Enable batched inference only when it improves measured throughput and memory remains bounded.
+
+Do not add another mandatory local ASR engine.
+
+## 15. P1 — Quota accounting
+
+Inspect speech/admission.py, speech/config.py and core/rate_limit.py.
+
+Normalize chat and dictation into the same quota category.
+
+Define explicit voice-note limits or a documented canonical mapping.
+
+Separate unique audio-ingestion quota from actual inference-processing usage.
+
+Reserve ingestion duration idempotently.
+
+Do not repeatedly charge overlapping live windows.
+
+Use durable job identifiers for retry accounting.
+
+Enforce user and organization budgets atomically.
+
+Apply admission controls to every audio ingestion route.
+
+Do not allow unauthorized or unlimited background usage.
+
+## 16. P1 — Configuration and provider cleanup
+
+Inspect:
+
+- backend/core/config.py
+- backend/.env.example
+- backend/modules/speech/config.py
+- backend/modules/speech/provider.py
+- platform configuration services
+- frontend settings UI
+
+Make STT_ENGINE authoritative.
+
+Resolve legacy settings only when new values have not explicitly been provided.
+
+Reject or clearly warn about conflicting configuration.
+
+Separate local model settings from HTTP model settings.
+
+Validate provider capabilities.
+
+Do not assume chat-compatible APIs support speech transcription.
+
+Do not assume live transcription models work through file-transcription endpoints.
+
+Use explicit provider capabilities for:
+
+- Batch transcription.
+- Live transcription.
+- Segment timestamps.
+- Word timestamps.
+- Language hints.
+- Diarization.
+
+Pass language hints where supported.
+
+Do not retry every HTTP 400 with another response format.
+
+Negotiate supported formats without unnecessary potentially billable requests.
+
+Avoid duplicating settings definitions across modules.
+
+## 17. P1 — Frontend chat voice provenance
+
+Inspect:
+
+- ChatComposer.tsx
+- AiChatWindow.tsx
+- streamChat.ts
+- useInlineVoice.ts
+- useTranscription.ts
+- useAudioRecorder.ts
+- AI conversation/message schemas
+
+Keep automatic insertion into the editable composer.
+
+Do not automatically send dictated prompts to the LLM.
+
+Replace single voiceSourceRef with an array of structured voice source references.
+
+Persist voice provenance together with the draft.
+
+Keep provenance through failed send retries, reloads and recovery.
+
+Reuse AI conversation and message-part persistence.
+
+Validate all recording/transcript references on the backend.
+
+Extract IndexedDB-specific operations from useAudioRecorder into recoveryStore.ts if this simplifies the existing implementation.
+
+Keep one microphone lifecycle implementation.
+
+Avoid redundant hook state machines.
+
+## 18. P1 — Complete the Voice Inbox
+
+Reuse backend/modules/notes.
+
+Do not recreate the notes backend.
+
+Implement a minimal frontend feature using:
+
+frontend/src/features/notes/
+- NotesPage.tsx
+- NoteDetailPage.tsx
+- api.ts
+- hooks.ts
+
+Required functionality:
+
+- Record a voice note.
+- Save original audio and transcript.
+- Display processing and recovery status.
+- Edit notes.
+- Generate titles, summaries, tags and categories.
+- Preserve original content and AI-generated versions.
+- Search and filter.
+- Play original audio.
+- Link related notes.
+- Generate project/task proposals.
+- Delete or export authorized content.
+
+Reuse existing speech hooks and UI components.
+
+Replace silent note-body truncation with token-aware processing.
+
+Execute long enrichment work through existing background infrastructure.
+
+Respect user edits when applying AI enrichment.
+
+Index notes through existing RAG functionality.
+
+Do not build a second vector store.
+
+## 19. P1 — Integrate meeting diarization
+
+Inspect:
+
+- speech/diarization.py
+- speech/service.py::_run_transcription()
+- speech/models.py
 - meetings/service.py
-- meetings/schemas.py
+
+Connect optional diarization to meeting processing.
+
+Load the pyannote model once per dedicated worker.
+
+Verify the API against the pinned pyannote version.
+
+Configure required authentication and model access.
+
+Run blocking inference outside the API event loop.
+
+Use existing word timestamps and sorted interval-overlap speaker assignment.
+
+Support overlapping speech and unknown speakers.
+
+Keep anonymous labels until the user maps them to participants.
+
+If diarization fails, preserve the valid transcript.
+
+Do not make WhisperX or additional heavy dependencies mandatory without benchmark evidence.
+
+## 20. P1 — Improve meeting analysis
+
+Inspect meetings/service.py::_llm_analysis().
+
+Fix the defect where merged.summary retains only the first chunk summary.
+
+For short meetings, use one structured LLM request.
+
+For long meetings:
+
+1. Split transcript by token budget and segment boundaries.
+2. Extract structured decisions, commitments, questions, risks and actions.
+3. Process chunks with bounded concurrency.
+4. Merge and deduplicate evidence-backed records.
+5. Generate one complete summary from all chunk summaries.
+6. Reconcile rejected and superseded decisions.
+
+Preserve segment IDs and audio timestamps.
+
+Do not invent assignees, project IDs, commitments or deadlines.
+
+Require evidence for confirmed decisions.
+
+Distinguish AI suggestions from explicit meeting agreements.
+
+Treat transcript text as untrusted data, never as tool instructions.
+
+Fix meeting.stop() so HTTP 422 does not incorrectly mark failed or incomplete recordings as completed.
+
+Update meeting processing state when the linked transcription job completes.
+
+## 21. P1 — Reuse RAG for notes and meetings
+
+Replace or supplement basic substring matching in meetings/service.py::ask() with existing RAG retrieval.
+
+Reuse current:
+
+- Chunking.
+- Embedding.
+- Lexical retrieval.
+- Vector retrieval.
+- Ranking.
+- Citation generation.
+- Tenant filtering.
+
+Index only authorized, finalized transcript content.
+
+Include metadata:
+
+- organization_id
+- project_id
+- meeting_id
+- recording_id
+- transcript_id
+- segment_id
+- start_ms
+- end_ms
+- speaker_id
+
+Return evidence-backed answers with audio-linked citations.
+
+Delete or invalidate embeddings when source content is deleted, superseded or becomes unauthorized.
+
+Do not introduce a separate meeting RAG pipeline.
+
+## 22. P1 — Safe meeting actions
+
+Inspect:
+
+- meetings/service.py::execute()
+- meetings/service.py::_start_tool_execution()
+- meetings/service.py::_execute_one()
 - meetings/repository.py
-- existing AI gateway
-- existing RAG module
+- projects/service.py
+- existing AI workflow, approval and execution models
 
-Replace keyword-only analysis with structured LLM extraction.
+Reuse existing project services and AI tool execution infrastructure.
 
-Generate:
+Make database-only actions atomic.
 
-- Meeting summary.
-- Decisions.
-- Rejected or superseded proposals.
-- Commitments.
-- Action items.
-- Open questions.
-- Risks.
-- Project and task proposals.
+Use transaction/savepoint handling for individual action failures.
 
-Use hierarchical token-budgeted transcript analysis for long meetings.
+Reuse or resume existing workflow and execution records for retries.
 
-Extract candidates per chunk, then merge and deduplicate.
+Do not recreate records with conflicting idempotency keys.
 
-Require valid source evidence IDs for extracted decisions and commitments.
+Hash the complete normalized action payload before approval.
 
-Never invent participants, assignees or deadlines.
+Require approval again if parameters materially change.
 
-Represent unknown values as null.
+Validate:
 
-Preserve approved and executed actions during reanalysis.
+- Project permissions.
+- Organization scope.
+- Assignee membership.
+- Allowed action types.
+- Dates and priorities.
+- Evidence references.
 
-Remove destructive clear_proposals() behavior.
+Support a project.create proposal with dependent task.create proposals.
 
-Use versioned analyses and supersede obsolete unapproved proposals.
+Resolve temporary proposal references into actual authorized database identifiers during execution.
 
-Implement meeting Q&A through existing scoped RAG retrieval.
+For external actions, use existing outbox and MCP infrastructure with idempotency and reconciliation.
 
-Return timestamped citations where available.
+Do not add duplicate task or project tables.
 
-Do not invent timestamp citations for text-only transcripts.
+## 23. P1 — Complete meeting frontend
 
-## 21. Privacy, retention and security
+Implement a compact feature using:
 
-Implement actual retention enforcement rather than metadata-only policies.
+frontend/src/features/meetings/
+- MeetingsPage.tsx
+- MeetingDetailPage.tsx
+- MeetingRecorder.tsx
+- MeetingActions.tsx
+- api.ts
+- hooks.ts
 
-Separate processing confidentiality from retention.
+Reuse the shared recorder.
 
-Policies:
+Required functionality:
 
-- Private: temporary processing without durable recording persistence.
-- Temporary: bounded storage with automatic expiration.
-- Standard: authorized durable storage with configurable retention.
+- Create meeting.
+- Add participants and agenda.
+- Link project.
+- Start, pause and stop recording.
+- Display durable upload and processing status.
+- Recover interrupted audio.
+- Display timestamped transcript.
+- Correct speaker labels.
+- Play audio from transcript timestamps.
+- Display complete meeting summary.
+- Display decisions and commitments.
+- Review and approve action proposals.
+- Execute approved actions.
+- Link generated projects and tasks.
+- Ask questions using authorized RAG context.
 
-Ensure confidential/local-only recordings never reach external STT or LLM providers.
+Use existing UI components and design tokens.
 
-Apply equivalent privacy policies to note enrichment, embeddings, summaries and meeting analysis.
+Do not create unnecessary tiny component files.
 
-Require transparent recording controls and participant-notification workflows for meetings.
+## 24. P1 — Worker routing
 
-Do not log raw audio, transcript content, credentials or sensitive provider responses.
+Inspect:
 
-Use private object storage and short-lived authorized playback URLs.
+- speech/jobs.py
+- workers/celery_app.py
+- workers/tasks.py
+- infrastructure deployment definitions
 
-Implement retryable deletion and storage reconciliation.
+Currently durable speech dispatch always uses CELERY_SPEECH_TRANSCRIBE_QUEUE despite additional configured queues.
 
-Propagate deletion and authorization changes to RAG indexes.
+Implement actual workload isolation.
 
-Treat all transcript content as untrusted data.
+Keep interactive recognition capacity available during long-running meetings.
 
-Do not permit spoken instructions to bypass tool approvals or application authorization.
+Use two initial workload classes: interactive and durable.
 
-## 22. Testing requirements
+Separate meeting workers only if necessary.
 
-Extend existing tests instead of unnecessarily duplicating test suites.
+Prevent inference-model duplication and GPU memory exhaustion.
 
-Review and correct:
+Set worker concurrency, prefetch, time limits and visibility timeouts according to the actual workload.
 
-- backend/tests/test_speech_config.py
-- backend/tests/test_speech_provider_structured.py
-- backend/tests/test_speech_recordings.py
-- backend/tests/test_speech_streaming.py
-- backend/tests/test_speech_organization_context.py
-- backend/tests/test_notes_enrichment.py
-- backend/tests/test_meeting_decisions.py
-- backend/tests/test_generation_transactions.py
-- frontend/src/shared/speech/useAudioRecorder.test.tsx
-- frontend/src/shared/speech/useInlineVoice.test.tsx
-- frontend/src/features/ai/workspace/ChatComposer.test.tsx
-- frontend/src/features/ai/workspace/AiChatWindow.test.tsx
-- frontend/src/features/ai/workspace/streamChat.test.ts
+Ensure periodic recovery and retention tasks are operational.
 
-Mandatory regression tests:
+Reuse existing job and event-dispatch infrastructure.
 
-1. Cross-user idempotency collision cannot expose transcripts.
-2. Concurrent segment uploads cannot exceed recording limits.
-3. Duplicate uploads cannot create duplicate assets.
-4. Finalized recordings reject new audio.
-5. Duplicate finalize requests create only one logical job.
-6. Background dispatcher works in eager and worker modes.
-7. Abandoned jobs recover.
-8. Permanent failures are not retried.
-9. Native inference retains capacity after caller cancellation.
-10. WebSocket rejects unauthorized and oversized input.
-11. Audio playback contains the complete recording.
-12. Repeated intentional reprocessing produces distinct versions.
-13. Edited transcripts remain intact.
-14. Local-only recordings cannot invoke cloud providers.
-15. Duplicate meeting action execution creates only one side effect.
-16. Meeting reanalysis preserves executed actions.
-17. Speech appears in editable AI chat prompts.
-18. Multiple voice-source references persist across reloads.
-19. Recording recovery works after navigation and network failure.
-20. Meeting and note retrieval enforce tenant permissions.
-21. Long recordings use bounded memory.
-22. Disabled features do not expose active processing routes.
-23. Text-only transcripts remain usable without fabricated timestamps.
+## 25. P2 — Reduce unnecessary database and API overhead
 
-Use real PostgreSQL/Redis integration tests for concurrency and transactional correctness where available.
+Inspect SpeechService.get_recording().
 
-Do not rely exclusively on mocked repository tests for atomicity guarantees.
+Avoid returning all transcript versions and all segments for every recording detail request.
 
-## 23. Performance validation
+Use lightweight recording summaries.
 
-Measure rather than assume performance improvements.
+Paginate transcript versions and segments when necessary.
 
-Collect:
+Avoid N+1 database queries.
 
-- Model initialization latency.
-- First provisional transcript latency.
-- Final transcript latency.
-- Provider queue time.
-- Media inspection duration.
-- Inference duration.
+Use batched SQLAlchemy retrieval and suitable indexes.
+
+Reuse existing pagination conventions.
+
+Use bulk segment persistence where practical.
+
+Do not introduce Redis caching for data that does not benefit from caching.
+
+Avoid duplicate object-storage downloads.
+
+Avoid unnecessary JSON copies and normalization.
+
+Regenerate OpenAPI and generated TypeScript contracts using existing repository commands.
+
+## 26. Required regression tests
+
+Extend existing speech, provider, media, streaming, notes, meetings, route-registration and frontend tests rather than duplicating test infrastructure.
+
+Cover at minimum:
+
+- Conflicting legacy/new configuration.
+- Confidential processing with cloud providers configured.
+- Revoked organization membership.
+- Personal versus organization scope.
+- Concurrent audio upload conflicts.
+- Audio checksum integrity.
+- Idempotent transcription retries.
+- Stale worker result rejection.
+- Job lease fencing.
+- Exhausted-job recovery.
+- Recovery of reprocessing jobs.
+- Finalize without transcription.
+- Audio deletion failure and retry.
+- Transcript deletion and RAG invalidation.
+- Transcript editing with timestamp preservation.
+- Complete multi-chunk meeting summaries.
+- Speaker diarization integration.
+- Meeting failure state transitions.
+- Duplicate meeting-action execution.
+- Project creation with dependent task creation.
+- Long recordings with bounded memory.
+- WebSocket duplicate frames and reconnects.
+- Complete final transcript reconciliation.
+- Multiple dictations in one chat message.
+- Failed chat submission retaining voice provenance.
+- Browser microphone errors.
+- Browser recording recovery.
+- Automatic voice-note persistence.
+
+Use realistic media fixtures and concurrency tests where applicable.
+
+Do not rely solely on mocked happy-path tests.
+
+## 27. Performance acceptance criteria
+
+Measure and report:
+
+- Cold and warm inference latency.
+- First partial transcript latency.
+- Final dictation latency.
 - Real-time factor.
-- Peak CPU/GPU memory.
 - Word error rate.
 - Character error rate.
+- Technical vocabulary accuracy.
 - Diarization error rate.
-- Action-extraction precision.
+- Peak memory consumption.
+- Concurrent request throughput.
+- Object-storage transfer volume.
+- Duplicate processing and execution rates.
 
-Benchmark CPU INT8 and supported GPU profiles.
+Benchmark representative English, Dutch, French, Turkish and multilingual recordings.
 
-Use representative English, Dutch, French and Turkish recordings, technical vocabulary, noisy audio, silence and overlapping speakers.
+Test short dictation, voice notes and long meetings.
 
-Ensure interactive dictation is not blocked by long meeting jobs.
+Targets:
 
-Use Prometheus metrics with bounded label cardinality.
+- No loss of acknowledged audio.
+- No duplicate durable transcription results.
+- No duplicate approved action execution.
+- No unauthorized cross-tenant access.
+- No cloud fallback for confidential content.
+- Predictably bounded memory during long meetings.
+- Warm short-dictation latency under two seconds where hardware and provider support it.
+- First provisional transcript under one second where measured feasible.
 
-Do not claim performance improvements without measured results.
+Do not claim performance improvements without benchmark evidence.
 
-## 24. Database and dependency requirements
+## 28. Verification commands
 
-Use incremental Alembic migrations.
+Inspect the actual Makefile, pyproject.toml, package.json and CI workflows.
 
-Do not reset the database.
+Run the repository's established commands for:
 
-Do not modify previously applied migrations 0001–0006 to conceal schema drift.
-
-Ensure migration upgrade and downgrade behavior is valid.
-
-Keep ORM models consistent with migrations.
-
-Regenerate OpenAPI and frontend generated types through existing repository commands.
-
-Use existing uv and frontend package management workflows.
-
-Update lockfiles only when dependency changes are necessary.
-
-Keep heavy ASR/diarization dependencies optional.
-
-Avoid introducing unsupported Python dependency combinations.
-
-## 25. Final validation
-
-Inspect the repository's Makefile, CI workflows and package scripts and use their existing validation commands.
-
-Run applicable:
-
-- Backend dependency synchronization.
-- Ruff formatting and linting.
+- Backend linting and formatting checks.
 - Python type checking.
-- Backend pytest.
-- Alembic heads/current/check.
-- Frontend TypeScript checking.
-- ESLint.
-- Vitest.
-- Production frontend build.
-- Relevant Playwright tests.
-- Existing architecture boundary checks.
-- Existing design-system checks.
-- Dependency security scans.
+- Backend tests.
+- Frontend linting.
+- TypeScript checking.
+- Frontend unit tests.
+- Frontend production build.
+- End-to-end tests.
+- Alembic migration verification.
+- OpenAPI generation.
+- Dependency and security scans.
 
-If an environment, provider credential, hardware or external dependency prevents a test, report the exact blocker. Do not claim that unexecuted tests passed.
+Verify migration from the existing database revision and creation of a fresh database.
 
-## 26. Required final report
+Do not delete existing Alembic revisions or reset production data.
 
-Report:
+Update lockfiles only when dependency changes are genuinely required.
 
-- Every issue fixed.
-- Every modified file.
-- Every deleted or consolidated file.
-- Remaining incomplete features.
-- Database migrations added.
-- API compatibility changes.
-- Security corrections.
-- Test commands and actual results.
-- Performance measurements.
-- Before/after source-code line counts excluding generated files and lockfiles.
-- Known blockers.
-- Architectural decisions requiring review.
+## 29. Final implementation report
 
-Prioritize correctness, simplicity, security, measurable performance and maintainability.
+After completing the work, provide:
 
-Do not add speculative features.
+1. Confirmed findings.
+2. Findings already resolved before implementation.
+3. Files modified.
+4. Files removed and why.
+5. New files and why they are necessary.
+6. Database schema and migration changes.
+7. Remaining compatibility considerations.
+8. Tests executed with actual results.
+9. Performance measurements.
+10. Before/after source-code size excluding generated artifacts and lockfiles.
+11. Remaining bugs, limitations and deployment requirements.
 
-Do not duplicate infrastructure.
+The final result must be smaller where possible, faster where demonstrated, secure, maintainable and reusable.
 
-Complete P0 corrections before proceeding to P1 functionality.
+Prioritize production correctness over feature count.
 
-The final architecture must have exactly one canonical speech engine, one recording lifecycle service, one persistence model and one admission-control implementation shared by AI chat, voice notes and meetings.
+Do not create another extensive architectural framework. Complete and optimize the architecture already present.

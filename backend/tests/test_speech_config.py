@@ -19,6 +19,7 @@ def test_engine_is_local_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_legacy_cloud_provider_selects_http(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "STT_ENGINE", "faster_whisper")
     monkeypatch.setattr(settings, "STT_PROVIDER", "openai")
+    monkeypatch.setattr(settings, "__pydantic_fields_set__", {"STT_PROVIDER"})
     assert settings.stt_engine == "http"
 
 

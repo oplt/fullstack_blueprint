@@ -144,27 +144,15 @@ async def test_http_verbose_response_is_structured(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.asyncio
-async def test_http_falls_back_to_json_on_bad_request(
+async def test_http_does_not_retry_every_bad_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    responses = [_Response(b"{}", 400), _Response(b'{"text":"fallback"}')]
-
-    class _SequenceClient:
-        def __init__(self) -> None:
-            self.calls: list[dict[str, Any]] = []
-
-        async def post(self, *_args: Any, **kwargs: Any) -> _Response:
-            self.calls.append(kwargs)
-            return responses[len(self.calls) - 1]
-
-    client = _SequenceClient()
+    client = _Client(_Response(b"{}", 400))
     monkeypatch.setattr(provider_module, "provider_http_client", lambda _url: client)
-
-    result = await provider_module._transcribe_http(b"audio", "recording.webm", "audio/webm")
-
-    assert result.text == "fallback"
-    assert len(client.calls) == 2
-    assert client.calls[1]["data"]["response_format"] == "json"
+    with pytest.raises(provider_module.SpeechError) as error:
+        await provider_module._transcribe_http(b"audio", "recording.webm", "audio/webm")
+    assert error.value.status_code == 422
+    assert len(client.calls) == 1
 
 
 @pytest.mark.asyncio

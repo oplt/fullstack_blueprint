@@ -8,8 +8,10 @@ validation, quotas, concurrency or provider invocation.
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import time
+import wave
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,6 +19,12 @@ from fastapi import UploadFile
 
 from backend.core.config import settings
 from backend.core.observability import prometheus_metrics
+from backend.core.processing_policy import (
+    PolicyViolation,
+    current_policy,
+    ensure_audio_allowed,
+    stt_engine_is_remote,
+)
 from backend.modules.speech import admission
 from backend.modules.speech.config import SpeechModeLimits, mode_limits, normalize_mode
 from backend.modules.speech.media import AudioInfo, inspect_audio
@@ -26,6 +34,7 @@ from backend.modules.speech.provider import (
     SpeechErrorKind,
     SpeechProvider,
 )
+from backend.modules.speech.schemas import TranscriptionResponse
 
 logger = logging.getLogger(__name__)
 _WEBM = b"\x1a\x45\xdf\xa3"
@@ -88,6 +97,7 @@ class TranscriptionEngine:
         user_id: str | None,
         organization_id: str | None,
         mode: str = "dictation",
+        quota_operation_id: str | None = None,
     ) -> EngineResult:
         normalized = normalize_mode(mode)
         limits = mode_limits(normalized)
@@ -108,6 +118,161 @@ class TranscriptionEngine:
             user_id=user_id,
             organization_id=organization_id,
             mode=normalized,
+            quota_operation_id=quota_operation_id,
+        )
+
+    async def transcribe_pcm(
+        self,
+        pcm: bytes,
+        *,
+        user_id: str | None,
+        organization_id: str | None,
+        mode: str = "dictation",
+        sample_rate: int = 16_000,
+        quota_operation_id: str | None = None,
+    ) -> EngineResult:
+        """Bounded internal PCM entrypoint for live windows.
+
+        No FFprobe/FFmpeg runs for already validated PCM. The provider receives
+        normalized PCM directly; HTTP providers get a WAV wrapper only when
+        required.
+        """
+        normalized = normalize_mode(mode)
+        limits = mode_limits(normalized)
+        if not settings.STT_ENABLED:
+            raise SpeechError(404, "Speech transcription is disabled")
+        _ensure_audio_policy()
+        if not pcm or len(pcm) % 2:
+            raise SpeechError(422, "Invalid PCM audio")
+        duration = (len(pcm) // 2) / sample_rate
+        if duration > limits.max_duration_seconds:
+            raise SpeechError(422, "Audio window is too long")
+        wav = _pcm_to_wav(pcm, sample_rate)
+        info = AudioInfo(
+            duration_seconds=duration,
+            codec="pcm_s16le",
+            channels=1,
+            sample_rate=sample_rate,
+            normalized_audio=wav,
+            normalized_pcm=pcm,
+        )
+        started = time.perf_counter()
+        prometheus_metrics.stt_active_requests.inc()
+        try:
+            response = await self._run_admitted(
+                info,
+                user_id,
+                organization_id,
+                normalized,
+                True,
+                quota_operation_id,
+            )
+            prometheus_metrics.stt_audio_duration_seconds.observe(duration)
+            prometheus_metrics.stt_audio_size_bytes.observe(len(pcm))
+            return EngineResult(
+                response=response,
+                audio=wav,
+                filename="window.wav",
+                content_type="audio/wav",
+                info=info,
+                limits=limits,
+            )
+        finally:
+            prometheus_metrics.stt_requests_total.labels(status="success").inc()
+            prometheus_metrics.stt_request_duration_seconds.observe(time.perf_counter() - started)
+            prometheus_metrics.stt_active_requests.dec()
+
+    async def transcribe_pcm_windows(
+        self,
+        windows: Any,
+        *,
+        total_duration_seconds: float,
+        user_id: str | None,
+        organization_id: str | None,
+        mode: str = "meeting",
+        sample_rate: int = 16_000,
+        quota_operation_id: str | None = None,
+    ) -> EngineResult:
+        """Recognize bounded PCM windows under one admission/quota reservation."""
+        normalized = normalize_mode(mode)
+        limits = mode_limits(normalized)
+        if not settings.STT_ENABLED:
+            raise SpeechError(404, "Speech transcription is disabled")
+        _ensure_audio_policy()
+        started = time.perf_counter()
+        merged_segments = []
+        texts: list[str] = []
+        provider = ""
+        model = ""
+        language = None
+        processed = 0
+        async with admission.request_slot():
+            lease = await admission.acquire_provider_lease()
+            async with admission.hold_slot(lease):
+                if quota_operation_id or user_id:
+                    await admission.reserve_speech_quota(
+                        user_id=user_id,
+                        organization_id=organization_id,
+                        duration_seconds=total_duration_seconds,
+                        mode=normalized,
+                        operation_id=quota_operation_id,
+                    )
+                for pcm, start_ms in windows:
+                    if not pcm or len(pcm) % 2:
+                        continue
+                    duration = (len(pcm) // 2) / sample_rate
+                    info = AudioInfo(
+                        duration_seconds=duration,
+                        codec="pcm_s16le",
+                        channels=1,
+                        sample_rate=sample_rate,
+                        normalized_audio=_pcm_to_wav(pcm, sample_rate),
+                        normalized_pcm=pcm,
+                    )
+                    response = await self._provider_response(info)
+                    provider = response.provider or provider
+                    model = response.model or model
+                    language = response.language or language
+                    if response.text.strip():
+                        texts.append(response.text.strip())
+                    merged_segments.extend(
+                        [
+                            segment.model_copy(
+                                update={
+                                    "start_ms": segment.start_ms + start_ms,
+                                    "end_ms": segment.end_ms + start_ms,
+                                }
+                            )
+                            for segment in response.segments
+                        ]
+                    )
+                    processed += 1
+        if processed == 0:
+            raise SpeechError(422, "No audio windows were available")
+        response = TranscriptionResponse(
+            text=" ".join(texts).strip(),
+            provider=provider or "faster_whisper",
+            model=model,
+            language=language,
+            duration_ms=round(total_duration_seconds * 1000),
+            processing_ms=int((time.perf_counter() - started) * 1000),
+            segments=merged_segments,
+        )
+        info = AudioInfo(
+            duration_seconds=total_duration_seconds,
+            codec="pcm_s16le",
+            channels=1,
+            sample_rate=sample_rate,
+            normalized_audio=b"",
+            normalized_pcm=b"",
+        )
+        return EngineResult(
+            response=response,
+            audio=b"",
+            filename="window.wav",
+            content_type="audio/wav",
+            info=info,
+            limits=limits,
         )
 
     async def transcribe_bytes(
@@ -120,11 +285,13 @@ class TranscriptionEngine:
         organization_id: str | None,
         mode: str = "dictation",
         enforce_quota: bool = True,
+        quota_operation_id: str | None = None,
     ) -> EngineResult:
         normalized = normalize_mode(mode)
         limits = mode_limits(normalized)
         if not settings.STT_ENABLED:
             raise SpeechError(404, "Speech transcription is disabled")
+        _ensure_audio_policy()
         if not audio:
             raise SpeechError(422, "Recording is empty")
         if len(audio) > limits.max_audio_bytes:
@@ -137,7 +304,12 @@ class TranscriptionEngine:
             prometheus_metrics.stt_audio_duration_seconds.observe(info.duration_seconds)
             prometheus_metrics.stt_audio_size_bytes.observe(len(audio))
             response = await self._run_admitted(
-                info, user_id, organization_id, normalized, enforce_quota
+                info,
+                user_id,
+                organization_id,
+                normalized,
+                enforce_quota,
+                quota_operation_id,
             )
             status = "success"
             return EngineResult(
@@ -180,11 +352,20 @@ class TranscriptionEngine:
         organization_id: str | None,
         mode: str,
         enforce_quota: bool,
+        quota_operation_id: str | None,
     ) -> Any:
         async with admission.request_slot():
             lease = await admission.acquire_provider_lease()
             task = asyncio.create_task(
-                self._owned_inference(lease, info, user_id, organization_id, mode, enforce_quota)
+                self._owned_inference(
+                    lease,
+                    info,
+                    user_id,
+                    organization_id,
+                    mode,
+                    enforce_quota,
+                    quota_operation_id,
+                )
             )
             _track_task(task)
             try:
@@ -194,6 +375,33 @@ class TranscriptionEngine:
                     504, "Transcription timed out", kind=SpeechErrorKind.TIMEOUT
                 ) from exc
 
+    async def _provider_response(self, info: AudioInfo) -> Any:
+        started = time.perf_counter()
+        try:
+            if info.normalized_pcm:
+                response = await self.provider.transcribe(
+                    info.normalized_audio,
+                    "recording.wav",
+                    "audio/wav",
+                    pcm=info.normalized_pcm,
+                )
+            else:
+                response = await self.provider.transcribe(
+                    info.normalized_audio, "recording.wav", "audio/wav"
+                )
+            return response.model_copy(
+                update={"processing_ms": int((time.perf_counter() - started) * 1000)}
+            )
+        except SpeechError:
+            raise
+        except Exception as exc:
+            logger.error("Speech provider failed: %s", type(exc).__name__)
+            raise SpeechError(
+                502, "Speech provider request failed", kind=SpeechErrorKind.PROVIDER
+            ) from exc
+        finally:
+            prometheus_metrics.stt_provider_duration_seconds.observe(time.perf_counter() - started)
+
     async def _owned_inference(
         self,
         lease: admission.SlotLease,
@@ -202,8 +410,8 @@ class TranscriptionEngine:
         organization_id: str | None,
         mode: str,
         enforce_quota: bool,
+        quota_operation_id: str | None,
     ) -> Any:
-        started = time.perf_counter()
         async with admission.hold_slot(lease):
             if enforce_quota:
                 await admission.reserve_speech_quota(
@@ -211,33 +419,26 @@ class TranscriptionEngine:
                     organization_id=organization_id,
                     duration_seconds=info.duration_seconds,
                     mode=mode,
+                    operation_id=quota_operation_id,
                 )
-            try:
-                if info.normalized_pcm:
-                    response = await self.provider.transcribe(
-                        info.normalized_audio,
-                        "recording.wav",
-                        "audio/wav",
-                        pcm=info.normalized_pcm,
-                    )
-                else:
-                    response = await self.provider.transcribe(
-                        info.normalized_audio, "recording.wav", "audio/wav"
-                    )
-                return response.model_copy(
-                    update={"processing_ms": int((time.perf_counter() - started) * 1000)}
-                )
-            except SpeechError:
-                raise
-            except Exception as exc:
-                logger.error("Speech provider failed: %s", type(exc).__name__)
-                raise SpeechError(
-                    502, "Speech provider request failed", kind=SpeechErrorKind.PROVIDER
-                ) from exc
-            finally:
-                prometheus_metrics.stt_provider_duration_seconds.observe(
-                    time.perf_counter() - started
-                )
+            return await self._provider_response(info)
+
+
+def _ensure_audio_policy() -> None:
+    try:
+        ensure_audio_allowed(current_policy(), remote=stt_engine_is_remote())
+    except PolicyViolation as exc:
+        raise SpeechError(409, str(exc), kind=SpeechErrorKind.CONFIGURATION) from exc
+
+
+def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
+    output = io.BytesIO()
+    with wave.open(output, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(sample_rate)
+        handle.writeframes(pcm)
+    return output.getvalue()
 
 
 def _track_task(task: asyncio.Task[Any]) -> None:

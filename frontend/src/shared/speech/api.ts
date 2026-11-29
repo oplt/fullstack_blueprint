@@ -57,7 +57,19 @@ function audioExtension(mimeType: string): string {
     }
 }
 
-export async function transcribeAudio(audio: Blob, signal?: AbortSignal): Promise<TranscriptionResponse> {
+export type TranscriptionRequestOptions = {
+    persistAudio?: boolean;
+    persistTranscript?: boolean;
+    processingPolicy?: "local_only" | "hybrid" | "cloud_allowed";
+    idempotencyKey?: string;
+};
+
+// eslint-disable-next-line complexity
+export async function transcribeAudio(
+    audio: Blob,
+    signal?: AbortSignal,
+    options?: TranscriptionRequestOptions,
+): Promise<TranscriptionResponse> {
     signal?.throwIfAborted();
     if (!audio.size) {
         throw new ApiError({ status: 422, detail: "Recording is empty", fieldErrors: {} });
@@ -65,9 +77,27 @@ export async function transcribeAudio(audio: Blob, signal?: AbortSignal): Promis
 
     const body = new FormData();
     body.append("file", audio, `recording.${audioExtension(audio.type)}`);
+    if (options?.persistAudio !== undefined) {
+        body.append("persist_audio", String(options.persistAudio));
+    }
+    if (options?.persistTranscript !== undefined) {
+        body.append("persist_transcript", String(options.persistTranscript));
+    }
+    if (options?.processingPolicy) {
+        body.append("processing_policy", options.processingPolicy);
+    }
     // Keep authentication/CSRF handling in apiFetch; do not set multipart
     // Content-Type manually or automatically replay a potentially billable POST.
-    const result = await apiFetch<unknown>("/speech/transcriptions", { method: "POST", body, signal }, false);
+    const result = await apiFetch<unknown>(
+        "/speech/transcriptions",
+        {
+            method: "POST",
+            body,
+            signal,
+            ...(options?.idempotencyKey ? { headers: { "Idempotency-Key": options.idempotencyKey } } : {}),
+        },
+        false,
+    );
     signal?.throwIfAborted();
     return transcriptionSchema.parse(result);
 }

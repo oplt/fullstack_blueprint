@@ -6,6 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.core.schemas import RequestModel
 
 OrganizationRole = Literal["owner", "admin", "member"]
+OrganizationProcessingPolicy = Literal["local_only", "hybrid", "cloud_allowed"]
+
+
+class OrganizationPolicyUpdate(RequestModel):
+    processing_policy: OrganizationProcessingPolicy
 
 
 class OrganizationCreate(RequestModel):
@@ -20,6 +25,7 @@ class OrganizationResponse(BaseModel):
     owner_id: str
     name: str
     slug: str
+    processing_policy: OrganizationProcessingPolicy
     created_at: datetime
 
 

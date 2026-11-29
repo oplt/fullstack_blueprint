@@ -13,7 +13,6 @@ from typing import Any
 from sqlalchemy import bindparam, cast, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.vectors import vector_literal
 from backend.modules.rag.models import RagChunk, RagDocument
 from backend.modules.rag.scope import RetrievalScope
 from backend.modules.rag.search_repository import RagSearchRepository
@@ -211,12 +210,14 @@ async def measure_pgvector_search(
                 }
             )
             if len(plans) < MAX_QUERY_PLANS:
-                params = {"query_vec": vector_literal(query), "top_k": k, "score_threshold": -1.0}
+                params = {"query_vec": query, "score_threshold": -1.0}
                 filters = repo._retrieval_scope_filters(
                     options["scope"],
                 )
-                query_vector = cast(bindparam("query_vec"), RagChunk.embedding.type)
-                distance = RagChunk.embedding.op("<=>")(query_vector)
+                query_vector = cast(
+                    bindparam("query_vec", type_=RagChunk.embedding.type), RagChunk.embedding.type
+                )
+                distance = RagChunk.embedding.cosine_distance(query_vector)
                 statement = (
                     select(RagChunk.id)
                     .join(RagDocument, RagDocument.id == RagChunk.document_id)
@@ -226,10 +227,12 @@ async def measure_pgvector_search(
                         1 - distance >= bindparam("score_threshold"),
                     )
                     .order_by(distance)
-                    .limit(bindparam("top_k"))
-                    .prefix_with("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)")
+                    .limit(k)
                 )
-                plan = await db.execute(statement, params)
+                compiled = statement.params(**params).compile(
+                    dialect=db.get_bind().dialect, compile_kwargs={"literal_binds": True}
+                )
+                plan = await db.execute(text(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {compiled}"))
                 plans.append(plan.scalar_one())
     latencies = sorted(sample["latency_ms"] for sample in samples)
     sizes = (

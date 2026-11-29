@@ -74,6 +74,10 @@ async def stream_ai_run(
                 payload.voice_source.recording_id,
                 payload.voice_source.transcript_id,
             )
+        for source in payload.voice_sources:
+            await service.validate_voice_source(
+                current_user.id, source.recording_id, source.transcript_id
+            )
     except AiProviderError as exc:
         raise HTTPException(status_code=422, detail="Invalid conversation context") from exc
     run = await service.create_run(
@@ -91,6 +95,7 @@ async def stream_ai_run(
         content=payload.user_prompt,
         run_id=run.id,
         voice_source=payload.voice_source.model_dump() if payload.voice_source else None,
+        voice_sources=[source.model_dump() for source in payload.voice_sources] or None,
     )
     provider_request = AiProviderRequest(
         model=run.model_name,

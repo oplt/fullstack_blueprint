@@ -1,4 +1,5 @@
 import logging
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Cookie, Depends, Header, HTTPException, WebSocket
@@ -6,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.core.processing_policy import use_policy
 from backend.core.security import decode_token
 from backend.modules.identity.models import User
+from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.identity.repository import IdentityRepository
 
@@ -73,7 +76,7 @@ async def get_authorized_organization_id(
     organization_id: Annotated[str | None, Header(alias="X-Organization-Id")] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> str | None:
+) -> AsyncIterator[str | None]:
     """Resolve an optional active organization after membership validation.
 
     The client may select a tenant context, but the selection is only trusted
@@ -81,8 +84,11 @@ async def get_authorized_organization_id(
     """
 
     if organization_id is None:
-        return None
+        yield None
+        return
     membership = await OrganizationsRepository(db).get_membership(organization_id, current_user.id)
     if membership is None:
         raise HTTPException(status_code=403, detail="Organization access denied")
-    return organization_id
+    policy = await resolve_for_organization(db, organization_id)
+    with use_policy(policy):
+        yield organization_id

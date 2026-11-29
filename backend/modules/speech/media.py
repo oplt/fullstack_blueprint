@@ -318,6 +318,154 @@ async def _write_input(path: Path, audio: bytes) -> None:
         raise
 
 
+async def remux_to_file(input_path: str, filename: str, output_path: str) -> bool:
+    """Remux concatenated media into a playable container; False on failure."""
+    suffix = _suffix(filename)
+    container = {
+        "webm": "webm",
+        "m4a": "mp4",
+        "mp4": "mp4",
+        "ogg": "ogg",
+        "oga": "ogg",
+        "wav": "wav",
+        "mp3": "mp3",
+        "flac": "flac",
+        "aac": "adts",
+    }.get(suffix)
+    if container is None:
+        return False
+    command = [
+        _tool("ffmpeg"),
+        "-v",
+        "error",
+        "-nostdin",
+        "-xerror",
+        *_input_format_args(filename),
+        "-i",
+        input_path,
+        "-map",
+        "0:a:0",
+        "-c",
+        "copy",
+        "-f",
+        container,
+        "-y",
+        output_path,
+    ]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError:
+        return False
+    try:
+        async with asyncio.timeout(settings.STT_MEDIA_INSPECTION_SECONDS):
+            returncode = await process.wait()
+    except TimeoutError:
+        await _terminate(process)
+        return False
+    return returncode == 0
+
+
+async def prepare_pcm_file(
+    input_path: str,
+    filename: str,
+    output_path: str,
+    *,
+    max_duration_seconds: float,
+    max_pcm_bytes: int,
+) -> float:
+    """Decode one validated container to a bounded raw PCM file on disk."""
+    payload = await _probe(input_path, filename)
+    _validate_stream(payload)
+    command = [
+        _tool("ffmpeg"),
+        "-v",
+        "error",
+        "-nostdin",
+        "-xerror",
+        "-protocol_whitelist",
+        "file",
+        *_input_format_args(filename),
+        "-threads",
+        "1",
+        "-i",
+        input_path,
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-sn",
+        "-dn",
+        "-filter_threads",
+        "1",
+        "-ac",
+        "1",
+        "-ar",
+        str(_DECODE_SAMPLE_RATE),
+        "-c:a",
+        "pcm_s16le",
+        "-threads",
+        "1",
+        "-f",
+        "s16le",
+        "-y",
+        output_path,
+    ]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise SpeechError(503, "Audio inspection is unavailable") from exc
+    try:
+        async with asyncio.timeout(settings.STT_MEDIA_INSPECTION_SECONDS):
+            returncode = await process.wait()
+    except TimeoutError:
+        await _terminate(process)
+        raise SpeechError(422, "Recording could not be decoded") from None
+    if returncode != 0:
+        raise SpeechError(415, "Unsupported audio file")
+    size = await asyncio.to_thread(lambda: Path(output_path).stat().st_size)
+    if size > max_pcm_bytes:
+        raise SpeechError(413, "Decoded recording is too large")
+    if size % _FRAME_BYTES:
+        raise SpeechError(422, "Recording duration could not be determined")
+    duration = (size // _FRAME_BYTES) / _DECODE_SAMPLE_RATE
+    if duration > max_duration_seconds + _DURATION_TOLERANCE_SECONDS:
+        raise SpeechError(422, "Recording is too long")
+    return duration
+
+
+def iter_pcm_windows(
+    path: str,
+    *,
+    window_seconds: float,
+    overlap_seconds: float,
+    sample_rate: int = _DECODE_SAMPLE_RATE,
+) -> Any:
+    """Yield bounded PCM windows with sample-based overlap and absolute offsets."""
+    window_bytes = max(_FRAME_BYTES, int(window_seconds * sample_rate) * _FRAME_BYTES)
+    overlap_bytes = max(0, int(overlap_seconds * sample_rate) * _FRAME_BYTES)
+    step_bytes = max(_FRAME_BYTES, window_bytes - overlap_bytes)
+    offset_bytes = 0
+    with open(path, "rb") as handle:
+        while True:
+            handle.seek(offset_bytes)
+            data = handle.read(window_bytes)
+            if not data:
+                break
+            yield data, (offset_bytes // _FRAME_BYTES) * 1000 // sample_rate
+            if len(data) < window_bytes:
+                break
+            offset_bytes += step_bytes
+
+
 async def inspect_audio(
     audio: bytes,
     filename: str,

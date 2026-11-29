@@ -6,6 +6,9 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
+import shutil
+import tempfile
 from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
@@ -15,21 +18,43 @@ from fastapi import UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.cache import cache_get_json, cache_set_json
 from backend.core.config import settings
+from backend.core.processing_policy import (
+    PolicyViolation,
+    ProcessingPolicy,
+    ensure_audio_allowed,
+    parse_policy,
+    recording_policy,
+    resolve_policy,
+    strictest,
+    stt_engine_is_remote,
+    use_policy,
+)
 from backend.core.storage import (
     ObjectStorage,
     ObjectStorageError,
     StorageNotConfiguredError,
     object_storage,
 )
+from backend.modules.identity.organizations.policy import resolve_for_organization
+from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.rag.retrieval_cache import invalidate_retrieval_cache_for_document
 from backend.modules.speech.config import (
     RETENTION_POLICIES,
     SUPPORTED_SOURCES,
     mode_limits,
     normalize_mode,
 )
+from backend.modules.speech.deletion import purge_derived_content
+from backend.modules.speech.diarization import assign_speakers, get_diarization_provider
 from backend.modules.speech.engine import EngineResult, TranscriptionEngine
-from backend.modules.speech.media import inspect_audio
+from backend.modules.speech.media import (
+    inspect_audio,
+    iter_pcm_windows,
+    prepare_pcm_file,
+    remux_to_file,
+)
 from backend.modules.speech.models import (
     SpeechRecording,
     SpeechSegment,
@@ -54,6 +79,7 @@ from backend.modules.speech.schemas import (
     RecordingDetail,
     RecordingResponse,
     SegmentResponse,
+    TranscriptionResponse,
     TranscriptResponse,
 )
 
@@ -84,6 +110,20 @@ def _content_suffix(content_type: str) -> str:
     if suffix is None:
         raise SpeechError(415, "Unsupported audio media type")
     return suffix
+
+
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _append_and_remove(part: str, target: str) -> None:
+    with open(part, "rb") as source, open(target, "ab") as destination:
+        shutil.copyfileobj(source, destination, length=1024 * 1024)
+    os.remove(part)
 
 
 def _owner_scope(organization_id: str | None, user_id: str) -> str:
@@ -137,15 +177,23 @@ class SpeechService:
         return RecordingResponse.model_validate(recording)
 
     async def get_recording(
-        self, recording_id: str, user_id: str, organization_id: str | None = None
+        self,
+        recording_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+        *,
+        transcript_limit: int | None = 20,
     ) -> RecordingDetail:
         recording = await self._owned(recording_id, user_id, organization_id)
         assets = await self.repo.list_assets(recording.id)
-        transcripts = await self.repo.list_transcripts(recording.id)
-        transcript_models = []
-        for transcript in transcripts:
-            segments = await self.repo.list_segments(transcript.id)
-            transcript_models.append(self._transcript(transcript, segments))
+        transcripts = await self.repo.list_transcripts(recording.id, limit=transcript_limit)
+        segment_map = await self.repo.segments_for_transcripts(
+            [transcript.id for transcript in transcripts]
+        )
+        transcript_models = [
+            self._transcript(transcript, segment_map.get(transcript.id, []))
+            for transcript in transcripts
+        ]
         return RecordingDetail(
             **RecordingResponse.model_validate(recording).model_dump(),
             assets=[AudioAssetResponse.model_validate(a) for a in assets],
@@ -187,8 +235,6 @@ class SpeechService:
         organization_id: str | None = None,
     ) -> AudioAssetResponse:
         recording = await self._owned(recording_id, user_id, organization_id)
-        if recording.status not in {"initialized", "recording"}:
-            raise SpeechError(409, "Recording is no longer accepting audio")
         if track_id != "track-0":
             raise SpeechError(422, "Multitrack uploads are not enabled yet")
         if not data:
@@ -198,22 +244,22 @@ class SpeechService:
         suffix = _content_suffix(content_type)
         limits = mode_limits(recording.mode)
         digest = hashlib.sha256(data).hexdigest()
+        owned_recording_id = recording.id
         existing = await self.repo.get_asset(recording.id, track_id, sequence)
         if existing is not None:
             if existing.sha256 == digest:
+                await self._verify_audio_checksum(existing.object_key, digest)
                 return AudioAssetResponse.model_validate(existing)
             raise SpeechError(409, "A different audio segment already uses this sequence")
+        if recording.status not in {"initialized", "recording"}:
+            raise SpeechError(409, "Recording is no longer accepting audio")
         self._require_storage()
-        reserved = await self.repo.reserve_audio_bytes(
-            recording.id, len(data), limits.max_audio_bytes
-        )
-        if not reserved:
-            await self.db.rollback()
-            raise SpeechError(413, "Recording is too large or no longer accepts audio")
         key = (
             f"speech/{_owner_scope(recording.organization_id, user_id)}/"
-            f"{recording.id}/{track_id}/{sequence:06d}.{suffix}"
+            f"{recording.id}/{track_id}/{sequence:06d}-{digest}.{suffix}"
         )
+        cleanup_target_id = await self.repo.create_upload_cleanup_target(recording.id, key)
+        await self.db.commit()
         try:
             await self.storage.upload_bytes(
                 object_key=key,
@@ -221,13 +267,18 @@ class SpeechService:
                 content_type=content_type,
                 cache_control=_PRIVATE_CACHE_CONTROL,
             )
+            await self._verify_audio_checksum(key, digest)
         except (ObjectStorageError, StorageNotConfiguredError) as exc:
-            await self.repo.release_audio_bytes(recording.id, len(data))
-            await self.db.rollback()
             raise SpeechError(
                 503, "Recording could not be saved", kind=SpeechErrorKind.UNAVAILABLE
             ) from exc
         try:
+            reserved = await self.repo.reserve_audio_bytes(
+                recording.id, len(data), limits.max_audio_bytes
+            )
+            if not reserved:
+                await self.db.rollback()
+                raise SpeechError(413, "Recording is too large or no longer accepts audio")
             asset = await self.repo.add_asset(
                 recording,
                 track_id=track_id,
@@ -237,15 +288,28 @@ class SpeechService:
                 size_bytes=len(data),
                 sha256=digest,
             )
+            await self.repo.cancel_upload_cleanup_target(cleanup_target_id)
             await self.db.commit()
         except IntegrityError as exc:
             await self.db.rollback()
-            await self.repo.release_audio_bytes(recording.id, len(data))
-            existing = await self.repo.get_asset(recording.id, track_id, sequence)
+            existing = await self.repo.get_asset(owned_recording_id, track_id, sequence)
             if existing is not None and existing.sha256 == digest:
+                await self._verify_audio_checksum(existing.object_key, digest)
                 return AudioAssetResponse.model_validate(existing)
             raise SpeechError(409, "Concurrent segment upload conflicted") from exc
         return AudioAssetResponse.model_validate(asset)
+
+    async def _verify_audio_checksum(self, object_key: str, digest: str) -> None:
+        try:
+            stored = await self.storage.download_bytes(object_key)
+        except (ObjectStorageError, StorageNotConfiguredError) as exc:
+            raise SpeechError(
+                503, "Stored audio could not be verified", kind=SpeechErrorKind.UNAVAILABLE
+            ) from exc
+        if hashlib.sha256(stored).hexdigest() != digest:
+            raise SpeechError(
+                503, "Stored audio checksum mismatch", kind=SpeechErrorKind.UNAVAILABLE
+            )
 
     async def finalize(
         self,
@@ -256,14 +320,10 @@ class SpeechService:
         transcribe: bool = True,
         organization_id: str | None = None,
     ) -> FinalizeResponse:
-        del idempotency_key  # finalization uses one deterministic operation per recording
-        recording = await self.repo.get_recording_for_update(recording_id, user_id)
-        if (
-            recording is not None
-            and organization_id
-            and recording.organization_id != organization_id
-        ):
-            recording = None
+        del idempotency_key
+        recording = await self.repo.get_recording_for_update(
+            recording_id, user_id, organization_id=organization_id
+        )
         if recording is None:
             raise SpeechError(404, "Recording not found")
         if recording.status == "deleted":
@@ -272,30 +332,30 @@ class SpeechService:
         if not assets:
             raise SpeechError(422, "Recording has no audio")
         self._validate_assets(assets)
-        key = f"finalize:{recording.id}"
-        job, created = await self.repo.get_or_create_job(
-            recording, idempotency_key=key, job_type="transcribe"
+        moved = await self.repo.transition_recording(
+            recording.id,
+            from_statuses=("initialized", "recording", "failed", "cancelled"),
+            to_status="finalized",
         )
-        if created:
-            moved = await self.repo.transition_recording(
-                recording.id,
-                from_statuses=("initialized", "recording", "failed", "cancelled"),
-                to_status="queued",
+        if not moved and recording.status not in {
+            "finalized",
+            "queued",
+            "transcribing",
+            "completed",
+        }:
+            await self.db.rollback()
+            raise SpeechError(409, "Recording cannot be finalized in its current state")
+        job = None
+        if transcribe:
+            job, created = await self.repo.get_or_create_job(
+                recording, idempotency_key=f"finalize:{recording.id}", job_type="transcribe"
             )
-            if not moved and recording.status not in {
-                "finalized",
-                "queued",
-                "transcribing",
-                "completed",
-            }:
-                await self.db.rollback()
-                raise SpeechError(409, "Recording cannot be finalized in its current state")
+            if created:
+                await self.repo.transition_recording(
+                    recording.id, from_statuses=("finalized",), to_status="queued"
+                )
             await self.db.commit()
-            try:
-                await self._build_final_audio(recording, assets)
-            except Exception:
-                logger.exception("Final audio assembly failed; recording=%s", recording.id)
-            if transcribe:
+            if created:
                 from backend.modules.speech.jobs import queue_recording_transcription  # noqa: PLC0415
 
                 try:
@@ -303,17 +363,41 @@ class SpeechService:
                         recording_id=recording.id,
                         user_id=user_id,
                         job_id=job.id,
+                        queue=self._queue_for_mode(recording.mode),
                     )
                 except Exception:
-                    # The job is already durable and stays pending for recovery.
                     logger.exception("Speech dispatch failed; job=%s", job.id)
+        # Finalization without transcription must never create a transcription job.
+        elif len(assets) > 1:
+            job, created = await self.repo.get_or_create_job(
+                recording, idempotency_key=f"assemble:{recording.id}", job_type="assemble"
+            )
+            await self.db.commit()
+            if created:
+                from backend.modules.speech.jobs import queue_recording_transcription  # noqa: PLC0415
+
+                try:
+                    await queue_recording_transcription(
+                        recording_id=recording.id,
+                        user_id=user_id,
+                        job_id=job.id,
+                        queue=self._queue_for_mode(recording.mode),
+                    )
+                except Exception:
+                    logger.exception("Speech assembly dispatch failed; job=%s", job.id)
         else:
             await self.db.commit()
-        refreshed = await self._owned(recording.id, user_id)
-        job = await self.repo.get_job_for_user(job.id, user_id)
+        refreshed = await self._owned(recording.id, user_id, organization_id)
+        job = (
+            await self.repo.get_job_for_user(job.id, user_id, organization_id=organization_id)
+            if job is not None
+            else None
+        )
         transcript = None
-        if job is not None and job.status == "completed":
+        if job is not None and job.status == "completed" and job.job_type != "assemble":
             transcript = await self._completed_job_result(job.result_json, refreshed, user_id)
+        if job is not None and job.job_type == "assemble" and job.status == "completed":
+            refreshed = await self._owned(recording.id, user_id, organization_id)
         return FinalizeResponse(
             recording=RecordingResponse.model_validate(refreshed),
             transcript=transcript,
@@ -329,93 +413,165 @@ class SpeechService:
         idempotency_key: str | None = None,
         reprocess: bool = False,
         organization_id: str | None = None,
+        parent_transcript_id: str | None = None,
     ) -> TranscriptResponse:
         recording = await self._owned(recording_id, user_id, organization_id)
-        if reprocess:
-            key = idempotency_key or f"reprocess:{recording.id}:{uuid4().hex}"
-        else:
-            key = idempotency_key or f"transcribe:{recording.id}"
+        if recording.status not in {"finalized", "completed", "failed"}:
+            raise SpeechError(409, "Finalize the recording before transcription")
+        key = idempotency_key or (
+            f"reprocess:{recording.id}:{uuid4().hex}" if reprocess else f"transcribe:{recording.id}"
+        )
         self._validate_key(key)
-        job, _created = await self.repo.get_or_create_job(
+        job, created = await self.repo.get_or_create_job(
             recording,
             idempotency_key=key,
             job_type="reprocess" if reprocess else "transcribe",
+            parent_transcript_id=parent_transcript_id,
         )
+        if created:
+            await self.repo.transition_recording(
+                recording.id, from_statuses=("finalized",), to_status="queued"
+            )
         await self.db.commit()
-        return await self.execute_job(job.id, user_id, reprocess=reprocess)
+        result = await self.execute_job(job.id, user_id)
+        if result is None:
+            raise SpeechError(409, "Assembly job does not produce a transcript")
+        return result
 
-    async def execute_job(
-        self, job_id: str, user_id: str, *, reprocess: bool = False
-    ) -> TranscriptResponse:
-        job = await self.repo.get_job_for_user(job_id, user_id)
-        if job is None:
+    async def execute_job(self, job_id: str, user_id: str) -> TranscriptResponse | None:
+        job = await self.repo.get_job_by_id_unscoped(job_id)
+        if job is None or job.user_id != user_id:
             raise SpeechError(404, "Speech job not found")
         if job.status == "completed":
+            if job.job_type == "assemble":
+                return None
             recording = await self._owned(job.recording_id, user_id)
             existing = await self._completed_job_result(job.result_json, recording, user_id)
             if existing is not None:
                 return existing
             raise SpeechError(409, "Completed job has no valid transcript")
-        if not await self.repo.claim_job(job_id):
+        if job.status == "cancelled":
+            raise SpeechError(409, "Speech job was cancelled")
+        recording_id = job.recording_id
+        claim_token = await self.repo.claim_job(job_id)
+        if claim_token is None:
             await self.db.rollback()
-            job = await self.repo.get_job_for_user(job_id, user_id)
+            job = await self.repo.get_job_by_id_unscoped(job_id)
             if job is not None and job.status == "completed":
+                if job.job_type == "assemble":
+                    return None
                 recording = await self._owned(job.recording_id, user_id)
                 existing = await self._completed_job_result(job.result_json, recording, user_id)
                 if existing is not None:
                     return existing
+            if job is not None and job.attempts >= MAX_SPEECH_JOB_ATTEMPTS:
+                await self.repo.fail_exhausted_job(job_id)
+                await self.db.commit()
             raise SpeechError(409, "Transcription job is already running or exhausted")
-        await self.repo.set_recording_status(job.recording_id, "transcribing")
+        if job.job_type != "assemble":
+            await self.repo.set_recording_status(job.recording_id, "transcribing")
         await self.db.commit()
 
-        heartbeat = asyncio.create_task(self._heartbeat_job(job_id))
-        parent_id = None
-        if reprocess:
-            latest = await self.repo.latest_transcript(job.recording_id)
-            parent_id = latest.id if latest else None
+        heartbeat = asyncio.create_task(self._heartbeat_job(job_id, claim_token))
         try:
             recording = await self.repo.get_recording_unscoped(job.recording_id)
             if recording is None or recording.user_id != user_id:
                 raise SpeechError(404, "Recording not found")
-            transcript = await self._run_transcription(
+            if recording.deleted_at is not None or recording.status == "deleted":
+                await self.repo.finish_job(job_id, claim_token=claim_token, status="cancelled")
+                await self.db.commit()
+                raise SpeechError(409, "Recording was deleted")
+            assets = await self.repo.list_assets(recording.id, original_only=True)
+            if job.job_type == "assemble":
+                await self._build_final_audio(recording, assets, commit=False)
+                completed = await self.repo.finish_job(
+                    job_id, claim_token=claim_token, status="completed", result={}
+                )
+                if not completed:
+                    await self.db.rollback()
+                    raise SpeechError(409, "Speech job lease was lost")
+                await self.db.commit()
+                return None
+
+            response, duration_ms = await self._transcribe_recording(recording, user_id)
+            if not await self.repo.owns_claim(job_id, claim_token):
+                await self.db.rollback()
+                raise SpeechError(409, "Speech job lease was lost")
+            if recording.deleted_at is not None or recording.status == "deleted":
+                await self.repo.finish_job(job_id, claim_token=claim_token, status="cancelled")
+                await self.db.commit()
+                raise SpeechError(409, "Recording was deleted")
+            transcript = await self.repo.add_transcript(
                 recording,
-                user_id,
-                reprocess=reprocess,
-                parent_transcript_id=parent_id,
+                text=response.text,
+                kind="revised" if job.job_type == "reprocess" else "original",
+                status=response.status,
+                language=response.language,
+                provider=response.provider,
+                model=response.model,
+                revision=response.revision or 1,
+                processing_ms=response.processing_ms or 0,
+                created_by_user_id=None,
+                parent_transcript_id=job.parent_transcript_id,
             )
-            await self.repo.finish_job(
+            await self.repo.add_segments(
+                transcript,
+                [segment.model_dump(mode="json") for segment in response.segments],
+            )
+            recording.status = "completed"
+            recording.language = response.language
+            recording.duration_ms = duration_ms
+            recording.error_code = None
+            completed = await self.repo.finish_job(
                 job_id,
+                claim_token=claim_token,
                 status="completed",
                 result={"transcript_id": transcript.id, "recording_id": recording.id},
             )
-            recording.status = "completed"
-            recording.language = transcript.language
-            recording.error_code = None
+            if not completed:
+                await self.db.rollback()
+                raise SpeechError(409, "Speech job lease was lost")
             await self.db.commit()
         except SpeechError as exc:
             await self.db.rollback()
-            current = await self.repo.get_job_for_user(job_id, user_id)
             retryable = exc.kind in {
                 SpeechErrorKind.TIMEOUT,
                 SpeechErrorKind.UNAVAILABLE,
                 SpeechErrorKind.RATE_LIMIT,
             }
-            attempts = current.attempts if current else MAX_SPEECH_JOB_ATTEMPTS
-            status = "pending" if retryable and attempts < MAX_SPEECH_JOB_ATTEMPTS else "failed"
-            await self.repo.finish_job(job_id, status=status, error_code=exc.kind.value)
-            await self.repo.set_recording_status(
-                job.recording_id,
-                "queued" if status == "pending" else "failed",
-                error_code=exc.kind.value,
-            )
+            deferred = False
+            if retryable:
+                deferred = await self.repo.defer_job(
+                    job_id, claim_token=claim_token, error_code=exc.kind.value
+                )
+            changed = deferred
+            if not changed:
+                changed = await self.repo.finish_job(
+                    job_id,
+                    claim_token=claim_token,
+                    status="failed",
+                    error_code=exc.kind.value,
+                )
+            if changed:
+                await self.repo.set_recording_status(
+                    recording_id,
+                    "queued" if deferred else "failed",
+                    error_code=exc.kind.value,
+                )
             await self.db.commit()
             raise
         except Exception as exc:
             await self.db.rollback()
-            await self.repo.finish_job(job_id, status="failed", error_code="provider_failed")
-            await self.repo.set_recording_status(
-                job.recording_id, "failed", error_code="provider_failed"
+            changed = await self.repo.finish_job(
+                job_id,
+                claim_token=claim_token,
+                status="failed",
+                error_code="provider_failed",
             )
+            if changed:
+                await self.repo.set_recording_status(
+                    recording_id, "failed", error_code="provider_failed"
+                )
             await self.db.commit()
             logger.error("Speech transcription failed: %s", type(exc).__name__)
             raise SpeechError(
@@ -428,24 +584,30 @@ class SpeechService:
         segments = await self.repo.list_segments(transcript.id)
         return self._transcript(transcript, segments)
 
+    async def organization_membership_valid(self, organization_id: str, user_id: str) -> bool:
+        return (
+            await OrganizationsRepository(self.db).get_membership(organization_id, user_id)
+            is not None
+        )
+
     async def get_job_status(
         self, job_id: str, user_id: str, organization_id: str | None = None
     ) -> JobResponse:
-        job = await self.repo.get_job_for_user(job_id, user_id)
-        if job is not None and organization_id and job.organization_id != organization_id:
-            job = None
+        job = await self.repo.get_job_for_user(job_id, user_id, organization_id=organization_id)
         if job is None:
             raise SpeechError(404, "Speech job not found")
         return JobResponse.model_validate(job)
 
-    async def _heartbeat_job(self, job_id: str) -> None:
+    async def _heartbeat_job(self, job_id: str, claim_token: int) -> None:
         from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker session factory
 
         while True:
             await asyncio.sleep(max(5, JOB_LEASE_SECONDS / 2))
             try:
                 async with SessionLocal() as heartbeat_db:
-                    renewed = await SpeechRepository(heartbeat_db).renew_job_lease(job_id)
+                    renewed = await SpeechRepository(heartbeat_db).renew_job_lease(
+                        job_id, claim_token
+                    )
                     await heartbeat_db.commit()
                 if not renewed:
                     return
@@ -461,51 +623,102 @@ class SpeechService:
             raise SpeechError(422, "Audio segments are missing or out of order")
 
     @staticmethod
+    def _queue_for_mode(mode: str) -> str:
+        if mode == "meeting":
+            return settings.CELERY_SPEECH_MEETINGS_QUEUE
+        return settings.CELERY_SPEECH_TRANSCRIBE_QUEUE
+
+    @staticmethod
     def _validate_key(key: str) -> None:
         if not key or len(key) > _MAX_IDEMPOTENCY_KEY_LENGTH:
             raise SpeechError(422, "Invalid idempotency key")
 
-    async def _run_transcription(
+    async def _transcribe_recording(
         self,
         recording: SpeechRecording,
         user_id: str,
         *,
-        reprocess: bool,
-        parent_transcript_id: str | None = None,
-    ) -> SpeechTranscript:
-        self._enforce_processing_mode(recording)
-        audio, filename = await self._assemble_audio(recording)
-        result = await self.engine.transcribe_bytes(
-            audio,
-            filename,
-            "audio/wav",
-            user_id=user_id,
-            organization_id=recording.organization_id,
-            mode=recording.mode,
+        quota_operation_id: str | None = None,
+    ) -> tuple[Any, int]:
+        policy = strictest(
+            recording_policy(recording),
+            await resolve_for_organization(self.db, recording.organization_id),
         )
-        response = result.response
-        processing_ms = response.processing_ms or 0
-        transcript = await self.repo.add_transcript(
-            recording,
-            text=response.text,
-            kind="revised" if reprocess else "original",
-            status=response.status,
-            language=response.language,
-            provider=response.provider,
-            model=response.model,
-            revision=response.revision or 1,
-            processing_ms=processing_ms,
-            created_by_user_id=None,
-            parent_transcript_id=parent_transcript_id,
-        )
-        await self.repo.add_segments(
-            transcript,
-            [segment.model_dump(mode="json") for segment in response.segments],
-        )
-        recording.duration_ms = round(result.info.duration_seconds * 1000)
-        return transcript
+        with use_policy(policy):
+            self._enforce_processing_mode(recording)
+        assets = await self.repo.list_assets(recording.id, original_only=True)
+        if not assets:
+            raise SpeechError(422, "Recording has no audio")
+        self._require_storage()
+        limits = mode_limits(recording.mode)
+        suffix = _suffix_for(assets[0].content_type)
+        filename = f"recording.{suffix}"
+        with tempfile.TemporaryDirectory(prefix="speech-window-") as directory:
+            media_path = f"{directory}/media.{suffix}"
+            pcm_path = f"{directory}/audio.pcm"
+            await self._download_assets_to_file(assets, media_path)
+            duration = await prepare_pcm_file(
+                media_path,
+                filename,
+                pcm_path,
+                max_duration_seconds=limits.max_duration_seconds,
+                max_pcm_bytes=int(limits.max_duration_seconds * 16_000 * 2) + 64 * 1024,
+            )
+            windows = iter_pcm_windows(
+                pcm_path,
+                window_seconds=settings.STT_WINDOW_SECONDS,
+                overlap_seconds=settings.STT_WINDOW_OVERLAP_SECONDS,
+            )
+            with use_policy(policy):
+                result = await self.engine.transcribe_pcm_windows(
+                    windows,
+                    total_duration_seconds=duration,
+                    user_id=user_id,
+                    organization_id=recording.organization_id,
+                    mode=recording.mode,
+                    quota_operation_id=quota_operation_id,
+                )
+            response = result.response
+            if recording.mode == "meeting" and settings.MEETINGS_DIARIZATION_PROVIDER != "none":
+                try:
+                    turns = await get_diarization_provider().diarize(
+                        audio_path=media_path, language=response.language
+                    )
+                    if turns:
+                        segment_dicts = assign_speakers(
+                            [segment.model_dump(mode="json") for segment in response.segments],
+                            turns,
+                        )
+                        response = response.model_copy(
+                            update={
+                                "segments": [
+                                    type(segment)(**item)
+                                    for segment, item in zip(
+                                        response.segments, segment_dicts, strict=False
+                                    )
+                                ]
+                            }
+                        )
+                except Exception:
+                    logger.warning(
+                        "Diarization failed; preserving transcript recording=%s", recording.id
+                    )
+        return response, round(duration * 1000)
 
-    async def _build_final_audio(self, recording: SpeechRecording, assets: list[Any]) -> Any:
+    async def _download_assets_to_file(self, assets: list[Any], path: str) -> None:
+        for asset in assets:
+            part = f"{path}.{asset.sequence}.part"
+            try:
+                await self.storage.download_to_file(asset.object_key, part)
+            except (ObjectStorageError, StorageNotConfiguredError) as exc:
+                raise SpeechError(
+                    503, "Recording audio is unavailable", kind=SpeechErrorKind.UNAVAILABLE
+                ) from exc
+            await asyncio.to_thread(_append_and_remove, part, path)
+
+    async def _build_final_audio(
+        self, recording: SpeechRecording, assets: list[Any], *, commit: bool = True
+    ) -> Any:
         current = await self.repo.list_assets(recording.id)
         existing = next((asset for asset in current if not asset.is_original), None)
         if existing is not None:
@@ -530,64 +743,51 @@ class SpeechService:
                 sample_rate=first.sample_rate,
                 is_original=False,
             )
-            await self.db.commit()
+            if commit:
+                await self.db.commit()
             return final
-        try:
-            chunks = [await self.storage.download_bytes(asset.object_key) for asset in assets]
-        except (ObjectStorageError, StorageNotConfiguredError) as exc:
-            raise SpeechError(
-                503, "Recording audio is unavailable", kind=SpeechErrorKind.UNAVAILABLE
-            ) from exc
-        body = b"".join(chunks)
-        key = (
-            f"speech/{_owner_scope(recording.organization_id, recording.user_id)}/"
-            f"{recording.id}/final.{suffix}"
-        )
-        try:
-            await self.storage.upload_bytes(
-                object_key=key,
-                body=body,
-                content_type=first.content_type,
-                cache_control=_PRIVATE_CACHE_CONTROL,
+        with tempfile.TemporaryDirectory(prefix="speech-final-") as directory:
+            media_path = f"{directory}/media.{suffix}"
+            final_path = f"{directory}/final.{suffix}"
+            await self._download_assets_to_file(assets, media_path)
+            remuxed = await remux_to_file(media_path, f"recording.{suffix}", final_path)
+            upload_path = final_path if remuxed else media_path
+            key = (
+                f"speech/{_owner_scope(recording.organization_id, recording.user_id)}/"
+                f"{recording.id}/final-{uuid4().hex}.{suffix}"
             )
-        except (ObjectStorageError, StorageNotConfiguredError) as exc:
-            raise SpeechError(
-                503, "Final recording could not be saved", kind=SpeechErrorKind.UNAVAILABLE
-            ) from exc
+            try:
+                await self.storage.upload_from_file(
+                    object_key=key,
+                    path=upload_path,
+                    content_type=first.content_type,
+                    cache_control=_PRIVATE_CACHE_CONTROL,
+                )
+            except (ObjectStorageError, StorageNotConfiguredError) as exc:
+                raise SpeechError(
+                    503,
+                    "Final recording could not be saved",
+                    kind=SpeechErrorKind.UNAVAILABLE,
+                ) from exc
+            body_size = await asyncio.to_thread(os.path.getsize, upload_path)
+            body_sha = await asyncio.to_thread(_sha256_file, upload_path)
         final = await self.repo.add_asset(
             recording,
             track_id="final",
             sequence=0,
             object_key=key,
             content_type=first.content_type,
-            size_bytes=len(body),
-            sha256=hashlib.sha256(body).hexdigest(),
+            size_bytes=body_size,
+            sha256=body_sha,
             duration_ms=recording.duration_ms,
             codec=first.codec,
             channels=first.channels,
             sample_rate=first.sample_rate,
             is_original=False,
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
         return final
-
-    async def _assemble_audio(self, recording: SpeechRecording) -> tuple[bytes, str]:
-        assets = await self.repo.list_assets(recording.id, original_only=True)
-        if not assets:
-            raise SpeechError(422, "Recording has no audio")
-        self._require_storage()
-        chunks: list[bytes] = []
-        content_type = assets[0].content_type
-        for asset in assets:
-            try:
-                chunks.append(await self.storage.download_bytes(asset.object_key))
-            except (ObjectStorageError, StorageNotConfiguredError) as exc:
-                raise SpeechError(
-                    503, "Recording audio is unavailable", kind=SpeechErrorKind.UNAVAILABLE
-                ) from exc
-        audio = b"".join(chunks)
-        suffix = _suffix_for(content_type)
-        return audio, f"recording.{suffix}"
 
     # ---- transcripts -------------------------------------------------
     async def get_transcript(
@@ -606,8 +806,9 @@ class SpeechService:
         transcript_id: str,
         user_id: str,
         *,
-        text: str,
+        text: str | None,
         language: str | None,
+        segments: list[dict[str, Any]] | None = None,
         organization_id: str | None = None,
     ) -> TranscriptResponse:
         current = await self.repo.get_transcript_for_user(
@@ -618,11 +819,16 @@ class SpeechService:
         recording = await self.repo.get_recording_unscoped(current.recording_id)
         if recording is None:
             raise SpeechError(404, "Recording not found")
-        if len(text) > settings.STT_MAX_NORMALIZED_BYTES * 16:
+        resolved_text = (
+            text
+            if text is not None
+            else " ".join(str(segment.get("text") or "") for segment in segments or []).strip()
+        )
+        if len(resolved_text) > settings.STT_MAX_NORMALIZED_BYTES * 16:
             raise SpeechError(413, "Transcript is too large")
         transcript = await self.repo.add_transcript(
             recording,
-            text=text,
+            text=resolved_text,
             kind="user_edit",
             status="final",
             language=language or current.language,
@@ -633,8 +839,11 @@ class SpeechService:
             created_by_user_id=user_id,
             parent_transcript_id=current.id,
         )
+        if segments:
+            await self.repo.add_segments(transcript, segments)
         await self.db.commit()
-        return self._transcript(transcript, [])
+        saved_segments = await self.repo.list_segments(transcript.id) if segments else []
+        return self._transcript(transcript, saved_segments)
 
     async def reprocess(
         self, transcript_id: str, user_id: str, organization_id: str | None = None
@@ -678,24 +887,110 @@ class SpeechService:
     async def delete_recording(
         self, recording_id: str, user_id: str, organization_id: str | None = None
     ) -> None:
-        recording = await self.repo.get_recording_for_update(recording_id, user_id)
-        if (
-            recording is not None
-            and organization_id
-            and recording.organization_id != organization_id
-        ):
-            recording = None
+        recording = await self.repo.get_recording_for_update(
+            recording_id, user_id, organization_id=organization_id
+        )
         if recording is None:
+            existing = await self.repo.get_recording(
+                recording_id,
+                user_id,
+                include_deleted=True,
+                organization_id=organization_id,
+            )
+            if existing is not None and existing.status == "deleted":
+                invalidations = await purge_derived_content(self.db, existing, retain_saved=False)
+                await self.db.commit()
+                await self._invalidate_derived_caches(invalidations)
+                await self.process_deletion_targets()
+                return
             raise SpeechError(404, "Recording not found")
-        if recording.status in {"queued", "transcribing"}:
-            raise SpeechError(409, "Cancel processing before deleting the recording")
-        keys = await self.repo.delete_recording_assets(recording.id)
+        if recording.status == "deleted":
+            await self.process_deletion_targets()
+            return
+        assets = await self.repo.list_assets(recording.id)
+        keys = [asset.object_key for asset in assets]
+        await self.repo.add_deletion_targets(recording_id=recording.id, object_keys=keys)
+        await self.repo.cancel_jobs_for_recording(recording.id)
+        await self.repo.delete_recording_assets(recording.id)
+        invalidations = await purge_derived_content(self.db, recording, retain_saved=False)
+        await self.repo.delete_transcripts(recording.id)
         recording.status = "deleted"
         recording.deleted_at = datetime.now(UTC)
         await self.db.commit()
-        if self.storage.is_configured:
-            for key in keys:
-                await self.storage.delete_object(key)
+        await self._invalidate_derived_caches(invalidations)
+        await self.process_deletion_targets()
+
+    async def expire_audio(
+        self, recording_id: str, user_id: str, organization_id: str | None = None
+    ) -> None:
+        recording = await self.repo.get_recording_for_update(
+            recording_id, user_id, organization_id=organization_id
+        )
+        if recording is None:
+            raise SpeechError(404, "Recording not found")
+        if recording.status in {"initialized", "recording", "queued", "transcribing"}:
+            raise SpeechError(409, "Active recording cannot have its audio expired")
+        assets = await self.repo.list_assets(recording.id)
+        if not assets:
+            await self.db.commit()
+            return
+        await self.repo.add_deletion_targets(
+            recording_id=recording.id, object_keys=[asset.object_key for asset in assets]
+        )
+        await self.repo.cancel_jobs_for_recording(recording.id)
+        await self.repo.delete_recording_assets(recording.id)
+        recording.total_audio_bytes = 0
+        await self.db.commit()
+        await self.process_deletion_targets()
+
+    async def expire_transcripts(
+        self, recording_id: str, user_id: str, organization_id: str | None = None
+    ) -> None:
+        recording = await self.repo.get_recording_for_update(
+            recording_id, user_id, organization_id=organization_id
+        )
+        if recording is None:
+            raise SpeechError(404, "Recording not found")
+        await self.repo.cancel_jobs_for_recording(recording.id)
+        invalidations = await purge_derived_content(self.db, recording, retain_saved=True)
+        await self.repo.delete_transcripts(recording.id)
+        await self.db.commit()
+        await self._invalidate_derived_caches(invalidations)
+
+    @staticmethod
+    async def _invalidate_derived_caches(
+        scopes: set[tuple[str, str | None]],
+    ) -> None:
+        for user_id, project_id in scopes:
+            try:
+                await invalidate_retrieval_cache_for_document(
+                    user_id=user_id, project_id=project_id
+                )
+            except Exception:
+                logger.warning("RAG cache invalidation failed during speech deletion")
+
+    async def process_deletion_targets(self, *, limit: int = 100) -> int:
+        from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker session factory
+
+        async with SessionLocal() as target_db:
+            repo = SpeechRepository(target_db)
+            targets = await repo.list_due_deletion_targets(limit=limit)
+            completed = 0
+            for target in targets:
+                if not await repo.claim_deletion_target(target.id):
+                    await target_db.rollback()
+                    continue
+                await target_db.commit()
+                try:
+                    if not await repo.asset_key_is_referenced(target.object_key):
+                        await self.storage.delete_object_or_raise(target.object_key)
+                except Exception as exc:
+                    await repo.mark_deletion_target(target.id, ok=False, error=type(exc).__name__)
+                else:
+                    await repo.mark_deletion_target(target.id, ok=True)
+                    completed += 1
+                await target_db.commit()
+            return completed
 
     async def transcribe_upload(
         self,
@@ -706,15 +1001,37 @@ class SpeechService:
         mode: str = "dictation",
         persist_audio: bool | None = None,
         persist_transcript: bool | None = None,
+        processing_policy: str | None = None,
+        idempotency_key: str | None = None,
     ) -> Any:
         """Transient or persistent one-shot transcription through one pipeline."""
         normalized = normalize_mode(mode)
-        result = await self.engine.transcribe_upload(
-            file,
-            user_id=user_id,
-            organization_id=organization_id,
-            mode=normalized,
+        cache_key = None
+        if idempotency_key:
+            self._validate_key(idempotency_key)
+            cache_key = f"speech:oneshot:{user_id}:{idempotency_key}"
+            cached = await cache_get_json(cache_key)
+            if cached:
+                return TranscriptionResponse.model_validate(cached)
+        requested = parse_policy(processing_policy)
+        policy = strictest(
+            resolve_policy(requested=requested),
+            await resolve_for_organization(self.db, organization_id),
         )
+        try:
+            ensure_audio_allowed(policy, remote=stt_engine_is_remote())
+        except PolicyViolation as exc:
+            raise SpeechError(409, str(exc), kind=SpeechErrorKind.CONFIGURATION) from exc
+        with use_policy(policy):
+            result = await self.engine.transcribe_upload(
+                file,
+                user_id=user_id,
+                organization_id=organization_id,
+                mode=normalized,
+                quota_operation_id=(
+                    f"oneshot:{user_id}:{idempotency_key}" if idempotency_key else None
+                ),
+            )
         persist = settings.STT_PERSIST_RECORDINGS if persist_audio is None else persist_audio
         if persist and user_id:
             return await self._persist_engine_result(
@@ -724,6 +1041,7 @@ class SpeechService:
                 mode=normalized,
                 persist_audio=True,
                 persist_transcript=True,
+                processing_policy=policy,
             )
         if persist_transcript and user_id:
             return await self._persist_engine_result(
@@ -733,7 +1051,15 @@ class SpeechService:
                 mode=normalized,
                 persist_audio=False,
                 persist_transcript=True,
+                processing_policy=policy,
             )
+        if cache_key and user_id:
+            try:
+                await cache_set_json(
+                    cache_key, result.response.model_dump(mode="json"), ttl_seconds=86_400
+                )
+            except Exception:
+                logger.warning("Speech one-shot idempotency cache write failed")
         return result.response
 
     async def _persist_engine_result(
@@ -745,6 +1071,7 @@ class SpeechService:
         mode: str,
         persist_audio: bool,
         persist_transcript: bool,
+        processing_policy: ProcessingPolicy | None = None,
     ) -> Any:
         response = result.response
         transcript: SpeechTranscript | None = None
@@ -757,7 +1084,9 @@ class SpeechService:
             source="upload",
             title=None,
             retention="temporary" if not persist_audio else "standard",
-            metadata={"processing_mode": "standard"},
+            metadata={
+                "processing_mode": (processing_policy.value if processing_policy else "standard")
+            },
         )
         if persist_audio:
             self._require_storage()
@@ -851,14 +1180,11 @@ class SpeechService:
 
     @staticmethod
     def _enforce_processing_mode(recording: SpeechRecording) -> None:
-        """Confidential recordings must never silently fall back to the cloud."""
-        mode = str(recording.metadata_json.get("processing_mode", "")).lower()
-        if mode in {"confidential", "local"} and settings.stt_engine != "faster_whisper":
-            raise SpeechError(
-                409,
-                "Confidential recordings require local speech processing",
-                kind=SpeechErrorKind.CONFIGURATION,
-            )
+        policy = recording_policy(recording)
+        try:
+            ensure_audio_allowed(policy, remote=stt_engine_is_remote())
+        except PolicyViolation as exc:
+            raise SpeechError(409, str(exc), kind=SpeechErrorKind.CONFIGURATION) from exc
 
     def _require_storage(self) -> None:
         if not self.storage.is_configured or settings.STORAGE_PUBLIC_READ:

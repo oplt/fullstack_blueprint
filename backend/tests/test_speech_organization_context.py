@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.processing_policy import ProcessingPolicy, current_policy
 from backend.modules.identity import dependencies
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.repository import OrganizationsRepository
@@ -17,20 +18,21 @@ def _user() -> User:
 
 @pytest.mark.asyncio
 async def test_organization_header_is_optional() -> None:
-    assert (
-        await dependencies.get_authorized_organization_id(
-            None, cast(AsyncSession, AsyncMock()), _user()
-        )
-        is None
+    scope = dependencies.get_authorized_organization_id(
+        None, cast(AsyncSession, AsyncMock()), _user()
     )
+    assert await anext(scope) is None
+    await scope.aclose()
 
 
 @pytest.mark.asyncio
 async def test_non_member_organization_is_rejected(monkeypatch) -> None:
     monkeypatch.setattr(OrganizationsRepository, "get_membership", AsyncMock(return_value=None))
     with pytest.raises(HTTPException) as error:
-        await dependencies.get_authorized_organization_id(
-            "org-1", cast(AsyncSession, AsyncMock()), _user()
+        await anext(
+            dependencies.get_authorized_organization_id(
+                "org-1", cast(AsyncSession, AsyncMock()), _user()
+            )
         )
     assert error.value.status_code == 403
 
@@ -38,9 +40,14 @@ async def test_non_member_organization_is_rejected(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_member_organization_is_returned(monkeypatch) -> None:
     monkeypatch.setattr(OrganizationsRepository, "get_membership", AsyncMock(return_value=object()))
-    assert (
-        await dependencies.get_authorized_organization_id(
-            "org-1", cast(AsyncSession, AsyncMock()), _user()
-        )
-        == "org-1"
+    monkeypatch.setattr(
+        dependencies,
+        "resolve_for_organization",
+        AsyncMock(return_value=ProcessingPolicy.LOCAL_ONLY),
     )
+    scope = dependencies.get_authorized_organization_id(
+        "org-1", cast(AsyncSession, AsyncMock()), _user()
+    )
+    assert await anext(scope) == "org-1"
+    assert current_policy() is ProcessingPolicy.LOCAL_ONLY
+    await scope.aclose()

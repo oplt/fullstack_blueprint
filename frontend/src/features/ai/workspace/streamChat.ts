@@ -20,6 +20,7 @@ export type ChatContextMessage = Readonly<{
 export type ChatContext = Readonly<{
     history?: readonly ChatContextMessage[];
     voiceSource?: VoiceSource;
+    voiceSources?: readonly VoiceSource[];
     conversationId?: string | null;
 }>;
 
@@ -73,6 +74,9 @@ export async function streamChat(
                 ...(context?.conversationId ? { conversation_id: context.conversationId } : {}),
                 history: buildHistory(context?.history),
                 ...(context?.voiceSource ? { voice_source: wire(context.voiceSource) } : {}),
+                ...(context?.voiceSources?.length
+                    ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
+                    : {}),
             }),
             signal,
         },

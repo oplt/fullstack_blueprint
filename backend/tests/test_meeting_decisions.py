@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from backend.core.config import settings
 from backend.modules.meetings.models import Meeting
 from backend.modules.meetings.service import MeetingsService
-from backend.modules.speech.provider import SpeechError
 
 
 def _meeting() -> Meeting:
@@ -32,7 +32,9 @@ def _meeting() -> Meeting:
 
 
 @pytest.mark.asyncio
-async def test_analysis_creates_evidence_backed_decisions() -> None:
+async def test_analysis_creates_evidence_backed_decisions(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_ENABLED", False)
+    monkeypatch.setattr(settings, "RAG_ENABLED", False)
     service = MeetingsService(AsyncMock())
     meeting = _meeting()
     service.repo = AsyncMock()
@@ -93,12 +95,14 @@ async def test_execute_requires_approval() -> None:
             id="act-1",
             status="proposed",
             requires_approval=True,
+            action_type="task.create",
+            evidence_json=[{"segment_id": "seg-1"}],
         )
     ]
 
-    with pytest.raises(SpeechError) as error:
-        await service.execute("meeting-1", SimpleNamespace(id="user-1"), ["act-1"])
-    assert error.value.status_code == 409
+    result = await service.execute("meeting-1", SimpleNamespace(id="user-1"), ["act-1"])
+    assert result.failed == ["act-1"]
+    assert result.executed == []
 
 
 @pytest.mark.asyncio
@@ -119,3 +123,48 @@ async def test_ask_returns_citations() -> None:
 
     assert "speech recognition" in result.answer.lower()
     assert result.citations[0]["segment_id"] == "seg-1"
+
+
+@pytest.mark.asyncio
+async def test_meeting_question_searches_only_its_indexed_transcript(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "RAG_ENABLED", True)
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.recording_id = None
+    meeting.metadata_json = {"rag_document_id": "this-meeting-document"}
+    service.repo = AsyncMock()
+    service.repo.get.return_value = meeting
+    captured = []
+
+    async def retrieve(request):
+        captured.append(request)
+        return SimpleNamespace(chunks=[])
+
+    monkeypatch.setattr(
+        "backend.modules.meetings.service.RagPipelineService",
+        lambda _db: SimpleNamespace(retrieval=SimpleNamespace(retrieve=retrieve)),
+    )
+    service.transcript = AsyncMock(return_value={"segments": []})
+
+    await service.ask(meeting.id, meeting.user_id, "question")
+    assert captured[0].filters == {"document_ids": ["this-meeting-document"]}
+
+    meeting.metadata_json = {}
+    await service.ask(meeting.id, meeting.user_id, "question")
+    assert len(captured) == 1
+
+
+@pytest.mark.asyncio
+async def test_analysis_passes_authorized_organization_to_transcript() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.organization_id = "organization-1"
+    service._owned = AsyncMock(return_value=meeting)
+    service.transcript = AsyncMock(side_effect=RuntimeError("stop after scope check"))
+
+    with pytest.raises(RuntimeError, match="scope check"):
+        await service.analyze(meeting.id, meeting.user_id, meeting.organization_id)
+
+    service.transcript.assert_awaited_once_with(
+        meeting.id, meeting.user_id, meeting.organization_id
+    )

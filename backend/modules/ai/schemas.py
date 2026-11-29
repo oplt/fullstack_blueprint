@@ -158,6 +158,7 @@ class AiStreamHistoryMessage(RequestModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=32_000)
     voice_source: AiVoiceSource | None = None
+    voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
 
 
 class AiStreamRequest(RequestModel):
@@ -172,6 +173,7 @@ class AiStreamRequest(RequestModel):
     conversation_id: str | None = Field(default=None, max_length=64)
     history: list[AiStreamHistoryMessage] = Field(default_factory=list, max_length=40)
     voice_source: AiVoiceSource | None = None
+    voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
 
 
 class AiAgentDefinitionCreate(RequestModel):

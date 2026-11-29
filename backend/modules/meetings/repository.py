@@ -32,8 +32,11 @@ class MeetingsRepository:
             Meeting.user_id == user_id,
             Meeting.deleted_at.is_(None),
         ]
-        if organization_id is not None:
-            conditions.append(Meeting.organization_id == organization_id)
+        conditions.append(
+            Meeting.organization_id.is_(None)
+            if organization_id is None
+            else Meeting.organization_id == organization_id
+        )
         result = await self.db.execute(select(Meeting).where(*conditions))
         return result.scalar_one_or_none()
 
@@ -57,8 +60,11 @@ class MeetingsRepository:
         organization_id: str | None = None,
     ) -> tuple[list[Meeting], int]:
         conditions = [Meeting.user_id == user_id, Meeting.deleted_at.is_(None)]
-        if organization_id is not None:
-            conditions.append(Meeting.organization_id == organization_id)
+        conditions.append(
+            Meeting.organization_id.is_(None)
+            if organization_id is None
+            else Meeting.organization_id == organization_id
+        )
         if status:
             conditions.append(Meeting.status == status)
         total = await self.db.scalar(select(func.count()).select_from(Meeting).where(*conditions))

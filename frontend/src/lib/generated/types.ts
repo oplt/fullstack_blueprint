@@ -282,6 +282,9 @@ export type ApiPaths = {
     get: {"operationId":"list_members_api_v1_organizations__organization_id__members_get","tags":["organizations"]};
     post: {"operationId":"add_member_api_v1_organizations__organization_id__members_post","tags":["organizations"]};
   };
+  "/api/v1/organizations/{organization_id}/processing-policy": {
+    patch: {"operationId":"update_processing_policy_api_v1_organizations__organization_id__processing_policy_patch","tags":["organizations"]};
+  };
   "/api/v1/platform/admin/config": {
     get: {"operationId":"get_platform_config_api_v1_platform_admin_config_get","tags":["platform"]};
     put: {"operationId":"update_platform_config_api_v1_platform_admin_config_put","tags":["platform"]};
@@ -883,6 +886,7 @@ export type AiStreamHistoryMessage = {
     "content": string;
     "role": "user" | "assistant";
     "voice_source"?: AiVoiceSource | null;
+    "voice_sources"?: Array<AiVoiceSource>;
   };
 
 export type AiStreamRequest = {
@@ -897,6 +901,7 @@ export type AiStreamRequest = {
     "tools"?: Array<AiToolDefinition>;
     "user_prompt": string;
     "voice_source"?: AiVoiceSource | null;
+    "voice_sources"?: Array<AiVoiceSource>;
   };
 
 export type AiToolDefinition = {
@@ -1047,6 +1052,7 @@ export type Body_transcribe_upload_api_v1_speech_transcriptions_post = {
     "mode"?: string;
     "persist_audio"?: boolean | null;
     "persist_transcript"?: boolean | null;
+    "processing_policy"?: "local_only" | "hybrid" | "cloud_allowed" | null;
   };
 
 export type Body_upload_avatar_api_v1_profile_avatar_post = {
@@ -1220,6 +1226,7 @@ export type ExecuteActionsRequest = {
 
 export type ExecuteActionsResponse = {
     "executed"?: Array<ActionProposalResponse>;
+    "failed"?: Array<string>;
     "skipped"?: Array<string>;
   };
 
@@ -1284,7 +1291,8 @@ export type JobResponse = {
   };
 
 export type LiveSessionCreate = {
-    "mode"?: "dictation" | "chat" | "meeting";
+    "mode"?: "dictation" | "chat" | "note" | "meeting";
+    "processing_policy"?: "local_only" | "hybrid" | "cloud_allowed" | null;
     "recording_id"?: string | null;
   };
 
@@ -1646,11 +1654,16 @@ export type OrganizationMemberResponse = {
     "user_id": string;
   };
 
+export type OrganizationPolicyUpdate = {
+    "processing_policy": "local_only" | "hybrid" | "cloud_allowed";
+  };
+
 export type OrganizationResponse = {
     "created_at": string;
     "id": string;
     "name": string;
     "owner_id": string;
+    "processing_policy": "local_only" | "hybrid" | "cloud_allowed";
     "slug": string;
   };
 
@@ -2198,7 +2211,7 @@ export type RecordingAudioResponse = {
 export type RecordingCreate = {
     "conversation_id"?: string | null;
     "metadata"?: Record<string, unknown>;
-    "mode"?: "dictation" | "chat" | "meeting";
+    "mode"?: "dictation" | "chat" | "note" | "meeting";
     "project_id"?: string | null;
     "retention"?: "standard" | "private" | "temporary";
     "source"?: string;
@@ -2391,7 +2404,8 @@ export type TranscriptionWord = {
 
 export type TranscriptPatch = {
     "language"?: string | null;
-    "text": string;
+    "segments"?: Array<TranscriptSegmentEdit> | null;
+    "text"?: string | null;
   };
 
 export type TranscriptResponse = {
@@ -2410,6 +2424,16 @@ export type TranscriptResponse = {
     "status": string;
     "text": string;
     "version": number;
+  };
+
+export type TranscriptSegmentEdit = {
+    "confidence"?: number | null;
+    "end_ms": number;
+    "language"?: string | null;
+    "speaker_id"?: string | null;
+    "start_ms": number;
+    "text": string;
+    "words"?: Array<Record<string, unknown>>;
   };
 
 export type UserDirectoryResponse = {

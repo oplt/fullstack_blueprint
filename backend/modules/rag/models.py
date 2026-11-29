@@ -70,6 +70,9 @@ class RagDocument(Base):
         onupdate=lambda: datetime.now(UTC),
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cleanup_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     current_revision_id: Mapped[str | None] = mapped_column(
         ForeignKey(
             "rag_document_revisions.id",

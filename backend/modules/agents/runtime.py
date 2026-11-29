@@ -9,6 +9,10 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
+from backend.core.processing_policy import (
+    current_policy,
+    ensure_external_tool_allowed,
+)
 from backend.modules.agents.contracts import (
     AgentRunState,
     ToolApprovalRequired,
@@ -275,6 +279,11 @@ class AgentRuntime:
         cached = await self.ledger.get(idempotency_key)
         if cached is not None:
             return cached
+        ensure_external_tool_allowed(
+            current_policy(),
+            tool_identifier,
+            read_only=registered.definition.side_effect == ToolSideEffect.READ_ONLY,
+        )
         max_attempts = registered.definition.retry_policy.max_attempts
         result: ToolExecutionResult | None = None
         for attempt in range(1, max_attempts + 1):

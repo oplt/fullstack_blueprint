@@ -9,6 +9,8 @@ from backend.modules.identity.organizations.repository import OrganizationsRepos
 from backend.modules.identity.organizations.schemas import (
     OrganizationMemberCreate,
     OrganizationMemberResponse,
+    OrganizationPolicyUpdate,
+    OrganizationProcessingPolicy,
     OrganizationResponse,
     OrganizationRole,
 )
@@ -37,6 +39,15 @@ class OrganizationsService:
 
     async def get_for_user(self, organization_id: str, user_id: str) -> OrganizationResponse:
         organization = await self._get_for_user(organization_id, user_id)
+        return self._organization_response(organization)
+
+    async def update_processing_policy(
+        self, organization_id: str, actor_id: str, payload: OrganizationPolicyUpdate
+    ) -> OrganizationResponse:
+        organization = await self._get_admin_or_owner(organization_id, actor_id)
+        organization.processing_policy = payload.processing_policy
+        await self.db.commit()
+        await self.db.refresh(organization)
         return self._organization_response(organization)
 
     async def list_members(
@@ -98,5 +109,6 @@ class OrganizationsService:
             owner_id=organization.owner_id,
             name=organization.name,
             slug=organization.slug,
+            processing_policy=cast(OrganizationProcessingPolicy, organization.processing_policy),
             created_at=organization.created_at,
         )

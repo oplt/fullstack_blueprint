@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SpeechMode = Literal["dictation", "chat", "meeting"]
+SpeechMode = Literal["dictation", "chat", "note", "meeting"]
 SpeechStatus = Literal[
     "initialized",
     "recording",
@@ -135,9 +135,26 @@ class TranscriptResponse(BaseModel):
     segments: list[SegmentResponse] = Field(default_factory=list)
 
 
-class TranscriptPatch(BaseModel):
-    text: str = Field(min_length=0, max_length=200_000)
+class TranscriptSegmentEdit(BaseModel):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+    text: str = Field(min_length=1, max_length=20_000)
+    speaker_id: str | None = Field(default=None, max_length=64)
     language: str | None = Field(default=None, max_length=16)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    words: list[dict] = Field(default_factory=list)
+
+
+class TranscriptPatch(BaseModel):
+    text: str | None = Field(default=None, min_length=0, max_length=200_000)
+    language: str | None = Field(default=None, max_length=16)
+    segments: list[TranscriptSegmentEdit] | None = Field(default=None, max_length=10_000)
+
+    @model_validator(mode="after")
+    def require_content(self) -> TranscriptPatch:
+        if self.text is None and not self.segments:
+            raise ValueError("text or segments are required")
+        return self
 
 
 class RecordingResponse(BaseModel):
@@ -187,6 +204,7 @@ class FinalizeResponse(BaseModel):
 class LiveSessionCreate(BaseModel):
     mode: SpeechMode = "dictation"
     recording_id: str | None = Field(default=None, max_length=64)
+    processing_policy: Literal["local_only", "hybrid", "cloud_allowed"] | None = None
 
 
 class LiveSessionResponse(BaseModel):

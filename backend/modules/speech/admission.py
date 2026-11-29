@@ -97,12 +97,28 @@ async def reserve_speech_quota(
     organization_id: str | None,
     duration_seconds: float,
     mode: str,
+    operation_id: str | None = None,
 ) -> None:
     if not math.isfinite(duration_seconds) or duration_seconds <= 0:
         raise SpeechError(422, "Recording duration could not be determined")
     limits = mode_limits(mode)
     if limits.daily_user_seconds > 0 and not user_id:
         raise SpeechError(401, "Authentication required for transcription")
+    if operation_id:
+        try:
+            quota_key = (
+                f"rate_limit:speech:quota:{{{datetime.now(UTC).date().isoformat()}}}:"
+                f"{limits.mode}:{operation_id}"
+            )
+            claimed = await get_redis_client().set(
+                quota_key, "1", ex=_DAILY_QUOTA_WINDOW_SECONDS, nx=True
+            )
+            if not claimed:
+                return
+        except Exception:
+            # Fall through to the atomic quota reservation; never silently
+            # grant unlimited usage when Redis is unavailable.
+            logger.warning("Speech quota idempotency check failed; reserving normally")
     day = datetime.now(UTC).date().isoformat()
     prefix = f"rate_limit:speech:audio:{{{day}}}:{limits.mode}"
     try:

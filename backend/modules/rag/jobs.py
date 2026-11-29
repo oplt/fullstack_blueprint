@@ -142,9 +142,34 @@ async def enqueue_rag_event(db, *, operation: str, document_id: str, **payload) 
 
 
 async def publish_rag_event(event) -> None:
-    if not settings.RAG_ENABLED:
-        raise RuntimeError("RAG is disabled")
     if event.event_type == "rag.index.queued.v1":
+        if not settings.RAG_ENABLED:
+            raise RuntimeError("RAG is disabled")
         await queue_document_indexing(**event.payload)
-    else:
+    elif event.event_type == "rag.cleanup.queued.v1":
         await queue_document_cleanup(**event.payload)
+    else:
+        raise ValueError("Unknown RAG event type")
+
+
+def recover_deleted_document_cleanup_sync(*, limit: int = 100) -> None:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.rag.repository import RagRepository  # noqa: PLC0415
+
+    async def _run() -> None:
+        async with SessionLocal() as db:
+            documents = await RagRepository(db).list_deleted_documents_pending_cleanup(limit=limit)
+            for document in documents:
+                await enqueue_rag_event(
+                    db,
+                    operation="cleanup",
+                    document_id=document.id,
+                    user_id=document.user_id,
+                    storage_path=document.storage_path,
+                )
+                document.updated_at = datetime.now(UTC)
+            await db.commit()
+
+    run_async_in_sync_context(_run())

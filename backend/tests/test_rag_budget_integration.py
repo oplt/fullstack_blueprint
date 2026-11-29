@@ -8,7 +8,23 @@ from sqlalchemy import text
 
 from backend.core.config import settings
 from backend.modules.rag.retrieval import RetrievalService
+from backend.tests.rag.pgvector_benchmark import measure_pgvector_search
 from backend.tests.test_evaluation_execution import evaluation_db  # noqa: F401
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_pgvector_benchmark_executes_explain_with_typed_vector(evaluation_db):
+    _, db, user, *_ = evaluation_db
+    report = await measure_pgvector_search(
+        db,
+        queries=[[1.0] + [0.0] * 1535],
+        user_id=user.id,
+        document_ids=None,
+        index_revision_ids=None,
+    )
+    assert report["sample_count"] == 1
+    assert report["plans"][0][0]["Plan"]["Node Type"] == "Limit"
 
 
 @pytest.mark.asyncio

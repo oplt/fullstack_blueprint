@@ -2500,6 +2500,14 @@
                 "type": "null"
               }
             ]
+          },
+          "voice_sources": {
+            "items": {
+              "$ref": "#/components/schemas/AiVoiceSource"
+            },
+            "maxItems": 16,
+            "title": "Voice Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -2616,6 +2624,14 @@
                 "type": "null"
               }
             ]
+          },
+          "voice_sources": {
+            "items": {
+              "$ref": "#/components/schemas/AiVoiceSource"
+            },
+            "maxItems": 16,
+            "title": "Voice Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -3443,6 +3459,22 @@
               }
             ],
             "title": "Persist Transcript"
+          },
+          "processing_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local_only",
+                  "hybrid",
+                  "cloud_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Policy"
           }
         },
         "required": [
@@ -4458,6 +4490,13 @@
             "title": "Executed",
             "type": "array"
           },
+          "failed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
           "skipped": {
             "items": {
               "type": "string"
@@ -4829,10 +4868,27 @@
             "enum": [
               "dictation",
               "chat",
+              "note",
               "meeting"
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "processing_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local_only",
+                  "hybrid",
+                  "cloud_allowed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Processing Policy"
           },
           "recording_id": {
             "anyOf": [
@@ -6965,6 +7021,25 @@
         "title": "OrganizationMemberResponse",
         "type": "object"
       },
+      "OrganizationPolicyUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "processing_policy": {
+            "enum": [
+              "local_only",
+              "hybrid",
+              "cloud_allowed"
+            ],
+            "title": "Processing Policy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "processing_policy"
+        ],
+        "title": "OrganizationPolicyUpdate",
+        "type": "object"
+      },
       "OrganizationResponse": {
         "properties": {
           "created_at": {
@@ -6984,6 +7059,15 @@
             "title": "Owner Id",
             "type": "string"
           },
+          "processing_policy": {
+            "enum": [
+              "local_only",
+              "hybrid",
+              "cloud_allowed"
+            ],
+            "title": "Processing Policy",
+            "type": "string"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -6994,6 +7078,7 @@
           "owner_id",
           "name",
           "slug",
+          "processing_policy",
           "created_at"
         ],
         "title": "OrganizationResponse",
@@ -10304,6 +10389,7 @@
             "enum": [
               "dictation",
               "chat",
+              "note",
               "meeting"
             ],
             "title": "Mode",
@@ -11275,16 +11361,35 @@
             ],
             "title": "Language"
           },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TranscriptSegmentEdit"
+                },
+                "maxItems": 10000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
           "text": {
-            "maxLength": 200000,
-            "minLength": 0,
-            "title": "Text",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200000,
+                "minLength": 0,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
           }
         },
-        "required": [
-          "text"
-        ],
         "title": "TranscriptPatch",
         "type": "object"
       },
@@ -11408,6 +11513,78 @@
           "created_at"
         ],
         "title": "TranscriptResponse",
+        "type": "object"
+      },
+      "TranscriptSegmentEdit": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "end_ms": {
+            "minimum": 0.0,
+            "title": "End Ms",
+            "type": "integer"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "speaker_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker Id"
+          },
+          "start_ms": {
+            "minimum": 0.0,
+            "title": "Start Ms",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "words": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start_ms",
+          "end_ms",
+          "text"
+        ],
+        "title": "TranscriptSegmentEdit",
         "type": "object"
       },
       "TranscriptionResponse": {
@@ -19014,6 +19191,74 @@
         ]
       }
     },
+    "/api/v1/organizations/{organization_id}/processing-policy": {
+      "patch": {
+        "operationId": "update_processing_policy_api_v1_organizations__organization_id__processing_policy_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Processing Policy",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
     "/api/v1/platform/admin/config": {
       "get": {
         "operationId": "get_platform_config_api_v1_platform_admin_config_get",
@@ -23344,6 +23589,22 @@
       "post": {
         "operationId": "transcribe_upload_api_v1_speech_transcriptions_post",
         "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
           {
             "in": "header",
             "name": "X-Organization-Id",

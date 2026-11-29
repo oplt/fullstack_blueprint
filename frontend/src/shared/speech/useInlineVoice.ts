@@ -33,8 +33,14 @@ export type VoicePersistence = {
 export type InlineVoiceOptions = {
     /** Optional structured callback; the original text callback remains compatible. */
     onResult?: (result: VoiceTranscript) => void;
-    /** Explicit opt-in. Omit for private dictation or when no safe storage is configured. */
+    /** Explicit opt-in. Omit when no safe browser storage is configured. */
     persistence?: VoicePersistence;
+    /** Server persistence policy for this capture path. */
+    persistenceMode?: "chat" | "note" | "meeting" | "private";
+    /** Chat dictation only: retain original audio when the backend supports it. */
+    saveAudio?: boolean;
+    /** Authenticated user/tenant namespace for browser audio recovery. */
+    recoveryScope?: string;
 };
 
 /**
@@ -57,7 +63,12 @@ export function useInlineVoice(
         pause,
         resume,
         reset: resetRecorder,
-    } = useAudioRecorder(limits);
+        recoveryError,
+        recoveries,
+        listRecoveries,
+        recoverRecording,
+        discardRecovery,
+    } = useAudioRecorder(limits, options?.recoveryScope ? { recoveryScope: options.recoveryScope } : undefined);
     const { transcribe, cancel: cancelTranscription } = useTranscription();
     const { t } = useTranslation();
     const translate = t as unknown as Translate;
@@ -259,5 +270,10 @@ export function useInlineVoice(
         saveStatus,
         saveError,
         retrySave,
+        recoveryError,
+        recoveries,
+        listRecoveries,
+        recoverRecording,
+        discardRecovery,
     };
 }

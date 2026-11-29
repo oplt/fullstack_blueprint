@@ -10,6 +10,11 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 
+from backend.core.processing_policy import (
+    current_policy,
+    ensure_embeddings_allowed,
+    ensure_text_allowed,
+)
 from backend.modules.ai.contracts import (
     AiCapability,
     AiProviderRequest,
@@ -89,6 +94,7 @@ class AiModelGateway:
             provider_key=request.metadata.get("provider_key"),
             model=request.model,
         )
+        ensure_text_allowed(current_policy(), provider_key=provider.key)
         self._check_cancellation(request)
         normalized = request.model_copy(update={"model": model})
         response = await provider.generate_contract(normalized)
@@ -112,6 +118,7 @@ class AiModelGateway:
                 provider_key=request.metadata.get("provider_key"),
                 model=request.model,
             )
+            ensure_text_allowed(current_policy(), provider_key=provider.key)
             self._check_cancellation(request)
             normalized = request.model_copy(update={"model": model})
             async with aclosing(AiStreamingService().stream(provider, normalized)) as upstream:  # pyright: ignore[reportArgumentType]
@@ -128,6 +135,7 @@ class AiModelGateway:
         provider_key: str,
         model: str | None = None,
     ) -> list[list[float]]:
+        ensure_embeddings_allowed(current_policy(), provider_key=provider_key)
         provider = self.providers.get(provider_key)
         return await provider.embed_texts(texts, model=model)
 

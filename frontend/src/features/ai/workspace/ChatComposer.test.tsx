@@ -15,6 +15,11 @@ const speechMock = vi.hoisted(() => {
         togglePause: vi.fn(),
         cancel: vi.fn(),
         retry: vi.fn(),
+        recoveries: [] as Array<{ id: string; createdAt: number; elapsedMs: number }>,
+        recoveryError: "",
+        listRecoveries: vi.fn(async () => []),
+        recoverRecording: vi.fn(async () => true),
+        discardRecovery: vi.fn(async () => true),
     };
     return { state, onTranscript: null as ((text: string) => void) | null };
 });
@@ -92,5 +97,28 @@ describe("ChatComposer transcript review", () => {
 
         expect(onChange).toHaveBeenLastCalledWith("hi a long transcript");
         expect(screen.queryByLabelText("Edit transcription")).not.toBeInTheDocument();
+    });
+});
+
+describe("ChatComposer recording recovery", () => {
+    it("offers recover and discard controls", async () => {
+        speechMock.state.recoveries = [{ id: "recovery-1", createdAt: Date.now(), elapsedMs: 4_000 }];
+        render(
+            <ChatComposer
+                value=""
+                onChange={vi.fn()}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+                generating={false}
+                speechEnabled
+                recoveryScope="user-1"
+            />,
+        );
+        expect(screen.getByText("Recoverable recordings")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Recover" }));
+        expect(speechMock.state.recoverRecording).toHaveBeenCalledWith("recovery-1");
+        await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+        expect(speechMock.state.discardRecovery).toHaveBeenCalledWith("recovery-1");
+        speechMock.state.recoveries = [];
     });
 });

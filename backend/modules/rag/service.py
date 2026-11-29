@@ -152,6 +152,7 @@ class RagDocumentService:
         self,
         *,
         user_id: str,
+        organization_id: str | None = None,
         title: str,
         description: str | None,
         content: str,
@@ -163,6 +164,7 @@ class RagDocumentService:
         resolved_filename = filename or _filename_for_text(title, content_type)
         document, _job, _raw_content = await self.ingestion.upload_document(
             user_id=user_id,
+            organization_id=organization_id,
             filename=resolved_filename,
             content=payload,
             content_type=content_type,
