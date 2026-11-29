@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.core.config import settings
-from backend.modules.ai.speech.providers.base import SpeechError
+from backend.modules.ai.speech.provider import SpeechError
 
 _ALLOWED_CODECS = frozenset(
     {

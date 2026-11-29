@@ -5,12 +5,16 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { isAbortError, transcriptionErrorMessage } from "@/shared/speech/api";
-import type { SpeechStatus } from "@/shared/speech/types";
+import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useAudioRecorder } from "@/shared/speech/useAudioRecorder";
 import { useTranscription } from "@/shared/speech/useTranscription";
 import { AudioWaveform } from "./AudioWaveform";
 
-type Props = { onTranscript: (text: string) => void; onCancel: () => void };
+type Props = {
+    onTranscript: (text: string) => void;
+    onCancel: () => void;
+    limits?: SpeechLimits;
+};
 type Translate = (key: string, options?: { defaultValue?: string }) => string;
 
 function statusLabel(status: SpeechStatus, isPending: boolean, translate: Translate) {
@@ -113,10 +117,10 @@ function RecorderControls({
     );
 }
 
-export function AudioRecorder({ onTranscript, onCancel }: Props) {
+export function AudioRecorder({ onTranscript, onCancel, limits }: Props) {
     const { t } = useTranslation();
     const translate = t as unknown as Translate;
-    const recorder = useAudioRecorder();
+    const recorder = useAudioRecorder(limits);
     const { transcribe, isPending } = useTranscription();
     const [text, setText] = useState<string | null>(null);
     const [error, setError] = useState("");

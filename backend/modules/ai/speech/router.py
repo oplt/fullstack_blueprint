@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
 from backend.modules.ai.dependencies import enforce_speech_rate_limit
-from backend.modules.ai.speech.providers.base import SpeechError
+from backend.modules.ai.speech.provider import SpeechError
 from backend.modules.ai.speech.schemas import TranscriptionResponse
 from backend.modules.ai.speech.service import SpeechService
 from backend.modules.identity.dependencies import (

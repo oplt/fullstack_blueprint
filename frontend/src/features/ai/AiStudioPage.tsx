@@ -88,6 +88,13 @@ export default function AiStudioPage() {
     const m = useAiStudioView();
     const { data: platform } = usePlatformMetadata();
     const ragEnabled = platform?.available_features?.includes("rag") ?? false;
+    const speechEnabled = platform?.speech?.enabled ?? platform?.available_features?.includes("speech") === true;
+    const speechLimits = platform?.speech
+        ? {
+              maxAudioMs: Math.round(platform.speech.max_duration_seconds * 1000),
+              maxAudioBytes: platform.speech.max_audio_bytes,
+          }
+        : undefined;
     if (m.isLoading)
         return (
             <PageShell width="wide">
@@ -122,7 +129,7 @@ export default function AiStudioPage() {
     return (
         <PageShell width="wide">
             <SettingsTabs />
-            <AiChatWindow speechEnabled={platform?.available_features?.includes("speech") === true} />
+            <AiChatWindow speechEnabled={speechEnabled} speechLimits={speechLimits} />
             <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
             <nav aria-label="AI Studio sections" className="mt-ui-md flex gap-ui-xs overflow-x-auto pb-1">
                 {sections.map(([id, label]) => (

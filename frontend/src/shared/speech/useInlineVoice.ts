@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isAbortError, isRetryableTranscriptionError, transcriptionErrorMessage } from "./api";
-import type { SpeechStatus } from "./types";
+import type { SpeechLimits, SpeechStatus } from "./types";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { useTranscription } from "./useTranscription";
 
@@ -12,7 +12,7 @@ type Translate = (key: string, options?: { defaultValue?: string }) => string;
  * client. Recording produces a Blob; transcription consumes it as a separate
  * operation so this hook has no second microphone/waveform implementation.
  */
-export function useInlineVoice(onTranscript: (text: string) => void) {
+export function useInlineVoice(onTranscript: (text: string) => void, limits?: SpeechLimits) {
     const {
         waveformRef,
         status: recorderStatus,
@@ -24,7 +24,7 @@ export function useInlineVoice(onTranscript: (text: string) => void) {
         pause,
         resume,
         reset: resetRecorder,
-    } = useAudioRecorder();
+    } = useAudioRecorder(limits);
     const { transcribe, cancel: cancelTranscription } = useTranscription();
     const { t } = useTranslation();
     const translate = useMemo(() => t as unknown as Translate, [t]);
@@ -45,6 +45,10 @@ export function useInlineVoice(onTranscript: (text: string) => void) {
         },
         [],
     );
+
+    useEffect(() => {
+        if (audio === null) handledBlob.current = null;
+    }, [audio]);
 
     const runTranscription = useCallback(
         async (blob: Blob) => {

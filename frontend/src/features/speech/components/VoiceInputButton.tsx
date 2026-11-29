@@ -10,15 +10,17 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
+import type { SpeechLimits } from "@/shared/speech/types";
 import { AudioRecorder } from "./AudioRecorder";
 
 type Props = {
     enabled: boolean;
     disabled?: boolean;
     onTranscript: (text: string) => void;
+    limits?: SpeechLimits;
 };
 
-export function VoiceInputButton({ enabled, disabled, onTranscript }: Props) {
+export function VoiceInputButton({ enabled, disabled, onTranscript, limits }: Props) {
     const { t } = useTranslation();
     const [open, setOpen] = useState(false);
     if (!enabled) return null;
@@ -49,6 +51,7 @@ export function VoiceInputButton({ enabled, disabled, onTranscript }: Props) {
                 </DialogHeader>
                 {open && (
                     <AudioRecorder
+                        limits={limits}
                         onCancel={() => setOpen(false)}
                         onTranscript={(text) => {
                             onTranscript(text);

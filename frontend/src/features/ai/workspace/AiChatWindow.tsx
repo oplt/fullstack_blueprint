@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConversationHistory } from "./components";
 import { streamChat } from "./streamChat.ts";
+import type { SpeechLimits } from "@/shared/speech/types";
 import type { AiMessage } from "./types";
 
 const MAX_MESSAGES = 200;
@@ -12,7 +13,13 @@ const BOTTOM_THRESHOLD_PX = 80;
 
 type PendingUpdate = { controller: AbortController; id: string; content: string };
 
-export function AiChatWindow({ speechEnabled = false }: { speechEnabled?: boolean }) {
+export function AiChatWindow({
+    speechEnabled = false,
+    speechLimits,
+}: {
+    speechEnabled?: boolean;
+    speechLimits?: SpeechLimits;
+}) {
     const { t } = useTranslation();
     const [draft, setDraft] = useState("");
     const [messages, setMessages] = useState<AiMessage[]>([]);
@@ -143,8 +150,6 @@ export function AiChatWindow({ speechEnabled = false }: { speechEnabled?: boolea
         }
     }
 
-    const canReset = messages.length > 0 || error !== "" || generating;
-
     return (
         <section id="ai-chat" className="ui-ai-chat" aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}>
             <header className="ui-ai-chat-header">
@@ -154,11 +159,9 @@ export function AiChatWindow({ speechEnabled = false }: { speechEnabled?: boolea
                         {t("ai.chat.title", { defaultValue: "AI Assistant" })}
                     </h2>
                 </div>
-                {canReset && (
-                    <Button type="button" variant="ghost" size="sm" onClick={newChat}>
-                        <Plus /> {t("ai.chat.newChat", { defaultValue: "New chat" })}
-                    </Button>
-                )}
+                <Button type="button" variant="ghost" size="sm" onClick={newChat}>
+                    <Plus /> {t("ai.chat.newChat", { defaultValue: "New chat" })}
+                </Button>
             </header>
             {messages.length === 0 ? (
                 <p className="ui-ai-chat-greeting">
@@ -192,6 +195,7 @@ export function AiChatWindow({ speechEnabled = false }: { speechEnabled?: boolea
                 onStop={() => request.current?.abort()}
                 generating={generating}
                 speechEnabled={speechEnabled}
+                speechLimits={speechLimits}
             />
             <p className="ui-ai-chat-footer">
                 {t("ai.chat.independentRequest", {

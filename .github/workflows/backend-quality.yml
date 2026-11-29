@@ -127,6 +127,13 @@ jobs:
       - name: Install locked backend dependencies
         run: uv sync --locked --group dev --all-extras
 
+      - name: Install audio inspection dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
       - name: Apply migrations to disposable PostgreSQL
         run: uv run --no-sync alembic upgrade head
 
@@ -143,6 +150,9 @@ jobs:
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
             --junitxml=test-results.xml
+
+      - name: Run audio media validation tests
+        run: uv run --no-sync pytest modules/ai/speech/tests/test_media.py -v
 
       - name: Enforce application statement coverage
         run: uv run --no-sync python scripts/check_coverage.py coverage.xml

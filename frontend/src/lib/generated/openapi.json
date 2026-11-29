@@ -6089,6 +6089,16 @@
           "module_pack": {
             "title": "Module Pack",
             "type": "string"
+          },
+          "speech": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeechMetadataResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6243,6 +6253,16 @@
           "module_pack": {
             "title": "Module Pack",
             "type": "string"
+          },
+          "speech": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeechMetadataResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8687,6 +8707,29 @@
         "title": "SignUpRequest",
         "type": "object"
       },
+      "SpeechMetadataResponse": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_audio_bytes": {
+            "title": "Max Audio Bytes",
+            "type": "integer"
+          },
+          "max_duration_seconds": {
+            "title": "Max Duration Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "enabled",
+          "max_duration_seconds",
+          "max_audio_bytes"
+        ],
+        "title": "SpeechMetadataResponse",
+        "type": "object"
+      },
       "SubscriptionPlanCreate": {
         "additionalProperties": false,
         "properties": {
@@ -10398,6 +10441,22 @@
       "post": {
         "operationId": "transcribe_audio_api_v1_ai_audio_transcriptions_post",
         "parameters": [
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
           {
             "in": "cookie",
             "name": "blueprint_access",

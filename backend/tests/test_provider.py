@@ -5,9 +5,9 @@ import pytest
 from backend.core.config import settings
 from backend.modules.ai import reliability
 from backend.modules.ai.reliability import CircuitBreaker
-from backend.modules.ai.speech.providers import openai as provider_module
-from backend.modules.ai.speech.providers.base import SpeechError
-from backend.modules.ai.speech.providers.openai import OpenAISpeechProvider
+from modules.ai.speech import provider as provider_module
+from backend.modules.ai.speech.provider import SpeechError
+from modules.ai.speech.provider import SpeechProvider
 
 
 class _Response:
@@ -48,7 +48,7 @@ def _isolate(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.mark.asyncio
 async def test_transcription_success():
-    result = await OpenAISpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
+    result = await SpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
     assert result.text == "hello"
     assert result.provider == "openai"
     assert result.model == "test-model"
@@ -66,7 +66,7 @@ async def test_provider_status_mapping(monkeypatch, status_code, expected):
         lambda _base_url: _Client(_Response(status_code, b"{}")),
     )
     with pytest.raises(SpeechError) as error:
-        await OpenAISpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
+        await SpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
     assert error.value.status_code == expected
 
 
@@ -78,7 +78,7 @@ async def test_invalid_provider_payload(monkeypatch):
         lambda _base_url: _Client(_Response(200, b"not-json")),
     )
     with pytest.raises(SpeechError) as error:
-        await OpenAISpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
+        await SpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
     assert error.value.status_code == 502
 
 
@@ -86,5 +86,5 @@ async def test_invalid_provider_payload(monkeypatch):
 async def test_missing_configuration(monkeypatch):
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
     with pytest.raises(SpeechError) as error:
-        await OpenAISpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
+        await SpeechProvider().transcribe(b"audio", "recording.webm", "audio/webm")
     assert error.value.status_code == 503

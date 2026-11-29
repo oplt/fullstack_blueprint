@@ -118,6 +118,12 @@ jobs:
       - name: Install locked backend dependencies
         run: uv sync --locked --all-extras
         working-directory: backend
+      - name: Install audio inspection dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - name: Check backend formatting and lint
         run: |
           uv run ruff check .
@@ -125,6 +131,9 @@ jobs:
         working-directory: backend
       - name: Run backend tests
         run: uv run pytest . --junitxml=backend-test-results.xml
+        working-directory: backend
+      - name: Run audio media validation tests
+        run: uv run pytest modules/ai/speech/tests/test_media.py -v
         working-directory: backend
       - name: Upload backend test report
         if: always()
@@ -193,8 +202,12 @@ jobs:
       RAG_ENABLED: false
       MEMORY_ENABLED: false
       OBSERVABILITY_ENABLED: false
+      ORGANIZATIONS_ENABLED: "true"
+      PLATFORM_API_ENABLED: "true"
+      PROJECTS_ENABLED: "true"
       LOG_TO_FILE: false
       E2E_API_URL: http://127.0.0.1:8000
+      E2E_BASE_URL: http://127.0.0.1:5173
       E2E_WORKERS: 1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -244,6 +257,17 @@ jobs:
           PWA_BASE_URL=http://127.0.0.1:4173 npm run pwa:browser
           kill "$(cat /tmp/blueprint-preview.pid)" || true
         working-directory: frontend
+      - name: Start frontend for browser journeys
+        run: |
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/blueprint-frontend.log 2>&1 &
+          echo $! > /tmp/blueprint-frontend.pid
+          for _ in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5173/ > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/blueprint-frontend.log
+          exit 1
+        working-directory: frontend
       - name: Run Chromium E2E journeys against disposable services
         run: npm run test:e2e -- --project=chromium
         working-directory: frontend
@@ -258,6 +282,7 @@ jobs:
             frontend/playwright-report
             frontend/test-results
             /tmp/blueprint-api.log
+            /tmp/blueprint-frontend.log
             /tmp/blueprint-preview.log
       - name: Write validation classification
         if: always()

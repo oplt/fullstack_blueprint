@@ -1441,6 +1441,7 @@ export type PlatformConfigResponse = {
     "module_catalog": Array<ModuleCatalogItem>;
     "module_overrides": Record<string, boolean>;
     "module_pack": string;
+    "speech"?: SpeechMetadataResponse | null;
   };
 
 export type PlatformConfigUpdateRequest = {
@@ -1463,6 +1464,7 @@ export type PlatformMetadataResponse = {
     "mfa_enabled"?: boolean;
     "module_catalog": Array<ModuleCatalogItem>;
     "module_pack": string;
+    "speech"?: SpeechMetadataResponse | null;
   };
 
 export type ProblemDetails = {
@@ -1822,6 +1824,12 @@ export type SignUpRequest = {
     "email": string;
     "full_name"?: string | null;
     "password": string;
+  };
+
+export type SpeechMetadataResponse = {
+    "enabled": boolean;
+    "max_audio_bytes": number;
+    "max_duration_seconds": number;
   };
 
 export type SubscriptionPlanCreate = {

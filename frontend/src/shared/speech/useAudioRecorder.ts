@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import RecordPlugin from "wavesurfer.js/dist/plugins/record.esm.js";
-import type { SpeechStatus } from "./types";
+import type { SpeechLimits, SpeechStatus } from "./types";
 
 /** Actual recorded audio limit. */
 const MAX_AUDIO_MS = 60_000;
@@ -66,7 +66,11 @@ function dispose(session: Session) {
  * produces a Blob. Transcription is a separate concern (see useTranscription)
  * so inline chat, dialogs and other text fields reuse the same lifecycle.
  */
-export function useAudioRecorder() {
+export function useAudioRecorder(limits?: SpeechLimits) {
+    const maxAudioMs = limits?.maxAudioMs ?? MAX_AUDIO_MS;
+    const maxSessionMs =
+        limits?.maxSessionMs ?? (limits?.maxAudioMs ? Math.max(maxAudioMs * 2, 60_000) : MAX_SESSION_MS);
+    const maxAudioBytes = limits?.maxAudioBytes ?? MAX_AUDIO_BYTES;
     const waveformRef = useRef<HTMLDivElement>(null);
     const sessionRef = useRef<Session | null>(null);
     const attemptRef = useRef(0);
@@ -201,7 +205,7 @@ export function useAudioRecorder() {
                     if (sessionRef.current !== current || current.disposed) return;
                     const seconds = Math.floor(ms / 1000);
                     setElapsedMs((previous) => (Math.floor(previous / 1000) === seconds ? previous : ms));
-                    if (ms >= MAX_AUDIO_MS) current.stop();
+                    if (ms >= maxAudioMs) current.stop();
                 }),
                 recorder.on("record-end", (blob) => {
                     if (current.recorded || current.disposed) return;
@@ -210,7 +214,7 @@ export function useAudioRecorder() {
                     clearTimeout(current.sessionTimer);
                     clearTimeout(current.stopWatchdog);
                     stopMicOnce(current);
-                    if (!blob.size || blob.size > MAX_AUDIO_BYTES) {
+                    if (!blob.size || blob.size > maxAudioBytes) {
                         fail(current, blob.size ? "Recording exceeds the maximum size." : "Recording is empty.");
                         return;
                     }
@@ -239,7 +243,7 @@ export function useAudioRecorder() {
             setStatus("recording");
             current.sessionTimer = setTimeout(() => {
                 if (sessionRef.current === current) stop();
-            }, MAX_SESSION_MS);
+            }, maxSessionMs);
         } catch {
             if (session) {
                 dispose(session);
@@ -256,7 +260,7 @@ export function useAudioRecorder() {
                 setStatus("error");
             }
         }
-    }, [stop, fail]);
+    }, [stop, fail, maxAudioMs, maxSessionMs, maxAudioBytes]);
 
     return {
         waveformRef,

@@ -262,6 +262,13 @@ class Settings(BaseSettings):
     STT_CONCURRENCY_SLOT_TTL_SECONDS: int = Field(default=300, ge=30, le=3_600)
     STT_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=1_800, ge=0)
     STT_DAILY_AUDIO_SECONDS_PER_ORGANIZATION: int = Field(default=0, ge=0)
+    STT_PROVIDER: Literal["faster_whisper", "openai", "deepseek"] = "faster_whisper"
+    STT_LOCAL_MODEL: str = "small"
+    STT_LOCAL_DEVICE: str = "cpu"
+    STT_LOCAL_COMPUTE_TYPE: str = "int8"
+    STT_BASE_URL: str = "http://127.0.0.1:8001/v1"
+    STT_API_KEY: SecretStr = SecretStr("")
+    DEEPSEEK_API_KEY: str = ""
 
     # Mem0 / agent memory
     MEM0_MODE: str = "hosted"

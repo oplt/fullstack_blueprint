@@ -15,6 +15,12 @@ type ModulePack = {
     modules: string[];
 };
 
+type SpeechMetadata = {
+    enabled: boolean;
+    max_duration_seconds: number;
+    max_audio_bytes: number;
+};
+
 export type PlatformMetadata = {
     available_features: string[];
     app_name: string;
@@ -25,6 +31,7 @@ export type PlatformMetadata = {
     module_catalog: ModuleCatalogItem[];
     available_module_packs: ModulePack[];
     mfa_enabled: boolean;
+    speech?: SpeechMetadata | null;
 };
 
 export type PlatformConfig = PlatformMetadata & {

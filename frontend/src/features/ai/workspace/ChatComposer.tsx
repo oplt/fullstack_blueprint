@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import type { SpeechLimits } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
 
 const MAX_PROMPT = 32_000;
@@ -13,6 +14,7 @@ type Props = {
     onStop: () => void;
     generating: boolean;
     speechEnabled: boolean;
+    speechLimits?: SpeechLimits;
 };
 
 function duration(ms: number) {
@@ -21,7 +23,7 @@ function duration(ms: number) {
 }
 
 // eslint-disable-next-line complexity
-export function ChatComposer({ value, onChange, onSend, onStop, generating, speechEnabled }: Props) {
+export function ChatComposer({ value, onChange, onSend, onStop, generating, speechEnabled, speechLimits }: Props) {
     const { t } = useTranslation();
     const draft = useRef(value);
     const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -41,7 +43,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
     } = useInlineVoice((text) => {
         setPendingTranscript(text);
         setVoiceNotice("");
-    });
+    }, speechLimits);
     const recording = voiceStatus !== "idle";
 
     function update(text: string) {

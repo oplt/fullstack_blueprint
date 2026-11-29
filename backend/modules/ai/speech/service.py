@@ -17,8 +17,11 @@ from backend.core.rate_limit import (
 )
 from backend.modules.ai.reliability import ProviderConcurrency
 from backend.modules.ai.speech.media import AudioInfo, inspect_audio
-from backend.modules.ai.speech.providers.base import SpeechError, SpeechProvider
-from backend.modules.ai.speech.providers.openai import OpenAISpeechProvider
+from backend.modules.ai.speech.provider import (
+    ConfigurableSpeechProvider,
+    SpeechError,
+    SpeechProvider,
+)
 from backend.modules.ai.speech.schemas import TranscriptionResponse
 
 # Browser recording containers. These signatures are a prefilter, not a media decoder.
@@ -69,7 +72,7 @@ class SpeechService:
         provider: SpeechProvider | None = None,
         inspector: Inspector | None = None,
     ) -> None:
-        self.provider = provider if provider is not None else OpenAISpeechProvider()
+        self.provider = provider if provider is not None else ConfigurableSpeechProvider()
         self.inspector = inspector if inspector is not None else inspect_audio
 
     async def _inspect(self, audio: bytes, filename: str) -> AudioInfo:
