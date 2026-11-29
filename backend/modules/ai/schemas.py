@@ -160,6 +160,7 @@ class AiStreamHistoryMessage(RequestModel):
     voice_source: AiVoiceSource | None = None
     voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
     page_context: AiPageContext | None = None
+    retrieval_mode: Literal["auto", "required", "disabled"] = "auto"
 
 
 AssistantModule = Literal[
@@ -204,6 +205,7 @@ class AiStreamRequest(RequestModel):
     voice_source: AiVoiceSource | None = None
     voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
     page_context: AiPageContext | None = None
+    retrieval_mode: Literal["auto", "required", "disabled"] = "auto"
 
 
 class AiAgentDefinitionCreate(RequestModel):

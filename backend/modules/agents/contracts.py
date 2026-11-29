@@ -46,6 +46,7 @@ class ToolDefinition(BaseModel):
     required_permissions: frozenset[str] = frozenset()
     allowed_tenants: frozenset[str] = frozenset()
     side_effect: ToolSideEffect = ToolSideEffect.READ_ONLY
+    external: bool = False
     timeout_seconds: float = Field(default=10.0, gt=0, le=300)
     retry_policy: ToolRetryPolicy = Field(default_factory=ToolRetryPolicy)
     idempotent: bool = True

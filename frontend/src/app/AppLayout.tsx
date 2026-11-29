@@ -216,13 +216,13 @@ export function AppLayout() {
                             layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
                         )}
                     >
+                        <AiAssistantHost />
                         <RouteErrorBoundary key={location.pathname}>
                             <Outlet />
                         </RouteErrorBoundary>
                     </main>
                 </div>
             </div>
-            <AiAssistantHost />
         </AiAssistantProvider>
     );
 }

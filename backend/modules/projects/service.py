@@ -153,6 +153,10 @@ class ProjectsService:
         project = await self._get_project_or_404(user_id, project_id)
         return await self.repo.list_tasks_with_assignees(project.id, limit=limit, offset=offset)
 
+    async def task_summary(self, user_id: str, project_id: str) -> dict:
+        project = await self._get_project_or_404(user_id, project_id)
+        return await self.repo.task_summary(project.id)
+
     async def create_task(
         self,
         user_id: str,

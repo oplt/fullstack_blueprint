@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useApplicationConfiguration } from "@/app/configuration";
 import { ROUTES } from "@/app/routes";
 import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
@@ -25,26 +26,20 @@ export function AiAssistantHost() {
     const { data: metadata } = usePlatformMetadata();
     const location = useLocation();
     const navigate = useNavigate();
-    const { pageContext, includePageContext, setIncludePageContext } = useAssistantContext();
+    const { pageContext, includePageContext, setIncludePageContext, retrievalMode, setRetrievalMode } =
+        useAssistantContext();
     const available = capabilityAvailability("ai", configuration, serverStateFromPlatformMetadata(metadata)).available;
     const onAiPage = location.pathname === ROUTES.ai;
-    const [openedState, setOpened] = useState(false);
-    const [minimized, setMinimized] = useState(false);
-    const [mounted, setMounted] = useState(false);
-    const [activity, setActivity] = useState({ generating: false, recording: false });
+    const [floatingMode, setFloatingMode] = useState<"closed" | "open">("closed");
+    const [activated, setActivated] = useState(false);
+    const [activity, setActivity] = useState({ generating: false, speechStatus: "idle" });
 
     useEffect(() => {
-        if (onAiPage) {
-            setOpened(true);
-            setMinimized(false);
-        }
-    }, [onAiPage]);
-
-    useEffect(() => {
-        if (openedState || onAiPage) setMounted(true);
-    }, [onAiPage, openedState]);
+        if (onAiPage || floatingMode === "open") setActivated(true);
+    }, [floatingMode, onAiPage]);
 
     if (!isAuthenticated || !available) return null;
+    const presentation = onAiPage ? "inline" : floatingMode === "open" ? "floating" : "collapsed";
 
     const speechEnabled = metadata?.speech?.enabled ?? metadata?.available_features?.includes("speech") === true;
     const speechLimits = metadata?.speech
@@ -53,8 +48,9 @@ export function AiAssistantHost() {
               maxAudioBytes: metadata.speech.max_audio_bytes,
           }
         : undefined;
-    const showLauncher = minimized || (!onAiPage && !openedState);
-    const showPanel = mounted && !minimized;
+    const recordingActive = activity.speechStatus === "recording" || activity.speechStatus === "paused";
+    const showLauncher = presentation === "collapsed";
+    const showPanel = activated && presentation !== "collapsed";
 
     return (
         <>
@@ -64,43 +60,59 @@ export function AiAssistantHost() {
                     className="ui-ai-assistant-launcher"
                     size="icon"
                     aria-label={
-                        activity.recording
+                        recordingActive
                             ? t("ai.assistant.openRecording", {
                                   defaultValue: "Recording — open AI Assistant",
                               })
-                            : t("ai.assistant.open", { defaultValue: "Open AI Assistant" })
+                            : activity.generating
+                              ? t("ai.assistant.openGenerating", {
+                                    defaultValue: "AI is preparing an answer — open assistant",
+                                })
+                              : t("ai.assistant.open", { defaultValue: "Open AI Assistant" })
                     }
-                    data-recording={activity.recording}
+                    data-recording={recordingActive}
+                    data-generating={activity.generating}
                     onClick={() => {
-                        setOpened(true);
-                        setMinimized(false);
+                        setFloatingMode("open");
                     }}
                 >
                     <Bot aria-hidden="true" />
-                    {activity.recording && <span className="ui-ai-assistant-recording-dot" aria-hidden="true" />}
+                    {recordingActive && <span className="ui-ai-assistant-recording-dot" aria-hidden="true" />}
                 </Button>
             )}
             <div
                 className="ui-ai-assistant-panel"
-                data-presentation={onAiPage ? "inline" : "floating"}
+                data-presentation={presentation === "inline" ? "inline" : "floating"}
                 hidden={!showPanel}
                 aria-label={t("ai.assistant.panel", { defaultValue: "AI Assistant panel" })}
             >
-                {mounted && (
-                    <Suspense fallback={null}>
+                {activated && (
+                    <Suspense
+                        fallback={
+                            <div className="ui-ai-assistant-loading" role="status">
+                                <Skeleton className="h-8 w-2/3" />
+                                <Skeleton className="h-40 w-full" />
+                                <Skeleton className="h-12 w-full" />
+                            </div>
+                        }
+                    >
                         <AiChatWindow
                             speechEnabled={speechEnabled}
                             speechLimits={speechLimits}
                             pageContext={pageContext}
                             contextEnabled={includePageContext}
                             onToggleContext={() => setIncludePageContext(!includePageContext)}
-                            onMinimize={() => setMinimized(true)}
+                            retrievalMode={retrievalMode}
+                            onRetrievalModeChange={setRetrievalMode}
+                            onMinimize={onAiPage ? undefined : () => setFloatingMode("closed")}
                             onActivityChange={setActivity}
-                            onExpand={() => {
-                                navigate(ROUTES.ai);
-                                setOpened(true);
-                                setMinimized(false);
-                            }}
+                            onExpand={
+                                onAiPage
+                                    ? undefined
+                                    : () => {
+                                          navigate(ROUTES.ai);
+                                      }
+                            }
                         />
                     </Suspense>
                 )}

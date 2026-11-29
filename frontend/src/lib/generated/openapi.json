@@ -2601,6 +2601,16 @@
               }
             ]
           },
+          "retrieval_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "required",
+              "disabled"
+            ],
+            "title": "Retrieval Mode",
+            "type": "string"
+          },
           "role": {
             "enum": [
               "user",
@@ -2714,6 +2724,16 @@
               "json"
             ],
             "title": "Response Format",
+            "type": "string"
+          },
+          "retrieval_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "required",
+              "disabled"
+            ],
+            "title": "Retrieval Mode",
             "type": "string"
           },
           "system_prompt": {

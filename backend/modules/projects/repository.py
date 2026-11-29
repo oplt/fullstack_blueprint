@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -172,6 +172,70 @@ class ProjectsRepository:
             )
         )
         return 0 if max_position is None else int(max_position) + 1
+
+    async def task_summary(self, project_id: str) -> dict:
+        today = date.today()
+        week = today + timedelta(days=7)
+        total = int(
+            await self.db.scalar(
+                select(func.count())
+                .select_from(ProjectTask)
+                .where(ProjectTask.project_id == project_id)
+            )
+            or 0
+        )
+        status_rows = await self.db.execute(
+            select(ProjectTask.status, func.count())
+            .where(ProjectTask.project_id == project_id)
+            .group_by(ProjectTask.status)
+        )
+        by_status = {str(status): int(count) for status, count in status_rows.all()}
+        overdue = int(
+            await self.db.scalar(
+                select(func.count())
+                .select_from(ProjectTask)
+                .where(
+                    ProjectTask.project_id == project_id,
+                    ProjectTask.due_date.is_not(None),
+                    ProjectTask.due_date < today,
+                    ProjectTask.status != "done",
+                )
+            )
+            or 0
+        )
+        upcoming = int(
+            await self.db.scalar(
+                select(func.count())
+                .select_from(ProjectTask)
+                .where(
+                    ProjectTask.project_id == project_id,
+                    ProjectTask.due_date.is_not(None),
+                    ProjectTask.due_date >= today,
+                    ProjectTask.due_date <= week,
+                    ProjectTask.status != "done",
+                )
+            )
+            or 0
+        )
+        high_priority = int(
+            await self.db.scalar(
+                select(func.count())
+                .select_from(ProjectTask)
+                .where(
+                    ProjectTask.project_id == project_id,
+                    ProjectTask.priority.in_(("high", "urgent")),
+                    ProjectTask.status != "done",
+                )
+            )
+            or 0
+        )
+        return {
+            "total": total,
+            "by_status": by_status,
+            "overdue": overdue,
+            "upcoming_7_days": upcoming,
+            "high_priority_open": high_priority,
+        }
 
     async def create_task(
         self,

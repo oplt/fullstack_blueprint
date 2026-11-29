@@ -394,12 +394,22 @@ class SpeechRepository:
         )
         return result.scalar_one_or_none()
 
-    async def list_segments(self, transcript_id: str) -> list[SpeechSegment]:
-        result = await self.db.execute(
+    async def list_segments(
+        self,
+        transcript_id: str,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[SpeechSegment]:
+        statement = (
             select(SpeechSegment)
             .where(SpeechSegment.transcript_id == transcript_id)
             .order_by(SpeechSegment.sequence)
+            .offset(offset)
         )
+        if limit is not None:
+            statement = statement.limit(limit)
+        result = await self.db.execute(statement)
         return list(result.scalars().all())
 
     async def get_job(

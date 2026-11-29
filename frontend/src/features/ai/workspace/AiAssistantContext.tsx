@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { matchPath, useLocation } from "react-router-dom";
 import { ROUTES } from "@/app/routes";
+import { useAuth } from "@/features/identity/authContext";
 
 export type AssistantModule =
     | "dashboard"
@@ -39,6 +40,8 @@ type AssistantContextValue = Readonly<{
     includePageContext: boolean;
     setIncludePageContext: (enabled: boolean) => void;
     registerResources: (resources: ResourceContext) => void;
+    retrievalMode: "auto" | "required" | "disabled";
+    setRetrievalMode: (mode: "auto" | "required" | "disabled") => void;
 }>;
 
 const STORAGE_KEY = "blueprint.assistant.context-enabled";
@@ -67,17 +70,21 @@ function moduleForPath(pathname: string): AssistantModule {
     );
 }
 
-function readIncludeContext(): boolean {
+function preferenceKey(userId?: string): string {
+    return userId ? `${STORAGE_KEY}:${encodeURIComponent(userId)}` : STORAGE_KEY;
+}
+
+function readIncludeContext(userId?: string): boolean {
     try {
-        return window.localStorage.getItem(STORAGE_KEY) !== "false";
+        return window.localStorage.getItem(preferenceKey(userId)) !== "false";
     } catch {
         return true;
     }
 }
 
-function writeIncludeContext(enabled: boolean) {
+function writeIncludeContext(enabled: boolean, userId?: string) {
     try {
-        window.localStorage.setItem(STORAGE_KEY, String(enabled));
+        window.localStorage.setItem(preferenceKey(userId), String(enabled));
     } catch {
         /* optional UI preference */
     }
@@ -85,24 +92,30 @@ function writeIncludeContext(enabled: boolean) {
 
 export function AiAssistantProvider({ children }: { children: ReactNode }) {
     const location = useLocation();
-    const [includePageContext, setIncludeState] = useState(readIncludeContext);
+    const { currentUser } = useAuth();
+    const userId = currentUser?.id;
+    const [includePageContext, setIncludeState] = useState(() => readIncludeContext(userId));
+    const [retrievalMode, setRetrievalMode] = useState<"auto" | "required" | "disabled">("auto");
     const [resourceState, setResourceState] = useState<{
-        path: string;
+        locationKey: string;
         resources: ResourceContext;
-    }>({ path: location.pathname, resources: EMPTY_RESOURCES });
+    }>({ locationKey: location.key, resources: EMPTY_RESOURCES });
     const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
-    const resources = resourceState.path === location.pathname ? resourceState.resources : EMPTY_RESOURCES;
+    const resources = resourceState.locationKey === location.key ? resourceState.resources : EMPTY_RESOURCES;
 
-    const setIncludePageContext = useCallback((enabled: boolean) => {
-        setIncludeState(enabled);
-        writeIncludeContext(enabled);
-    }, []);
+    const setIncludePageContext = useCallback(
+        (enabled: boolean) => {
+            setIncludeState(enabled);
+            writeIncludeContext(enabled, userId);
+        },
+        [userId],
+    );
 
     const registerResources = useCallback(
         (next: ResourceContext) => {
-            setResourceState({ path: location.pathname, resources: { ...next } });
+            setResourceState({ locationKey: location.key, resources: { ...next } });
         },
-        [location.pathname],
+        [location.key],
     );
 
     const pageContext = useMemo<AssistantPageContext>(
@@ -120,8 +133,15 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
     );
 
     const value = useMemo(
-        () => ({ pageContext, includePageContext, setIncludePageContext, registerResources }),
-        [includePageContext, pageContext, registerResources, setIncludePageContext],
+        () => ({
+            pageContext,
+            includePageContext,
+            setIncludePageContext,
+            registerResources,
+            retrievalMode,
+            setRetrievalMode,
+        }),
+        [includePageContext, pageContext, registerResources, retrievalMode, setIncludePageContext],
     );
 
     return <AiAssistantContext.Provider value={value}>{children}</AiAssistantContext.Provider>;
@@ -146,5 +166,6 @@ export function useAssistantResources(resources: ResourceContext) {
             transcriptId,
             documentIds: documents ? documents.split(",") : undefined,
         });
+        return () => registerResources({});
     }, [documents, projectId, registerResources, recordingId, taskId, transcriptId]);
 }

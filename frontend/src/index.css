@@ -2627,7 +2627,7 @@
     .ui-ai-assistant-launcher {
         position: fixed;
         /* absolute recording dot anchors to the fixed launcher */
-        left: calc(var(--sidebar-width) + var(--space-md));
+        left: calc(var(--shell-sidebar-width, var(--sidebar-width)) + var(--space-md));
         bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
         z-index: var(--z-overlay);
         width: 3.25rem;
@@ -2650,11 +2650,11 @@
 
     .ui-ai-assistant-panel {
         position: fixed;
-        left: calc(var(--sidebar-width) + var(--space-md));
+        left: calc(var(--shell-sidebar-width, var(--sidebar-width)) + var(--space-md));
         bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
         z-index: var(--z-overlay);
         display: flex;
-        width: min(420px, calc(100vw - var(--sidebar-width) - 2 * var(--space-md)));
+        width: min(420px, calc(100vw - var(--shell-sidebar-width, var(--sidebar-width)) - 2 * var(--space-md)));
         height: min(600px, calc(100dvh - 7rem));
         overflow: hidden;
         border: 1px solid var(--border);
@@ -2668,12 +2668,21 @@
     }
 
     .ui-ai-assistant-panel[data-presentation="inline"] {
-        top: calc(var(--header-height) + var(--space-md));
-        right: calc(var(--space-md) + env(safe-area-inset-right, 0px));
-        bottom: auto;
-        left: auto;
-        width: min(480px, calc(100vw - var(--sidebar-width) - 2 * var(--space-md)));
-        height: calc(100dvh - var(--header-height) - 2 * var(--space-md));
+        position: relative;
+        inset: auto;
+        width: 100%;
+        height: auto;
+        max-width: none;
+        margin-block-end: var(--space-md);
+        box-shadow: none;
+    }
+
+    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat {
+        height: auto;
+    }
+
+    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat-footer {
+        display: block;
     }
 
     .ui-ai-assistant-panel .ui-ai-chat {
@@ -2695,13 +2704,47 @@
         display: none;
     }
 
+    .ui-ai-assistant-generating-dot {
+        position: absolute;
+        top: 0.35rem;
+        right: 0.35rem;
+        width: 0.7rem;
+        height: 0.7rem;
+        border-radius: 9999px;
+        background: var(--chat-accent, #087d75);
+        box-shadow: 0 0 0 2px var(--card);
+        animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .ui-ai-assistant-loading {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-sm);
+        padding: var(--space-sm);
+    }
+
+    @keyframes pulse {
+        0%,
+        100% {
+            opacity: 0.45;
+        }
+        50% {
+            opacity: 1;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ui-ai-assistant-generating-dot {
+            animation: none;
+        }
+    }
+
     @media (max-width: 767px) {
         .ui-ai-assistant-launcher {
             left: calc(var(--space-sm) + env(safe-area-inset-left, 0px));
         }
 
-        .ui-ai-assistant-panel,
-        .ui-ai-assistant-panel[data-presentation="inline"] {
+        .ui-ai-assistant-panel[data-presentation="floating"] {
             inset: calc(var(--header-height) + var(--space-xs)) var(--space-xs)
                 calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
             width: auto;

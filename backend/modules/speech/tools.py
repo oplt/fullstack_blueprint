@@ -83,7 +83,7 @@ async def get_transcript(payload: TranscriptInput, _context):
         )
         if transcript is None:
             raise ToolExecutionDenied("Transcript not found")
-        segments = await repo.list_segments(transcript.id)
+        segments = await repo.list_segments(transcript.id, limit=500)
         return TranscriptOutput(
             transcript_id=transcript.id,
             recording_id=transcript.recording_id,
@@ -97,7 +97,7 @@ async def get_transcript(payload: TranscriptInput, _context):
                     "text": segment.text,
                     "speaker_id": segment.speaker_id,
                 }
-                for segment in segments[:500]
+                for segment in segments
             ],
         )
     finally:

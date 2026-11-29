@@ -1,0 +1,128 @@
+"""Minimal assistant orchestration around the existing AgentRuntime."""
+
+from __future__ import annotations
+
+from backend.core.config import settings
+from backend.core.processing_policy import ProcessingPolicy, use_policy
+from backend.modules.agents.contracts import (
+    AgentRunState,
+    ToolSideEffect,
+    TypedToolRegistry,
+)
+from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
+from backend.modules.agents.tools import build_default_tool_registry
+from backend.modules.ai.contracts import AiMessage
+from backend.modules.ai.errors import AiErrorKind, AiProviderError
+from backend.modules.ai.gateway import AiModelGateway
+from backend.modules.identity.models import User
+
+_READ_TOOL_IDS = (
+    "projects.list",
+    "projects.get",
+    "projects.list_tasks",
+    "projects.get_task",
+    "speech.list_recordings",
+    "speech.get_transcript",
+)
+
+
+def _available_read_tools(registry: TypedToolRegistry) -> list[str]:
+    available: list[str] = []
+    for identifier in _READ_TOOL_IDS:
+        try:
+            definition = registry.get(identifier).definition
+        except KeyError:
+            continue
+        if definition.side_effect is not ToolSideEffect.READ_ONLY:
+            continue
+        if identifier.startswith("projects.") and not settings.PROJECTS_ENABLED:
+            continue
+        if identifier.startswith("speech.") and not settings.STT_ENABLED:
+            continue
+        available.append(identifier)
+    return available
+
+
+def needs_tools(prompt: str) -> bool:
+    lowered = prompt.lower()
+    markers = (
+        "task",
+        "tasks",
+        "project",
+        "recording",
+        "recordings",
+        "transcript",
+        "transcripts",
+        "deadline",
+        "overdue",
+        "list ",
+        "show ",
+        "find ",
+        "summarize",
+        "create ",
+        "update ",
+        "move ",
+        "delete ",
+        "add ",
+        "taken",
+        "taak",
+        "tâche",
+        "tache",
+        "görev",
+        "gorev",
+        "réunion",
+        "reunion",
+        "toplantı",
+        "toplanti",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+async def run_read_tool_turn(
+    *,
+    gateway: AiModelGateway,
+    system_prompt: str,
+    messages: list[AiMessage],
+    model: str,
+    provider_key: str,
+    run_id: str,
+    user: User,
+    policy: ProcessingPolicy,
+) -> AgentRunState:
+    registry = build_default_tool_registry()
+    tool_ids = _available_read_tools(registry)
+    if not tool_ids:
+        raise AiProviderError(
+            "No assistant tools are available",
+            kind=AiErrorKind.CONFIGURATION,
+            provider_key=provider_key,
+        )
+    definition = AgentDefinitionConfig(
+        key="assistant",
+        name="Application assistant",
+        instructions=system_prompt,
+        provider_key=provider_key,
+        model_name=model,
+        tool_ids=tool_ids,
+        max_steps=4,
+        max_tool_calls=4,
+        timeout_seconds=settings.AI_REQUEST_TIMEOUT_SECONDS,
+    )
+    runtime = AgentRuntime(provider=gateway, tools=registry)
+    with use_policy(policy):
+        state, _response = await runtime.run(
+            definition,
+            run_id=run_id,
+            user_id=user.id,
+            tenant_id=user.id,
+            messages=messages,
+            permissions=frozenset({"ai.tool.read"}),
+            is_admin=user.is_admin,
+        )
+    if state.status == "failed":
+        raise AiProviderError(
+            state.last_error or "Assistant tool execution failed",
+            kind=AiErrorKind.PROVIDER,
+            provider_key=provider_key,
+        )
+    return state

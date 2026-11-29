@@ -897,6 +897,7 @@ export type AiRunResponse = {
 export type AiStreamHistoryMessage = {
     "content": string;
     "page_context"?: AiPageContext | null;
+    "retrieval_mode"?: "auto" | "required" | "disabled";
     "role": "user" | "assistant";
     "voice_source"?: AiVoiceSource | null;
     "voice_sources"?: Array<AiVoiceSource>;
@@ -910,6 +911,7 @@ export type AiStreamRequest = {
     "page_context"?: AiPageContext | null;
     "provider_key"?: string | null;
     "response_format"?: "text" | "json";
+    "retrieval_mode"?: "auto" | "required" | "disabled";
     "system_prompt"?: string;
     "temperature"?: number;
     "tools"?: Array<AiToolDefinition>;

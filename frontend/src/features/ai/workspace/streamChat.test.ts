@@ -61,15 +61,20 @@ describe("structured conversation transport", () => {
             ],
         });
 
-        expect(result).toEqual({ content: "Hello", conversationId: "conv-1", citations: [] });
+        expect(result).toMatchObject({ content: "Hello", conversationId: "conv-1", citations: [] });
         const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
         expect(body.conversation_id).toBe("conv-0");
         expect(body.voice_source).toEqual({ recording_id: "rec-1", transcript_id: "tr-1" });
         expect(body.history).toEqual([
-            { role: "user", content: "Earlier", voice_source: { recording_id: "rec-2", transcript_id: "tr-2" } },
+            {
+                role: "user",
+                content: "Earlier",
+                voice_sources: [{ recording_id: "rec-2", transcript_id: "tr-2" }],
+            },
             { role: "assistant", content: "Answer" },
         ]);
         expect(body.user_prompt).toBe("Hello");
+        expect(body.retrieval_mode).toBe("auto");
     });
 
     it("bounds history and rejects invalid prompts", async () => {

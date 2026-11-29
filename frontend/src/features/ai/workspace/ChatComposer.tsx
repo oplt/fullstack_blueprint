@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import type { SpeechLimits } from "@/shared/speech/types";
+import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
 
 const MAX_PROMPT = 32_000;
@@ -14,7 +14,8 @@ type Props = {
     onSend: (text: string, voiceSources?: VoiceSource[]) => void;
     recoveryScope?: string;
     initialVoiceSources?: VoiceSource[];
-    onRecordingChange?: (recording: boolean) => void;
+    onVoiceStatusChange?: (status: SpeechStatus) => void;
+    onVoiceSourcesChange?: (sources: VoiceSource[]) => void;
     onStop: () => void;
     generating: boolean;
     speechEnabled: boolean;
@@ -51,7 +52,8 @@ export function ChatComposer({
     speechLimits,
     recoveryScope,
     initialVoiceSources = [],
-    onRecordingChange,
+    onVoiceStatusChange,
+    onVoiceSourcesChange,
 }: Props) {
     const { t } = useTranslation();
     const draft = useRef(value);
@@ -115,6 +117,7 @@ export function ChatComposer({
                     )
                 ) {
                     voiceSourcesRef.current = [...voiceSourcesRef.current, source];
+                    onVoiceSourcesChange?.(voiceSourcesRef.current);
                 }
             },
         },
@@ -122,8 +125,8 @@ export function ChatComposer({
     const recording = voiceStatus !== "idle";
 
     useEffect(() => {
-        onRecordingChange?.(recording);
-    }, [onRecordingChange, recording]);
+        onVoiceStatusChange?.(voiceStatus);
+    }, [onVoiceStatusChange, voiceStatus]);
 
     useEffect(() => {
         if (!speechEnabled || !recoveryScope) return;
@@ -174,6 +177,7 @@ export function ChatComposer({
     function discardTranscript() {
         anchorRef.current = null;
         voiceSourcesRef.current = [];
+        onVoiceSourcesChange?.([]);
         setPendingTranscript(null);
         setVoiceNotice("");
     }

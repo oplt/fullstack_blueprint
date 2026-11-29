@@ -6,6 +6,10 @@ const aiCitationSchema = z.object({
     url: z.string().optional(),
     snippet: z.string().optional(),
     sourceType: z.string().optional(),
+    documentId: z.string().optional(),
+    recordingId: z.string().optional(),
+    pageNumber: z.number().nullable().optional(),
+    indexRevisionId: z.string().nullable().optional(),
 });
 
 const aiArtifactSchema = z.object({
@@ -75,6 +79,9 @@ export type AiMessage = {
     content: string;
     citations: AiCitation[];
     streaming?: boolean;
+    retrievalDegraded?: boolean;
+    noMatches?: boolean;
+    memoryDegraded?: boolean;
 };
 export type AiToolCall = {
     id: string;

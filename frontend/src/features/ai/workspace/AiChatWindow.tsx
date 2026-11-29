@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Bot, Globe2, History, Maximize2, Minimize2, Plus, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useAuth } from "@/features/identity/authContext";
 import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
@@ -29,10 +30,17 @@ const storedMessage = z.object({
             url: z.string().optional(),
             snippet: z.string().optional(),
             sourceType: z.string().optional(),
+            documentId: z.string().optional(),
+            recordingId: z.string().optional(),
+            pageNumber: z.number().nullable().optional(),
+            indexRevisionId: z.string().nullable().optional(),
         }),
     ),
     voiceSource: z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }).optional(),
     voiceSources: z.array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) })).optional(),
+    retrievalDegraded: z.boolean().optional(),
+    noMatches: z.boolean().optional(),
+    memoryDegraded: z.boolean().optional(),
 });
 const storedChat = z.object({
     id: z.string().min(1),
@@ -61,7 +69,9 @@ type Props = {
     onToggleContext?: () => void;
     onMinimize?: () => void;
     onExpand?: () => void;
-    onActivityChange?: (activity: { generating: boolean; recording: boolean }) => void;
+    onActivityChange?: (activity: { generating: boolean; speechStatus: string }) => void;
+    retrievalMode?: "auto" | "required" | "disabled";
+    onRetrievalModeChange?: (mode: "auto" | "required" | "disabled") => void;
 };
 type PendingUpdate = { controller: AbortController; content: string };
 type PendingTurn = { user: StoredMessage; assistant: AiMessage };
@@ -123,6 +133,8 @@ function ChatWorkspace({
     onMinimize,
     onExpand,
     onActivityChange,
+    retrievalMode = "auto",
+    onRetrievalModeChange,
 }: Props & { storageKey: string | null }) {
     const { t } = useTranslation();
     const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
@@ -141,11 +153,11 @@ function ChatWorkspace({
     const chat = workspace.chats.find((item) => item.id === workspace.activeId)!;
     const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
     const generating = turn !== null;
-    const [voiceRecording, setVoiceRecording] = useState(false);
+    const [voiceStatus, setVoiceStatus] = useState("idle");
 
     useEffect(() => {
-        onActivityChange?.({ generating, recording: voiceRecording });
-    }, [generating, onActivityChange, voiceRecording]);
+        onActivityChange?.({ generating, speechStatus: voiceStatus });
+    }, [generating, onActivityChange, voiceStatus]);
 
     const clearPending = useCallback(() => {
         if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -308,15 +320,24 @@ function ChatWorkspace({
             ...(voiceSources?.length ? { voiceSources } : {}),
         };
         const assistant: StoredMessage = { id: crypto.randomUUID(), role: "assistant", content: "", citations: [] };
-        // Retain the draft durably until the backend emits a successful terminal event.
-        updateChat(current.id, (value) => ({ ...value, draft: text }), true);
+        // Retain the draft and provenance durably until a terminal success.
+        updateChat(
+            current.id,
+            (value) => ({
+                ...value,
+                draft: text,
+                draftVoiceSources: voiceSources ?? [],
+            }),
+            true,
+        );
         setError("");
         stickToBottom.current = true;
         setTurn({ user, assistant: { ...assistant, streaming: true } });
-        const context: ChatContextMessage[] = current.messages.map(({ role, content, voiceSource }) => ({
+        const context: ChatContextMessage[] = current.messages.map(({ role, content, voiceSource, voiceSources }) => ({
             role,
             content,
             ...(voiceSource ? { voiceSource } : {}),
+            ...(voiceSources?.length ? { voiceSources } : {}),
         }));
         try {
             // The existing ChatComposer only emits text. Do not infer recording IDs.
@@ -332,6 +353,7 @@ function ChatWorkspace({
                     ...(voiceSource ? { voiceSource } : {}),
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
+                    retrievalMode,
                 },
             );
             if (request.current !== controller || controller.signal.aborted) return;
@@ -341,6 +363,7 @@ function ChatWorkspace({
                 (value) => ({
                     ...value,
                     draft: "",
+                    draftVoiceSources: [],
                     serverConversationId: final.conversationId ?? value.serverConversationId,
                     messages: [
                         ...value.messages,
@@ -349,6 +372,9 @@ function ChatWorkspace({
                             ...assistant,
                             content: final.content,
                             citations: final.citations,
+                            retrievalDegraded: final.retrieval.retrievalDegraded,
+                            noMatches: final.retrieval.noMatches,
+                            memoryDegraded: final.retrieval.memoryDegraded,
                         },
                     ].slice(-MAX_MESSAGES),
                 }),
@@ -394,9 +420,30 @@ function ChatWorkspace({
                         >
                             <Globe2 />
                             {contextEnabled
-                                ? (pageContext?.module ?? "context")
+                                ? pageContext?.projectId
+                                    ? `${pageContext.module} · ${pageContext.projectId.slice(0, 8)}`
+                                    : (pageContext?.module ?? "context")
                                 : t("ai.chat.contextOff", { defaultValue: "Context off" })}
                         </Button>
+                    )}
+                    {onRetrievalModeChange && (
+                        <NativeSelect
+                            aria-label={t("ai.chat.retrievalMode", {
+                                defaultValue: "Document retrieval",
+                            })}
+                            value={retrievalMode}
+                            onChange={(event) =>
+                                onRetrievalModeChange(event.target.value as "auto" | "required" | "disabled")
+                            }
+                        >
+                            <option value="auto">{t("ai.chat.retrievalAuto", { defaultValue: "Auto" })}</option>
+                            <option value="required">
+                                {t("ai.chat.retrievalRequired", {
+                                    defaultValue: "Required",
+                                })}
+                            </option>
+                            <option value="disabled">{t("ai.chat.retrievalOff", { defaultValue: "Off" })}</option>
+                        </NativeSelect>
                     )}
                     <Button
                         type="button"
@@ -502,9 +549,16 @@ function ChatWorkspace({
                 key={chat.id}
                 value={generating ? "" : chat.draft}
                 onChange={(draft) => updateChat(chat.id, (value) => ({ ...value, draft }))}
-                onSend={(text, voiceSource) => {
-                    void send(text, voiceSource);
+                onSend={(text, voiceSources) => {
+                    void send(text, voiceSources);
                 }}
+                initialVoiceSources={chat.draftVoiceSources ?? []}
+                onVoiceSourcesChange={(sources) =>
+                    updateChat(chat.id, (value) => ({
+                        ...value,
+                        draftVoiceSources: sources,
+                    }))
+                }
                 onStop={() => {
                     cancelTurn();
                     setError(
@@ -514,7 +568,7 @@ function ChatWorkspace({
                 generating={generating}
                 speechEnabled={speechEnabled}
                 speechLimits={speechLimits}
-                onRecordingChange={setVoiceRecording}
+                onVoiceStatusChange={setVoiceStatus}
             />
             <p className="ui-ai-chat-footer">
                 {storageKey

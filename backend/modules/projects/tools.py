@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
-from typing import cast
-
 from pydantic import BaseModel, Field
 
 from backend.core.config import settings
@@ -21,8 +18,6 @@ from backend.modules.projects.schemas import (
     ProjectTaskCreate,
     ProjectTaskMoveRequest,
     ProjectTaskUpdate,
-    TaskPriority,
-    TaskStatus,
 )
 from backend.modules.projects.service import ProjectsService
 
@@ -43,26 +38,17 @@ class TaskRefInput(ProjectRefInput):
     task_id: str = Field(min_length=1, max_length=64)
 
 
-class CreateTaskInput(ProjectRefInput):
-    title: str = Field(min_length=2, max_length=255)
-    description: str | None = Field(default=None, max_length=5000)
-    priority: str = Field(default="medium", max_length=16)
-    due_date: date | None = None
-    assignee_id: str | None = Field(default=None, max_length=64)
+class CreateTaskInput(ProjectTaskCreate):
+    project_id: str = Field(min_length=1, max_length=64)
 
 
-class UpdateTaskInput(TaskRefInput):
-    title: str | None = Field(default=None, min_length=2, max_length=255)
-    description: str | None = Field(default=None, max_length=5000)
-    status: str | None = Field(default=None, max_length=32)
-    priority: str | None = Field(default=None, max_length=16)
-    due_date: date | None = None
-    assignee_id: str | None = Field(default=None, max_length=64)
+class UpdateTaskInput(ProjectTaskUpdate):
+    project_id: str = Field(min_length=1, max_length=64)
+    task_id: str = Field(min_length=1, max_length=64)
 
 
-class MoveTaskInput(TaskRefInput):
-    status: str = Field(min_length=1, max_length=32)
-    before_task_id: str | None = Field(default=None, max_length=64)
+class MoveTaskInput(ProjectTaskMoveRequest):
+    project_id: str = Field(min_length=1, max_length=64)
 
 
 class ProjectListOutput(BaseModel):
@@ -75,6 +61,9 @@ class ProjectOutput(BaseModel):
 
 class TaskListOutput(BaseModel):
     tasks: list[dict]
+    total: int = 0
+    returned: int = 0
+    truncated: bool = False
 
 
 class TaskOutput(BaseModel):
@@ -144,10 +133,16 @@ async def list_tasks(payload: ListTasksInput, _context):
         raise ToolExecutionDenied("Projects are disabled")
     db, _user = await _actor(_context)
     try:
-        tasks, _total = await ProjectsService(db).list_tasks(
+        tasks, total = await ProjectsService(db).list_tasks(
             _context.user_id, payload.project_id, limit=payload.limit, offset=0
         )
-        return TaskListOutput(tasks=[_task_dict(task, assignee) for task, assignee in tasks])
+        items = [_task_dict(task, assignee) for task, assignee in tasks]
+        return TaskListOutput(
+            tasks=items,
+            total=total,
+            returned=len(items),
+            truncated=total > len(items),
+        )
     finally:
         await db.close()
 
@@ -172,22 +167,11 @@ async def create_task(payload: CreateTaskInput, _context):
         raise ToolExecutionDenied("Projects are disabled")
     db, actor = await _actor(_context)
     try:
-        priority = (
-            payload.priority
-            if payload.priority in {"low", "medium", "high", "urgent"}
-            else "medium"
-        )
         task, assignee = await ProjectsService(db).create_task(
             _context.user_id,
             actor,
             payload.project_id,
-            ProjectTaskCreate(
-                title=payload.title,
-                description=payload.description,
-                priority=cast(TaskPriority, priority),
-                due_date=payload.due_date,
-                assignee_id=payload.assignee_id,
-            ),
+            ProjectTaskCreate.model_validate(payload.model_dump(exclude={"project_id"})),
         )
         return TaskOutput(task=_task_dict(task, assignee))
     finally:
@@ -199,22 +183,16 @@ async def update_task(payload: UpdateTaskInput, _context):
         raise ToolExecutionDenied("Projects are disabled")
     db, actor = await _actor(_context)
     try:
-        priority = (
-            payload.priority if payload.priority in {"low", "medium", "high", "urgent"} else None
+        changes = payload.model_dump(
+            exclude_unset=True,
+            exclude={"project_id", "task_id"},
         )
         task, assignee = await ProjectsService(db).update_task(
             _context.user_id,
             actor,
             payload.project_id,
             payload.task_id,
-            ProjectTaskUpdate(
-                title=payload.title,
-                description=payload.description,
-                status=cast(TaskStatus | None, payload.status),
-                priority=cast(TaskPriority | None, priority),
-                due_date=payload.due_date,
-                assignee_id=payload.assignee_id,
-            ),
+            ProjectTaskUpdate.model_validate(changes),
         )
         return TaskOutput(task=_task_dict(task, assignee))
     finally:
@@ -232,7 +210,7 @@ async def move_task(payload: MoveTaskInput, _context):
             payload.project_id,
             ProjectTaskMoveRequest(
                 task_id=payload.task_id,
-                status=cast(TaskStatus, payload.status),
+                status=payload.status,
                 before_task_id=payload.before_task_id,
             ),
         )
@@ -244,8 +222,8 @@ async def move_task(payload: MoveTaskInput, _context):
         await db.close()
 
 
-_READ = frozenset()
-_WRITE = frozenset()
+_READ = frozenset({"ai.tool.read"})
+_WRITE = frozenset({"ai.tool.write"})
 
 
 def register_project_tools(registry: TypedToolRegistry) -> None:
@@ -316,7 +294,7 @@ def register_project_tools(registry: TypedToolRegistry) -> None:
                 side_effect=ToolSideEffect.DATA_MODIFYING,
                 approval_requirement=ApprovalRequirement.ALWAYS,
                 audit_policy=ToolAuditPolicy.FULL,
-                idempotent=True,
+                idempotent=False,
             ),
             input_model=input_model,
             output_model=TaskOutput,

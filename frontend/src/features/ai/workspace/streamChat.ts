@@ -11,6 +11,9 @@ const envelope = z.object({ type: z.string(), run_id: z.string(), sequence: z.nu
 const delta = envelope.extend({ delta: z.string() });
 const completed = envelope.extend({ response: z.object({ output_text: z.string() }) });
 const sourcesEvent = envelope.extend({
+    retrieval_degraded: z.boolean().optional(),
+    no_matches: z.boolean().optional(),
+    memory_degraded: z.boolean().optional(),
     sources: z.array(
         z.object({
             id: z.string(),
@@ -18,7 +21,9 @@ const sourcesEvent = envelope.extend({
             snippet: z.string().optional(),
             sourceType: z.string().optional(),
             documentId: z.string().optional(),
+            recordingId: z.string().optional(),
             pageNumber: z.number().nullable().optional(),
+            indexRevisionId: z.string().nullable().optional(),
         }),
     ),
 });
@@ -29,6 +34,7 @@ export type ChatContextMessage = Readonly<{
     role: "user" | "assistant";
     content: string;
     voiceSource?: VoiceSource;
+    voiceSources?: readonly VoiceSource[];
 }>;
 export type ChatContext = Readonly<{
     history?: readonly ChatContextMessage[];
@@ -36,6 +42,13 @@ export type ChatContext = Readonly<{
     voiceSources?: readonly VoiceSource[];
     conversationId?: string | null;
     pageContext?: AssistantPageContext;
+    retrievalMode?: "auto" | "required" | "disabled";
+}>;
+
+export type RetrievalFlags = Readonly<{
+    retrievalDegraded: boolean;
+    noMatches: boolean;
+    memoryDegraded: boolean;
 }>;
 
 export type ChatCitation = Readonly<{
@@ -43,6 +56,10 @@ export type ChatCitation = Readonly<{
     title: string;
     snippet?: string;
     sourceType?: string;
+    documentId?: string;
+    recordingId?: string;
+    pageNumber?: number | null;
+    indexRevisionId?: string | null;
 }>;
 
 function wire(source?: VoiceSource) {
@@ -60,11 +77,18 @@ function buildHistory(history: readonly ChatContextMessage[] = []) {
         total += message.content.length;
     }
     selected.reverse();
-    return selected.map((message) => ({
-        role: message.role,
-        content: message.content,
-        ...(message.voiceSource ? { voice_source: wire(message.voiceSource) } : {}),
-    }));
+    return selected.map((message) => {
+        const sources = message.voiceSources?.length
+            ? [...message.voiceSources]
+            : message.voiceSource
+              ? [message.voiceSource]
+              : [];
+        return {
+            role: message.role,
+            content: message.content,
+            ...(sources.length ? { voice_sources: sources.map((source) => wire(source)) } : {}),
+        };
+    });
 }
 
 /**
@@ -78,7 +102,12 @@ export async function streamChat(
     onText: (text: string) => void,
     signal: AbortSignal,
     context?: ChatContext,
-): Promise<{ content: string; conversationId: string | null; citations: ChatCitation[] }> {
+): Promise<{
+    content: string;
+    conversationId: string | null;
+    citations: ChatCitation[];
+    retrieval: RetrievalFlags;
+}> {
     signal.throwIfAborted();
     if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
         throw new Error("Invalid AI prompt length.");
@@ -98,6 +127,7 @@ export async function streamChat(
                 ...(context?.voiceSources?.length
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
                     : {}),
+                retrieval_mode: context?.retrievalMode ?? "auto",
                 ...(context?.pageContext
                     ? {
                           page_context: {
@@ -120,6 +150,11 @@ export async function streamChat(
     const conversationId = response.headers.get("x-ai-conversation-id");
     let text = "";
     let citations: ChatCitation[] = [];
+    let retrieval: RetrievalFlags = {
+        retrievalDegraded: false,
+        noMatches: false,
+        memoryDegraded: false,
+    };
     let lastSequence = -1;
     let runId: string | undefined;
     for await (const frame of readSseFrames(response, signal)) {
@@ -132,12 +167,23 @@ export async function streamChat(
         lastSequence = event.sequence;
         switch (event.type) {
             case "sources":
-                citations = sourcesEvent.parse(payload).sources.map((source) => ({
-                    id: source.id,
-                    title: source.title,
-                    snippet: source.snippet,
-                    sourceType: source.sourceType,
-                }));
+                {
+                    const parsed = sourcesEvent.parse(payload);
+                    citations = parsed.sources.map((source) => ({
+                        id: source.id,
+                        title: source.title,
+                        snippet: source.snippet,
+                        sourceType: source.sourceType,
+                        documentId: source.documentId,
+                        pageNumber: source.pageNumber ?? undefined,
+                        indexRevisionId: source.indexRevisionId ?? undefined,
+                    }));
+                    retrieval = {
+                        retrievalDegraded: parsed.retrieval_degraded ?? false,
+                        noMatches: parsed.no_matches ?? false,
+                        memoryDegraded: parsed.memory_degraded ?? false,
+                    };
+                }
                 break;
             case "text.delta":
                 text += delta.parse(payload).delta;
@@ -147,7 +193,7 @@ export async function streamChat(
                 const finalText = completed.parse(payload).response.output_text || text;
                 signal.throwIfAborted();
                 onText(finalText);
-                return { content: finalText, conversationId, citations };
+                return { content: finalText, conversationId, citations, retrieval };
             }
             case "run.failed":
             case "run.cancelled":

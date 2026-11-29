@@ -116,6 +116,16 @@ const MessageBubble = memo(function MessageBubble({
                 {roleLabel}
             </p>
             <MessageContent message={message} />
+            {message.retrievalDegraded ? (
+                <p className="mt-ui-xs text-body-sm text-warning-deep" role="status">
+                    Document retrieval was degraded; evidence could not be fully checked.
+                </p>
+            ) : null}
+            {message.noMatches ? (
+                <p className="mt-ui-xs text-body-sm text-muted-foreground" role="status">
+                    No authorized document evidence matched this question.
+                </p>
+            ) : null}
             <SourceCitations citations={message.citations} />
             {!message.streaming ? (
                 <MessageActions

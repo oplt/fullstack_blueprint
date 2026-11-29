@@ -187,18 +187,18 @@ class AiStreamService:
         return conversation
 
     async def validate_voice_sources(self, user_id: str, history: list) -> None:
-        speech = SpeechRepository(self.db)
+        seen: set[tuple[str, str]] = set()
         for message in history:
-            source = getattr(message, "voice_source", None)
-            if source is None:
-                continue
-            transcript = await speech.get_transcript_for_user(source.transcript_id, user_id)
-            if transcript is None or transcript.recording_id != source.recording_id:
-                raise AiProviderError(
-                    "Voice source does not belong to the conversation owner",
-                    kind=AiErrorKind.INVALID_REQUEST,
-                    provider_key="conversation",
-                )
+            sources = list(getattr(message, "voice_sources", []) or [])
+            singular = getattr(message, "voice_source", None)
+            if singular is not None:
+                sources.append(singular)
+            for source in sources:
+                key = (source.recording_id, source.transcript_id)
+                if key in seen:
+                    continue
+                await self.validate_voice_source(user_id, *key)
+                seen.add(key)
 
     async def validate_voice_source(
         self, user_id: str, recording_id: str, transcript_id: str
@@ -272,10 +272,10 @@ class AiStreamService:
         result = await self.db.execute(
             select(AiConversationMessage)
             .where(AiConversationMessage.conversation_id == conversation_id)
-            .order_by(AiConversationMessage.sequence.asc())
+            .order_by(AiConversationMessage.sequence.desc())
             .limit(limit)
         )
-        return list(result.scalars().all())
+        return list(reversed(result.scalars().all()))
 
     async def create_run(
         self,
@@ -307,6 +307,48 @@ class AiStreamService:
         await self.db.commit()
         return run
 
+    async def _persist_assistant_in_session(
+        self,
+        db: AsyncSession,
+        *,
+        conversation_id: str,
+        user_id: str,
+        run_id: str,
+        output_text: str,
+        sources: list[dict] | None,
+    ) -> None:
+        await db.execute(
+            select(AiConversation).where(AiConversation.id == conversation_id).with_for_update()
+        )
+        sequence = int(
+            await db.scalar(
+                select(func.coalesce(func.max(AiConversationMessage.sequence), -1) + 1).where(
+                    AiConversationMessage.conversation_id == conversation_id
+                )
+            )
+            or 0
+        )
+        parts = [{"type": "text", "text": output_text}]
+        if sources:
+            parts.extend([{"type": "citation", **source} for source in sources])
+        repo = AiRepository(db)
+        message = await repo.create_message(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            user_id=user_id,
+            role="assistant",
+            sequence=sequence,
+            content_json=parts,
+            redacted=False,
+        )
+        for index, part in enumerate(parts):
+            await repo.create_message_part(
+                message_id=message.id,
+                part_type=str(part["type"]),
+                content_json=part,
+                sequence=index,
+            )
+
     async def complete_run(
         self,
         run: AiRun,
@@ -317,6 +359,9 @@ class AiStreamService:
         provider_request_id: str | None,
         status: str = "completed",
         error_message: str | None = None,
+        conversation_id: str | None = None,
+        sources: list[dict] | None = None,
+        persist_assistant: bool = True,
     ) -> None:
         from sqlalchemy import select  # noqa: PLC0415
 
@@ -337,6 +382,20 @@ class AiStreamService:
             run.provider_request_id = provider_request_id
             run.error_message = error_message
             run.completed_at = datetime.now(UTC)
+            if (
+                persist_assistant
+                and status == "completed"
+                and conversation_id
+                and output_text.strip()
+            ):
+                await self._persist_assistant_in_session(
+                    db,
+                    conversation_id=conversation_id,
+                    user_id=run.user_id,
+                    run_id=run.id,
+                    output_text=output_text,
+                    sources=sources,
+                )
             try:
                 spec = ModelRegistry().get(run.provider_key, run.model_name)
                 run.estimated_cost_micros = estimate_cost_micros(
