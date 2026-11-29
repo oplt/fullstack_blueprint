@@ -249,13 +249,17 @@ class Settings(BaseSettings):
     STT_MAX_AUDIO_BYTES: int = Field(default=5 * 1024 * 1024, ge=1, le=5 * 1024 * 1024)
     STT_MAX_DURATION_SECONDS: float = Field(default=60.0, gt=0, le=600)
     STT_MEDIA_INSPECTION_SECONDS: float = Field(default=10.0, gt=0, le=60)
+    STT_MEDIA_QUEUE_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
+    STT_MAX_MEDIA_CONCURRENCY: int = Field(default=2, ge=1, le=64)
     STT_MAX_CHANNELS: int = Field(default=2, ge=1, le=8)
     STT_MIN_SAMPLE_RATE: int = Field(default=8_000, ge=1_000, le=192_000)
     STT_MAX_SAMPLE_RATE: int = Field(default=48_000, ge=8_000, le=384_000)
     STT_RATE_LIMIT_REQUESTS: int = Field(default=10, ge=0)
     STT_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1)
     STT_MAX_CONCURRENT_REQUESTS: int = Field(default=4, ge=1, le=256)
+    STT_CONCURRENCY_SLOT_TTL_SECONDS: int = Field(default=300, ge=30, le=3_600)
     STT_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=1_800, ge=0)
+    STT_DAILY_AUDIO_SECONDS_PER_ORGANIZATION: int = Field(default=0, ge=0)
 
     # Mem0 / agent memory
     MEM0_MODE: str = "hosted"

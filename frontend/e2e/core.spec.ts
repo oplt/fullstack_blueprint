@@ -32,8 +32,13 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await expect(page.getByRole("link", { name: "Skip to main content" })).toBeAttached();
 
     const csrfCookieName = process.env.E2E_CSRF_COOKIE ?? "blueprint_csrf";
-    const csrfCookie = (await context.cookies(apiBaseUrl)).find(({ name }) => name === csrfCookieName);
+    // Read every cookie instead of filtering by one URL host. The browser and
+    // API may legitimately use either localhost or 127.0.0.1, and host-only
+    // cookies are then invisible to a URL-filtered lookup for the other host.
+    const cookies = await context.cookies();
+    const csrfCookie = cookies.find(({ name }) => name === csrfCookieName);
     expect(csrfCookie).toBeDefined();
+    expect(csrfCookie?.path).toBe("/");
     const csrfHeaders = { "X-CSRF-Token": csrfCookie?.value ?? "", Origin: frontendOrigin };
     const organizationSlug = `workspace-${randomUUID()}`;
     const organization = await context.request.post(`${apiBaseUrl}/api/v1/organizations`, {
@@ -71,9 +76,7 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
 
     await context.clearCookies({ name: process.env.E2E_ACCESS_COOKIE ?? "blueprint_access" });
-    const refreshed = page.waitForResponse(
-        (response) => response.url().endsWith("/auth/refresh") && response.ok()
-    );
+    const refreshed = page.waitForResponse((response) => response.url().endsWith("/auth/refresh") && response.ok());
     await page.reload();
     await refreshed;
     await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
@@ -86,9 +89,7 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await page.getByRole("button", { name: "Open navigation menu" }).click();
-    const logoutFinished = page.waitForResponse(
-        (response) => response.url().endsWith("/auth/logout") && response.ok()
-    );
+    const logoutFinished = page.waitForResponse((response) => response.url().endsWith("/auth/logout") && response.ok());
     await page.getByRole("button", { name: "Sign out" }).click();
     await logoutFinished;
     await expect(page).toHaveURL(/\/$/);

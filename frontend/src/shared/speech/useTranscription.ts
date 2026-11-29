@@ -32,8 +32,10 @@ export function useTranscription() {
             request.signal.throwIfAborted();
             return result;
         } finally {
-            if (controller.current === request) controller.current = null;
-            reset();
+            if (controller.current === request) {
+                controller.current = null;
+                reset();
+            }
         }
     }
     return { transcribe, cancel, isPending: mutation.isPending };

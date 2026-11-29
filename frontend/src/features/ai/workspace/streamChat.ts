@@ -8,12 +8,16 @@ const completed = envelope.extend({ response: z.object({ output_text: z.string()
 
 /** Adapter for the actual backend protocol (dotted events, snake_case fields). */
 export async function streamChat(prompt: string, onText: (text: string) => void, signal: AbortSignal) {
-    const response = await apiFetchStream("/ai/stream", {
-        method: "POST",
-        headers: { Accept: "text/event-stream" },
-        body: JSON.stringify({ user_prompt: prompt, response_format: "text", tools: [] }),
-        signal,
-    }, false);
+    const response = await apiFetchStream(
+        "/ai/stream",
+        {
+            method: "POST",
+            headers: { Accept: "text/event-stream" },
+            body: JSON.stringify({ user_prompt: prompt, response_format: "text", tools: [] }),
+            signal,
+        },
+        false,
+    );
     let text = "";
     let lastSequence = -1;
     let runId: string | undefined;

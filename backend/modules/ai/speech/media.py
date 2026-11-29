@@ -1,17 +1,22 @@
 """Bounded media inspection for uploaded speech recordings.
 
 Container signatures are handled by the service as a cheap prefilter. This
-module performs the authoritative decode-level inspection with ffprobe so that
-duration, stream layout, codec and rate limits cannot be bypassed by a client.
+module performs the authoritative validation: ffprobe inspects the container
+and stream layout, then a bounded ffmpeg decode measures the actual audio
+duration. Container metadata is never trusted for duration enforcement.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import math
 import shutil
 import tempfile
+import wave
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from backend.core.config import settings
@@ -32,6 +37,8 @@ _ALLOWED_CODECS = frozenset(
     }
 )
 _DURATION_TOLERANCE_SECONDS = 0.5
+_DECODE_SAMPLE_RATE = 16_000
+_DECODE_CHANNELS = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,14 +49,6 @@ class AudioInfo:
     sample_rate: int
 
 
-def _as_float(value: object) -> float | None:
-    try:
-        parsed = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed > 0 else None
-
-
 def _as_int(value: object) -> int:
     try:
         return int(value)  # type: ignore[arg-type]
@@ -57,35 +56,58 @@ def _as_int(value: object) -> int:
         return 0
 
 
-async def _probe(path: str) -> dict[str, Any]:
-    ffprobe = shutil.which("ffprobe")
-    if ffprobe is None:
+def _tool(name: str) -> str:
+    path = shutil.which(name)
+    if path is None:
         raise SpeechError(503, "Audio inspection is unavailable")
+    return path
 
+
+async def _terminate(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is None:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+    with contextlib.suppress(ProcessLookupError):
+        await process.wait()
+
+
+async def _run(command: list[str], *, timeout_seconds: float) -> tuple[int, bytes]:
     process = await asyncio.create_subprocess_exec(
-        ffprobe,
-        "-v",
-        "error",
-        "-print_format",
-        "json",
-        "-show_format",
-        "-show_streams",
-        "-i",
-        path,
+        *command,
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
-        stdout, _ = await asyncio.wait_for(
-            process.communicate(),
-            timeout=settings.STT_MEDIA_INSPECTION_SECONDS,
-        )
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
     except TimeoutError:
-        process.kill()
-        await process.wait()
+        await _terminate(process)
         raise SpeechError(422, "Recording could not be inspected") from None
+    except asyncio.CancelledError:
+        await _terminate(process)
+        raise
+    return process.returncode or 0, stdout
 
-    if process.returncode != 0:
+
+async def _probe(path: str) -> dict[str, Any]:
+    ffprobe = _tool("ffprobe")
+    returncode, stdout = await _run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            "-i",
+            path,
+        ],
+        timeout_seconds=settings.STT_MEDIA_INSPECTION_SECONDS,
+    )
+    if returncode != 0:
         raise SpeechError(415, "Unsupported audio file")
     try:
         payload = json.loads(stdout)
@@ -96,6 +118,56 @@ async def _probe(path: str) -> dict[str, Any]:
     return payload
 
 
+async def _decoded_duration(path: str) -> float:
+    """Decode a bounded, normalized PCM stream and count its samples."""
+
+    ffmpeg = _tool("ffmpeg")
+    cap = settings.STT_MAX_DURATION_SECONDS + 1.0
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+        output_path = Path(handle.name)
+    try:
+        returncode, _ = await _run(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-nostdin",
+                "-protocol_whitelist",
+                "file",
+                "-i",
+                path,
+                "-map",
+                "0:a:0",
+                "-vn",
+                "-ac",
+                str(_DECODE_CHANNELS),
+                "-ar",
+                str(_DECODE_SAMPLE_RATE),
+                "-t",
+                f"{cap:.3f}",
+                "-f",
+                "wav",
+                "-y",
+                str(output_path),
+            ],
+            timeout_seconds=settings.STT_MEDIA_INSPECTION_SECONDS,
+        )
+        if returncode != 0:
+            raise SpeechError(415, "Unsupported audio file")
+        try:
+            with wave.open(str(output_path), "rb") as decoded:
+                frame_rate = decoded.getframerate()
+                frames = decoded.getnframes()
+        except (wave.Error, EOFError) as exc:
+            raise SpeechError(415, "Unsupported audio file") from exc
+    finally:
+        await asyncio.to_thread(output_path.unlink, missing_ok=True)
+
+    if frame_rate <= 0:
+        raise SpeechError(415, "Unsupported audio file")
+    return frames / frame_rate
+
+
 async def inspect_audio(audio: bytes, filename: str) -> AudioInfo:
     suffix = f".{filename.rsplit('.', 1)[-1]}" if "." in filename else ""
     with tempfile.NamedTemporaryFile(suffix=suffix) as handle:
@@ -103,42 +175,41 @@ async def inspect_audio(audio: bytes, filename: str) -> AudioInfo:
         handle.flush()
         payload = await _probe(handle.name)
 
-    streams = payload.get("streams")
-    if not isinstance(streams, list):
-        raise SpeechError(415, "Unsupported audio file")
+        streams = payload.get("streams")
+        if not isinstance(streams, list):
+            raise SpeechError(415, "Unsupported audio file")
 
-    audio_streams = [
-        stream
-        for stream in streams
-        if isinstance(stream, dict) and stream.get("codec_type") == "audio"
-    ]
-    video_streams = [
-        stream
-        for stream in streams
-        if isinstance(stream, dict)
-        and stream.get("codec_type") == "video"
-        and not (stream.get("disposition") or {}).get("attached_pic")
-    ]
-    if video_streams or not audio_streams:
-        raise SpeechError(415, "Unsupported audio file")
+        audio_streams = [
+            stream
+            for stream in streams
+            if isinstance(stream, dict) and stream.get("codec_type") == "audio"
+        ]
+        video_streams = [
+            stream
+            for stream in streams
+            if isinstance(stream, dict)
+            and stream.get("codec_type") == "video"
+            and not (stream.get("disposition") or {}).get("attached_pic")
+        ]
+        if len(audio_streams) != 1 or video_streams:
+            raise SpeechError(415, "Exactly one audio stream is required")
 
-    stream = audio_streams[0]
-    codec = str(stream.get("codec_name") or "").lower()
-    if codec not in _ALLOWED_CODECS:
-        raise SpeechError(415, "Unsupported audio codec")
+        stream = audio_streams[0]
+        codec = str(stream.get("codec_name") or "").lower()
+        if codec not in _ALLOWED_CODECS:
+            raise SpeechError(415, "Unsupported audio codec")
 
-    channels = _as_int(stream.get("channels"))
-    if channels <= 0 or channels > settings.STT_MAX_CHANNELS:
-        raise SpeechError(415, "Unsupported audio channel layout")
+        channels = _as_int(stream.get("channels"))
+        if channels <= 0 or channels > settings.STT_MAX_CHANNELS:
+            raise SpeechError(415, "Unsupported audio channel layout")
 
-    sample_rate = _as_int(stream.get("sample_rate"))
-    if not settings.STT_MIN_SAMPLE_RATE <= sample_rate <= settings.STT_MAX_SAMPLE_RATE:
-        raise SpeechError(415, "Unsupported audio sample rate")
+        sample_rate = _as_int(stream.get("sample_rate"))
+        if not settings.STT_MIN_SAMPLE_RATE <= sample_rate <= settings.STT_MAX_SAMPLE_RATE:
+            raise SpeechError(415, "Unsupported audio sample rate")
 
-    duration = _as_float(stream.get("duration"))
-    if duration is None:
-        duration = _as_float((payload.get("format") or {}).get("duration"))
-    if duration is None:
+        duration = await _decoded_duration(handle.name)
+
+    if not math.isfinite(duration) or duration <= 0:
         raise SpeechError(422, "Recording duration could not be determined")
     if duration > settings.STT_MAX_DURATION_SECONDS + _DURATION_TOLERANCE_SECONDS:
         raise SpeechError(422, "Recording is too long")

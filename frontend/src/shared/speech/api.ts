@@ -22,6 +22,17 @@ export function isAbortError(error: unknown): boolean {
     return typeof error === "object" && error !== null && "name" in error && error.name === "AbortError";
 }
 
+/**
+ * Only transient failures should offer a retry. Invalid format, oversized or
+ * unprocessable recordings require recording again instead.
+ */
+export function isRetryableTranscriptionError(error: unknown): boolean {
+    if (error instanceof ApiError) {
+        return error.status === 429 || error.status >= 500;
+    }
+    return !isAbortError(error);
+}
+
 type Translate = (key: string, options?: { defaultValue?: string }) => string;
 
 const STATUS_MESSAGES: Record<number, { key: string; fallback: string }> = {

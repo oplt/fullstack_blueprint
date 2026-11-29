@@ -59,3 +59,34 @@ def test_auth_rate_limit_keys_hash_normalized_email():
         key,
         rate_limit.auth_rate_limit_key(request, "alice@example.COM", namespace="auth_fail"),
     )
+
+
+@pytest.mark.asyncio
+async def test_concurrency_slot_acquire_and_release(monkeypatch):
+    client = AsyncMock()
+    client.eval.return_value = 1
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+
+    assert await rate_limit.acquire_concurrency_slot("rate_limit:stt:slots", 2, 60) is True
+    await rate_limit.release_concurrency_slot("rate_limit:stt:slots")
+
+    assert client.eval.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_concurrency_slot_rejects_when_full(monkeypatch):
+    client = AsyncMock()
+    client.eval.return_value = 0
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+
+    assert await rate_limit.acquire_concurrency_slot("rate_limit:stt:slots", 2, 60) is False
+
+
+@pytest.mark.asyncio
+async def test_concurrency_slot_fails_open(monkeypatch):
+    client = AsyncMock()
+    client.eval.side_effect = ConnectionError("unreachable")
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+    monkeypatch.setattr(rate_limit.settings, "RATE_LIMIT_FAIL_OPEN", True)
+
+    assert await rate_limit.acquire_concurrency_slot("rate_limit:stt:slots", 2, 60) is True

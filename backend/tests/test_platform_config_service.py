@@ -5,6 +5,14 @@ from backend.modules.capabilities import CAPABILITY_REGISTRY
 from backend.modules.platform import PlatformConfigService
 
 
+@pytest.fixture(autouse=True)
+def _deployment_prerequisites(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Module-pack resolution depends on deployment prerequisites that may be
+    # disabled by the ambient environment. Pin them so the tests are stable.
+    monkeypatch.setattr(settings, "AI_ENABLED", False)
+    monkeypatch.setattr(settings, "PLATFORM_API_ENABLED", True)
+
+
 def test_module_pack_resolves_its_catalog_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     assert PlatformConfigService._resolve_enabled_modules("lean_saas", {}) == [

@@ -25,6 +25,24 @@ if ttl < 0 then
 end
 return {count, ttl}
 """
+_ACQUIRE_CONCURRENCY_SLOT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+if count > tonumber(ARGV[1]) then
+    redis.call('DECR', KEYS[1])
+    return 0
+end
+return 1
+"""
+_RELEASE_CONCURRENCY_SLOT = """
+local count = redis.call('DECR', KEYS[1])
+if count <= 0 then
+    redis.call('DEL', KEYS[1])
+end
+return count
+"""
 
 
 async def _increment_with_ttl(key: str, window_seconds: int) -> tuple[int, int]:
@@ -120,6 +138,38 @@ async def clear_rate_limit(key: str) -> None:
         await get_redis_client().delete(key)
     except Exception:
         logger.warning("rate limit clear skipped (redis unavailable)")
+
+
+async def acquire_concurrency_slot(key: str, limit: int, ttl_seconds: int) -> bool:
+    """Acquire a distributed slot, returning False when the limit is reached.
+
+    Slots carry a TTL so a crashed process cannot hold a slot forever. Redis
+    failures fail open, matching the existing rate-limit behavior.
+    """
+
+    if limit <= 0:
+        return False
+    if ttl_seconds <= 0 or not key:
+        raise ValueError("concurrency key and positive ttl are required")
+    try:
+        acquired = await get_redis_client().eval(
+            _ACQUIRE_CONCURRENCY_SLOT, 1, key, limit, ttl_seconds
+        )
+        return int(acquired) == 1
+    except Exception:
+        if not settings.RATE_LIMIT_FAIL_OPEN:
+            raise _service_unavailable() from None
+        logger.warning("concurrency slot acquire skipped (redis unavailable)")
+        return True
+
+
+async def release_concurrency_slot(key: str) -> None:
+    if not key:
+        return
+    try:
+        await get_redis_client().eval(_RELEASE_CONCURRENCY_SLOT, 1, key)
+    except Exception:
+        logger.warning("concurrency slot release skipped (redis unavailable)")
 
 
 def auth_rate_limit_key(request: Request, email: str, *, namespace: str = "auth") -> str:

@@ -13,12 +13,14 @@ const base = { run_id: "run-1" };
 describe("streamChat backend wire adapter", () => {
     beforeEach(() => mock.mockReset());
     it("streams dotted events and uses canonical final output", async () => {
-        mock.mockResolvedValue(response([
-            { ...base, sequence: 1, type: "run.started" },
-            { ...base, sequence: 2, type: "text.delta", delta: "Hi" },
-            { ...base, sequence: 2, type: "text.delta", delta: "Hi" },
-            { ...base, sequence: 3, type: "run.completed", response: { output_text: "Hello" } },
-        ]));
+        mock.mockResolvedValue(
+            response([
+                { ...base, sequence: 1, type: "run.started" },
+                { ...base, sequence: 2, type: "text.delta", delta: "Hi" },
+                { ...base, sequence: 2, type: "text.delta", delta: "Hi" },
+                { ...base, sequence: 3, type: "run.completed", response: { output_text: "Hello" } },
+            ]),
+        );
         const onText = vi.fn();
         await expect(streamChat("Hello", onText, new AbortController().signal)).resolves.toBe("Hello");
         expect(onText.mock.calls).toEqual([["Hi"], ["Hello"]]);

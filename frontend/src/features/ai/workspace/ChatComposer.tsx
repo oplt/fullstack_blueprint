@@ -25,39 +25,63 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
     const { t } = useTranslation();
     const draft = useRef(value);
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    const [limitNotice, setLimitNotice] = useState("");
-    const voice = useInlineVoice((text) => {
-        const combined = [draft.current.trimEnd(), text].filter(Boolean).join(" ");
-        if (combined.length > MAX_PROMPT) {
-            update(combined.slice(0, MAX_PROMPT));
-            setLimitNotice(
-                t("speech.limitReached", {
-                    defaultValue: "Your message is at the maximum length. Some transcribed text was not inserted.",
-                }),
-            );
-        } else {
-            update(combined);
-            setLimitNotice("");
-        }
-        requestAnimationFrame(() => inputRef.current?.focus());
+    const [voiceNotice, setVoiceNotice] = useState("");
+    const [pendingTranscript, setPendingTranscript] = useState<string | null>(null);
+    const {
+        waveformRef,
+        status: voiceStatus,
+        elapsedMs: voiceElapsedMs,
+        error: voiceError,
+        canRetry: voiceCanRetry,
+        start: startVoice,
+        stop: stopVoice,
+        togglePause: togglePauseVoice,
+        cancel: cancelVoice,
+        retry: retryVoice,
+    } = useInlineVoice((text) => {
+        setPendingTranscript(text);
+        setVoiceNotice("");
     });
-    const recording = voice.status !== "idle";
+    const recording = voiceStatus !== "idle";
 
     function update(text: string) {
         draft.current = text;
         onChange(text);
     }
 
+    function insertTranscript() {
+        if (pendingTranscript === null) return;
+        const combined = [draft.current.trimEnd(), pendingTranscript.trim()].filter(Boolean).join(" ");
+        if (combined.length > MAX_PROMPT) {
+            setVoiceNotice(
+                t("speech.limitReached", {
+                    defaultValue:
+                        "Your message is at the maximum length. Edit the transcript or prompt before inserting.",
+                }),
+            );
+            return;
+        }
+        update(combined);
+        setPendingTranscript(null);
+        setVoiceNotice("");
+        requestAnimationFrame(() => inputRef.current?.focus());
+    }
+
+    function discardTranscript() {
+        setPendingTranscript(null);
+        setVoiceNotice("");
+    }
+
     function submit(event: FormEvent) {
         event.preventDefault();
-        if (recording || generating || !value.trim()) return;
+        if (recording || generating || pendingTranscript !== null || !value.trim()) return;
         onSend(value.trim());
         draft.current = "";
-        setLimitNotice("");
+        setVoiceNotice("");
     }
 
     const recordHint = (() => {
-        switch (voice.status) {
+        switch (voiceStatus) {
             case "paused":
                 return t("speech.paused", { defaultValue: "Paused" });
             case "requesting":
@@ -81,7 +105,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                     className="ui-ai-chat-input"
                     aria-label={t("ai.chat.inputLabel", { defaultValue: "AI message" })}
                     placeholder={t("ai.chat.inputPlaceholder", { defaultValue: "Ask anything or start speaking..." })}
-                    rows={2}
+                    rows={1}
                     value={value}
                     maxLength={MAX_PROMPT}
                     disabled={generating}
@@ -93,7 +117,7 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                         }
                     }}
                 />
-                <div className="flex items-center justify-between gap-ui-xs">
+                <div className="ui-ai-chat-actions">
                     <div />
                     <div className="flex items-center gap-ui-xs">
                         {speechEnabled && (
@@ -102,10 +126,10 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                                 variant="ghost"
                                 size="icon"
                                 aria-label={t("speech.record", { defaultValue: "Record voice" })}
-                                disabled={generating}
+                                disabled={generating || pendingTranscript !== null}
                                 onClick={() => {
                                     draft.current = value;
-                                    void voice.start();
+                                    void startVoice();
                                 }}
                             >
                                 <Mic />
@@ -128,13 +152,32 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                                 size="icon"
                                 className="ui-ai-chat-send"
                                 aria-label={t("ai.chat.send", { defaultValue: "Send message" })}
-                                disabled={!value.trim()}
+                                disabled={!value.trim() || pendingTranscript !== null}
                             >
                                 <ArrowUp />
                             </Button>
                         )}
                     </div>
                 </div>
+                {pendingTranscript !== null && (
+                    <div className="mt-ui-xs grid gap-ui-xs rounded-lg border border-border bg-muted/20 p-ui-xs">
+                        <Textarea
+                            className="text-body-sm"
+                            aria-label={t("speech.editTranscript", { defaultValue: "Edit transcription" })}
+                            value={pendingTranscript}
+                            onChange={(event) => setPendingTranscript(event.currentTarget.value)}
+                            rows={3}
+                        />
+                        <div className="flex items-center justify-end gap-ui-xs">
+                            <Button type="button" variant="ghost" onClick={discardTranscript}>
+                                {t("speech.discardTranscript", { defaultValue: "Discard transcript" })}
+                            </Button>
+                            <Button type="button" onClick={insertTranscript} disabled={!pendingTranscript.trim()}>
+                                {t("speech.insert", { defaultValue: "Insert text" })}
+                            </Button>
+                        </div>
+                    </div>
+                )}
             </div>
             {/* Keep the waveform target mounted; the Record plugin owns its canvas. */}
             <div hidden={!recording}>
@@ -143,16 +186,16 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                         <span className="ui-ai-chat-record-dot" aria-hidden="true" />
                         {recordHint}
                     </span>
-                    <span className="tabular-nums text-body-sm">{duration(voice.elapsedMs)}</span>
+                    <span className="tabular-nums text-body-sm">{duration(voiceElapsedMs)}</span>
                 </div>
-                <div ref={voice.waveformRef} className="ui-ai-chat-waveform" aria-hidden="true" />
+                <div ref={waveformRef} className="ui-ai-chat-waveform" aria-hidden="true" />
                 <div className="flex items-center justify-center gap-ui-md">
                     <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         aria-label={t("speech.discard", { defaultValue: "Discard recording" })}
-                        onClick={voice.cancel}
+                        onClick={cancelVoice}
                     >
                         <Trash2 />
                     </Button>
@@ -162,18 +205,18 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                         size="icon"
                         className="ui-ai-chat-stop"
                         aria-label={t("speech.stop", { defaultValue: "Stop and transcribe" })}
-                        disabled={voice.status !== "recording" && voice.status !== "paused"}
-                        onClick={voice.stop}
+                        disabled={voiceStatus !== "recording" && voiceStatus !== "paused"}
+                        onClick={stopVoice}
                     >
-                        {voice.status === "transcribing" ? <LoaderCircle className="animate-spin" /> : <Square />}
+                        {voiceStatus === "transcribing" ? <LoaderCircle className="animate-spin" /> : <Square />}
                     </Button>
-                    {voice.canRetry ? (
+                    {voiceCanRetry ? (
                         <Button
                             type="button"
                             variant="ghost"
                             size="icon"
                             aria-label={t("speech.retryTranscription", { defaultValue: "Retry transcription" })}
-                            onClick={voice.retry}
+                            onClick={retryVoice}
                         >
                             <RotateCcw />
                         </Button>
@@ -183,14 +226,14 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                             variant="ghost"
                             size="icon"
                             aria-label={
-                                voice.status === "paused"
+                                voiceStatus === "paused"
                                     ? t("speech.resume", { defaultValue: "Resume recording" })
                                     : t("speech.pause", { defaultValue: "Pause recording" })
                             }
-                            disabled={voice.status !== "recording" && voice.status !== "paused"}
-                            onClick={voice.togglePause}
+                            disabled={voiceStatus !== "recording" && voiceStatus !== "paused"}
+                            onClick={togglePauseVoice}
                         >
-                            {voice.status === "paused" ? <Play /> : <CirclePause />}
+                            {voiceStatus === "paused" ? <Play /> : <CirclePause />}
                         </Button>
                     )}
                 </div>
@@ -200,14 +243,14 @@ export function ChatComposer({ value, onChange, onSend, onStop, generating, spee
                     })}
                 </p>
             </div>
-            {voice.error && (
+            {voiceError && (
                 <p role="alert" className="text-body-sm text-destructive-deep">
-                    {voice.error}
+                    {voiceError}
                 </p>
             )}
-            {limitNotice && (
+            {voiceNotice && (
                 <p role="status" className="text-body-sm text-muted-foreground">
-                    {limitNotice}
+                    {voiceNotice}
                 </p>
             )}
         </form>

@@ -7,6 +7,8 @@ import type { SpeechStatus } from "./types";
 const MAX_AUDIO_MS = 60_000;
 /** Total microphone session limit, including pauses. */
 const MAX_SESSION_MS = 120_000;
+/** Maximum wait for a final record-end event after stopping. */
+const STOP_WATCHDOG_MS = 5_000;
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 
 type Session = {
@@ -18,6 +20,7 @@ type Session = {
     recorded: boolean;
     stop: () => void;
     sessionTimer?: ReturnType<typeof setTimeout>;
+    stopWatchdog?: ReturnType<typeof setTimeout>;
     listeners: Array<() => void>;
 };
 
@@ -42,6 +45,7 @@ function dispose(session: Session) {
     if (session.disposed) return;
     session.disposed = true;
     clearTimeout(session.sessionTimer);
+    clearTimeout(session.stopWatchdog);
     for (const off of session.listeners) off();
     session.listeners = [];
     stopMicOnce(session);
@@ -91,34 +95,54 @@ export function useAudioRecorder() {
         };
     }, []);
 
+    const fail = useCallback((session: Session, message: string) => {
+        setError(message);
+        setStatus("error");
+        dispose(session);
+        if (sessionRef.current === session) sessionRef.current = null;
+    }, []);
+
     const stop = useCallback(() => {
         const session = sessionRef.current;
         if (!session || session.disposed || session.finishing) return;
         session.finishing = true;
         setStatus("stopping");
+        session.stopWatchdog = setTimeout(() => {
+            if (sessionRef.current !== session || session.recorded) return;
+            fail(session, "Recording could not be finalized. Please try again.");
+        }, STOP_WATCHDOG_MS);
         try {
             session.recorder.stopRecording();
         } catch {
-            setError("Recording could not be stopped.");
-            setStatus("error");
+            fail(session, "Recording could not be stopped.");
         }
-    }, []);
+    }, [fail]);
 
     const pause = useCallback(() => {
-        const recorder = sessionRef.current?.recorder;
-        if (recorder?.isRecording()) {
-            recorder.pauseRecording();
-            setStatus("paused");
+        const session = sessionRef.current;
+        if (!session || session.disposed) return;
+        try {
+            if (session.recorder.isRecording()) {
+                session.recorder.pauseRecording();
+                setStatus("paused");
+            }
+        } catch {
+            fail(session, "Recording could not be paused.");
         }
-    }, []);
+    }, [fail]);
 
     const resume = useCallback(() => {
-        const recorder = sessionRef.current?.recorder;
-        if (recorder?.isPaused()) {
-            recorder.resumeRecording();
-            setStatus("recording");
+        const session = sessionRef.current;
+        if (!session || session.disposed) return;
+        try {
+            if (session.recorder.isPaused()) {
+                session.recorder.resumeRecording();
+                setStatus("recording");
+            }
+        } catch {
+            fail(session, "Recording could not be resumed.");
         }
-    }, []);
+    }, [fail]);
 
     // eslint-disable-next-line complexity
     const start = useCallback(async () => {
@@ -138,7 +162,8 @@ export function useAudioRecorder() {
         if (attemptRef.current !== attempt || !waveformRef.current) return;
 
         const container = waveformRef.current;
-        let wave: WaveSurfer;
+        let wave: WaveSurfer | null = null;
+        let session: Session | null = null;
         try {
             wave = WaveSurfer.create({
                 container,
@@ -151,77 +176,87 @@ export function useAudioRecorder() {
                 cursorWidth: 0,
                 interact: false,
             });
-        } catch {
-            if (attemptRef.current === attempt) {
-                setError("Microphone unavailable. Check your browser permissions and HTTPS.");
-                setStatus("idle");
-            }
-            return;
-        }
+            const recorder = wave.registerPlugin(
+                RecordPlugin.create({
+                    renderRecordedAudio: false,
+                    scrollingWaveform: true,
+                    scrollingWaveformWindow: 5,
+                }),
+            );
+            const current: Session = {
+                wave,
+                recorder,
+                disposed: false,
+                finishing: false,
+                micStopped: false,
+                recorded: false,
+                listeners: [],
+                stop: () => stop(),
+            };
+            session = current;
+            sessionRef.current = current;
 
-        const recorder = wave.registerPlugin(
-            RecordPlugin.create({
-                renderRecordedAudio: false,
-                scrollingWaveform: true,
-                scrollingWaveformWindow: 5,
-            }),
-        );
-        const session: Session = {
-            wave,
-            recorder,
-            disposed: false,
-            finishing: false,
-            micStopped: false,
-            recorded: false,
-            listeners: [],
-            stop: () => stop(),
-        };
-        session.listeners.push(
-            recorder.on("record-progress", (ms) => {
-                if (sessionRef.current !== session || session.disposed) return;
-                const seconds = Math.floor(ms / 1000);
-                setElapsedMs((previous) => (Math.floor(previous / 1000) === seconds ? previous : ms));
-                if (ms >= MAX_AUDIO_MS) session.stop();
-            }),
-            recorder.on("record-end", (blob) => {
-                if (session.recorded || session.disposed) return;
-                session.recorded = true;
-                session.finishing = true;
-                clearTimeout(session.sessionTimer);
-                stopMicOnce(session);
-                if (!blob.size || blob.size > MAX_AUDIO_BYTES) {
-                    setError(blob.size ? "Recording exceeds the maximum size." : "Recording is empty.");
-                    setStatus("error");
-                    dispose(session);
-                    if (sessionRef.current === session) sessionRef.current = null;
-                    return;
-                }
-                setAudio(blob);
-                setStatus("recorded");
-            }),
-        );
-        sessionRef.current = session;
+            current.listeners.push(
+                recorder.on("record-progress", (ms) => {
+                    if (sessionRef.current !== current || current.disposed) return;
+                    const seconds = Math.floor(ms / 1000);
+                    setElapsedMs((previous) => (Math.floor(previous / 1000) === seconds ? previous : ms));
+                    if (ms >= MAX_AUDIO_MS) current.stop();
+                }),
+                recorder.on("record-end", (blob) => {
+                    if (current.recorded || current.disposed) return;
+                    current.recorded = true;
+                    current.finishing = true;
+                    clearTimeout(current.sessionTimer);
+                    clearTimeout(current.stopWatchdog);
+                    stopMicOnce(current);
+                    if (!blob.size || blob.size > MAX_AUDIO_BYTES) {
+                        fail(current, blob.size ? "Recording exceeds the maximum size." : "Recording is empty.");
+                        return;
+                    }
+                    setAudio(blob);
+                    setStatus("recorded");
+                }),
+            );
 
-        try {
             const stream = await recorder.startMic();
-            if (sessionRef.current !== session || session.disposed) {
+            if (sessionRef.current !== current || current.disposed) {
                 stream.getTracks().forEach((track) => track.stop());
                 return;
             }
+            const track = stream.getAudioTracks()[0];
+            if (track) {
+                const onEnded = () => {
+                    if (sessionRef.current !== current || current.disposed || current.recorded) return;
+                    fail(current, "Microphone disconnected.");
+                };
+                track.addEventListener("ended", onEnded);
+                current.listeners.push(() => track.removeEventListener("ended", onEnded));
+            }
+
             await recorder.startRecording();
-            if (sessionRef.current !== session || session.disposed) return;
+            if (sessionRef.current !== current || current.disposed) return;
             setStatus("recording");
-            session.sessionTimer = setTimeout(() => {
-                if (sessionRef.current === session) stop();
+            current.sessionTimer = setTimeout(() => {
+                if (sessionRef.current === current) stop();
             }, MAX_SESSION_MS);
         } catch {
-            if (sessionRef.current !== session) return;
-            setError("Microphone unavailable. Check your browser permissions and HTTPS.");
-            setStatus("error");
-            dispose(session);
-            sessionRef.current = null;
+            if (session) {
+                dispose(session);
+                if (sessionRef.current === session) sessionRef.current = null;
+            } else if (wave) {
+                try {
+                    wave.destroy();
+                } catch {
+                    /* waveform may already be destroyed */
+                }
+            }
+            if (attemptRef.current === attempt) {
+                setError("Microphone unavailable. Check your browser permissions and HTTPS.");
+                setStatus("error");
+            }
         }
-    }, [stop]);
+    }, [stop, fail]);
 
     return {
         waveformRef,

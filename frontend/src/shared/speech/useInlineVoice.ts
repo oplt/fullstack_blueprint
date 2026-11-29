@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isAbortError, transcriptionErrorMessage } from "./api";
+import { isAbortError, isRetryableTranscriptionError, transcriptionErrorMessage } from "./api";
 import type { SpeechStatus } from "./types";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { useTranscription } from "./useTranscription";
@@ -33,18 +33,28 @@ export function useInlineVoice(onTranscript: (text: string) => void) {
     const [canRetry, setCanRetry] = useState(false);
     const handledBlob = useRef<Blob | null>(null);
     const transcriptRef = useRef(onTranscript);
+    const generation = useRef(0);
 
     useEffect(() => {
         transcriptRef.current = onTranscript;
     }, [onTranscript]);
 
+    useEffect(
+        () => () => {
+            generation.current += 1;
+        },
+        [],
+    );
+
     const runTranscription = useCallback(
         async (blob: Blob) => {
+            const token = ++generation.current;
             setTranscribing(true);
             setTranscribeError("");
             setCanRetry(false);
             try {
                 const result = await transcribe(blob);
+                if (token !== generation.current) return;
                 const text = result.text.trim();
                 if (!text) {
                     setTranscribeError(
@@ -58,11 +68,11 @@ export function useInlineVoice(onTranscript: (text: string) => void) {
                 transcriptRef.current(text);
                 resetRecorder();
             } catch (error) {
-                if (isAbortError(error)) return;
+                if (token !== generation.current || isAbortError(error)) return;
                 setTranscribeError(transcriptionErrorMessage(error, translate));
-                setCanRetry(true);
+                setCanRetry(isRetryableTranscriptionError(error));
             } finally {
-                setTranscribing(false);
+                if (token === generation.current) setTranscribing(false);
             }
         },
         [transcribe, resetRecorder, translate],
@@ -81,6 +91,7 @@ export function useInlineVoice(onTranscript: (text: string) => void) {
     }, [audio, runTranscription]);
 
     const cancel = useCallback(() => {
+        generation.current += 1;
         cancelTranscription();
         handledBlob.current = null;
         setTranscribing(false);

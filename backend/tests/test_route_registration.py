@@ -23,6 +23,7 @@ class AiRouteRegistrationTest(unittest.TestCase):
             ("GET", "/runs"),
             ("POST", "/runs"),
             ("POST", "/stream"),
+            ("POST", "/audio/transcriptions"),
             ("GET", "/reviews"),
             ("POST", "/runs/{run_id}/reviews"),
             ("POST", "/reviews/{review_id}/decision"),
