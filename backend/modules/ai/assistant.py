@@ -109,10 +109,18 @@ async def run_read_tool_turn(
 
         with use_policy(policy):
             # Restrict each explicit turn to exactly one server.
-            content = messages[-1].content if messages else ""
             server_name = (
-                content.lstrip()[4:].strip().split(maxsplit=1) if isinstance(content, str) else []
+                last_content.lstrip()[4:].strip().split(maxsplit=1)
+                if isinstance(last_content, str)
+                and last_content.lstrip().lower().startswith("mcp:")
+                else []
             )
+            if not mcp_connection_id and not server_name:
+                raise AiProviderError(
+                    "Select an MCP connection or specify mcp:server",
+                    kind=AiErrorKind.INVALID_REQUEST,
+                    provider_key="mcp",
+                )
             tool_ids = await register_mcp_tools(
                 registry,
                 user.id,

@@ -57,6 +57,7 @@ class McpRepository:
                 McpConnection.owner_id == owner_id,
                 McpConnection.id == connection_id,
                 McpConnection.generation == generation,
+                McpConnection.status != "revoked",
             )
             .values(
                 catalog=catalog,

@@ -72,12 +72,11 @@ class ToolDefinition(BaseModel):
         self.external = self.external or self.origin != ToolOrigin.NATIVE
         if self.external and self.origin == ToolOrigin.NATIVE:
             self.origin = ToolOrigin.INTEGRATION
-        if self.external:
-            self.replay_policy = (
-                ReplayPolicy.REVALIDATE_READ
-                if self.side_effect == ToolSideEffect.READ_ONLY
-                else ReplayPolicy.NEVER_RETRY_UNKNOWN
-            )
+        if self.side_effect == ToolSideEffect.READ_ONLY:
+            # Read handlers own resource authorization, which may change on resume.
+            self.replay_policy = ReplayPolicy.REVALIDATE_READ
+        elif self.external:
+            self.replay_policy = ReplayPolicy.NEVER_RETRY_UNKNOWN
         return self
 
 

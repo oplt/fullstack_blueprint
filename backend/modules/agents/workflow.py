@@ -69,6 +69,7 @@ class AgentWorkflowService:
         self, user: User, payload: AiAgentDefinitionCreate
     ) -> AiAgentDefinition:
         external_ids = [item for item in payload.tool_ids if item.startswith("mcp_")]
+        configuration = dict(payload.configuration)
         if external_ids:
             if len(external_ids) != len(payload.tool_ids):
                 raise HTTPException(
@@ -76,7 +77,9 @@ class AgentWorkflowService:
                 )
             from backend.modules.mcp.tools import validate_mcp_tool_ids  # noqa: PLC0415
 
-            await validate_mcp_tool_ids(self.db, user.id, external_ids)
+            configuration["mcp_descriptor_hashes"] = await validate_mcp_tool_ids(
+                self.db, user.id, external_ids
+            )
         limits = {
             "max_steps": settings.AI_AGENT_MAX_STEPS,
             "max_tool_calls": settings.AI_AGENT_MAX_TOOL_CALLS,
@@ -101,7 +104,7 @@ class AgentWorkflowService:
             provider_key=payload.provider_key,
             model_name=payload.model_name,
             tool_ids_json=payload.tool_ids,
-            configuration_json=payload.configuration,
+            configuration_json=configuration,
             max_steps=payload.max_steps,
             max_tool_calls=payload.max_tool_calls,
             max_tokens=payload.max_tokens,
@@ -300,8 +303,14 @@ class AgentWorkflowService:
             from backend.modules.mcp.tools import register_mcp_tools  # noqa: PLC0415
 
             try:
+                fingerprints = (definition.configuration_json or {}).get("mcp_descriptor_hashes")
+                if not isinstance(fingerprints, dict):
+                    raise HTTPException(409, "Recreate this agent to bind its MCP tool revisions")
                 await register_mcp_tools(
-                    registry, user.id, allowed_ids=set(definition.tool_ids_json)
+                    registry,
+                    user.id,
+                    allowed_ids=set(definition.tool_ids_json),
+                    expected_fingerprints=fingerprints,
                 )
             except Exception as exc:
                 await self._fail_setup(workflow)

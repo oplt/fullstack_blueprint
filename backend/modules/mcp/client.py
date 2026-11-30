@@ -12,7 +12,7 @@ from referencing import Registry
 from backend.core.config import settings
 from backend.core.safe_http import secure_http_client_factory
 from backend.modules.mcp.metrics import operation
-from backend.modules.mcp.registry import Server
+from backend.modules.mcp.registry import Server, descriptor_hash
 
 MAX_PAGES = 8
 MAX_SCHEMA_DEPTH = 20
@@ -206,27 +206,29 @@ async def invoke(server: Server, headers: dict[str, str], expected: dict, argume
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
 
     validate_arguments(arguments, expected["schema"])
-    async with operation("tool_call", settings.AI_MCP_CALL_TIMEOUT_SECONDS, _concurrency_limit()):
-        async with (
-            streamablehttp_client(
-                server.endpoint,
-                headers=headers,
-                httpx_client_factory=partial(
-                    secure_http_client_factory,
-                    allowed_origin=server.endpoint,
-                    max_response_bytes=settings.AI_MCP_MAX_RESPONSE_BYTES,
-                ),
-            ) as streams,
-            ClientSession(streams[0], streams[1]) as session,
-        ):
-            await session.initialize()
-            # Verify the approved descriptor against fresh remote metadata in the same session.
-            if expected not in await _list(session, server):
-                raise ValueError("MCP tool changed; rediscover and approve it again")
-            result = await session.call_tool(expected["name"], arguments=arguments)
-            if result.isError:
-                raise ValueError("Remote MCP tool reported failure")
-            return _result_payload(result)
+    async with (
+        operation("tool_call", settings.AI_MCP_CALL_TIMEOUT_SECONDS, _concurrency_limit()),
+        streamablehttp_client(
+            server.endpoint,
+            headers=headers,
+            httpx_client_factory=partial(
+                secure_http_client_factory,
+                allowed_origin=server.endpoint,
+                max_response_bytes=settings.AI_MCP_MAX_RESPONSE_BYTES,
+            ),
+        ) as streams,
+        ClientSession(streams[0], streams[1]) as session,
+    ):
+        await session.initialize()
+        # Verify the approved descriptor against fresh remote metadata in the same session.
+        if descriptor_hash(expected) not in {
+            descriptor_hash(item) for item in await _list(session, server)
+        }:
+            raise ValueError("MCP tool changed; rediscover and approve it again")
+        result = await session.call_tool(expected["name"], arguments=arguments)
+        if result.isError:
+            raise ValueError("Remote MCP tool reported failure")
+        return _result_payload(result)
 
 
 def _result_payload(result: Any) -> dict:

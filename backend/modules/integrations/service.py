@@ -102,11 +102,13 @@ class IntegrationRegistry:
 
     async def credentials(self, *, tenant_id: str, integration_id: str) -> dict[str, str]:
         row = await self.db.scalar(
-            select(TenantIntegration).where(
+            select(TenantIntegration)
+            .where(
                 TenantIntegration.id == integration_id,
                 TenantIntegration.tenant_id == tenant_id,
                 TenantIntegration.status == "active",
             )
+            .execution_options(populate_existing=True)
         )
         if row is None or not row.encrypted_credentials:
             raise HTTPException(status_code=404, detail="Integration not found")

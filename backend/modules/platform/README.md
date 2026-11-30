@@ -1,5 +1,10 @@
 # Platform module
 
+MCP is a separate optional capability with deployment and AI-module gates. Its
+personal connection API and shared integration credential lifecycle are described
+in [the MCP module guide](../mcp/README.md); platform enablement does not enable
+OAuth, organization accounts, external writes, or an inbound MCP server.
+
 ## Ownership
 
 - `router.py`: public router aggregator only.

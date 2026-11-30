@@ -270,9 +270,8 @@ class AgentRuntime:
             tenant_id=context.tenant_id,
             run_id=context.run_id,
         )
-        # External reads must recheck connection consent even on replay, so they
-        # are never served from the ledger. Replay semantics are driven by tool
-        # metadata, not by an identifier prefix.
+        # Read handlers recheck current resource access and connection consent.
+        # Replay semantics come from metadata rather than an identifier prefix.
         if registered.definition.external:
             ensure_external_tool_allowed(
                 current_policy(),

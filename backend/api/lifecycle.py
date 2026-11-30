@@ -49,6 +49,10 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
             from backend.modules.memory.config import validate_memory_config  # noqa: PLC0415 - memory-gated
 
             validate_memory_config()
+        if settings.AI_MCP_ENABLED:
+            from backend.modules.mcp.registry import validate_configuration  # noqa: PLC0415 - mcp-gated
+
+            validate_configuration()
         if settings.STT_ENABLED:
             from backend.modules.speech.config import validate_speech_config  # noqa: PLC0415 - stt-gated
 

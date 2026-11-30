@@ -3,6 +3,7 @@
 import hashlib
 import json
 from functools import lru_cache
+from importlib.util import find_spec
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -37,6 +38,23 @@ class Server(BaseModel):
 
 def enabled() -> bool:
     return bool(settings.AI_ENABLED and settings.AI_MCP_ENABLED and settings.INTEGRATIONS_ENABLED)
+
+
+def validate_configuration() -> None:
+    """Fail enabled deployments before accepting traffic; disabled deployments need no SDK."""
+    if not enabled():
+        return
+    if find_spec("mcp") is None:
+        raise RuntimeError("MCP configuration requires the optional mcp dependency extra")
+    from backend.modules.integrations.credentials import mcp_credential_cipher  # noqa: PLC0415
+
+    try:
+        servers()
+        mcp_credential_cipher()
+    except Exception:
+        raise RuntimeError(
+            "Invalid MCP configuration; check server catalog and credential keys"
+        ) from None
 
 
 @lru_cache(maxsize=8)
@@ -90,4 +108,21 @@ def digest(value: object) -> str:
 
 
 def tool_id(connection_id: str, descriptor: dict) -> str:
-    return f"mcp_{connection_id.replace('-', '')}_{digest(descriptor)[:24]}"
+    return f"mcp_{connection_id.replace('-', '')}_{digest(descriptor['name'])[:24]}"
+
+
+def descriptor_hash(descriptor: dict) -> str:
+    """Executable metadata only; local revision fields never come from the server."""
+    return digest({key: descriptor[key] for key in ("name", "description", "schema")})
+
+
+def revision_catalog(catalog: list[dict], previous: list[dict]) -> list[dict]:
+    old = {item["name"]: item for item in previous}
+    result = []
+    for item in catalog:
+        prior = old.get(item["name"])
+        version = prior.get("version", 1) if prior else 1
+        if prior and descriptor_hash(prior) != descriptor_hash(item):
+            version += 1
+        result.append({**item, "version": version})
+    return result

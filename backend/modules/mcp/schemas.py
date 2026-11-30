@@ -29,6 +29,7 @@ class ToolView(BaseModel):
     name: str
     description: str
     approved: bool
+    version: int = 1
 
 
 class ConnectionView(BaseModel):
@@ -46,7 +47,7 @@ class ConnectionView(BaseModel):
 class ToolConsent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tool_ids: list[str] = Field(max_length=32)
-    version: int | None = Field(default=None, ge=0)
+    version: int = Field(ge=0)
 
 
 class AuditView(BaseModel):

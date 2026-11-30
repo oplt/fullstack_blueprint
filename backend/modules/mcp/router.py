@@ -101,7 +101,7 @@ async def disconnect(
 async def activity(
     cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
 ):
-    row = await svc.owned(user.id, cid)
+    row = await svc.owned(user.id, cid, allow_revoked=True)
     return [
         AuditView(action=e.action, created_at=e.created_at, metadata=e.metadata_json)
         for e in await svc.repo.activity(user.id, row.integration_id)

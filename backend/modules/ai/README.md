@@ -14,6 +14,8 @@ the immutable parameter hash, tenant, workflow, and expiration.
 
 MCP is optional and deny-by-default. Configure `AI_MCP_ENABLED`,
 `AI_MCP_SERVERS_JSON`, and host/tool allowlists before using the SDK adapter.
+Supported MCP behavior, credential-key setup, consent upgrades, and current
+limitations are documented in [the MCP module guide](../mcp/README.md).
 Administrative, database, filesystem, shell, and unrestricted execution tools
 are filtered, tenant credentials are resolved at call time, and external tool
 metadata/results are marked untrusted. The default database workflow backend

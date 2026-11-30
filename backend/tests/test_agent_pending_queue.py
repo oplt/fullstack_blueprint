@@ -1,7 +1,13 @@
 import pytest
 from pydantic import BaseModel
 
-from backend.modules.agents.contracts import ApprovalRequirement, ToolDefinition, TypedToolRegistry
+from backend.modules.agents.contracts import (
+    ApprovalRequirement,
+    ToolDefinition,
+    ToolExecutionContext,
+    ToolExecutionDenied,
+    TypedToolRegistry,
+)
 from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
 from backend.modules.agents.workflow import _state_from_json, _state_to_json
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderResponse, AiToolCall
@@ -9,6 +15,34 @@ from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRes
 
 class Payload(BaseModel):
     value: int
+
+
+@pytest.mark.asyncio
+async def test_native_read_replay_revalidates_resource_authorization():
+    permitted = True
+    registry = TypedToolRegistry()
+
+    async def read(payload, _context):
+        if not permitted:
+            raise ToolExecutionDenied("Resource access revoked")
+        return payload
+
+    registry.register(
+        ToolDefinition(identifier="native.read"),
+        input_model=Payload,
+        output_model=Payload,
+        handler=read,
+    )
+    runtime = AgentRuntime(provider=None, tools=registry)
+    definition = AgentDefinitionConfig(
+        key="test", name="Test", model_name="test", tool_ids=["native.read"]
+    )
+    context = ToolExecutionContext(user_id="user", tenant_id="user", run_id="run")
+    call = {"name": "native.read", "arguments": {"value": 1}}
+    await runtime._execute_tool(call, definition=definition, context=context)
+    permitted = False
+    with pytest.raises(ToolExecutionDenied):
+        await runtime._execute_tool(call, definition=definition, context=context)
 
 
 @pytest.mark.asyncio

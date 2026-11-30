@@ -132,11 +132,6 @@ async def stream_ai_run(
 
         if not mcp_enabled():
             raise HTTPException(404, "MCP is disabled")
-        if not allows_external_tools(policy, read_only=True):
-            raise HTTPException(
-                status_code=403,
-                detail="External tools are disabled by the active processing policy",
-            )
     voice_keys: set[tuple[str, str]] = set()
     if payload.voice_source is not None:
         voice_keys.add((payload.voice_source.recording_id, payload.voice_source.transcript_id))
@@ -158,6 +153,11 @@ async def stream_ai_run(
                 recording_id=recording_id,
                 transcript_id=transcript_id,
             ),
+        )
+    if explicit_mcp and not allows_external_tools(policy, read_only=True):
+        raise HTTPException(
+            status_code=403,
+            detail="External tools are disabled by the active processing policy",
         )
     if not allows_cloud_text(policy) and provider_is_remote(
         provider.key, base_url=getattr(provider, "base_url", None)

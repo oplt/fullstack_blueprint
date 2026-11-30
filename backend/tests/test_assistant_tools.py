@@ -23,8 +23,67 @@ from backend.modules.ai.contracts import (
     AiProviderResponse,
     AiToolCall,
 )
+from backend.modules.ai.errors import AiProviderError
+from backend.modules.mcp import tools as mcp_tools
 from backend.modules.projects.tools import UpdateTaskInput
 from backend.modules.speech import tools as speech_tools
+
+
+@pytest.mark.asyncio
+async def test_mcp_mode_without_selected_account_never_exposes_all_accounts(monkeypatch):
+    register = AsyncMock(return_value=["core.echo"])
+    monkeypatch.setattr(mcp_tools, "register_mcp_tools", register)
+    with pytest.raises(AiProviderError):
+        await assistant.run_read_tool_turn(
+            gateway=SimpleNamespace(
+                generate_contract=AsyncMock(
+                    return_value=AiProviderResponse(
+                        provider_key="test", model="test", output_text="answer"
+                    )
+                )
+            ),
+            system_prompt="",
+            model="test",
+            provider_key="test",
+            messages=[AiMessage(role=AiMessageRole.USER, content="hello")],
+            run_id="run",
+            user=SimpleNamespace(id="user", is_admin=False),
+            policy=ProcessingPolicy.CLOUD_ALLOWED,
+            assistant_mode="mcp",
+        )
+    register.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_selected_mcp_account_does_not_parse_prompt_as_a_server(monkeypatch):
+    register = AsyncMock(return_value=["core.echo"])
+    monkeypatch.setattr(mcp_tools, "register_mcp_tools", register)
+    gateway = SimpleNamespace(
+        generate_contract=AsyncMock(
+            return_value=AiProviderResponse(provider_key="test", model="test", output_text="answer")
+        )
+    )
+    await assistant.run_read_tool_turn(
+        gateway=gateway,
+        system_prompt="private context",
+        model="test",
+        provider_key="test",
+        messages=[
+            AiMessage(role=AiMessageRole.USER, content="private history"),
+            AiMessage(role=AiMessageRole.USER, content="find issues"),
+        ],
+        run_id="run",
+        user=SimpleNamespace(id="user", is_admin=False),
+        policy=ProcessingPolicy.CLOUD_ALLOWED,
+        assistant_mode="mcp",
+        mcp_connection_id="selected",
+    )
+    assert register.await_args.kwargs["server_name"] is None
+    request = gateway.generate_contract.await_args.args[0]
+    assert [
+        message.content for message in request.messages if message.role == AiMessageRole.USER
+    ] == ["find issues"]
+    assert "private context" not in request.messages[0].content
 
 
 def test_project_and_speech_tools_are_registered() -> None:
