@@ -27,11 +27,13 @@ export function ObservabilityShortcutCard({
     return (
         <Card className="min-h-0">
             <CardHeader className="flex items-start justify-between gap-2">
-                <CardTitle as="h3">{title}</CardTitle>
+                <CardTitle as="h3" className="min-w-0 break-words">
+                    {title}
+                </CardTitle>
                 {icon}
             </CardHeader>
             <CardContent className="flex flex-1 flex-col gap-2">
-                <p className="flex-1 text-sm/5 text-muted-foreground">{description}</p>
+                <p className="flex-1 break-words text-sm/5 text-muted-foreground">{description}</p>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     {disabledReason ? <Badge variant="outline">{disabledReason}</Badge> : <span />}
                     <Button

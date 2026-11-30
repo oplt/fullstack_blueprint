@@ -4,23 +4,15 @@ import { NAVIGATION_REGISTRY, navigationByGroup } from "./registry";
 
 describe("navigation registry", () => {
     it("keeps the two-level sidebar groups ordered", () => {
-        expect(navigationByGroup("workspace").map((item) => item.id)).toEqual([
-            "overview",
-            "projects",
-            "ai-studio",
-            "integrations",
-        ]);
+        expect(navigationByGroup("workspace").map((item) => item.id)).toEqual(["overview", "projects", "ai-studio"]);
         expect(navigationByGroup("management").map((item) => item.id)).toEqual(["settings", "administration"]);
     });
 
-    it("registers AI Studio sub-pages as a collapsible module group", () => {
+    it("keeps AI Studio as one navigation item with nested-route matching", () => {
         const aiStudio = NAVIGATION_REGISTRY.find((item) => item.id === "ai-studio");
-        expect(aiStudio?.children?.map((child) => child.id)).toEqual([
-            "ai-playground",
-            "ai-knowledge",
-            "ai-memory",
-            "ai-agents",
-        ]);
+        expect(aiStudio?.children).toBeUndefined();
+        expect(aiStudio?.path).toBe("/ai");
+        expect(aiStudio?.matchPrefixes).toEqual(["/ai"]);
     });
 
     it("uses the sidebar label namespace for visible item names", () => {

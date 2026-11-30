@@ -19,6 +19,7 @@ export function CalendarMenu() {
                     render={
                         <Button
                             render={<Link to={ROUTES.calendar} />}
+                            nativeButton={false}
                             variant="ghost"
                             size="icon-sm"
                             aria-label={t("navigation.calendar")}

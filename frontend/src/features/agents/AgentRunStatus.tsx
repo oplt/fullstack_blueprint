@@ -3,6 +3,7 @@ import { Play } from "lucide-react";
 import { DisabledWithReason } from "../../components/ui/DisabledWithReason";
 import { KeyValueList } from "../../components/KeyValueList";
 import { RunStatusPanel } from "../../components/RunStatus";
+import { ActionBar, Stack } from "../../components/PageLayout";
 import { SectionCard } from "../../components/Section";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { agentRunElapsedMs } from "./agentTraceModel";
@@ -58,7 +59,7 @@ export function AgentRunStatus({ runMutation, selectedRun, userMessage, elapsedM
     const pending = runMutation.isPending;
     return (
         <SectionCard title="Run" description="Current task, step, progress, elapsed time, and status.">
-            <div className="flex gap-4">
+            <Stack gap="md">
                 <RunStatusPanel
                     title="Agent run"
                     status={statusOf(runMutation, selectedRun)}
@@ -84,7 +85,7 @@ export function AgentRunStatus({ runMutation, selectedRun, userMessage, elapsedM
                     ]}
                 />
 
-                <div className="flex flex-col sm:flex-row gap-2">
+                <ActionBar align="start">
                     <DisabledWithReason reason={agentRunDisabledReason(message, pending)}>
                         <Button
                             variant="default"
@@ -99,8 +100,8 @@ export function AgentRunStatus({ runMutation, selectedRun, userMessage, elapsedM
                     <Button variant="ghost" onClick={() => setTab("configure")} type="button">
                         Edit configuration
                     </Button>
-                </div>
-            </div>
+                </ActionBar>
+            </Stack>
         </SectionCard>
     );
 }

@@ -4,7 +4,7 @@ import { HelpTooltip } from "../../components/ui/HelpTooltip";
 import { Badge } from "../../components/ui/badge";
 import { KeyValueList } from "../../components/KeyValueList";
 import { SectionCard } from "../../components/Section";
-import { Stack } from "../../components/PageLayout";
+import { ActionBar, Stack } from "../../components/PageLayout";
 import type { useAgentWorkspace } from "./useAgentWorkspace";
 import { AgentRetrievalSettings } from "./AgentRetrievalSettings";
 import { FormGrid } from "@/components/ui/FormGrid";
@@ -214,11 +214,11 @@ export function AgentConfigurationPanel(props: Props) {
                         toggleDocument={toggleDocument}
                     />
                 ) : null}
-                <div className="flex justify-end">
+                <ActionBar align="end">
                     <Button variant="default" onClick={onContinue} disabled={!userMessage.trim()} type="button">
                         Continue to Run
                     </Button>
-                </div>
+                </ActionBar>
             </Stack>
         </SectionCard>
     );

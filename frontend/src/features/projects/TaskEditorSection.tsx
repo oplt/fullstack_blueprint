@@ -1,6 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { FormGrid } from "@/components/ui/FormGrid";
 import { Trash2 } from "lucide-react";
+import { ActionBar } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { formatDateTime } from "@/lib/formatters";
@@ -21,7 +23,7 @@ function submitLabel(m: ProjectDetailModel): string {
 
 function TaskFormActions({ m }: { m: ProjectDetailModel }) {
     return (
-        <div className="flex flex-row gap-3">
+        <ActionBar align="start">
             <Button
                 variant="default"
                 onClick={m.submit}
@@ -41,7 +43,7 @@ function TaskFormActions({ m }: { m: ProjectDetailModel }) {
                     {m.deleteMutation.isPending ? "Deleting..." : "Delete"}
                 </Button>
             )}
-        </div>
+        </ActionBar>
     );
 }
 
@@ -94,21 +96,23 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
                 as="textarea"
                 rows={4}
             />
-            <FormField label="Status" as="select" {...m.taskForm.register("status")}>
-                {TASK_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                        {o.label}
-                    </option>
-                ))}
-            </FormField>
-            <FormField label="Priority" as="select" {...m.taskForm.register("priority")}>
-                {TASK_PRIORITY_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                        {o.label}
-                    </option>
-                ))}
-            </FormField>
-            <FormField label="Due date" type="date" {...m.taskForm.register("due_date")} />
+            <FormGrid columns="3">
+                <FormField label="Status" as="select" {...m.taskForm.register("status")}>
+                    {TASK_STATUS_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                            {o.label}
+                        </option>
+                    ))}
+                </FormField>
+                <FormField label="Priority" as="select" {...m.taskForm.register("priority")}>
+                    {TASK_PRIORITY_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                            {o.label}
+                        </option>
+                    ))}
+                </FormField>
+                <FormField label="Due date" type="date" {...m.taskForm.register("due_date")} />
+            </FormGrid>
             <AssigneeField m={m} />
             {m.selectedTask && (
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">

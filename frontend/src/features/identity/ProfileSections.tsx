@@ -2,7 +2,9 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Trash2, Laptop, LockKeyhole, MapPin, Globe, Upload } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "../../components/ui/avatar";
+import { AdvancedSettings } from "../../components/ui/AdvancedSettings";
 import { EmptyState } from "../../components/Feedback";
+import { Stack } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { ResponsiveCardGrid } from "../../components/Section";
 import { SectionCard } from "../../components/Section";
@@ -13,7 +15,13 @@ import { MfaQrCode } from "./MfaQrCode";
 function AvatarActions({ m, profile }: { m: ProfileModel; profile: ProfileModel["profileQuery"]["data"] }) {
     return (
         <div className="flex flex-col sm:flex-row gap-3">
-            <Button variant="default" disabled={m.uploadAvatarMutation.isPending} render={<label />} type="button">
+            <Button
+                variant="default"
+                disabled={m.uploadAvatarMutation.isPending}
+                render={<label />}
+                nativeButton={false}
+                type="button"
+            >
                 <Upload />
                 {m.uploadAvatarMutation.isPending ? "Uploading..." : "Upload avatar"}
                 <input
@@ -55,18 +63,18 @@ function LocationWebsiteCards({ profile }: { profile: ProfileModel["profileQuery
             {rows.map((row) => (
                 <div
                     key={row.label}
-                    className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 bg-card/80 p-4"
+                    className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                 >
-                    <div className="flex flex-row gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                         {row.icon}
                         <p>{row.label}</p>
                     </div>
                     {row.website ? (
-                        <a href={row.website} target="_blank" rel="noreferrer">
+                        <a className="break-all" href={row.website} target="_blank" rel="noreferrer">
                             {row.value}
                         </a>
                     ) : (
-                        <p className="text-muted-foreground">{row.value}</p>
+                        <p className="break-words text-muted-foreground">{row.value}</p>
                     )}
                 </div>
             ))}
@@ -79,21 +87,21 @@ export function ProfileSummary({ m }: { m: ProfileModel }) {
     const profile = m.profileQuery.data;
     return (
         <SectionCard>
-            <div className="flex gap-6">
-                <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-center">
+            <Stack gap="md">
+                <div className="flex min-w-0 flex-col items-start gap-6 sm:flex-row sm:items-center">
                     <Avatar className="h-[88px] w-[88px] text-2xl/8 tracking-[-0.48px] font-semibold">
                         <AvatarImage src={profile?.avatar_url ?? undefined} alt="" />
                         <AvatarFallback>{getInitials(user?.full_name, user?.email)}</AvatarFallback>
                     </Avatar>
-                    <div>
-                        <h5>{user?.full_name ?? "Your profile"}</h5>
-                        <span className="text-muted-foreground">{user?.email}</span>
+                    <div className="min-w-0">
+                        <h5 className="break-words">{user?.full_name ?? "Your profile"}</h5>
+                        <span className="break-all text-muted-foreground">{user?.email}</span>
                         <p className="text-muted-foreground">Upload JPG, PNG, GIF, or WebP up to 5 MB.</p>
                     </div>
                 </div>
                 <AvatarActions m={m} profile={profile} />
                 <LocationWebsiteCards profile={profile} />
-            </div>
+            </Stack>
         </SectionCard>
     );
 }
@@ -133,10 +141,10 @@ export function MfaSection({ m }: { m: ProfileModel }) {
             title="Multi-factor authentication"
             description="Use a TOTP authenticator app to protect high-privilege access and sensitive account actions."
         >
-            <div className="flex gap-4">
-                <div className="flex flex-row gap-2">
-                    <LockKeyhole />
-                    <p>
+            <Stack gap="md">
+                <div className="flex min-w-0 items-start gap-2">
+                    <LockKeyhole aria-hidden="true" className="mt-0.5 shrink-0" />
+                    <p className="min-w-0 break-words">
                         {user?.mfa_enabled
                             ? "MFA is active on this account."
                             : "Add an authenticator to protect your account."}
@@ -153,25 +161,27 @@ export function MfaSection({ m }: { m: ProfileModel }) {
                             Start MFA setup
                         </Button>
                         {setup && (
-                            <div className="flex gap-3">
-                                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                                    Scan QR code, then confirm with a 6-digit code.
-                                </div>
-                                <MfaQrCode provisioningUri={setup.provisioning_uri} />
-                                <span>Secret: {setup.secret}</span>
-                                <form
-                                    className="flex flex-col gap-4"
-                                    onSubmit={m.mfaVerifyForm.handleSubmit((v) => m.verifyMfaMutation.mutate(v))}
-                                >
-                                    <FormField
-                                        label="Authenticator code"
-                                        {...m.mfaVerifyForm.register("code")}
-                                        error={!!m.mfaVerifyForm.formState.errors.code}
-                                        description={m.mfaVerifyForm.formState.errors.code?.message}
-                                    />
-                                    <Button type="submit">Enable MFA</Button>
-                                </form>
-                            </div>
+                            <AdvancedSettings title="Complete MFA setup" defaultExpanded>
+                                <Stack gap="sm" className="pt-2">
+                                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
+                                        Scan the QR code, then confirm with a 6-digit code.
+                                    </div>
+                                    <MfaQrCode provisioningUri={setup.provisioning_uri} />
+                                    <span className="break-all text-sm/5">Secret: {setup.secret}</span>
+                                    <form
+                                        className="flex flex-col gap-4"
+                                        onSubmit={m.mfaVerifyForm.handleSubmit((v) => m.verifyMfaMutation.mutate(v))}
+                                    >
+                                        <FormField
+                                            label="Authenticator code"
+                                            {...m.mfaVerifyForm.register("code")}
+                                            error={!!m.mfaVerifyForm.formState.errors.code}
+                                            description={m.mfaVerifyForm.formState.errors.code?.message}
+                                        />
+                                        <Button type="submit">Enable MFA</Button>
+                                    </form>
+                                </Stack>
+                            </AdvancedSettings>
                         )}
                     </>
                 ) : (
@@ -190,7 +200,7 @@ export function MfaSection({ m }: { m: ProfileModel }) {
                         </Button>
                     </form>
                 )}
-            </div>
+            </Stack>
         </SectionCard>
     );
 }
@@ -255,14 +265,14 @@ export function SessionsSection({ m }: { m: ProfileModel }) {
                     />
                 }
             >
-                <div className="flex gap-3">
+                <div className="flex flex-col gap-2">
                     {q.data?.map((s, i) => (
                         <div
                             key={s.id}
-                            className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                         >
-                            <div className="flex flex-row justify-between">
-                                <div>
+                            <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0">
                                     <p>Session {i + 1}</p>
                                     <p>Started {formatDateTime(s.created_at)}</p>
                                     <span>Expires {formatDate(s.expires_at)}</span>

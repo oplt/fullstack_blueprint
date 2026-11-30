@@ -24,6 +24,7 @@ describe("section navigation", () => {
             ROUTES.adminUsers,
             ROUTES.adminPlatform,
             ROUTES.adminSettings,
+            ROUTES.adminIntegrations,
             ROUTES.observability,
         ]);
     });

@@ -49,12 +49,12 @@ export function DayItems({
                     key={item.id}
                     className={`grid gap-2 rounded-xl border border-border p-3 ${item.type === "task" ? "bg-success-soft" : "bg-card"}`}
                 >
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                         <ItemIcon type={item.type} />
-                        <h3>{item.title}</h3>
+                        <h3 className="min-w-0 break-words">{item.title}</h3>
                     </div>
                     <ItemBadges item={item} />
-                    {item.description ? <p className="text-muted-foreground">{item.description}</p> : null}
+                    {item.description ? <p className="break-words text-muted-foreground">{item.description}</p> : null}
                 </article>
             ))}
         </div>

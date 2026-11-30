@@ -35,6 +35,23 @@ import { ChatComposer } from "./ChatComposer";
 
 const MAX_PROMPT = 32_000;
 
+it("keeps a revoked external selection visible until the user chooses another mode", () => {
+    render(
+        <ChatComposer
+            value="find issues"
+            onChange={vi.fn()}
+            onSend={vi.fn()}
+            onStop={vi.fn()}
+            generating={false}
+            speechEnabled={false}
+            mcpSources={[]}
+            mcpConnectionId="revoked"
+        />,
+    );
+    expect(screen.getByRole("combobox", { name: "External source" })).toHaveValue("revoked");
+    expect(screen.getByRole("option", { name: /connection unavailable/i })).toBeDisabled();
+});
+
 function Harness({ initialValue, onChange }: { initialValue: string; onChange: (value: string) => void }) {
     const [value, setValue] = useState(initialValue);
     return (

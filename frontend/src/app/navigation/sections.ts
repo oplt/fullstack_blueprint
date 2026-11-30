@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, Settings2, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Activity, Plug, Settings2, ShieldCheck, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { useAuth } from "@/features/identity/useAuth";
@@ -77,13 +77,22 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             order: 30,
         },
         {
+            id: "integrations",
+            labelKey: "sidebar.integrations",
+            path: ROUTES.adminIntegrations,
+            icon: Plug,
+            capability: "admin",
+            adminOnly: true,
+            order: 40,
+        },
+        {
             id: "observability",
             labelKey: "sidebar.observability",
             path: ROUTES.observability,
             icon: Activity,
             capability: "observability",
             adminOnly: true,
-            order: 40,
+            order: 50,
         },
     ],
 };

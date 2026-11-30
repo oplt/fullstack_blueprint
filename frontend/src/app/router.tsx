@@ -6,7 +6,7 @@ import { ProtectedRoute } from "./ProtectedRoute";
 import { useAuth } from "../features/identity/useAuth";
 import { usePlatformMetadata } from "../features/platform/hooks";
 import AuthHomePage from "../features/identity/AuthHomePage";
-import { ROUTES } from "./routes";
+import { AI_LEGACY_REDIRECTS, ROUTES } from "./routes";
 import { capabilityAvailability, serverStateFromPlatformMetadata } from "../lib/capabilities";
 import { useApplicationConfiguration } from "./configuration";
 import type { CapabilityId } from "@/app/configuration";
@@ -16,7 +16,7 @@ const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage"));
 const CalendarPage = lazy(() => import("../features/calendar/CalendarPage"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 const ProjectDetailPage = lazy(() => import("../features/projects/ProjectDetailPage"));
-const PlatformPage = lazy(() => import("../features/integrations/IntegrationsPage"));
+const AdminIntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
 const ProfilePage = lazy(() => import("../features/identity/ProfilePage"));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage"));
 const ObservabilityPage = lazy(() => import("../features/observability/ObservabilityPage"));
@@ -25,7 +25,13 @@ const VerifyEmailPage = lazy(() => import("../features/identity/VerifyEmailPage"
 const AdminUsersPage = lazy(() => import("../features/admin/AdminUsersPage"));
 const AdminPlatformPage = lazy(() => import("../features/admin/AdminPlatformPage"));
 const AdminSettingsPage = lazy(() => import("../features/admin/AdminSettingsPage"));
+const AiStudioLayout = lazy(() =>
+    import("../features/ai/studio/AiStudioLayout").then((m) => ({ default: m.AiStudioLayout })),
+);
 const AiStudioPage = lazy(() => import("../features/ai/AiStudioPage"));
+const AiModelsPage = lazy(() => import("../features/ai/models/AiModelsPage"));
+const AiConversationsPage = lazy(() => import("../features/ai/conversations/AiConversationsPage"));
+const AiUsagePage = lazy(() => import("../features/ai/usage/AiUsagePage"));
 const RagView = lazy(() => import("../features/rag/RagView").then((m) => ({ default: m.default })));
 const MemoryView = lazy(() => import("../features/memory/MemoryView").then((m) => ({ default: m.default })));
 const AgentView = lazy(() => import("../features/agents/AgentView").then((m) => ({ default: m.default })));
@@ -38,23 +44,30 @@ type ManagedRoute = {
     Component: LazyExoticComponent<ComponentType>;
 };
 
+/** Nested AI Studio tabs; each route owns its capability and feature gate. */
+const AI_STUDIO_ROUTES: readonly (Omit<ManagedRoute, "path" | "adminOnly"> & { path: string })[] = [
+    { path: "", capability: "ai", feature: "ai", Component: AiStudioPage },
+    { path: "models", capability: "ai", Component: AiModelsPage },
+    { path: "rag", capability: "rag", feature: "rag", Component: RagView },
+    { path: "memory", capability: "memory", feature: "memory", Component: MemoryView },
+    { path: "agents", capability: "agent", feature: "ai", Component: AgentView },
+    { path: "conversations", capability: "ai", Component: AiConversationsPage },
+    { path: "usage", capability: "ai", Component: AiUsagePage },
+];
+
 /** Single source of truth for protected, capability-gated application routes. */
 const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.dashboard, capability: "dashboard", Component: DashboardPage },
     { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
     { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
     { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
-    { path: ROUTES.platform, capability: "platform", Component: PlatformPage },
-    { path: ROUTES.ai, capability: "ai", feature: "ai", Component: AiStudioPage },
-    { path: ROUTES.rag, capability: "rag", feature: "rag", Component: RagView },
-    { path: ROUTES.memory, capability: "memory", feature: "memory", Component: MemoryView },
-    { path: ROUTES.agent, capability: "agent", feature: "ai", Component: AgentView },
     { path: ROUTES.observability, capability: "observability", feature: "observability", Component: ObservabilityPage },
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
     { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
     { path: ROUTES.adminPlatform, capability: "admin", adminOnly: true, Component: AdminPlatformPage },
     { path: ROUTES.adminSettings, capability: "admin", adminOnly: true, Component: AdminSettingsPage },
+    { path: ROUTES.adminIntegrations, capability: "admin", adminOnly: true, Component: AdminIntegrationsPage },
 ];
 
 function PageLoader() {
@@ -79,7 +92,7 @@ function NotFoundPage() {
     return (
         <div className="flex gap-4 items-center p-8">
             <h1>Page not found</h1>
-            <Button render={<Link to={ROUTES.home} />} type="button">
+            <Button render={<Link to={ROUTES.home} />} nativeButton={false} type="button">
                 Back to home
             </Button>
         </div>
@@ -93,7 +106,7 @@ function UnavailablePage({ message }: { message: string }) {
                 <h1>Feature unavailable</h1>
                 <p className="text-muted-foreground">{message}</p>
             </div>
-            <Button render={<Link to={ROUTES.dashboard} />} type="button">
+            <Button render={<Link to={ROUTES.dashboard} />} nativeButton={false} type="button">
                 Back to dashboard
             </Button>
         </div>
@@ -212,6 +225,38 @@ export function AppRouter() {
                             key={route.path}
                             path={route.path}
                             element={<ManagedRouteElement route={route} auth={auth} />}
+                        />
+                    ))}
+                    <Route
+                        path={ROUTES.ai}
+                        element={
+                            <CapabilityPage capability="ai" feature="ai">
+                                <SuspensePage>
+                                    <AiStudioLayout />
+                                </SuspensePage>
+                            </CapabilityPage>
+                        }
+                    >
+                        {AI_STUDIO_ROUTES.map((route) => {
+                            const element = (
+                                <CapabilityPage capability={route.capability} feature={route.feature}>
+                                    <SuspensePage>
+                                        <route.Component />
+                                    </SuspensePage>
+                                </CapabilityPage>
+                            );
+                            return route.path ? (
+                                <Route key={route.path} path={route.path} element={element} />
+                            ) : (
+                                <Route key="overview" index element={element} />
+                            );
+                        })}
+                    </Route>
+                    {AI_LEGACY_REDIRECTS.map((redirect) => (
+                        <Route
+                            key={redirect.from}
+                            path={redirect.from}
+                            element={<Navigate to={redirect.to} replace />}
                         />
                     ))}
                     <Route path={ROUTES.appRedirect} element={<Navigate to={ROUTES.dashboard} replace />} />

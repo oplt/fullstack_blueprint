@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import type { ConfigSettingsResponse } from "@/features/admin/settingsApi";
+import { Stack } from "../../components/PageLayout";
 import { SectionCard } from "../../components/Section";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import type { AdminSettingsModel } from "./useAdminSettingsContent";
@@ -33,7 +34,7 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                 </Button>
             }
         >
-            <div className="flex gap-4">
+            <Stack gap="md">
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {configData.notice}
                 </div>
@@ -71,7 +72,7 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                         />
                     ))}
                 </div>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

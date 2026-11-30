@@ -92,6 +92,8 @@ export const queryKeys = {
         evaluationRuns: ["ai", "evaluation-runs"] as const,
         promptVersions: (templateId: string) => ["ai", "prompt-versions", templateId] as const,
         datasetCases: (datasetId: string) => ["ai", "dataset-cases", datasetId] as const,
+        providers: ["ai", "providers"] as const,
+        runs: (params?: Record<string, unknown>) => ["ai", "runs", params ?? {}] as const,
     },
     rag: {
         all: ["rag"] as const,

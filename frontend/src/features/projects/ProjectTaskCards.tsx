@@ -3,10 +3,34 @@ import { FormField } from "@/components/ui/form-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { AdvancedSettings } from "../../components/ui/AdvancedSettings";
 import { GripVertical } from "lucide-react";
 import type { ProjectTask, ProjectTaskStatus } from "@/features/projects/api";
 import { formatDateTime } from "@/lib/formatters";
 import { TASK_STATUS_OPTIONS } from "./projectTaskModel";
+
+function TaskNotes({ description }: { description: string | null }) {
+    const text = description || "No task notes yet.";
+    const long = text.length > 220;
+    return (
+        <>
+            <p
+                className={
+                    long
+                        ? "line-clamp-3 break-words text-sm/5 text-muted-foreground"
+                        : "break-words text-sm/5 text-muted-foreground"
+                }
+            >
+                {text}
+            </p>
+            {long && (
+                <AdvancedSettings title="Full task notes">
+                    <p className="whitespace-pre-wrap break-words pt-2 text-sm/5 text-muted-foreground">{text}</p>
+                </AdvancedSettings>
+            )}
+        </>
+    );
+}
 function Meta({ task }: { task: ProjectTask }) {
     return (
         <div className="flex flex-wrap gap-2">
@@ -62,9 +86,9 @@ export function TaskBoardCard({ task, selected, isDragging, onSelect, onDragStar
                     >
                         {task.title}
                     </Button>
-                    <GripVertical aria-hidden="true" className="size-4 text-muted-foreground" />
+                    <GripVertical aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 </div>
-                <p className="text-sm/5 text-muted-foreground">{task.description || "No task notes yet."}</p>
+                <TaskNotes description={task.description} />
                 <Meta task={task} />
                 <FormField
                     as="select"
@@ -108,7 +132,7 @@ export function TaskListCard({
         >
             <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-col justify-between gap-2 md:flex-row">
-                    <div>
+                    <div className="min-w-0">
                         <Button
                             variant="link"
                             className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-sm/5 tracking-[-0.28px] font-medium"
@@ -120,9 +144,11 @@ export function TaskListCard({
                         >
                             {task.title}
                         </Button>
-                        <p className="text-sm/5 text-muted-foreground">{task.description || "No task notes yet."}</p>
+                        <TaskNotes description={task.description} />
                     </div>
-                    <span className="text-xs/4 text-muted-foreground">Updated {formatDateTime(task.updated_at)}</span>
+                    <span className="shrink-0 text-xs/4 text-muted-foreground">
+                        Updated {formatDateTime(task.updated_at)}
+                    </span>
                 </div>
                 <Meta task={task} />
             </CardContent>

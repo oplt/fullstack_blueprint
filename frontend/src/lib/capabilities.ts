@@ -141,6 +141,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         backendModule: "ai",
         serverFeature: "ai",
         optionalDependencies: ["recharts"],
+        routes: [{ path: "/ai" }, { path: "/ai/models" }, { path: "/ai/conversations" }, { path: "/ai/usage" }],
         requiredBackendEndpoints: ["/api/v1/ai"],
     },
     rag: {
@@ -154,6 +155,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         }),
         backendModule: "ai",
         serverFeature: "rag",
+        routes: [{ path: "/rag" }, { path: "/ai/rag" }],
         requiredBackendEndpoints: ["/api/v1/rag"],
     },
     memory: {
@@ -166,6 +168,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             translationKey: "sidebar.memory",
         }),
         serverFeature: "memory",
+        routes: [{ path: "/memory" }, { path: "/ai/memory" }],
         requiredBackendEndpoints: ["/api/v1/memory"],
     },
     agent: {
@@ -179,6 +182,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         }),
         backendModule: "ai",
         serverFeature: "ai",
+        routes: [{ path: "/agent" }, { path: "/ai/agents" }],
         requiredBackendEndpoints: ["/api/v1/agent"],
     },
     observability: {
@@ -197,23 +201,13 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         ...core({
             id: "platform",
             label: "Platform",
-            path: "/platform",
+            path: "/admin/integrations",
             icon: "platform",
             order: 90,
             translationKey: "sidebar.integrations",
         }),
-        navigation: [
-            {
-                id: "platform",
-                capability: "platform",
-                path: "/platform",
-                label: "Platform",
-                translationKey: "sidebar.integrations",
-                icon: "platform",
-                placement: "settings",
-                order: 30,
-            },
-        ],
+        navigation: [],
+        routes: [{ path: "/admin/integrations" }],
         requiredBackendEndpoints: ["/api/v1/platform/metadata"],
     },
     admin: {

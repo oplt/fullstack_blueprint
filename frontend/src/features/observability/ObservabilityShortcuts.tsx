@@ -124,7 +124,7 @@ export function ObservabilityShortcuts({ context, isAdmin, linksQuery }: Props) 
             {linksQuery.isLoading ? (
                 <ResponsiveCardGrid columns={3}>
                     {Array.from({ length: 6 }).map((_, index) => (
-                        <Skeleton key={index} className="w-full" />
+                        <Skeleton key={index} className="h-32 w-full" />
                     ))}
                 </ResponsiveCardGrid>
             ) : shortcuts.length === 0 ? (

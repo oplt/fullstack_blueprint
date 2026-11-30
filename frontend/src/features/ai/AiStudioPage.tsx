@@ -1,11 +1,9 @@
-import { Button } from "@/components/ui/button";
 import { CircleCheck, Database, FileText, Sparkles } from "lucide-react";
 import { usePlatformMetadata } from "../platform/hooks";
-import { PageHeader, PageShell } from "../../components/PageLayout";
+import { useTabQueryParam } from "../../app/searchParams";
+import { PageHeader, PageShell, PageTabs, TabsPanel } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
-import { StatCard } from "../../components/Metrics";
-import { StatCardSkeletonGrid } from "../../components/Metrics";
-import { MetricGrid } from "../../components/Metrics";
+import { MetricGrid, StatCard, StatCardSkeletonGrid } from "../../components/Metrics";
 import { ResponsiveCardGrid } from "../../components/Section";
 import { Skeleton } from "../../components/ui/skeleton";
 import { PromptLibraryPanel } from "./PromptLibraryPanel";
@@ -16,6 +14,25 @@ import { VersionBuilderPanel } from "./VersionBuilderPanel";
 import { useAiStudioView } from "./useAiStudioView";
 
 type AiStudioModel = ReturnType<typeof useAiStudioView>;
+type AiStudioTab = "prompts" | "documents" | "versions" | "run" | "evaluations";
+
+const PANEL_TABS: ReadonlyArray<{ value: AiStudioTab; label: string }> = [
+    { value: "prompts", label: "Prompts" },
+    { value: "documents", label: "Documents" },
+    { value: "versions", label: "Versions" },
+    { value: "run", label: "Run" },
+    { value: "evaluations", label: "Evaluations" },
+];
+const BASE_TAB_VALUES = ["prompts", "versions", "run", "evaluations"] as const;
+const ALL_TAB_VALUES = ["prompts", "documents", "versions", "run", "evaluations"] as const;
+
+function tabValuesFor(ragEnabled: boolean): readonly AiStudioTab[] {
+    return ragEnabled ? ALL_TAB_VALUES : BASE_TAB_VALUES;
+}
+
+function visiblePanelTabs(ragEnabled: boolean) {
+    return ragEnabled ? PANEL_TABS : PANEL_TABS.filter((item) => item.value !== "documents");
+}
 
 function AiStudioMetrics({ model, ragEnabled }: { model: AiStudioModel; ragEnabled: boolean }) {
     return (
@@ -57,27 +74,38 @@ function AiStudioMetrics({ model, ragEnabled }: { model: AiStudioModel; ragEnabl
     );
 }
 
-function AiStudioPanels({ model, ragEnabled }: { model: AiStudioModel; ragEnabled: boolean }) {
+function AiStudioWorkspace({ model, ragEnabled }: { model: AiStudioModel; ragEnabled: boolean }) {
+    const [tab, setTab] = useTabQueryParam<AiStudioTab>(tabValuesFor(ragEnabled), "prompts");
     return (
-        <ResponsiveCardGrid columns={2} className="mt-4">
-            <div id="ai-prompts" className="scroll-mt-22 min-w-0">
-                <PromptLibraryPanel m={model} />
-            </div>
-            <div id="ai-runs" className="scroll-mt-22 min-w-0">
-                <RunPlaygroundPanel m={model} />
-            </div>
-            <div id="ai-versions" className="scroll-mt-22 min-w-0">
-                <VersionBuilderPanel m={model} />
-            </div>
-            {ragEnabled && (
-                <div id="ai-documents" className="scroll-mt-22 min-w-0">
-                    <RetrievalDocumentsPanel m={model} />
-                </div>
-            )}
-            <div id="ai-evaluations" className="scroll-mt-22 min-w-0">
-                <ReviewsEvaluationsPanel m={model} />
-            </div>
-        </ResponsiveCardGrid>
+        <PageShell width="wide">
+            <PageHeader title="AI Studio" description="Build prompts, run evaluations, and review AI-assisted work." />
+            <AiStudioMetrics model={model} ragEnabled={ragEnabled} />
+            <PageTabs
+                value={tab}
+                onChange={setTab}
+                tabs={[...visiblePanelTabs(ragEnabled)]}
+                ariaLabel="AI Studio panels"
+                className="mb-0"
+            >
+                <TabsPanel value="prompts" keepMounted>
+                    <PromptLibraryPanel m={model} />
+                </TabsPanel>
+                {ragEnabled && (
+                    <TabsPanel value="documents" keepMounted>
+                        <RetrievalDocumentsPanel m={model} />
+                    </TabsPanel>
+                )}
+                <TabsPanel value="versions" keepMounted>
+                    <VersionBuilderPanel m={model} />
+                </TabsPanel>
+                <TabsPanel value="run" keepMounted>
+                    <RunPlaygroundPanel m={model} />
+                </TabsPanel>
+                <TabsPanel value="evaluations" keepMounted>
+                    <ReviewsEvaluationsPanel m={model} />
+                </TabsPanel>
+            </PageTabs>
+        </PageShell>
     );
 }
 
@@ -85,6 +113,7 @@ export default function AiStudioPage() {
     const m = useAiStudioView();
     const { data: platform } = usePlatformMetadata();
     const ragEnabled = platform?.available_features?.includes("rag") ?? false;
+
     if (m.isLoading)
         return (
             <PageShell width="wide">
@@ -107,25 +136,6 @@ export default function AiStudioPage() {
                 />
             </PageShell>
         );
-    const sections = [
-        ["ai-prompts", "Prompts"],
-        ["ai-runs", "Run"],
-        ["ai-versions", "Versions"],
-        ...(ragEnabled ? [["ai-documents", "Documents"]] : []),
-        ["ai-evaluations", "Evaluations"],
-    ] as const;
-    return (
-        <PageShell width="wide">
-            <PageHeader title="AI Studio" description="Build prompts, run evaluations, and review AI-assisted work." />
-            <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
-            <nav aria-label="AI Studio sections" className="mt-4 flex gap-2 overflow-x-auto pb-1">
-                {sections.map(([id, label]) => (
-                    <Button key={id} variant="outline" render={<a href={`#${id}`} />}>
-                        {label}
-                    </Button>
-                ))}
-            </nav>
-            <AiStudioPanels model={m} ragEnabled={ragEnabled} />
-        </PageShell>
-    );
+
+    return <AiStudioWorkspace model={m} ragEnabled={ragEnabled} />;
 }

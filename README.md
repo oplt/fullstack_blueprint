@@ -48,6 +48,10 @@ The baseline starts a new schema. To carry data from an earlier application, pro
 
 ## Optional features
 
+The optional [MCP client](backend/modules/mcp/README.md) supports curated personal
+read-only connections. See [MCP implementation status](docs/architecture/mcp-decisions.md)
+for supported behavior and remaining platform work.
+
 | Feature | Configuration |
 | --- | --- |
 | AI Studio and agents | Set `AI_ENABLED=true` and enable the AI platform module. The built-in heuristic provider supports local development. Configure a supported provider and its model and credentials for production generation. |

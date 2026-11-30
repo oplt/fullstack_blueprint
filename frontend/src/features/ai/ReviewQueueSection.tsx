@@ -1,10 +1,13 @@
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { FormGrid } from "@/components/ui/FormGrid";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CircleCheck } from "lucide-react";
 import { EmptyState } from "../../components/Feedback";
+import { ActionBar } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import type { AiStudioModel } from "./useAiStudioView";
-import { Badge } from "@/components/ui/badge";
 
 type Props = { model: AiStudioModel };
 
@@ -21,9 +24,13 @@ export function ReviewQueueSection({ model }: Props) {
         setCorrectionsById,
         decideReviewMutation,
     } = model;
+
     return (
-        <div className="flex gap-3">
-            <p>Review queue</p>
+        <section className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base/6 font-semibold">Review queue</h3>
+                <Badge variant="secondary">{reviews.length}</Badge>
+            </div>
             {reviewsIsError && (
                 <QueryErrorAlert
                     error={reviewsError}
@@ -32,42 +39,49 @@ export function ReviewQueueSection({ model }: Props) {
                 />
             )}
             {reviewsLoading ? (
-                <div className="flex gap-3">
-                    {Array.from({ length: 2 }).map((_: any, index: any) => (
-                        <div key={index} className="animate-pulse rounded-md bg-muted" />
+                <div className="flex flex-col gap-2">
+                    {Array.from({ length: 2 }).map((_, index) => (
+                        <Skeleton key={index} className="h-32 w-full" />
                     ))}
                 </div>
             ) : reviews.length > 0 ? (
-                reviews.map((review) => (
-                    <div key={review.id} className="rounded-lg border border-border p-4">
-                        <div className="flex gap-2">
-                            <div className="flex flex-col sm:flex-row gap-2 justify-between">
-                                <p>Run {review.run_id.slice(0, 8)}</p>
+                <div className="flex flex-col gap-2">
+                    {reviews.map((review) => (
+                        <div
+                            key={review.id}
+                            className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3"
+                        >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                <p className="min-w-0 break-words text-sm/5 font-medium">
+                                    Run {review.run_id.slice(0, 8)}
+                                </p>
                                 <Badge variant="outline">{review.status}</Badge>
                             </div>
-                            <FormField
-                                label="Reviewer notes"
-                                value={reviewNotesById[review.id] ?? ""}
-                                onChange={(event: any) =>
-                                    setReviewNotesById((current) => ({
-                                        ...current,
-                                        [review.id]: event.target.value,
-                                    }))
-                                }
-                            />
-                            <FormField
-                                label="Corrected output"
-                                value={correctionsById[review.id] ?? ""}
-                                onChange={(event: any) =>
-                                    setCorrectionsById((current) => ({
-                                        ...current,
-                                        [review.id]: event.target.value,
-                                    }))
-                                }
-                                as="textarea"
-                                rows={2}
-                            />
-                            <div className="flex flex-col sm:flex-row gap-2">
+                            <FormGrid columns="2">
+                                <FormField
+                                    label="Reviewer notes"
+                                    value={reviewNotesById[review.id] ?? ""}
+                                    onChange={(event) =>
+                                        setReviewNotesById((current) => ({
+                                            ...current,
+                                            [review.id]: event.currentTarget.value,
+                                        }))
+                                    }
+                                />
+                                <FormField
+                                    label="Corrected output"
+                                    value={correctionsById[review.id] ?? ""}
+                                    onChange={(event) =>
+                                        setCorrectionsById((current) => ({
+                                            ...current,
+                                            [review.id]: event.currentTarget.value,
+                                        }))
+                                    }
+                                    as="textarea"
+                                    rows={3}
+                                />
+                            </FormGrid>
+                            <ActionBar align="start">
                                 <Button
                                     variant="outline"
                                     onClick={() =>
@@ -109,10 +123,10 @@ export function ReviewQueueSection({ model }: Props) {
                                 >
                                     Reject
                                 </Button>
-                            </div>
+                            </ActionBar>
                         </div>
-                    </div>
-                ))
+                    ))}
+                </div>
             ) : (
                 <EmptyState
                     icon={<CircleCheck />}
@@ -120,6 +134,6 @@ export function ReviewQueueSection({ model }: Props) {
                     description="Review requests created from runs will appear here."
                 />
             )}
-        </div>
+        </section>
     );
 }

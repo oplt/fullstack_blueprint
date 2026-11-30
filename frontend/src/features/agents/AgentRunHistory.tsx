@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Bot } from "lucide-react";
 import { EmptyState } from "../../components/Feedback";
+import { Stack } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { RunStatusBadge } from "../../components/RunStatus";
 import { SectionCard } from "../../components/Section";
@@ -22,15 +23,17 @@ export function AgentRunHistory({ history, runsQuery, selectedRunId, setSelected
             title="Run history"
             description="Persisted runs for your account. Select one to inspect Trace, Sources, and Output."
         >
-            <div className="flex gap-3">
-                <Button
-                    variant="ghost"
-                    onClick={() => void runsQuery.refetch()}
-                    disabled={runsQuery.isFetching}
-                    type="button"
-                >
-                    {runsQuery.isFetching ? "Refreshing…" : "Refresh history"}
-                </Button>
+            <Stack gap="md">
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        variant="ghost"
+                        onClick={() => void runsQuery.refetch()}
+                        disabled={runsQuery.isFetching}
+                        type="button"
+                    >
+                        {runsQuery.isFetching ? "Refreshing…" : "Refresh history"}
+                    </Button>
+                </div>
                 <QueryBoundary
                     isLoading={runsQuery.isLoading}
                     isError={runsQuery.isError}
@@ -95,7 +98,7 @@ export function AgentRunHistory({ history, runsQuery, selectedRunId, setSelected
                         </div>
                     )}
                 </QueryBoundary>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

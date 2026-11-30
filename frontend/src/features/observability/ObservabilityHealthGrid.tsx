@@ -65,7 +65,7 @@ export function ObservabilityHealthGrid({ healthItems, statusQuery }: Props) {
             {statusQuery.isLoading ? (
                 <ResponsiveCardGrid columns={4}>
                     {Array.from({ length: 8 }).map((_, index) => (
-                        <Skeleton key={index} className="w-full" />
+                        <Skeleton key={index} className="h-24 w-full" />
                     ))}
                 </ResponsiveCardGrid>
             ) : statusQuery.isError ? (

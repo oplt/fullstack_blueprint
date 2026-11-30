@@ -1,0 +1,57 @@
+import { useMemo } from "react";
+import { usePlatformMetadata } from "@/features/platform/hooks";
+import { useApplicationConfiguration } from "@/app/configuration";
+import type { ApplicationConfiguration, CapabilityId } from "@/app/configuration";
+import { ROUTES } from "@/app/routes";
+import type { PlatformMetadata } from "@/features/platform/api";
+import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
+
+export type AiStudioTabDefinition = {
+    id: string;
+    label: string;
+    path: string;
+    capability: CapabilityId;
+    /** Optional platform feature that must also be enabled. */
+    feature?: string;
+};
+
+/** Single source of truth for AI Studio route-aware navigation. */
+export const AI_STUDIO_TABS: readonly AiStudioTabDefinition[] = [
+    { id: "overview", label: "Overview", path: ROUTES.ai, capability: "ai" },
+    { id: "models", label: "Models", path: ROUTES.aiModels, capability: "ai" },
+    {
+        id: "knowledge",
+        label: "Knowledge & RAG",
+        path: ROUTES.aiKnowledge,
+        capability: "rag",
+        feature: "rag",
+    },
+    { id: "memory", label: "Memory", path: ROUTES.aiMemory, capability: "memory", feature: "memory" },
+    { id: "agents", label: "Agents", path: ROUTES.aiAgents, capability: "agent", feature: "ai" },
+    { id: "conversations", label: "Conversations", path: ROUTES.aiConversations, capability: "ai" },
+    { id: "usage", label: "Usage", path: ROUTES.aiUsage, capability: "ai" },
+];
+
+export function isAiStudioTabActive(pathname: string, tab: AiStudioTabDefinition): boolean {
+    if (tab.path === ROUTES.ai) return pathname === ROUTES.ai;
+    return pathname === tab.path || pathname.startsWith(`${tab.path}/`);
+}
+
+export function getVisibleAiStudioTabs(
+    configuration: ApplicationConfiguration,
+    metadata?: PlatformMetadata | null,
+): AiStudioTabDefinition[] {
+    const server = serverStateFromPlatformMetadata(metadata);
+    const features = metadata?.available_features ?? [];
+    return AI_STUDIO_TABS.filter((tab) => {
+        if (!capabilityAvailability(tab.capability, configuration, server).available) return false;
+        if (tab.feature && !features.includes(tab.feature)) return false;
+        return true;
+    });
+}
+
+export function useAiStudioTabs(): AiStudioTabDefinition[] {
+    const configuration = useApplicationConfiguration();
+    const { data: metadata } = usePlatformMetadata();
+    return useMemo(() => getVisibleAiStudioTabs(configuration, metadata), [configuration, metadata]);
+}

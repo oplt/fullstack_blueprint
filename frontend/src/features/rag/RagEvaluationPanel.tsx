@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { MessageCircleQuestion } from "lucide-react";
 import { SectionCard } from "../../components/Section";
+import { Stack } from "../../components/PageLayout";
 import type { useRagWorkspace } from "./useRagWorkspace";
 import { RagEvaluationAnswer } from "./RagEvaluationAnswer";
 
@@ -14,7 +15,7 @@ export function RagEvaluationPanel({ workspace }: Props) {
             title="Evaluation"
             description="Grounded ask with citation coverage and retrieval-relevance signals for this response."
         >
-            <div className="flex gap-3">
+            <Stack gap="md">
                 <FormField
                     label="Question"
                     value={workspace.askQuery}
@@ -22,23 +23,25 @@ export function RagEvaluationPanel({ workspace }: Props) {
                     as="textarea"
                     rows={2}
                 />
-                <Button
-                    variant="default"
-                    disabled={!workspace.askQuery.trim() || workspace.askMutation.isPending}
-                    onClick={() =>
-                        workspace.askMutation.mutate({
-                            query: workspace.askQuery.trim(),
-                            projectId: workspace.projectId || undefined,
-                            documentId: workspace.selectedDocumentId ?? undefined,
-                        })
-                    }
-                    type="button"
-                >
-                    <MessageCircleQuestion />
-                    Ask (grounded)
-                </Button>
+                <div className="flex justify-end">
+                    <Button
+                        variant="default"
+                        disabled={!workspace.askQuery.trim() || workspace.askMutation.isPending}
+                        onClick={() =>
+                            workspace.askMutation.mutate({
+                                query: workspace.askQuery.trim(),
+                                projectId: workspace.projectId || undefined,
+                                documentId: workspace.selectedDocumentId ?? undefined,
+                            })
+                        }
+                        type="button"
+                    >
+                        <MessageCircleQuestion />
+                        Ask (grounded)
+                    </Button>
+                </div>
                 <RagEvaluationAnswer workspace={workspace} />
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

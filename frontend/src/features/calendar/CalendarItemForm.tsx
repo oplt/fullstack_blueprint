@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FormField } from "@/components/ui/form-field";
 import { FormGrid } from "@/components/ui/FormGrid";
+import { ActionBar } from "../../components/PageLayout";
 import type { CalendarItemType } from "./api";
 import type { ProjectTaskPriority } from "@/features/projects/api";
 import { PROJECT_TASK_PRIORITIES } from "../projects/projectTaskOptions";
@@ -162,7 +163,7 @@ function CalendarScheduleFields({ model }: { model: DashboardCalendarModel }) {
 function CalendarItemActions({ model }: { model: DashboardCalendarModel }) {
     const taskCannotBeSaved = model.draft.type === "task" && (!model.projectsEnabled || !model.projects.length);
     return (
-        <div className="flex gap-2">
+        <ActionBar align="end">
             <Button variant="outline" onClick={() => model.setDrawerOpen(false)} type="button">
                 Close
             </Button>
@@ -174,7 +175,7 @@ function CalendarItemActions({ model }: { model: DashboardCalendarModel }) {
             >
                 {model.createItemMutation.isPending ? "Saving..." : "Save"}
             </Button>
-        </div>
+        </ActionBar>
     );
 }
 

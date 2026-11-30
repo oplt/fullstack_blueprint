@@ -1008,6 +1008,7 @@ export type AiStreamHistoryMessage = {
   };
 
 export type AiStreamRequest = {
+    "assistant_mode"?: "native" | "mcp";
     "conversation_id"?: string | null;
     "history"?: Array<AiStreamHistoryMessage>;
     "max_output_tokens"?: number | null;
@@ -2673,7 +2674,7 @@ export type SubscriptionSelectionRequest = {
 
 export type ToolConsent = {
     "tool_ids": Array<string>;
-    "version"?: number | null;
+    "version": number;
   };
 
 export type ToolView = {
@@ -2681,6 +2682,7 @@ export type ToolView = {
     "description": string;
     "id": string;
     "name": string;
+    "version"?: number;
   };
 
 export type TranscriptionResponse = {

@@ -36,6 +36,16 @@ describe("streamChat backend wire adapter", () => {
 describe("structured conversation transport", () => {
     beforeEach(() => mock.mockReset());
 
+    it("sends explicit MCP execution mode for a selected connection", async () => {
+        mock.mockResolvedValue(
+            response([{ ...base, sequence: 1, type: "run.completed", response: { output_text: "done" } }]),
+        );
+        await streamChat("find issues", vi.fn(), new AbortController().signal, { mcpConnectionId: "selected" });
+        const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
+        expect(body.assistant_mode).toBe("mcp");
+        expect(body.mcp_connection_id).toBe("selected");
+    });
+
     it("sends structured history, voice source and conversation id", async () => {
         mock.mockResolvedValue(
             new Response(

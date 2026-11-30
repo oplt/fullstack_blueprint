@@ -46,3 +46,19 @@ it("compares consent as a set", () => {
     view.rerender(show({ ...initial, tools: [...initial.tools].reverse() }));
     expect(screen.queryByRole("button", { name: "Save approvals" })).not.toBeInTheDocument();
 });
+
+it("uses the current revision for edits after a clean draft is refreshed", () => {
+    const client = new QueryClient();
+    const show = (connection: McpConnection) => (
+        <QueryClientProvider client={client}>
+            <McpConnectionDetails owner="owner" connection={connection} onChanged={vi.fn()} />
+        </QueryClientProvider>
+    );
+    const view = render(show(row));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Approve second" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Approve second" }));
+    view.rerender(show({ ...row, generation: 2 }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Approve second" }));
+    expect(screen.getByRole("button", { name: "Save approvals" })).toBeEnabled();
+    expect(screen.queryByText(/Review your draft against the latest catalog/)).not.toBeInTheDocument();
+});

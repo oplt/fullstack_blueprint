@@ -8,7 +8,7 @@ import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout"
 import { PaginationControls } from "../../components/ui/pagination";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
-import { StatCard } from "../../components/Metrics";
+import { MetricGrid, StatCard } from "../../components/Metrics";
 import { AdminUsersDirectory } from "./AdminUsersDirectory";
 
 export default function AdminUsersPage() {
@@ -42,7 +42,7 @@ export default function AdminUsersPage() {
                 </div>
             </PageToolbar>
 
-            <div className="grid gap-4">
+            <MetricGrid columns={3}>
                 <StatCard
                     label="Total users"
                     value={data?.total ?? 0}
@@ -66,7 +66,7 @@ export default function AdminUsersPage() {
                     loading={isLoading}
                     color="secondary"
                 />
-            </div>
+            </MetricGrid>
 
             <SectionCard
                 title="User directory"

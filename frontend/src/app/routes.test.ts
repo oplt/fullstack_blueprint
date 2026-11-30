@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_ROUTES, FEATURE_ROUTES, ROUTES, projectPath } from "./routes";
+import { ADMIN_ROUTES, AI_LEGACY_REDIRECTS, FEATURE_ROUTES, ROUTES, projectPath } from "./routes";
 import { CAPABILITY_MANIFESTS, capabilityAvailability, visibleNavigation } from "../lib/capabilities";
 import type { CapabilityId, NavigationEntry } from "./configuration";
 import { parseEnumParam, parsePositiveIntParam, parseRequiredParam } from "./searchParams";
@@ -35,10 +35,25 @@ function featureRouteOwner(path: string) {
 describe("route contract", () => {
     it("keeps canonical paths and safely builds project deep links", () => {
         expect(ROUTES.dashboard).toBe("/dashboard");
+        expect(ROUTES.adminIntegrations).toBe("/admin/integrations");
         expect(projectPath("project/one")).toBe("/projects/project%2Fone");
         expect(projectPath("  ")).toBe(ROUTES.projects);
-        expect(FEATURE_ROUTES.map((route) => route.path)).toContain(ROUTES.rag);
-        expect(ADMIN_ROUTES).toEqual([ROUTES.adminUsers, ROUTES.adminPlatform, ROUTES.adminSettings]);
+        expect(ROUTES.aiModels).toBe("/ai/models");
+        expect(ROUTES.aiKnowledge).toBe("/ai/rag");
+        expect(ROUTES.aiMemory).toBe("/ai/memory");
+        expect(ROUTES.aiAgents).toBe("/ai/agents");
+        expect(FEATURE_ROUTES.map((route) => route.path)).toContain(ROUTES.aiKnowledge);
+        expect(AI_LEGACY_REDIRECTS).toEqual([
+            { from: "/rag", to: "/ai/rag" },
+            { from: "/memory", to: "/ai/memory" },
+            { from: "/agent", to: "/ai/agents" },
+        ]);
+        expect(ADMIN_ROUTES).toEqual([
+            ROUTES.adminUsers,
+            ROUTES.adminPlatform,
+            ROUTES.adminSettings,
+            ROUTES.adminIntegrations,
+        ]);
     });
 });
 

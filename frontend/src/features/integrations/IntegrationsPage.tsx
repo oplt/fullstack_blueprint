@@ -1,93 +1,73 @@
-import { Zap, Flag, KeyRound, Webhook } from "lucide-react";
-import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
+import { Plug } from "lucide-react";
+import { PageHeader, PageShell } from "@/components/PageLayout";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { QueryErrorAlert } from "@/components/ui/QueryBoundary";
+import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { MessagingSettings } from "@/features/messaging";
-import { PageHeader, PageShell } from "../../components/PageLayout";
-import { MetricGrid } from "../../components/Metrics";
-import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
-import { StatCard } from "../../components/Metrics";
-import { SectionCard } from "../../components/Section";
+import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
 import { ApiKeysSection, BillingSection, FlagsSection, WebhooksSection } from "./PlatformSections";
 import { usePlatformView, type PlatformModel } from "./usePlatformView";
 
-function PlatformMetrics({ m }: { m: PlatformModel }) {
+function WorkspaceSettings({ m, messagingEnabled }: { m: PlatformModel; messagingEnabled: boolean }) {
     return (
-        <MetricGrid columns={4}>
-            <StatCard
-                label="Current plan"
-                value={m.subscriptionQuery.data?.plan.name ?? "No plan"}
-                description="Subscription tier currently selected"
-                icon={<Zap />}
-                loading={m.enabled.billing && m.subscriptionQuery.isLoading}
-            />
-            <StatCard
-                label="API keys"
-                value={m.apiKeysQuery.data?.length ?? 0}
-                description="Developer credentials available"
-                icon={<KeyRound />}
-                color="secondary"
-            />
-            <StatCard
-                label="Webhooks"
-                value={m.webhooksQuery.data?.length ?? 0}
-                description="Outbound delivery endpoints configured"
-                icon={<Webhook />}
-                color="warning"
-            />
-            <StatCard
-                label="Feature flags"
-                value={m.flagsQuery.data?.filter((f) => f.effective_enabled).length ?? 0}
-                description="Flags currently enabled for your account"
-                icon={<Flag />}
-                color="success"
-            />
-        </MetricGrid>
+        <Dialog>
+            <DialogTrigger
+                render={<Button type="button" variant="ghost" size="icon" aria-label="Workspace integration settings" />}
+            >
+                <Plug aria-hidden="true" />
+            </DialogTrigger>
+            <DialogContent className="max-w-wide">
+                <DialogHeader>
+                    <DialogTitle>Workspace integration settings</DialogTitle>
+                    <DialogDescription>Manage messaging bridges and other platform capabilities.</DialogDescription>
+                </DialogHeader>
+                {messagingEnabled ? (
+                    <MessagingSettings />
+                ) : (
+                    <p className="text-sm text-muted-foreground">
+                        Messaging bridges are disabled. Ask your administrator to enable messaging.
+                    </p>
+                )}
+                {m.enabled.billing && <BillingSection m={m} />}
+                {m.enabled.flags && <FlagsSection m={m} />}
+            </DialogContent>
+        </Dialog>
     );
 }
 
-function PlatformSectionsList({ m }: { m: PlatformModel }) {
+function IntegrationTabs({ m, mcpEnabled }: { m: PlatformModel; mcpEnabled: boolean }) {
     return (
-        <>
-            {m.enabled.billing && <BillingSection m={m} />}
-            {m.enabled.apiKeys && <ApiKeysSection m={m} />}
-            {m.enabled.webhooks && <WebhooksSection m={m} />}
-            {m.enabled.flags && <FlagsSection m={m} />}
-        </>
-    );
-}
-
-function McpSection({ enabled }: { enabled: boolean }) {
-    if (enabled) return <McpConnectionsPanel />;
-    return (
-        <SectionCard title="AI connections (MCP)" description="Manage trusted external AI tools and permissions.">
-            <p role="status">
-                MCP is currently disabled. Enable AI_MCP_ENABLED and configure AI_MCP_CREDENTIAL_KEY in the backend
-                environment to use it.
-            </p>
-        </SectionCard>
-    );
-}
-
-function MessagingSection({ enabled }: { enabled: boolean }) {
-    if (enabled) return <MessagingSettings />;
-    return (
-        <SectionCard title="Messaging bridges" description="Connect Telegram or WhatsApp to the workspace assistant.">
-            <p role="status">
-                Messaging is currently disabled. Enable MESSAGING_ENABLED and configure provider credentials to use it.
-            </p>
-        </SectionCard>
+        <Tabs defaultValue="connections" className="gap-4">
+            <TabsList
+                variant="line"
+                aria-label="Integration sections"
+                className="h-auto w-full justify-start overflow-x-auto rounded-none border-b border-border px-0 pb-2"
+            >
+                <TabsTrigger value="connections" className="flex-none px-2">Connections</TabsTrigger>
+                <TabsTrigger value="api-keys" className="flex-none px-2">API keys</TabsTrigger>
+                <TabsTrigger value="webhooks" className="flex-none px-2">Webhooks</TabsTrigger>
+                <TabsTrigger value="activity" className="flex-none px-2">Activity</TabsTrigger>
+            </TabsList>
+            <TabsPanel value="connections"><McpConnectionsPanel enabled={mcpEnabled} /></TabsPanel>
+            <TabsPanel value="api-keys">
+                {m.enabled.apiKeys ? <ApiKeysSection m={m} /> : <p role="status">API keys are disabled.</p>}
+            </TabsPanel>
+            <TabsPanel value="webhooks">
+                {m.enabled.webhooks ? <WebhooksSection m={m} /> : <p role="status">Webhooks are disabled.</p>}
+            </TabsPanel>
+            <TabsPanel value="activity"><McpConnectionsPanel enabled={mcpEnabled} view="activity" /></TabsPanel>
+        </Tabs>
     );
 }
 
 export default function IntegrationsPage() {
     const m = usePlatformView();
     const metadata = m.metadataQuery.data;
-    if (m.metadataQuery.isLoading)
-        return (
-            <div className="grid min-h-screen place-items-center">
-                <div className="animate-pulse rounded-md bg-muted rounded-lg" />
-            </div>
-        );
-    if (!metadata)
+    if (m.metadataQuery.isLoading) {
+        return <PageShell width="wide"><p role="status">Loading integrations…</p></PageShell>;
+    }
+    if (!metadata) {
         return (
             <PageShell width="wide">
                 <QueryErrorAlert
@@ -97,23 +77,19 @@ export default function IntegrationsPage() {
                 />
             </PageShell>
         );
-    const visible = metadata.module_catalog.filter((item) => item.user_visible && item.enabled);
-    const hasPlatformModules = Object.values(m.enabled).some(Boolean);
+    }
     return (
-        <PageShell width="wide">
-            <PageHeader
-                title="Integrations"
-                description="Connect workspace services and manage platform capabilities."
-            />
-            {hasPlatformModules && <PlatformMetrics m={m} />}
-            {hasPlatformModules && visible.length === 0 && (
-                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                    The active module pack does not expose any end-user platform modules right now.
-                </div>
-            )}
-            {hasPlatformModules && <PlatformSectionsList m={m} />}
-            <MessagingSection enabled={metadata.available_features.includes("messaging")} />
-            <McpSection enabled={metadata.available_features.includes("mcp")} />
+        <PageShell width="wide" dense>
+            <section aria-label="Integrations" className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4">
+                <PageHeader
+                    dense
+                    className="flex-row items-start"
+                    title="Integrations"
+                    description="Connect external services to your AI workspace."
+                    actions={<WorkspaceSettings m={m} messagingEnabled={metadata.available_features.includes("messaging")} />}
+                />
+                <IntegrationTabs m={m} mcpEnabled={metadata.available_features.includes("mcp")} />
+            </section>
         </PageShell>
     );
 }

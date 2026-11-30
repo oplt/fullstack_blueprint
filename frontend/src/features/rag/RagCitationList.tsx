@@ -92,7 +92,7 @@ export function RagCitationList({ result }: { result: AskResult }) {
                         {citation.page_number != null ? ` · p.${citation.page_number}` : ""}
                         {citation.used_in_answer === false ? " · Retrieved only" : ""}
                     </span>
-                    <p>{citation.snippet}</p>
+                    <p className="break-words">{citation.snippet}</p>
                     <CitationPreview citation={citation} />
                 </article>
             ))}

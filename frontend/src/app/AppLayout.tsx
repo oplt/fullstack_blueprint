@@ -25,6 +25,7 @@ import { useCapabilityEnabled, useNavigation } from "./navigation/useNavigation"
 import { getActiveSectionTab, useSectionTabs } from "./navigation/sections";
 import { AiAssistantProvider } from "@/features/ai/workspace/AiAssistantContext";
 import { AiAssistantHost } from "@/features/ai/workspace/AiAssistantHost";
+import { AiConversationsProvider } from "@/features/ai/workspace/conversationStore";
 
 const SIDEBAR_KEY = "blueprint.sidebar.collapsed";
 
@@ -34,13 +35,13 @@ function ShellPageTitle({ pathname, title }: { pathname: string; title: string }
         matchPath({ path: ROUTES.dashboard, end: true }, pathname) ||
         matchPath({ path: ROUTES.calendar, end: true }, pathname) ||
         matchPath({ path: ROUTES.projects, end: false }, pathname) ||
-        matchPath({ path: ROUTES.platform, end: true }, pathname) ||
         matchPath({ path: ROUTES.profile, end: true }, pathname) ||
         matchPath({ path: ROUTES.observability, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminUsers, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminPlatform, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminSettings, end: true }, pathname) ||
-        matchPath({ path: ROUTES.ai, end: true }, pathname) ||
+        matchPath({ path: ROUTES.adminIntegrations, end: true }, pathname) ||
+        matchPath({ path: ROUTES.ai, end: false }, pathname) ||
         matchPath({ path: ROUTES.memory, end: true }, pathname) ||
         matchPath({ path: ROUTES.agent, end: true }, pathname) ||
         matchPath({ path: ROUTES.rag, end: true }, pathname) ||
@@ -125,68 +126,70 @@ export function AppLayout() {
     };
     return (
         <AiAssistantProvider>
-            <div
-                className="min-h-screen bg-background text-foreground [--shell-sidebar-width:var(--sidebar-width)] data-[collapsed=true]:[--shell-sidebar-width:var(--sidebar-collapsed-width)]"
-                data-collapsed={collapsed}
-            >
-                <SkipToContentLink />
-                <aside className="fixed inset-y-0 left-0 z-(--z-sidebar) hidden w-(--shell-sidebar-width) flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-(--motion-normal) ease-ui md:flex">
-                    <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
-                </aside>
-                <div className="min-w-0 transition-[padding-inline-start] duration-(--motion-normal) ease-ui md:ps-(--shell-sidebar-width)">
-                    <header className="sticky top-0 z-(--z-sticky) flex min-h-(--header-height) min-w-0 flex-wrap items-center gap-1 border-b border-border bg-background/90 px-2 py-1 backdrop-blur sm:gap-3 sm:px-6">
-                        {isMobile && <MobileNavigation {...sidebarProps} />}
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="hidden md:block"
-                            aria-label={t(collapsed ? "navigation.expandSidebar" : "navigation.collapseSidebar")}
-                            onClick={() => setCollapsed((value) => !value)}
-                        >
-                            {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
-                        </Button>
-                        <div className="min-w-0 flex-1">
-                            <nav
-                                aria-label={t("navigation.breadcrumb")}
-                                className="hidden items-center gap-1 truncate text-xs text-muted-foreground sm:flex"
+            <AiConversationsProvider>
+                <div
+                    className="min-h-screen bg-background text-foreground [--shell-sidebar-width:var(--sidebar-width)] data-[collapsed=true]:[--shell-sidebar-width:var(--sidebar-collapsed-width)]"
+                    data-collapsed={collapsed}
+                >
+                    <SkipToContentLink />
+                    <aside className="fixed inset-y-0 left-0 z-(--z-sidebar) hidden w-(--shell-sidebar-width) flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-(--motion-normal) ease-ui md:flex">
+                        <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
+                    </aside>
+                    <div className="min-w-0 transition-[padding-inline-start] duration-(--motion-normal) ease-ui md:ps-(--shell-sidebar-width)">
+                        <header className="sticky top-0 z-(--z-sticky) flex min-h-(--header-height) min-w-0 flex-wrap items-center gap-1 border-b border-border bg-background/90 px-2 py-1 backdrop-blur sm:gap-3 sm:px-6">
+                            {isMobile && <MobileNavigation {...sidebarProps} />}
+                            <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="hidden md:block"
+                                aria-label={t(collapsed ? "navigation.expandSidebar" : "navigation.collapseSidebar")}
+                                onClick={() => setCollapsed((value) => !value)}
                             >
-                                <Link to={ROUTES.dashboard} className="hover:text-foreground">
-                                    {t("navigation.workspace")}
-                                </Link>
-                                {crumbs.map((crumb, i) => (
-                                    <span key={crumb + i}>
-                                        {" "}
-                                        /{" "}
-                                        <span className={i === crumbs.length - 1 ? "text-foreground" : ""}>
-                                            {i === 1 && selectedProject
-                                                ? selectedProject.name
-                                                : crumb.replaceAll("-", " ")}
+                                {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
+                            </Button>
+                            <div className="min-w-0 flex-1">
+                                <nav
+                                    aria-label={t("navigation.breadcrumb")}
+                                    className="hidden items-center gap-1 truncate text-xs text-muted-foreground sm:flex"
+                                >
+                                    <Link to={ROUTES.dashboard} className="hover:text-foreground">
+                                        {t("navigation.workspace")}
+                                    </Link>
+                                    {crumbs.map((crumb, i) => (
+                                        <span key={crumb + i}>
+                                            {" "}
+                                            /{" "}
+                                            <span className={i === crumbs.length - 1 ? "text-foreground" : ""}>
+                                                {i === 1 && selectedProject
+                                                    ? selectedProject.name
+                                                    : crumb.replaceAll("-", " ")}
+                                            </span>
                                         </span>
-                                    </span>
-                                ))}
-                            </nav>
-                            <ShellPageTitle pathname={location.pathname} title={title} />
-                        </div>
-                        <PageSearch pages={commands} />
-                        {calendarEnabled && <CalendarMenu />}
-                        <OptionalNotificationMenu enabled={notificationsEnabled} />
-                        <LanguageSelector compact />
-                        <ThemeSelector />
-                    </header>
-                    <main
-                        id="main-content"
-                        tabIndex={-1}
-                        className={layoutContentClass(
-                            layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
-                        )}
-                    >
-                        <AiAssistantHost />
-                        <RouteErrorBoundary key={location.pathname}>
-                            <Outlet />
-                        </RouteErrorBoundary>
-                    </main>
+                                    ))}
+                                </nav>
+                                <ShellPageTitle pathname={location.pathname} title={title} />
+                            </div>
+                            <PageSearch pages={commands} />
+                            {calendarEnabled && <CalendarMenu />}
+                            <OptionalNotificationMenu enabled={notificationsEnabled} />
+                            <LanguageSelector compact />
+                            <ThemeSelector />
+                        </header>
+                        <main
+                            id="main-content"
+                            tabIndex={-1}
+                            className={layoutContentClass(
+                                layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
+                            )}
+                        >
+                            <AiAssistantHost />
+                            <RouteErrorBoundary key={location.pathname}>
+                                <Outlet />
+                            </RouteErrorBoundary>
+                        </main>
+                    </div>
                 </div>
-            </div>
+            </AiConversationsProvider>
         </AiAssistantProvider>
     );
 }

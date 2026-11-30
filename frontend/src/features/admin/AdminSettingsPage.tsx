@@ -7,7 +7,7 @@ import type { ConfigSettingsResponse, DatabaseSetting } from "@/features/admin/s
 import { queryKeys } from "../../lib/queryKeys";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { MetricGrid } from "../../components/Metrics";
-import { PageHeader, PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { StatCard } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
@@ -139,7 +139,7 @@ export default function AdminSettingsPage() {
         return (
             <PageShell width="wide">
                 <AdministrationTabs />
-                <div className="mt-4 flex gap-4">
+                <Stack gap="sm">
                     <QueryErrorAlert
                         error={config.error ?? new Error("Failed to load config values.")}
                         fallback="Failed to load config values."
@@ -154,7 +154,7 @@ export default function AdminSettingsPage() {
                             onRetry={() => void database.refetch()}
                         />
                     )}
-                </div>
+                </Stack>
             </PageShell>
         );
     const settings = database.data ?? [];

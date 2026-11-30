@@ -3,6 +3,7 @@ import { HelpTooltip } from "../../components/ui/HelpTooltip";
 import { KeyValueList } from "../../components/KeyValueList";
 import { RunStatusBadge } from "../../components/RunStatus";
 import { SectionCard } from "../../components/Section";
+import { Stack } from "../../components/PageLayout";
 import { formatAgentCostMicros } from "@/features/agents/api";
 import { formatElapsed } from "./agentTraceModel";
 import { buildAgentTraceSteps } from "./agentTraceModel";
@@ -29,8 +30,8 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
             title="Trace"
             description="Structured steps (plan, tool calls, results, errors) — not a raw log dump."
         >
-            <div className="flex gap-3">
-                <div className="flex flex-row gap-2 flex-wrap">
+            <Stack gap="md">
+                <div className="flex flex-row flex-wrap gap-2">
                     <Badge variant="secondary">run {selectedRun.id}</Badge>
                     <RunStatusBadge status={selectedRun.status} />
                     <HelpTooltip termId="agent_trace" />
@@ -44,7 +45,7 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
                     </div>
                 )}
 
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2">
                     {traceSteps.map((step) => (
                         <div
                             key={step.id}
@@ -57,8 +58,8 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
                                       : "border-primary",
                             )}
                         >
-                            <div className="flex flex-col sm:flex-row gap-2 justify-between">
-                                <p>{step.title}</p>
+                            <div className="flex flex-col justify-between gap-2 sm:flex-row">
+                                <p className="break-words font-medium">{step.title}</p>
                                 <div className="flex flex-row items-center gap-1.5">
                                     <Badge variant="outline">{TRACE_CATEGORY_LABELS[step.category]}</Badge>
                                     {step.durationMs != null ? (
@@ -67,7 +68,19 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
                                 </div>
                             </div>
                             {step.detail ? (
-                                <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{step.detail}</p>
+                                <div className="mt-1">
+                                    {step.detail.length > 400 ? (
+                                        <AdvancedSettings title="Full step detail">
+                                            <p className="whitespace-pre-wrap break-words pt-2 text-muted-foreground">
+                                                {step.detail}
+                                            </p>
+                                        </AdvancedSettings>
+                                    ) : (
+                                        <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                                            {step.detail}
+                                        </p>
+                                    )}
+                                </div>
                             ) : null}
                         </div>
                     ))}
@@ -94,7 +107,7 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
                         ]}
                     />
                 </AdvancedSettings>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

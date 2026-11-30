@@ -72,7 +72,10 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
 
     function toggleTool(id: string, checked: boolean) {
         const ids = checked ? [...new Set([...draft, id])] : draft.filter((value) => value !== id);
-        setDraftState({ ids, generation: draftState?.generation ?? connection.generation });
+        setDraftState({
+            ids,
+            generation: dirty ? (draftState?.generation ?? connection.generation) : connection.generation,
+        });
     }
 
     const approvedCount = approvedIds.length;

@@ -5,6 +5,7 @@ import type {
     RagRetrievedChunkResponse,
 } from "@/lib/generated/types";
 import { CitationPreview } from "./RagCitationList";
+import { AdvancedSettings } from "../../components/ui/AdvancedSettings";
 
 const scoreLabels: Record<RagRetrievalDiagnostics["score_kind"], string> = {
     rrf: "RRF rank score",
@@ -149,11 +150,19 @@ function SourceProvenance({ match }: { match: Match }) {
 
 function Excerpt({ content }: { content: string }) {
     const snippet = content.slice(0, 280);
+    const long = content.length > snippet.length;
     return (
-        <p>
-            {snippet}
-            {content.length > snippet.length && "…"}
-        </p>
+        <>
+            <p className="whitespace-pre-wrap break-words">
+                {snippet}
+                {long && "…"}
+            </p>
+            {long && (
+                <AdvancedSettings title="Full excerpt">
+                    <p className="whitespace-pre-wrap break-words pt-2">{content}</p>
+                </AdvancedSettings>
+            )}
+        </>
     );
 }
 

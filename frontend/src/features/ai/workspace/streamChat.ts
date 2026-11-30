@@ -119,6 +119,7 @@ export async function streamChat(
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
                     : {}),
                 retrieval_mode: context?.retrievalMode ?? "auto",
+                assistant_mode: context?.mcpConnectionId ? "mcp" : "native",
                 ...(context?.mcpConnectionId ? { mcp_connection_id: context.mcpConnectionId } : {}),
                 ...(context?.pageContext
                     ? {

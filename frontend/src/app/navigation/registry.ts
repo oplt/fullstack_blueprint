@@ -1,14 +1,4 @@
-import {
-    BookOpen,
-    Bot,
-    Brain,
-    FolderKanban,
-    LayoutDashboard,
-    Plug,
-    Settings,
-    ShieldCheck,
-    Sparkles,
-} from "lucide-react";
+import { Bot, FolderKanban, LayoutDashboard, Settings, ShieldCheck } from "lucide-react";
 
 import { ROUTES } from "../routes";
 import type { NavigationGroupId, NavigationItem } from "./types";
@@ -45,55 +35,9 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.ai,
         icon: Bot,
         group: "workspace",
+        capability: "ai",
+        matchPrefixes: [ROUTES.ai],
         order: 40,
-        children: [
-            {
-                id: "ai-playground",
-                labelKey: "sidebar.playground",
-                path: ROUTES.ai,
-                icon: Sparkles,
-                group: "workspace",
-                capability: "ai",
-                order: 10,
-            },
-            {
-                id: "ai-knowledge",
-                labelKey: "sidebar.knowledge",
-                path: ROUTES.rag,
-                icon: BookOpen,
-                group: "workspace",
-                capability: "rag",
-                order: 20,
-            },
-            {
-                id: "ai-memory",
-                labelKey: "sidebar.memory",
-                path: ROUTES.memory,
-                icon: Brain,
-                group: "workspace",
-                capability: "memory",
-                order: 30,
-            },
-            {
-                id: "ai-agents",
-                labelKey: "sidebar.agents",
-                path: ROUTES.agent,
-                icon: Bot,
-                group: "workspace",
-                capability: "agent",
-                order: 40,
-            },
-        ],
-    },
-    {
-        id: "integrations",
-        labelKey: "sidebar.integrations",
-        path: ROUTES.platform,
-        icon: Plug,
-        group: "workspace",
-        capability: "platform",
-        featureAny: ["messaging", "mcp"],
-        order: 50,
     },
     {
         id: "settings",

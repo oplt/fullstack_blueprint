@@ -1,14 +1,55 @@
-import { Button } from "@/components/ui/button";
-import { Brain, Trash2 } from "lucide-react";
-import { EmptyState } from "../../components/Feedback";
-import { QueryBoundary, QueryErrorAlert } from "../../components/ui/QueryBoundary";
-import { SectionCard } from "../../components/Section";
-import { PaginationControls } from "../../components/ui/pagination";
-import type { useMemoryWorkspace } from "./useMemoryWorkspace";
+import { Brain } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/Feedback";
+import { PaginationControls } from "@/components/ui/pagination";
+import { QueryBoundary, QueryErrorAlert } from "@/components/ui/QueryBoundary";
+import { SectionCard } from "@/components/Section";
+import type { useMemoryWorkspace } from "./useMemoryWorkspace";
 
 type Workspace = ReturnType<typeof useMemoryWorkspace>;
 type Props = { workspace: Workspace };
+type MemoryItem = Workspace["displayItems"][number];
+
+function MemoryEmptyState({ isSearching }: { isSearching: boolean }) {
+    return (
+        <EmptyState
+            icon={<Brain />}
+            title={isSearching ? "No matching memories" : "No memories"}
+            description={
+                isSearching
+                    ? "Try a broader query or remove a filter."
+                    : "Adjust filters or run an agent that writes memory."
+            }
+        />
+    );
+}
+
+function MemoryRow({ item, selected, onSelect }: { item: MemoryItem; selected: boolean; onSelect: () => void }) {
+    return (
+        <li>
+            <Button
+                type="button"
+                variant={selected ? "secondary" : "ghost"}
+                aria-pressed={selected}
+                onClick={onSelect}
+                className="h-auto w-full items-start justify-start whitespace-normal p-3 text-left"
+            >
+                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span className="line-clamp-2 text-sm/5">{item.content}</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="secondary">{item.metadata.memory_level}</Badge>
+                        <Badge variant="outline">{item.metadata.privacy}</Badge>
+                        <Badge variant="outline">confidence {item.metadata.confidence.toFixed(2)}</Badge>
+                        <span className="text-xs/4 text-muted-foreground">
+                            {item.updated_at ? new Date(item.updated_at).toLocaleString() : "—"}
+                        </span>
+                    </span>
+                </span>
+            </Button>
+        </li>
+    );
+}
 
 export function MemoryListPanel({ workspace }: Props) {
     const {
@@ -16,93 +57,56 @@ export function MemoryListPanel({ workspace }: Props) {
         searchResultsQuery,
         isSearching,
         displayItems,
+        selectedId,
         setSelectedId,
-        setConfirmDelete,
         offset,
         pageSize,
         setOffset,
     } = workspace;
-    const loading = isSearching ? searchResultsQuery.isLoading : listQuery.isLoading;
-    const isError = isSearching ? searchResultsQuery.isError : listQuery.isError;
+    const activeQuery = isSearching ? searchResultsQuery : listQuery;
+    const { error, isError, isLoading } = activeQuery;
+    const retry = () => void activeQuery.refetch();
+    const count = isSearching ? displayItems.length : (listQuery.data?.total ?? 0);
+
     return (
         <SectionCard
-            title="Memory list"
-            description="Browse or search results. Destructive actions require confirmation."
+            title={isSearching ? "Search results" : "Memory list"}
+            description={
+                isSearching
+                    ? "Semantic matches for the current query and filters."
+                    : "Select a memory to inspect it. Destructive actions require confirmation."
+            }
         >
             {isError ? (
                 <QueryErrorAlert
-                    error={isSearching ? searchResultsQuery.error : listQuery.error}
+                    error={error}
                     fallback="Failed to load memories. Memory service may be disabled."
-                    onRetry={() => void (isSearching ? searchResultsQuery.refetch() : listQuery.refetch())}
+                    onRetry={retry}
                 />
             ) : (
-                <QueryBoundary isLoading={loading} isError={false}>
+                <QueryBoundary isLoading={isLoading} isError={false}>
                     {displayItems.length === 0 ? (
-                        <EmptyState
-                            icon={<Brain />}
-                            title="No memories"
-                            description="Adjust filters or run an agent that writes memory."
-                        />
+                        <MemoryEmptyState isSearching={isSearching} />
                     ) : (
-                        <div className="min-w-0 max-w-full overflow-x-auto">
-                            <table className="w-full text-sm/5">
-                                <thead>
-                                    <tr className="border-b border-border">
-                                        <td className="p-2 align-top">Content</td>
-                                        <td className="p-2 align-top">Level</td>
-                                        <td className="p-2 align-top">Privacy</td>
-                                        <td className="p-2 align-top">Confidence</td>
-                                        <td className="p-2 align-top">Updated</td>
-                                        <td align="right" className="p-2 align-top">
-                                            Actions
-                                        </td>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {displayItems.map((item) => (
-                                        <tr
-                                            key={item.id}
-                                            onClick={() => setSelectedId(item.id)}
-                                            className="cursor-pointer border-b border-border"
-                                        >
-                                            <td className="max-w-[20rem] truncate p-2 align-top">
-                                                <p>{item.content}</p>
-                                            </td>
-                                            <td className="p-2 align-top">
-                                                <Badge variant="secondary">{item.metadata.memory_level}</Badge>
-                                            </td>
-                                            <td className="p-2 align-top">{item.metadata.privacy}</td>
-                                            <td className="p-2 align-top">{item.metadata.confidence.toFixed(2)}</td>
-                                            <td className="p-2 align-top">
-                                                {item.updated_at ? new Date(item.updated_at).toLocaleString() : "—"}
-                                            </td>
-                                            <td align="right" className="p-2 align-top">
-                                                <Button
-                                                    variant="destructive"
-                                                    onClick={(e: any) => {
-                                                        e.stopPropagation();
-                                                        setConfirmDelete(item);
-                                                    }}
-                                                    type="button"
-                                                >
-                                                    <Trash2 />
-                                                    Forget
-                                                </Button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                        <ul className="flex max-h-[32rem] flex-col gap-1 overflow-y-auto pe-1">
+                            {displayItems.map((item) => (
+                                <MemoryRow
+                                    key={item.id}
+                                    item={item}
+                                    selected={item.id === selectedId}
+                                    onSelect={() => setSelectedId(item.id)}
+                                />
+                            ))}
+                        </ul>
                     )}
-                    {!isSearching ? (
+                    {!isSearching && (
                         <PaginationControls
-                            count={listQuery.data?.total ?? 0}
+                            count={count}
                             page={Math.floor(offset / pageSize)}
                             rowsPerPage={pageSize}
                             onPageChange={(page) => setOffset(page * pageSize)}
                         />
-                    ) : null}
+                    )}
                 </QueryBoundary>
             )}
         </SectionCard>

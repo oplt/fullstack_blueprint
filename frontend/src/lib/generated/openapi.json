@@ -2744,6 +2744,15 @@
       "AiStreamRequest": {
         "additionalProperties": false,
         "properties": {
+          "assistant_mode": {
+            "default": "native",
+            "enum": [
+              "native",
+              "mcp"
+            ],
+            "title": "Assistant Mode",
+            "type": "string"
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -12597,20 +12606,14 @@
             "type": "array"
           },
           "version": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
-          "tool_ids"
+          "tool_ids",
+          "version"
         ],
         "title": "ToolConsent",
         "type": "object"
@@ -12632,6 +12635,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -14250,6 +14258,22 @@
         "operationId": "create_agent_definition_api_v1_agent_definitions_post",
         "parameters": [
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -14379,6 +14403,22 @@
         "operationId": "create_agent_run_api_v1_agent_runs_post",
         "parameters": [
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -14495,6 +14535,22 @@
       "post": {
         "operationId": "start_agent_workflow_api_v1_agent_workflow_runs_post",
         "parameters": [
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
           {
             "in": "cookie",
             "name": "blueprint_access",
@@ -14631,6 +14687,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -14744,6 +14816,22 @@
             "schema": {
               "title": "Workflow Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -16767,6 +16855,22 @@
       "post": {
         "operationId": "stream_ai_run_api_v1_ai_stream_post",
         "parameters": [
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
           {
             "in": "cookie",
             "name": "blueprint_access",

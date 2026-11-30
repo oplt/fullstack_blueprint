@@ -20,7 +20,7 @@ function AccountCheck({
     return (
         <div className="rounded-md border border-border min-w-0 bg-card p-2">
             <div className="flex items-start justify-between gap-2">
-                <p className="text-sm/5 tracking-[-0.28px] font-medium">{label}</p>
+                <p className="min-w-0 break-words text-sm/5 tracking-[-0.28px] font-medium">{label}</p>
                 <Badge variant={active ? "success" : "warning"}>{active ? activeValue : inactiveValue}</Badge>
             </div>
             <p className="mt-2 text-sm text-muted-foreground">{active ? activeDescription : inactiveDescription}</p>

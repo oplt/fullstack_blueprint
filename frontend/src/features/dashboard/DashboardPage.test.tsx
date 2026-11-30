@@ -27,7 +27,7 @@ describe("minimal dashboard capability gates", () => {
             </QueryClientProvider>,
         );
 
-        expect(screen.getByText("Account health")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
         expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
         expect(screen.getByText("Projects snapshot")).toBeInTheDocument();
         expect(listProjects).toHaveBeenCalledOnce();

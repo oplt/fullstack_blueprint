@@ -7,6 +7,7 @@ import { messagingApi, type Channel, type JobStatus, type Message, type Provider
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { FormGrid } from "@/components/ui/FormGrid";
 import { SectionCard } from "@/components/Section";
 import { queryKeys } from "@/lib/queryKeys";
 import { EmptyState } from "@/components/Feedback";
@@ -114,7 +115,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
             title="Recent activity"
             description="Accepted means the provider accepted the message; it does not guarantee device delivery or read receipts."
         >
-            <div className="mb-3 flex flex-wrap items-end gap-3">
+            <FormGrid columns="3" className="mb-3">
                 <FormField
                     as="select"
                     label="Provider"
@@ -138,8 +139,6 @@ export function MessagingHistory({ userId }: { userId: string }) {
                         </option>
                     ))}
                 </FormField>
-            </div>
-            <div className="flex flex-wrap gap-3">
                 <FormField
                     as="select"
                     label="Direction"
@@ -178,7 +177,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
                             </option>
                         ))}
                 </FormField>
-            </div>
+            </FormGrid>
             {head.isPending && <p role="status">Loading activity…</p>}
             {(head.isError || query.isError) && (
                 <div role="alert" className="grid gap-3">

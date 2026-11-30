@@ -62,10 +62,10 @@ export function ProjectSnapshot({
                         <Link
                             key={project.id}
                             to={projectPath(project.id)}
-                            className="rounded-md border border-border cursor-pointer bg-card p-3 control-focus"
+                            className="min-w-0 rounded-md border border-border cursor-pointer bg-card p-3 control-focus"
                         >
-                            <p>{project.name}</p>
-                            <p className="mt-1 text-muted-foreground">
+                            <p className="break-words">{project.name}</p>
+                            <p className="mt-1 break-words text-muted-foreground">
                                 {project.description ||
                                     `No description added for this ${coreDomainSingular.toLowerCase()} yet.`}
                             </p>

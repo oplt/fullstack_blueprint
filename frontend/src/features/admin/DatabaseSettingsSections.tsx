@@ -1,8 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { FormGrid } from "../../components/ui/FormGrid";
 import { HardDrive } from "lucide-react";
 import type { DatabaseSetting } from "@/features/admin/settingsApi";
 import { EmptyState } from "../../components/Feedback";
+import { ActionBar, Stack } from "../../components/PageLayout";
 import { SectionCard } from "../../components/Section";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import type { AdminSettingsModel } from "./useAdminSettingsContent";
@@ -22,7 +24,7 @@ export function DatabaseSettingsSections({
                 title="Add database setting"
                 description="Store arbitrary key/value settings inside the database."
             >
-                <div className="flex gap-4">
+                <Stack gap="sm">
                     {create.isSuccess && (
                         <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                             Database setting created.
@@ -33,13 +35,15 @@ export function DatabaseSettingsSections({
                             {getQueryErrorMessage(create.error, "Failed to create database setting.")}
                         </div>
                     )}
-                    <FormField
-                        label="Key"
-                        value={model.newSetting.key}
-                        onChange={(event: any) =>
-                            model.setNewSetting((current) => ({ ...current, key: event.target.value }))
-                        }
-                    />
+                    <FormGrid columns="2">
+                        <FormField
+                            label="Key"
+                            value={model.newSetting.key}
+                            onChange={(event: any) =>
+                                model.setNewSetting((current) => ({ ...current, key: event.target.value }))
+                            }
+                        />
+                    </FormGrid>
                     <FormField
                         label="Value"
                         value={model.newSetting.value}
@@ -58,21 +62,23 @@ export function DatabaseSettingsSections({
                         as="textarea"
                         rows={3}
                     />
-                    <Button
-                        variant="default"
-                        disabled={create.isPending || !model.newSetting.key.trim()}
-                        onClick={() =>
-                            create.mutate({
-                                key: model.newSetting.key.trim(),
-                                value: model.newSetting.value,
-                                description: model.newSetting.description || undefined,
-                            })
-                        }
-                        type="button"
-                    >
-                        {create.isPending ? "Adding..." : "Add setting"}
-                    </Button>
-                </div>
+                    <ActionBar align="start">
+                        <Button
+                            variant="default"
+                            disabled={create.isPending || !model.newSetting.key.trim()}
+                            onClick={() =>
+                                create.mutate({
+                                    key: model.newSetting.key.trim(),
+                                    value: model.newSetting.value,
+                                    description: model.newSetting.description || undefined,
+                                })
+                            }
+                            type="button"
+                        >
+                            {create.isPending ? "Adding..." : "Add setting"}
+                        </Button>
+                    </ActionBar>
+                </Stack>
             </SectionCard>
             <SectionCard
                 title="Database settings"

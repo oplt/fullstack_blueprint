@@ -10,8 +10,14 @@ export const ROUTES = {
     calendar: "/calendar",
     projects: "/projects",
     project: "/projects/:projectId",
-    platform: "/platform",
     ai: "/ai",
+    aiModels: "/ai/models",
+    aiKnowledge: "/ai/rag",
+    aiMemory: "/ai/memory",
+    aiAgents: "/ai/agents",
+    aiConversations: "/ai/conversations",
+    aiUsage: "/ai/usage",
+    /** Legacy top-level AI routes redirect into AI Studio. */
     rag: "/rag",
     memory: "/memory",
     agent: "/agent",
@@ -23,6 +29,7 @@ export const ROUTES = {
     adminUsers: "/admin/users",
     adminPlatform: "/admin/platform",
     adminSettings: "/admin/settings",
+    adminIntegrations: "/admin/integrations",
     appRedirect: "/app",
 } as const;
 
@@ -42,10 +49,22 @@ export type FeatureRoute = {
 export const FEATURE_ROUTES = [
     { path: ROUTES.calendar, feature: "calendar" },
     { path: ROUTES.ai, feature: "ai" },
-    { path: ROUTES.rag, feature: "rag" },
-    { path: ROUTES.memory, feature: "memory" },
-    { path: ROUTES.agent, feature: "ai" },
+    { path: ROUTES.aiKnowledge, feature: "rag" },
+    { path: ROUTES.aiMemory, feature: "memory" },
+    { path: ROUTES.aiAgents, feature: "ai" },
     { path: ROUTES.observability, feature: "observability" },
 ] as const satisfies readonly FeatureRoute[];
 
-export const ADMIN_ROUTES = [ROUTES.adminUsers, ROUTES.adminPlatform, ROUTES.adminSettings] as const;
+/** Legacy top-level AI routes now live inside AI Studio. */
+export const AI_LEGACY_REDIRECTS = [
+    { from: ROUTES.rag, to: ROUTES.aiKnowledge },
+    { from: ROUTES.memory, to: ROUTES.aiMemory },
+    { from: ROUTES.agent, to: ROUTES.aiAgents },
+] as const;
+
+export const ADMIN_ROUTES = [
+    ROUTES.adminUsers,
+    ROUTES.adminPlatform,
+    ROUTES.adminSettings,
+    ROUTES.adminIntegrations,
+] as const;

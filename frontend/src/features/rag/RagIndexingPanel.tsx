@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
 import { EmptyState } from "../../components/Feedback";
+import { Stack } from "../../components/PageLayout";
 import { SectionCard } from "../../components/Section";
 import type { useRagWorkspace } from "./useRagWorkspace";
 import { RagIndexingConfiguration } from "./RagIndexingConfiguration";
@@ -15,7 +16,7 @@ type Props = {
 export function RagIndexingPanel({ workspace, onTabChange }: Props) {
     const selectedDocument = workspace.selectedDocument;
     return (
-        <>
+        <Stack gap="md">
             {!selectedDocument ? (
                 <SectionCard
                     title="Indexing"
@@ -38,6 +39,6 @@ export function RagIndexingPanel({ workspace, onTabChange }: Props) {
                     <RagChunksPanel workspace={workspace} />
                 </>
             )}
-        </>
+        </Stack>
     );
 }

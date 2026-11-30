@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { HelpTooltip } from "../../components/ui/HelpTooltip";
 import { KeyValueList } from "../../components/KeyValueList";
 import { MetricGrid } from "../../components/Metrics";
+import { Stack } from "../../components/PageLayout";
 import { RagIngestionStatus } from "./RagIngestionStatus";
 import { SectionCard } from "../../components/Section";
 import { documentPipelineLabel } from "./ragEvaluationSummary";
@@ -29,7 +30,7 @@ export function RagIndexingConfiguration({ workspace, document }: Props) {
                 </Button>
             }
         >
-            <div className="flex gap-4">
+            <Stack gap="md">
                 <MetricGrid columns={4}>
                     <MetricTile label="Document status" value={selectedDocument.status} helpTermId="indexing_state" />
                     <MetricTile
@@ -88,7 +89,7 @@ export function RagIndexingConfiguration({ workspace, document }: Props) {
                         appear here once chunks are available (from chunk provenance metadata).
                     </div>
                 )}
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

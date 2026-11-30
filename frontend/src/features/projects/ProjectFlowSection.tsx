@@ -21,9 +21,9 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
 
     function renderLoading() {
         return (
-            <div className="flex gap-3" aria-busy="true">
-                <div className="h-40 min-w-60 flex-1 animate-pulse rounded-md bg-muted" />
-                <div className="h-40 min-w-60 flex-1 animate-pulse rounded-md bg-muted" />
+            <div className="grid gap-3 md:grid-cols-2" aria-busy="true">
+                <div className="h-40 w-full animate-pulse rounded-md bg-muted" />
+                <div className="h-40 w-full animate-pulse rounded-md bg-muted" />
             </div>
         );
     }

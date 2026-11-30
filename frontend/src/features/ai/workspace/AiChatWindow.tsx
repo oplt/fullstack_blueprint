@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Globe2, History, Maximize2, Minimize2, Plus, Trash2 } from "lucide-react";
-import { z } from "zod";
+import {
+    Bot,
+    Globe2,
+    History,
+    Maximize2,
+    Minimize,
+    Minimize2,
+    PanelRight,
+    PanelRightClose,
+    Plus,
+    Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
@@ -16,118 +26,44 @@ import { useQuery } from "@tanstack/react-query";
 import { listConnections } from "@/features/integrations/mcp/api";
 import { usePlatformMetadata } from "@/features/platform/hooks";
 import { queryKeys } from "@/lib/queryKeys";
+import {
+    MAX_CHATS,
+    MAX_MESSAGES,
+    useAiConversations,
+    type Conversation,
+    type StoredMessage,
+} from "./conversationStore";
 
-const MAX_CHATS = 10;
-const MAX_MESSAGES = 40;
 const MAX_PROMPT_LENGTH = 32_000;
-const MAX_STORED_LENGTH = 1_000_000;
 const BOTTOM_THRESHOLD_PX = 80;
-const STORAGE_PREFIX = "blueprint:ai-chat:v1:";
 
-const storedMessage = z.object({
-    id: z.string().min(1),
-    role: z.enum(["user", "assistant"]),
-    content: z.string(),
-    citations: z.array(
-        z.object({
-            id: z.string().min(1),
-            title: z.string().min(1),
-            url: z.string().optional(),
-            snippet: z.string().optional(),
-            sourceType: z.string().optional(),
-            documentId: z.string().optional(),
-            recordingId: z.string().optional(),
-            pageNumber: z.number().nullable().optional(),
-            indexRevisionId: z.string().nullable().optional(),
-        }),
-    ),
-    voiceSource: z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }).optional(),
-    voiceSources: z.array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) })).optional(),
-    retrievalDegraded: z.boolean().optional(),
-    noMatches: z.boolean().optional(),
-    memoryDegraded: z.boolean().optional(),
-});
-const storedChat = z.object({
-    id: z.string().min(1),
-    draft: z.string().max(MAX_PROMPT_LENGTH),
-    messages: z.array(storedMessage).max(MAX_MESSAGES),
-    serverConversationId: z.string().min(1).optional(),
-    draftVoiceSources: z
-        .array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }))
-        .max(16)
-        .optional(),
-});
-const storedWorkspace = z.object({
-    version: z.literal(1),
-    activeId: z.string(),
-    chats: z.array(storedChat).min(1).max(MAX_CHATS),
-});
+export type AiChatPresentation = "page" | "floating" | "docked" | "fullscreen";
 
-type StoredMessage = z.infer<typeof storedMessage>;
-type Chat = z.infer<typeof storedChat>;
-type Workspace = z.infer<typeof storedWorkspace>;
 type Props = {
-    presentation?: "page" | "inline" | "floating";
+    presentation?: AiChatPresentation;
     speechEnabled?: boolean;
     speechLimits?: SpeechLimits;
     pageContext?: AssistantPageContext;
     contextEnabled?: boolean;
     onToggleContext?: () => void;
     onMinimize?: () => void;
-    onExpand?: () => void;
+    onModeChange?: (mode: Exclude<AiChatPresentation, "page">) => void;
     onActivityChange?: (activity: { generating: boolean; speechStatus: string }) => void;
     retrievalMode?: "auto" | "required" | "disabled";
     onRetrievalModeChange?: (mode: "auto" | "required" | "disabled") => void;
+    /** Resume a conversation from elsewhere in the app (for example AI Studio). */
+    resumeChatId?: string | null;
+    onResumeHandled?: () => void;
 };
 type PendingUpdate = { controller: AbortController; content: string };
 type PendingTurn = { user: StoredMessage; assistant: AiMessage };
 
-function emptyChat(): Chat {
-    return { id: crypto.randomUUID(), draft: "", messages: [] };
-}
-
-function emptyWorkspace(): Workspace {
-    const chat = emptyChat();
-    return { version: 1, activeId: chat.id, chats: [chat] };
-}
-
-function loadWorkspace(key: string | null): Workspace {
-    if (key && typeof window !== "undefined") {
-        try {
-            const raw = window.localStorage.getItem(key);
-            if (raw && raw.length <= MAX_STORED_LENGTH) {
-                const result = storedWorkspace.safeParse(JSON.parse(raw));
-                if (result.success) {
-                    const { chats, activeId } = result.data;
-                    const valid =
-                        chats.some((chat) => chat.id === activeId) &&
-                        new Set(chats.map((chat) => chat.id)).size === chats.length &&
-                        chats.every(
-                            (chat) =>
-                                chat.messages.length % 2 === 0 &&
-                                chat.messages.every(
-                                    (message, index) => message.role === (index % 2 === 0 ? "user" : "assistant"),
-                                ),
-                        );
-                    if (valid) return result.data;
-                }
-            }
-        } catch {
-            // Invalid or unavailable browser storage must not prevent chat.
-        }
-    }
-    return emptyWorkspace();
-}
-
 /** Authentication changes remount the entire chat, including microphone and pending requests. */
 export function AiChatWindow(props: Props) {
-    const { currentUser, isAuthenticated } = useAuth();
+    const { currentUser } = useAuth();
+    const { storageKey } = useAiConversations();
     // The current /ai/stream endpoint is personal (tenant_id = user.id).
-    const storageKey =
-        isAuthenticated && currentUser?.id ? `${STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}` : null;
-    return (
-        <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} mcpUserId={currentUser?.id} {...props} />
-    );
+    return <ChatWorkspace key={storageKey ?? "ephemeral"} mcpUserId={currentUser?.id} {...props} />;
 }
 
 // eslint-disable-next-line complexity
@@ -135,32 +71,38 @@ function ChatWorkspace({
     presentation = "page",
     speechEnabled = false,
     speechLimits,
-    storageKey,
     mcpUserId,
     pageContext,
     contextEnabled = true,
     onToggleContext,
     onMinimize,
-    onExpand,
+    onModeChange,
     onActivityChange,
     retrievalMode = "auto",
     onRetrievalModeChange,
-}: Props & { storageKey: string | null; mcpUserId?: string }) {
+    resumeChatId,
+    onResumeHandled,
+}: Props & { mcpUserId?: string }) {
     const { t } = useTranslation();
-    const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
-    const workspaceRef = useRef(workspace);
+    const {
+        workspace,
+        storageKey,
+        activeChat: chat,
+        storageError,
+        updateChat: storeUpdateChat,
+        switchChat: storeSwitchChat,
+        newChat: storeNewChat,
+        deleteChat: storeDeleteChat,
+        clearLocalChats: storeClearLocalChats,
+    } = useAiConversations();
     const [turn, setTurn] = useState<PendingTurn | null>(null);
     const [error, setError] = useState("");
-    const [storageError, setStorageError] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const request = useRef<AbortController | null>(null);
     const history = useRef<HTMLDivElement>(null);
     const stickToBottom = useRef(true);
     const frame = useRef<number | null>(null);
     const pending = useRef<PendingUpdate | null>(null);
-    const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const dirty = useRef(false);
-    const chat = workspace.chats.find((item) => item.id === workspace.activeId)!;
     const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
     const generating = turn !== null;
     const [voiceStatus, setVoiceStatus] = useState("idle");
@@ -197,56 +139,43 @@ function ChatWorkspace({
         pending.current = null;
     }, []);
 
-    const flushSave = useCallback((): boolean => {
-        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-        if (!storageKey || !dirty.current) return true;
-        try {
-            const serialized = JSON.stringify(workspaceRef.current);
-            if (serialized.length > MAX_STORED_LENGTH) throw new Error("Chat storage limit reached");
-            window.localStorage.setItem(storageKey, serialized);
-            dirty.current = false;
-            return true;
-        } catch {
-            return false;
-        }
-    }, [storageKey]);
-
-    const commit = useCallback(
-        (next: Workspace, immediate = false) => {
-            workspaceRef.current = next;
-            setWorkspace(next);
-            if (!storageKey) return;
-            dirty.current = true;
-            if (saveTimer.current !== null) clearTimeout(saveTimer.current);
-            if (immediate) setStorageError(!flushSave());
-            else saveTimer.current = setTimeout(() => setStorageError(!flushSave()), 250);
-        },
-        [flushSave, storageKey],
-    );
-
     useEffect(() => {
-        const onPageHide = () => {
-            flushSave();
-        };
-        window.addEventListener("pagehide", onPageHide);
         return () => {
-            window.removeEventListener("pagehide", onPageHide);
             request.current?.abort();
             request.current = null;
             clearPending();
-            flushSave();
         };
-    }, [clearPending, flushSave]);
+    }, [clearPending]);
 
     useEffect(() => {
         const element = history.current;
         if (element && stickToBottom.current) element.scrollTop = element.scrollHeight;
     }, [workspace, turn]);
 
-    function updateChat(id: string, update: (value: Chat) => Chat, immediate = false) {
-        const previous = workspaceRef.current;
-        commit({ ...previous, chats: previous.chats.map((item) => (item.id === id ? update(item) : item)) }, immediate);
+    useEffect(() => {
+        if (!resumeChatId) return;
+        storeSwitchChat(resumeChatId);
+        // The request comes from another surface, not from this render.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setShowHistory(false);
+        stickToBottom.current = true;
+        onResumeHandled?.();
+    }, [onResumeHandled, resumeChatId, storeSwitchChat]);
+
+    const activeChatId = chat.id;
+    const previousActiveChatId = useRef(activeChatId);
+    useEffect(() => {
+        if (previousActiveChatId.current === activeChatId) return;
+        previousActiveChatId.current = activeChatId;
+        request.current?.abort();
+        request.current = null;
+        clearPending();
+        // External store changes intentionally cancel an in-flight turn.
+        setTurn(null);
+    }, [activeChatId, clearPending]);
+
+    function updateChat(id: string, update: (value: Conversation) => Conversation, immediate = false) {
+        storeUpdateChat(id, update, immediate);
     }
 
     function cancelTurn() {
@@ -261,12 +190,12 @@ function ChatWorkspace({
         cancelTurn();
         setError("");
         stickToBottom.current = true;
-        commit({ ...workspaceRef.current, activeId: id }, true);
+        storeSwitchChat(id);
         setShowHistory(false);
     }
 
     function newChat() {
-        if (workspaceRef.current.chats.length >= MAX_CHATS) {
+        if (workspace.chats.length >= MAX_CHATS) {
             setShowHistory(true);
             setError(
                 t("ai.chat.localChatLimit", { defaultValue: "Local chat limit reached. Delete an old chat first." }),
@@ -276,48 +205,25 @@ function ChatWorkspace({
         cancelTurn();
         setError("");
         stickToBottom.current = true;
-        const next = emptyChat();
-        commit({ version: 1, activeId: next.id, chats: [next, ...workspaceRef.current.chats] }, true);
+        storeNewChat();
         setShowHistory(false);
     }
 
     function deleteChat(id: string) {
-        const previous = workspaceRef.current;
-        const remaining = previous.chats.filter((item) => item.id !== id);
-        if (id === previous.activeId) {
+        if (id === chat.id) {
             cancelTurn();
             setError("");
             stickToBottom.current = true;
         }
-        if (remaining.length === 0) commit(emptyWorkspace(), true);
-        else
-            commit(
-                {
-                    version: 1,
-                    activeId: id === previous.activeId ? remaining[0]!.id : previous.activeId,
-                    chats: remaining,
-                },
-                true,
-            );
+        storeDeleteChat(id);
     }
 
     function clearLocalChats() {
         cancelTurn();
         setError("");
         stickToBottom.current = true;
-        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-        dirty.current = false;
-        const next = emptyWorkspace();
-        workspaceRef.current = next;
-        setWorkspace(next);
         setShowHistory(false);
-        try {
-            if (storageKey) window.localStorage.removeItem(storageKey);
-            setStorageError(false);
-        } catch {
-            setStorageError(true);
-        }
+        storeClearLocalChats();
     }
 
     function scheduleStreamingUpdate(controller: AbortController, content: string) {
@@ -343,7 +249,16 @@ function ChatWorkspace({
         const voiceSource = voiceSources?.[0];
         const contextForRun = contextEnabled ? pageContext : undefined;
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
-        const current = workspaceRef.current.chats.find((item) => item.id === workspaceRef.current.activeId);
+        if (
+            selectedMcpConnectionId &&
+            (!mcpEnabled ||
+                mcpConnections.isError ||
+                !mcpSources.some((source) => source.id === selectedMcpConnectionId))
+        ) {
+            setError("The selected external connection is unavailable. Choose a connection or Blueprint tools only.");
+            return;
+        }
+        const current = workspace.chats.find((item) => item.id === workspace.activeId);
         if (!current) return;
         const controller = new AbortController();
         request.current = controller;
@@ -443,9 +358,7 @@ function ChatWorkspace({
                 "flex min-w-0 min-h-0 w-full flex-col gap-4 overflow-wrap-anywhere",
                 presentation === "page"
                     ? "my-4 mx-auto max-w-(--container-readable) p-4"
-                    : presentation === "inline"
-                      ? "m-0 h-auto w-full max-w-none p-3"
-                      : "m-0 h-full w-full max-w-none overflow-hidden p-3",
+                    : cn("m-0 h-full w-full max-w-none p-3", presentation === "floating" && "overflow-hidden"),
             )}
             aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}
         >
@@ -518,15 +431,36 @@ function ChatWorkspace({
                             <Minimize2 />
                         </Button>
                     )}
-                    {onExpand && (
+                    {onModeChange && presentation !== "page" && (
                         <Button
                             type="button"
                             variant="ghost"
                             size="icon-sm"
-                            aria-label={t("ai.assistant.expand", { defaultValue: "Open full AI workspace" })}
-                            onClick={onExpand}
+                            aria-label={
+                                presentation === "docked"
+                                    ? t("ai.assistant.undock", { defaultValue: "Undock assistant" })
+                                    : presentation === "fullscreen"
+                                      ? t("ai.assistant.undock", { defaultValue: "Undock assistant" })
+                                      : t("ai.assistant.dock", { defaultValue: "Dock assistant" })
+                            }
+                            onClick={() => onModeChange(presentation === "floating" ? "docked" : "floating")}
                         >
-                            <Maximize2 />
+                            {presentation === "floating" ? <PanelRight /> : <PanelRightClose />}
+                        </Button>
+                    )}
+                    {onModeChange && presentation !== "page" && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={
+                                presentation === "fullscreen"
+                                    ? t("ai.assistant.exitFullscreen", { defaultValue: "Exit fullscreen" })
+                                    : t("ai.assistant.fullscreen", { defaultValue: "Open fullscreen" })
+                            }
+                            onClick={() => onModeChange(presentation === "fullscreen" ? "floating" : "fullscreen")}
+                        >
+                            {presentation === "fullscreen" ? <Minimize /> : <Maximize2 />}
                         </Button>
                     )}
                 </div>

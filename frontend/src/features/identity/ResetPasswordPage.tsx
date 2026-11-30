@@ -51,7 +51,7 @@ function ResetPasswordForm({
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Password reset successfully.
                 </div>
-                <Button variant="default" render={<RouterLink to="/" />} type="button">
+                <Button variant="default" render={<RouterLink to="/" />} nativeButton={false} type="button">
                     Return to sign in
                 </Button>
             </div>

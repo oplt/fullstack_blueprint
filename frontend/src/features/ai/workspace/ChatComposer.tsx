@@ -244,7 +244,7 @@ export function ChatComposer({
             onSubmit={submit}
         >
             <div hidden={recording}>
-                {mcpSources.length > 0 && (
+                {(mcpSources.length > 0 || mcpConnectionId) && (
                     <div className="mb-3 flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
                         <label htmlFor="ai-mcp-source" className="text-xs/4 font-medium">
                             External source
@@ -256,6 +256,11 @@ export function ChatComposer({
                             onChange={(event) => onMcpConnectionChange?.(event.target.value)}
                         >
                             <option value="">Blueprint tools only</option>
+                            {mcpConnectionId && !mcpSources.some((source) => source.id === mcpConnectionId) && (
+                                <option value={mcpConnectionId} disabled>
+                                    Connection unavailable; choose another
+                                </option>
+                            )}
                             {mcpSources.map((source) => (
                                 <option key={source.id} value={source.id}>
                                     {source.label} · {source.toolCount} approved tools

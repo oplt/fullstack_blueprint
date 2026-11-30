@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import IntegrationsPage from "./IntegrationsPage";
@@ -6,63 +7,68 @@ import { usePlatformView } from "./usePlatformView";
 
 vi.mock("./usePlatformView", () => ({ usePlatformView: vi.fn() }));
 vi.mock("./PlatformSections", () => ({
-    ApiKeysSection: () => null,
-    BillingSection: () => null,
-    FlagsSection: () => null,
-    WebhooksSection: () => null,
+    ApiKeysSection: () => <div>Manage API keys</div>,
+    BillingSection: () => <div>Manage billing</div>,
+    FlagsSection: () => <div>Manage feature flags</div>,
+    WebhooksSection: () => <div>Manage webhooks</div>,
 }));
-vi.mock("./mcp/McpConnectionsPanel", () => ({ default: () => <div>MCP connections panel</div> }));
+vi.mock("@/features/messaging", () => ({ MessagingSettings: () => <div>Manage messaging bridges</div> }));
+vi.mock("./mcp/McpConnectionsPanel", () => ({
+    default: ({ enabled, view = "connections" }: { enabled: boolean; view?: string }) => (
+        <div>{view === "activity" ? "MCP activity" : enabled ? "MCP connections panel" : "MCP disabled catalog"}</div>
+    ),
+}));
+
+function mockPlatform(features: string[] = [], enabled = { billing: false, apiKeys: false, webhooks: false, flags: false }) {
+    vi.mocked(usePlatformView).mockReturnValue({
+        metadataQuery: { isLoading: false, data: { module_catalog: [], available_features: features }, error: null, refetch: vi.fn() },
+        enabled,
+    } as unknown as ReturnType<typeof usePlatformView>);
+}
+
+function renderPage() {
+    return render(<MemoryRouter initialEntries={["/platform"]}><IntegrationsPage /></MemoryRouter>);
+}
 
 describe("IntegrationsPage", () => {
-    beforeEach(() => {
-        vi.mocked(usePlatformView).mockReturnValue({
-            metadataQuery: {
-                isLoading: false,
-                data: { module_catalog: [], available_features: [] },
-                error: null,
-                refetch: vi.fn(),
-            },
-            enabled: { billing: false, apiKeys: false, webhooks: false, flags: false },
-            subscriptionQuery: { data: undefined, isLoading: false },
-            apiKeysQuery: { data: [], isLoading: false },
-            webhooksQuery: { data: [], isLoading: false },
-            flagsQuery: { data: [], isLoading: false },
-        } as unknown as ReturnType<typeof usePlatformView>);
+    beforeEach(() => mockPlatform());
+
+    it("opens Connections by default with the four reference tabs", () => {
+        mockPlatform(["mcp"]);
+        renderPage();
+        expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");
+        expect(screen.getAllByRole("tab")).toHaveLength(4);
+        expect(screen.getByText("MCP connections panel")).toBeVisible();
     });
 
-    it("shows messaging without exposing disabled platform modules", () => {
-        vi.mocked(usePlatformView).mockReturnValue({
-            metadataQuery: {
-                isLoading: false,
-                data: { module_catalog: [], available_features: ["messaging"] },
-                error: null,
-                refetch: vi.fn(),
-            },
-            enabled: { billing: false, apiKeys: false, webhooks: false, flags: false },
-            subscriptionQuery: { data: undefined, isLoading: false },
-            apiKeysQuery: { data: [], isLoading: false },
-            webhooksQuery: { data: [], isLoading: false },
-            flagsQuery: { data: [], isLoading: false },
-        } as unknown as ReturnType<typeof usePlatformView>);
-        render(
-            <MemoryRouter initialEntries={["/platform"]}>
-                <IntegrationsPage />
-            </MemoryRouter>,
-        );
-
-        expect(screen.getByText("Sign in to manage messaging integrations.")).toBeInTheDocument();
-        expect(screen.queryByText("Current plan")).not.toBeInTheDocument();
+    it("switches to the API keys, Webhooks and Activity views", async () => {
+        mockPlatform(["mcp"], { billing: false, apiKeys: true, webhooks: true, flags: false });
+        renderPage();
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("tab", { name: "API keys" }));
+        expect(screen.getByText("Manage API keys")).toBeVisible();
+        await user.click(screen.getByRole("tab", { name: "Webhooks" }));
+        expect(screen.getByText("Manage webhooks")).toBeVisible();
+        await user.click(screen.getByRole("tab", { name: "Activity" }));
+        expect(screen.getByText("MCP activity")).toBeVisible();
     });
 
-    it("shows MCP even when the optional capability is disabled", () => {
-        render(
-            <MemoryRouter initialEntries={["/platform"]}>
-                <IntegrationsPage />
-            </MemoryRouter>,
-        );
+    it("preserves access to messaging, billing and flags through the plug button", async () => {
+        mockPlatform(["messaging"], { billing: true, apiKeys: false, webhooks: false, flags: true });
+        renderPage();
+        await userEvent.setup().click(screen.getByRole("button", { name: "Workspace integration settings" }));
+        expect(screen.getByRole("dialog")).toBeVisible();
+        expect(screen.getByText("Manage messaging bridges")).toBeVisible();
+        expect(screen.getByText("Manage billing")).toBeVisible();
+        expect(screen.getByText("Manage feature flags")).toBeVisible();
+    });
 
-        expect(screen.getByText("AI connections (MCP)")).toBeInTheDocument();
-        expect(screen.getByText(/enable AI_MCP_ENABLED/i)).toBeInTheDocument();
-        expect(screen.queryByText("MCP connections panel")).not.toBeInTheDocument();
+    it("keeps the catalog visible when MCP is disabled and gates API keys", async () => {
+        renderPage();
+        expect(screen.getByText("MCP disabled catalog")).toBeVisible();
+        await userEvent.setup().click(screen.getByRole("tab", { name: "API keys" }));
+        expect(screen.getByText("API keys are disabled.")).toBeVisible();
+        expect(screen.queryByText("Manage API keys")).not.toBeInTheDocument();
     });
 });

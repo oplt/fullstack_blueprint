@@ -179,13 +179,13 @@ export default function ProjectsPage() {
                                             <FolderOpen aria-hidden="true" />
                                         </div>
                                         <div className="min-w-0">
-                                            <p className="font-medium">{project.name}</p>
+                                            <p className="break-words font-medium">{project.name}</p>
                                             <span className="text-sm/5 text-muted-foreground">
                                                 Created {formatDate(project.created_at)}
                                             </span>
                                         </div>
                                     </div>
-                                    <p className="min-w-0 flex-1 text-sm/5 text-muted-foreground">
+                                    <p className="min-w-0 flex-1 break-words text-sm/5 text-muted-foreground">
                                         {project.description ||
                                             `No description yet for this ${coreDomainSingular.toLowerCase()}.`}
                                     </p>

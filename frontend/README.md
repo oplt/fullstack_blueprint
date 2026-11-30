@@ -31,6 +31,7 @@ The API contract workflow exports FastAPI with all optional routers enabled, the
 - `src/app` owns providers, routes, capability gating, and the authenticated shell.
 - `src/components/ui` owns reusable Base UI/shadcn-compatible primitives; `src/components` owns domain-neutral compositions.
 - `src/features/<domain>` owns pages, hooks, and domain components; route entries are lazy and registered centrally.
+- `src/features/ai/studio` is a composition layer for the nested `/ai/*` routes; RAG, memory, agents, MCP, models, conversations and usage stay in their own feature modules. See [the AI Studio decision record](../docs/architecture/ai-studio.md).
 - `src/api` owns transport, generated contracts, adapters, and query-facing API modules; `src/config` owns query keys and timing.
 
 Read [the architecture guide](../docs/frontend/ARCHITECTURE.md), [configuration guide](../docs/frontend/CONFIGURATION.md), [testing and CI guide](../docs/frontend/TESTING_CI.md), [security review](../docs/frontend/SECURITY_REVIEW.md), and [Agent Skills](../docs/frontend/AGENT_SKILLS.md) before adding a feature.

@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { Zap, Flag, KeyRound, Link, Webhook } from "lucide-react";
 import { EmptyState } from "../../components/Feedback";
 import { FormGrid } from "../../components/ui/FormGrid";
+import { ActionBar, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { ResponsiveCardGrid } from "../../components/Section";
 import { SectionCard } from "../../components/Section";
@@ -30,11 +31,11 @@ export function BillingSection({ m }: { m: PlatformModel }) {
             {m.subscriptionQuery.isLoading || m.plansQuery.isLoading ? (
                 <ResponsiveCardGrid columns={3}>
                     {Array.from({ length: 3 }).map((_, i) => (
-                        <Skeleton key={i} className="h-50" />
+                        <Skeleton key={i} className="h-48 w-full" />
                     ))}
                 </ResponsiveCardGrid>
             ) : (
-                <div className="flex gap-4">
+                <Stack gap="md">
                     <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Current plan: {subscription?.plan.name ?? "No plan selected"}
                     </div>
@@ -51,41 +52,42 @@ export function BillingSection({ m }: { m: PlatformModel }) {
                                 return (
                                     <div
                                         key={plan.id}
-                                        className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4 data-[selected=true]:bg-primary/10"
+                                        className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground data-[selected=true]:bg-primary/10"
                                         data-selected={current}
                                     >
-                                        <div className="flex gap-3">
-                                            <div className="flex flex-col xl:flex-row justify-between">
-                                                <div>
-                                                    <h6>{plan.name}</h6>
-                                                    <p>{plan.description || "Subscription plan"}</p>
-                                                </div>
-                                                <p>
-                                                    {formatCurrency(plan.price_cents)}/{plan.interval}
+                                        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <h6 className="break-words">{plan.name}</h6>
+                                                <p className="break-words text-muted-foreground">
+                                                    {plan.description || "Subscription plan"}
                                                 </p>
                                             </div>
-                                            <div className="flex flex-row gap-2 flex-wrap">
-                                                {plan.features.map((feature) => (
-                                                    <Badge key={feature} variant="outline">
-                                                        {feature}
-                                                    </Badge>
-                                                ))}
-                                            </div>
-                                            <Button
-                                                variant={current ? "outline" : "default"}
-                                                disabled={m.selectPlanMutation.isPending || current}
-                                                onClick={() => m.selectPlanMutation.mutate(plan.code)}
-                                                type="button"
-                                            >
-                                                {current ? "Current plan" : "Switch plan"}
-                                            </Button>
+                                            <p className="shrink-0 text-sm/5 font-medium">
+                                                {formatCurrency(plan.price_cents)}/{plan.interval}
+                                            </p>
                                         </div>
+                                        <div className="flex flex-row flex-wrap gap-2">
+                                            {plan.features.map((feature) => (
+                                                <Badge key={feature} variant="outline">
+                                                    {feature}
+                                                </Badge>
+                                            ))}
+                                        </div>
+                                        <Button
+                                            variant={current ? "outline" : "default"}
+                                            disabled={m.selectPlanMutation.isPending || current}
+                                            onClick={() => m.selectPlanMutation.mutate(plan.code)}
+                                            type="button"
+                                            className="mt-auto self-start"
+                                        >
+                                            {current ? "Current plan" : "Switch plan"}
+                                        </Button>
                                     </div>
                                 );
                             })}
                         </ResponsiveCardGrid>
                     )}
-                </div>
+                </Stack>
             )}
         </SectionCard>
     );
@@ -95,7 +97,7 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
     const q = m.apiKeysQuery;
     return (
         <SectionCard title="API keys" description="Create and revoke developer credentials with cleaner visibility.">
-            <div className="flex gap-4">
+            <Stack gap="md">
                 {q.isError && (
                     <QueryErrorAlert
                         error={q.error}
@@ -105,11 +107,11 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                 )}
                 {m.revealedKey && (
                     <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                        New key: <span className="font-mono text-sm/5">{m.revealedKey}</span>. Copy it now. It will not
-                        be shown again.
+                        New key: <span className="break-all font-mono text-sm/5">{m.revealedKey}</span>. Copy it now. It
+                        will not be shown again.
                     </div>
                 )}
-                <div className="flex flex-col md:flex-row gap-3">
+                <FormGrid columns="2">
                     <FormField
                         label="Key name"
                         value={m.apiKeyName}
@@ -120,6 +122,8 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                         error={Boolean(m.apiKeyNameError)}
                         description={m.apiKeyNameError ?? "At least 2 characters. Shown in your key list only."}
                     />
+                </FormGrid>
+                <ActionBar align="start">
                     <Button
                         disabled={m.createApiKeyMutation.isPending || m.apiKeyName.trim().length < 2}
                         onClick={() => {
@@ -131,21 +135,21 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                     >
                         {m.createApiKeyMutation.isPending ? "Creating..." : "Create key"}
                     </Button>
-                </div>
+                </ActionBar>
                 {q.isLoading ? (
-                    <Skeleton className="h-23" />
+                    <Skeleton className="h-24 w-full" />
                 ) : q.data?.length ? (
-                    <div className="flex gap-3">
+                    <div className="flex flex-col gap-2">
                         {q.data.map((key) => (
                             <div
                                 key={key.id}
-                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                                className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                             >
-                                <div className="flex flex-col sm:flex-row justify-between">
-                                    <div>
-                                        <p>{key.name}</p>
-                                        <p>Prefix {key.key_prefix}</p>
-                                        <span>
+                                <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="break-words font-medium">{key.name}</p>
+                                        <p className="break-all text-muted-foreground">Prefix {key.key_prefix}</p>
+                                        <span className="text-muted-foreground">
                                             Created {formatDateTime(key.created_at)}
                                             {key.last_used_at ? ` • Last used ${formatDateTime(key.last_used_at)}` : ""}
                                         </span>
@@ -168,7 +172,7 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                         description="Create a key when you are ready to integrate external systems or automation."
                     />
                 )}
-            </div>
+            </Stack>
         </SectionCard>
     );
 }
@@ -178,7 +182,7 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
     const d = m.webhookDraft;
     return (
         <SectionCard title="Webhooks" description="Configure delivery endpoints for outbound platform events.">
-            <div className="flex gap-4">
+            <Stack gap="md">
                 {q.isError && (
                     <QueryErrorAlert
                         error={q.error}
@@ -188,7 +192,7 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                 )}
                 {m.revealedWebhookSecret && (
                     <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                        New webhook signing secret: <strong>{m.revealedWebhookSecret}</strong>
+                        New webhook signing secret: <strong className="break-all">{m.revealedWebhookSecret}</strong>
                     </div>
                 )}
                 {m.lastWebhookResult && (
@@ -196,104 +200,98 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                         {m.lastWebhookResult}
                     </div>
                 )}
-                <div className="grid grid-cols-1 gap-4">
-                    <FormGrid columns="4">
-                        <FormField
-                            label="Target URL"
-                            value={d.target_url}
-                            onChange={(e: any) => {
-                                m.setWebhookUrlError(null);
-                                m.setWebhookDraft((v) => ({ ...v, target_url: e.target.value }));
-                            }}
-                            error={Boolean(m.webhookUrlError)}
-                            description={m.webhookUrlError ?? "Must be a valid http(s) URL"}
-                        />
-                        <FormField
-                            label="Description"
-                            value={d.description}
-                            onChange={(e: any) => m.setWebhookDraft((v) => ({ ...v, description: e.target.value }))}
-                        />
-                        <FormField
-                            label="Events"
-                            value={d.events}
-                            onChange={(e: any) => m.setWebhookDraft((v) => ({ ...v, events: e.target.value }))}
-                            description="Comma-separated event names"
-                        />
-                        <Button
-                            disabled={m.createWebhookMutation.isPending || d.target_url.trim().length < 8}
-                            onClick={m.submitWebhook}
-                            type="button"
-                        >
-                            {m.createWebhookMutation.isPending ? "Creating..." : "Create webhook"}
-                        </Button>
-                    </FormGrid>
-                    {q.isLoading ? (
-                        <Skeleton className="h-37" />
-                    ) : q.data?.length ? (
-                        <div className="flex gap-3">
-                            {q.data.map((webhook) => (
-                                <div
-                                    key={webhook.id}
-                                    className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
-                                >
-                                    <div className="flex gap-3">
-                                        <div className="flex flex-col sm:flex-row justify-between">
-                                            <div>
-                                                <p>{webhook.target_url}</p>
-                                                {webhook.description && <p>{webhook.description}</p>}
-                                            </div>
-                                            <Switch
-                                                aria-label={`Activate webhook ${webhook.target_url}`}
-                                                checked={webhook.is_active}
-                                                disabled={m.toggleWebhookMutation.isPending}
-                                                onCheckedChange={(checked) =>
-                                                    m.toggleWebhookMutation.mutate({
-                                                        id: webhook.id,
-                                                        is_active: checked,
-                                                    })
-                                                }
-                                            />
-                                        </div>
-                                        <div className="flex flex-row gap-2">
-                                            {webhook.events.map((event) => (
-                                                <Badge key={event} variant="outline">
-                                                    {event}
-                                                </Badge>
-                                            ))}
-                                        </div>
-                                        <span>
-                                            {webhook.last_tested_at
-                                                ? `Last tested ${formatDateTime(webhook.last_tested_at)}`
-                                                : "Not tested yet"}
-                                        </span>
-                                        <div className="flex flex-row gap-2">
-                                            <Button
-                                                onClick={() => m.testWebhookMutation.mutate(webhook.id)}
-                                                type="button"
-                                            >
-                                                <Link />
-                                                Test delivery
-                                            </Button>
-                                            <Button
-                                                onClick={() => m.deleteWebhookMutation.mutate(webhook.id)}
-                                                type="button"
-                                            >
-                                                Delete
-                                            </Button>
-                                        </div>
+                <FormGrid columns="2">
+                    <FormField
+                        label="Target URL"
+                        value={d.target_url}
+                        onChange={(e: any) => {
+                            m.setWebhookUrlError(null);
+                            m.setWebhookDraft((v) => ({ ...v, target_url: e.target.value }));
+                        }}
+                        error={Boolean(m.webhookUrlError)}
+                        description={m.webhookUrlError ?? "Must be a valid http(s) URL"}
+                    />
+                    <FormField
+                        label="Description"
+                        value={d.description}
+                        onChange={(e: any) => m.setWebhookDraft((v) => ({ ...v, description: e.target.value }))}
+                    />
+                    <FormField
+                        label="Events"
+                        value={d.events}
+                        onChange={(e: any) => m.setWebhookDraft((v) => ({ ...v, events: e.target.value }))}
+                        description="Comma-separated event names"
+                    />
+                </FormGrid>
+                <ActionBar align="start">
+                    <Button
+                        disabled={m.createWebhookMutation.isPending || d.target_url.trim().length < 8}
+                        onClick={m.submitWebhook}
+                        type="button"
+                    >
+                        {m.createWebhookMutation.isPending ? "Creating..." : "Create webhook"}
+                    </Button>
+                </ActionBar>
+                {q.isLoading ? (
+                    <Skeleton className="h-36 w-full" />
+                ) : q.data?.length ? (
+                    <div className="flex flex-col gap-2">
+                        {q.data.map((webhook) => (
+                            <div
+                                key={webhook.id}
+                                className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
+                            >
+                                <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="break-all font-medium">{webhook.target_url}</p>
+                                        {webhook.description && (
+                                            <p className="break-words text-muted-foreground">{webhook.description}</p>
+                                        )}
                                     </div>
+                                    <Switch
+                                        aria-label={`Activate webhook ${webhook.target_url}`}
+                                        checked={webhook.is_active}
+                                        disabled={m.toggleWebhookMutation.isPending}
+                                        onCheckedChange={(checked) =>
+                                            m.toggleWebhookMutation.mutate({
+                                                id: webhook.id,
+                                                is_active: checked,
+                                            })
+                                        }
+                                    />
                                 </div>
-                            ))}
-                        </div>
-                    ) : (
-                        <EmptyState
-                            icon={<Webhook />}
-                            title="No webhooks configured"
-                            description="Create an endpoint to push platform events into your own systems."
-                        />
-                    )}
-                </div>
-            </div>
+                                <div className="flex flex-row flex-wrap gap-2">
+                                    {webhook.events.map((event) => (
+                                        <Badge key={event} variant="outline">
+                                            {event}
+                                        </Badge>
+                                    ))}
+                                </div>
+                                <span className="text-muted-foreground">
+                                    {webhook.last_tested_at
+                                        ? `Last tested ${formatDateTime(webhook.last_tested_at)}`
+                                        : "Not tested yet"}
+                                </span>
+                                <ActionBar align="start">
+                                    <Button onClick={() => m.testWebhookMutation.mutate(webhook.id)} type="button">
+                                        <Link />
+                                        Test delivery
+                                    </Button>
+                                    <Button onClick={() => m.deleteWebhookMutation.mutate(webhook.id)} type="button">
+                                        Delete
+                                    </Button>
+                                </ActionBar>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    <EmptyState
+                        icon={<Webhook />}
+                        title="No webhooks configured"
+                        description="Create an endpoint to push platform events into your own systems."
+                    />
+                )}
+            </Stack>
         </SectionCard>
     );
 }
@@ -319,20 +317,20 @@ export function FlagsSection({ m }: { m: PlatformModel }) {
                     {q.data.map((flag) => (
                         <div
                             key={flag.id}
-                            className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                         >
-                            <div className="flex gap-2">
-                                <div className="flex flex-row justify-between">
-                                    <div>
-                                        <p>{flag.name}</p>
-                                        <p>{flag.key}</p>
-                                    </div>
-                                    <Badge variant={flag.is_enabled ? "success" : "secondary"}>
-                                        {flag.is_enabled ? "Enabled" : "Disabled"}
-                                    </Badge>
+                            <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p className="break-words font-medium">{flag.name}</p>
+                                    <p className="break-all text-muted-foreground">{flag.key}</p>
                                 </div>
-                                {flag.description && <p>{flag.description}</p>}
+                                <Badge variant={flag.is_enabled ? "success" : "secondary"}>
+                                    {flag.is_enabled ? "Enabled" : "Disabled"}
+                                </Badge>
                             </div>
+                            {flag.description && (
+                                <p className="break-words text-muted-foreground">{flag.description}</p>
+                            )}
                         </div>
                     ))}
                 </ResponsiveCardGrid>

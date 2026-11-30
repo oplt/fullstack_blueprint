@@ -1,8 +1,9 @@
 import { useSearchParams } from "react-router-dom";
 import { SettingsTabs } from "../../app/SettingsTabs";
-import { PageHeader, PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { Skeleton } from "../../components/ui/skeleton";
+import { ResponsiveCardGrid } from "../../components/Section";
 import { usePlatformMetadata } from "../platform/hooks";
 import { NotificationsContent } from "../notifications/NotificationsPage";
 import {
@@ -33,7 +34,7 @@ export default function ProfilePage() {
         return (
             <PageShell width="wide">
                 <SettingsTabs />
-                <div className="flex gap-4">
+                <Stack gap="sm">
                     {m.userQuery.isError && (
                         <QueryErrorAlert
                             error={m.userQuery.error}
@@ -48,7 +49,7 @@ export default function ProfilePage() {
                             onRetry={() => void m.profileQuery.refetch()}
                         />
                     )}
-                </div>
+                </Stack>
             </PageShell>
         );
     return (
@@ -71,12 +72,16 @@ export default function ProfilePage() {
                         <AccountSection m={m} />
                         <MfaSection m={m} />
                     </div>
-                    <div className="grid grid-cols-1 gap-4">
+                    <div className="grid grid-cols-1 items-start gap-4">
                         <PublicProfileSection m={m} />
-                        <div className="flex gap-4">
-                            <SessionsSection m={m} />
-                            <PasswordSection m={m} />
-                        </div>
+                        <ResponsiveCardGrid columns={2}>
+                            <div className="min-w-0 self-start">
+                                <SessionsSection m={m} />
+                            </div>
+                            <div className="min-w-0 self-start">
+                                <PasswordSection m={m} />
+                            </div>
+                        </ResponsiveCardGrid>
                     </div>
                 </div>
             )}

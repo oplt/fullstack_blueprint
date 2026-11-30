@@ -35,6 +35,8 @@ type ResourceContext = Pick<
     "projectId" | "taskId" | "documentIds" | "recordingId" | "transcriptId"
 >;
 
+export type AssistantMode = "collapsed" | "floating" | "docked" | "fullscreen";
+
 type AssistantContextValue = Readonly<{
     pageContext: AssistantPageContext;
     includePageContext: boolean;
@@ -42,6 +44,13 @@ type AssistantContextValue = Readonly<{
     registerResources: (resources: ResourceContext) => void;
     retrievalMode: "auto" | "required" | "disabled";
     setRetrievalMode: (mode: "auto" | "required" | "disabled") => void;
+    /** Single authoritative assistant presentation mode for the whole shell. */
+    mode: AssistantMode;
+    setMode: (mode: AssistantMode) => void;
+    /** Conversation requested by another surface, such as AI Studio. */
+    requestedChatId: string | null;
+    openConversation: (chatId: string) => void;
+    consumeRequestedChat: () => void;
 }>;
 
 const STORAGE_KEY = "blueprint.assistant.context-enabled";
@@ -54,6 +63,9 @@ const MODULE_ROUTES: readonly (readonly [string, AssistantModule])[] = [
     [ROUTES.project, "projects"],
     [ROUTES.projects, "projects"],
     [ROUTES.calendar, "calendar"],
+    [ROUTES.aiKnowledge, "rag"],
+    [ROUTES.aiMemory, "memory"],
+    [ROUTES.aiAgents, "agent"],
     [ROUTES.ai, "ai"],
     [ROUTES.rag, "rag"],
     [ROUTES.memory, "memory"],
@@ -96,6 +108,8 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
     const userId = currentUser?.id;
     const [includePageContext, setIncludeState] = useState(() => readIncludeContext(userId));
     const [retrievalMode, setRetrievalMode] = useState<"auto" | "required" | "disabled">("auto");
+    const [mode, setMode] = useState<AssistantMode>("collapsed");
+    const [requestedChatId, setRequestedChatId] = useState<string | null>(null);
     const [resourceState, setResourceState] = useState<{
         locationKey: string;
         resources: ResourceContext;
@@ -117,6 +131,13 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
         },
         [location.key],
     );
+
+    const openConversation = useCallback((chatId: string) => {
+        setRequestedChatId(chatId);
+        setMode("floating");
+    }, []);
+
+    const consumeRequestedChat = useCallback(() => setRequestedChatId(null), []);
 
     const pageContext = useMemo<AssistantPageContext>(
         () => ({
@@ -140,8 +161,23 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
             registerResources,
             retrievalMode,
             setRetrievalMode,
+            mode,
+            setMode,
+            requestedChatId,
+            openConversation,
+            consumeRequestedChat,
         }),
-        [includePageContext, pageContext, registerResources, retrievalMode, setIncludePageContext],
+        [
+            consumeRequestedChat,
+            includePageContext,
+            mode,
+            openConversation,
+            pageContext,
+            registerResources,
+            requestedChatId,
+            retrievalMode,
+            setIncludePageContext,
+        ],
     );
 
     return <AiAssistantContext.Provider value={value}>{children}</AiAssistantContext.Provider>;

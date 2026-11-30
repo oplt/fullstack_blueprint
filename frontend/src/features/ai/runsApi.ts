@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, paginationParams, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type AiRun = {
     id: string;
@@ -38,6 +38,14 @@ export type AiFeedback = {
     corrected_output: string | null;
     created_at: string;
 };
+
+export async function listAiRuns(
+    options: { limit?: number; offset?: number } = {},
+    requestOptions?: ApiRequestOptions,
+): Promise<Paginated<AiRun>> {
+    const search = paginationParams(options);
+    return apiFetch(`/ai/runs?${search}`, { signal: requestOptions?.signal });
+}
 
 export async function createAiRun(payload: {
     prompt_template_key?: string;

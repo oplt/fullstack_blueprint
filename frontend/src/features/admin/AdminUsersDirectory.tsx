@@ -59,7 +59,7 @@ function MobileUserCard({
         <article className="rounded-xl border border-border p-4">
             <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <p className="font-medium">{user.full_name ?? "Unnamed user"}</p>
+                    <p className="break-words font-medium">{user.full_name ?? "Unnamed user"}</p>
                     <p className="break-all text-muted-foreground">{user.email}</p>
                 </div>
                 <UserStatusSwitch user={user} disabled={disabled} onChange={onStatusChange} />
@@ -101,8 +101,8 @@ function UserTable({ users, isUpdating, updatingUserId, onStatusChange }: Omit<A
                 <tbody>
                     {users.map((user) => (
                         <tr key={user.id} className="border-b border-border">
-                            <td className="p-2">{user.email}</td>
-                            <td className="p-2">{user.full_name ?? "—"}</td>
+                            <td className="break-all p-2">{user.email}</td>
+                            <td className="break-words p-2">{user.full_name ?? "—"}</td>
                             <td className="p-2">
                                 <UserBadges user={user} />
                             </td>

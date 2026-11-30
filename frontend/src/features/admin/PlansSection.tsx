@@ -1,9 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Badge } from "@/components/ui/badge";
+import { FormGrid } from "../../components/ui/FormGrid";
 import { Switch } from "@/components/ui/switch";
 import type { SubscriptionPlan } from "@/features/billing/api";
-import { FormGrid } from "../../components/ui/FormGrid";
+import { ActionBar, Stack } from "../../components/PageLayout";
 import { SectionCard } from "../../components/Section";
 import type { PlatformAdminModel } from "./usePlatformAdminContent";
 
@@ -11,36 +12,29 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
     const create = model.newPlan;
     return (
         <SectionCard title="Subscription plans" description="Create new commercial tiers and tune existing plans.">
-            <div className="flex gap-6">
-                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
-                    <div className="flex gap-3">
-                        <p>Create plan</p>
-                        <FormGrid columns="4">
-                            <FormField
-                                label="Code"
-                                value={create.code}
-                                onChange={(e: any) => model.setNewPlan((v) => ({ ...v, code: e.target.value }))}
-                            />
-                            <FormField
-                                label="Name"
-                                value={create.name}
-                                onChange={(e: any) => model.setNewPlan((v) => ({ ...v, name: e.target.value }))}
-                            />
-                            <FormField
-                                label="Price (cents)"
-                                value={create.price_cents}
-                                onChange={(e: any) => model.setNewPlan((v) => ({ ...v, price_cents: e.target.value }))}
-                            />
-                            <FormField
-                                label="Interval"
-                                value={create.interval}
-                                onChange={(e: any) => model.setNewPlan((v) => ({ ...v, interval: e.target.value }))}
-                            />
-                        </FormGrid>
+            <Stack gap="md">
+                <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-card p-4 text-sm text-card-foreground">
+                    <h3 className="text-sm/5 font-medium">Create plan</h3>
+                    <FormGrid columns="2">
                         <FormField
-                            label="Description"
-                            value={create.description}
-                            onChange={(e: any) => model.setNewPlan((v) => ({ ...v, description: e.target.value }))}
+                            label="Code"
+                            value={create.code}
+                            onChange={(e: any) => model.setNewPlan((v) => ({ ...v, code: e.target.value }))}
+                        />
+                        <FormField
+                            label="Name"
+                            value={create.name}
+                            onChange={(e: any) => model.setNewPlan((v) => ({ ...v, name: e.target.value }))}
+                        />
+                        <FormField
+                            label="Price (cents)"
+                            value={create.price_cents}
+                            onChange={(e: any) => model.setNewPlan((v) => ({ ...v, price_cents: e.target.value }))}
+                        />
+                        <FormField
+                            label="Interval"
+                            value={create.interval}
+                            onChange={(e: any) => model.setNewPlan((v) => ({ ...v, interval: e.target.value }))}
                         />
                         <FormField
                             label="Features"
@@ -48,11 +42,21 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                             onChange={(e: any) => model.setNewPlan((v) => ({ ...v, features: e.target.value }))}
                             description="Comma-separated feature labels"
                         />
+                    </FormGrid>
+                    <FormField
+                        label="Description"
+                        value={create.description}
+                        onChange={(e: any) => model.setNewPlan((v) => ({ ...v, description: e.target.value }))}
+                    />
+                    <label className="flex items-center gap-2 text-sm/5">
                         <Switch
                             aria-label="Make new plan the default"
                             checked={create.is_default}
                             onCheckedChange={(checked) => model.setNewPlan((v) => ({ ...v, is_default: checked }))}
                         />
+                        Make this plan the default
+                    </label>
+                    <ActionBar align="start">
                         <Button
                             variant="default"
                             disabled={model.createPlanMutation.isPending || create.code.trim().length < 2}
@@ -74,9 +78,10 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                         >
                             {model.createPlanMutation.isPending ? "Creating..." : "Create plan"}
                         </Button>
-                    </div>
+                    </ActionBar>
                 </div>
-                <div className="flex gap-3">
+
+                <div className="flex flex-col gap-2">
                     {plans.map((plan) => {
                         const d = model.planDrafts[plan.id];
                         const saving =
@@ -84,66 +89,66 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                         return (
                             <div
                                 key={plan.id}
-                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                                className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                             >
-                                <div className="flex gap-3">
-                                    <div className="flex flex-row gap-2 items-center">
-                                        <p>{plan.code}</p>
-                                        {plan.is_default && <Badge variant="secondary">Default</Badge>}
-                                    </div>
-                                    <FormGrid columns="4">
-                                        <FormField
-                                            label="Name"
-                                            value={d.name}
-                                            onChange={(e: any) =>
-                                                model.setPlanDrafts((v) => ({
-                                                    ...v,
-                                                    [plan.id]: { ...d, name: e.target.value },
-                                                }))
-                                            }
-                                        />
-                                        <FormField
-                                            label="Price (cents)"
-                                            value={d.price_cents}
-                                            onChange={(e: any) =>
-                                                model.setPlanDrafts((v) => ({
-                                                    ...v,
-                                                    [plan.id]: { ...d, price_cents: e.target.value },
-                                                }))
-                                            }
-                                        />
-                                        <FormField
-                                            label="Interval"
-                                            value={d.interval}
-                                            onChange={(e: any) =>
-                                                model.setPlanDrafts((v) => ({
-                                                    ...v,
-                                                    [plan.id]: { ...d, interval: e.target.value },
-                                                }))
-                                            }
-                                        />
-                                        <FormField
-                                            label="Features"
-                                            value={d.features}
-                                            onChange={(e: any) =>
-                                                model.setPlanDrafts((v) => ({
-                                                    ...v,
-                                                    [plan.id]: { ...d, features: e.target.value },
-                                                }))
-                                            }
-                                        />
-                                    </FormGrid>
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                    <p className="break-all font-medium">{plan.code}</p>
+                                    {plan.is_default && <Badge variant="secondary">Default</Badge>}
+                                </div>
+                                <FormGrid columns="2">
                                     <FormField
-                                        label="Description"
-                                        value={d.description}
+                                        label="Name"
+                                        value={d.name}
                                         onChange={(e: any) =>
                                             model.setPlanDrafts((v) => ({
                                                 ...v,
-                                                [plan.id]: { ...d, description: e.target.value },
+                                                [plan.id]: { ...d, name: e.target.value },
                                             }))
                                         }
                                     />
-                                    <div className="flex flex-col sm:flex-row gap-2">
+                                    <FormField
+                                        label="Price (cents)"
+                                        value={d.price_cents}
+                                        onChange={(e: any) =>
+                                            model.setPlanDrafts((v) => ({
+                                                ...v,
+                                                [plan.id]: { ...d, price_cents: e.target.value },
+                                            }))
+                                        }
+                                    />
+                                    <FormField
+                                        label="Interval"
+                                        value={d.interval}
+                                        onChange={(e: any) =>
+                                            model.setPlanDrafts((v) => ({
+                                                ...v,
+                                                [plan.id]: { ...d, interval: e.target.value },
+                                            }))
+                                        }
+                                    />
+                                    <FormField
+                                        label="Features"
+                                        value={d.features}
+                                        onChange={(e: any) =>
+                                            model.setPlanDrafts((v) => ({
+                                                ...v,
+                                                [plan.id]: { ...d, features: e.target.value },
+                                            }))
+                                        }
+                                    />
+                                </FormGrid>
+                                <FormField
+                                    label="Description"
+                                    value={d.description}
+                                    onChange={(e: any) =>
+                                        model.setPlanDrafts((v) => ({
+                                            ...v,
+                                            [plan.id]: { ...d, description: e.target.value },
+                                        }))
+                                    }
+                                />
+                                <div className="flex flex-wrap items-center gap-4">
+                                    <label className="flex items-center gap-2 text-sm/5">
                                         <Switch
                                             aria-label={`Activate plan ${plan.code}`}
                                             checked={d.is_active}
@@ -154,6 +159,9 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                                                 }))
                                             }
                                         />
+                                        Active
+                                    </label>
+                                    <label className="flex items-center gap-2 text-sm/5">
                                         <Switch
                                             aria-label={`Make plan ${plan.code} the default`}
                                             checked={d.is_default}
@@ -164,7 +172,10 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                                                 }))
                                             }
                                         />
-                                    </div>
+                                        Default
+                                    </label>
+                                </div>
+                                <ActionBar align="start">
                                     <Button
                                         variant="outline"
                                         disabled={saving}
@@ -173,12 +184,12 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                                     >
                                         {saving ? "Saving..." : "Save plan"}
                                     </Button>
-                                </div>
+                                </ActionBar>
                             </div>
                         );
                     })}
                 </div>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

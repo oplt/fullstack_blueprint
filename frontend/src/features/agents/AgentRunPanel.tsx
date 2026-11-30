@@ -1,4 +1,5 @@
 import type { useAgentWorkspace } from "./useAgentWorkspace";
+import { Stack } from "../../components/PageLayout";
 import { AgentRunStatus } from "./AgentRunStatus";
 import { AgentRunHistory } from "./AgentRunHistory";
 
@@ -20,7 +21,7 @@ type Props = {
 export function AgentRunPanel(props: Props) {
     if (!props.active) return null;
     return (
-        <>
+        <Stack gap="md">
             <AgentRunStatus
                 runMutation={props.runMutation}
                 selectedRun={props.selectedRun}
@@ -35,6 +36,6 @@ export function AgentRunPanel(props: Props) {
                 setSelectedRunId={props.setSelectedRunId}
                 setTab={props.setTab}
             />
-        </>
+        </Stack>
     );
 }

@@ -1,8 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
-import { Switch } from "@/components/ui/switch";
-import type { EmailTemplate } from "@/features/notifications/emailTemplatesApi";
 import { FormGrid } from "../../components/ui/FormGrid";
+import { Switch } from "@/components/ui/switch";
+import { AdvancedSettings } from "../../components/ui/AdvancedSettings";
+import type { EmailTemplate } from "@/features/notifications/emailTemplatesApi";
+import { ActionBar, Stack } from "../../components/PageLayout";
 import { SectionCard } from "../../components/Section";
 import type { PlatformAdminModel } from "./usePlatformAdminContent";
 
@@ -10,10 +12,9 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
     const n = model.newTemplate;
     return (
         <SectionCard title="Email templates" description="Create and update reusable transactional email templates.">
-            <div className="flex gap-6">
-                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
-                    <div className="flex gap-3">
-                        <p>Create template</p>
+            <Stack gap="md">
+                <AdvancedSettings title="Create email template">
+                    <Stack gap="sm" className="pt-2">
                         <FormGrid columns="2">
                             <FormField
                                 label="Key"
@@ -51,31 +52,39 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
                             as="textarea"
                             rows={3}
                         />
-                        <Switch
-                            aria-label="Activate new template"
-                            checked={n.is_active}
-                            onCheckedChange={(checked) => model.setNewTemplate((v) => ({ ...v, is_active: checked }))}
-                        />
-                        <Button
-                            variant="default"
-                            disabled={model.createTemplateMutation.isPending || n.key.trim().length < 2}
-                            onClick={() =>
-                                model.createTemplateMutation.mutate({
-                                    key: n.key.trim(),
-                                    name: n.name.trim(),
-                                    subject_template: n.subject_template,
-                                    html_template: n.html_template,
-                                    text_template: n.text_template || null,
-                                    is_active: n.is_active,
-                                })
-                            }
-                            type="button"
-                        >
-                            {model.createTemplateMutation.isPending ? "Creating..." : "Create template"}
-                        </Button>
-                    </div>
-                </div>
-                <div className="flex gap-3">
+                        <label className="flex items-center gap-2 text-sm/5">
+                            <Switch
+                                aria-label="Activate new template"
+                                checked={n.is_active}
+                                onCheckedChange={(checked) =>
+                                    model.setNewTemplate((v) => ({ ...v, is_active: checked }))
+                                }
+                            />
+                            Active
+                        </label>
+                        <ActionBar align="start">
+                            <Button
+                                variant="default"
+                                disabled={model.createTemplateMutation.isPending || n.key.trim().length < 2}
+                                onClick={() =>
+                                    model.createTemplateMutation.mutate({
+                                        key: n.key.trim(),
+                                        name: n.name.trim(),
+                                        subject_template: n.subject_template,
+                                        html_template: n.html_template,
+                                        text_template: n.text_template || null,
+                                        is_active: n.is_active,
+                                    })
+                                }
+                                type="button"
+                            >
+                                {model.createTemplateMutation.isPending ? "Creating..." : "Create template"}
+                            </Button>
+                        </ActionBar>
+                    </Stack>
+                </AdvancedSettings>
+
+                <div className="flex flex-col gap-2">
                     {templates.map((item) => {
                         const d = model.templateDrafts[item.id];
                         const saving =
@@ -84,78 +93,91 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
                         return (
                             <div
                                 key={item.id}
-                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                                className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                             >
-                                <div className="flex gap-3">
-                                    <p>{item.key}</p>
-                                    <FormField
-                                        label="Name"
-                                        value={d.name}
-                                        onChange={(e: any) =>
-                                            model.setTemplateDrafts((v) => ({
-                                                ...v,
-                                                [item.id]: { ...d, name: e.target.value },
-                                            }))
-                                        }
-                                    />
-                                    <FormField
-                                        label="Subject"
-                                        value={d.subject_template}
-                                        onChange={(e: any) =>
-                                            model.setTemplateDrafts((v) => ({
-                                                ...v,
-                                                [item.id]: { ...d, subject_template: e.target.value },
-                                            }))
-                                        }
-                                    />
-                                    <FormField
-                                        label="HTML body"
-                                        value={d.html_template}
-                                        onChange={(e: any) =>
-                                            model.setTemplateDrafts((v) => ({
-                                                ...v,
-                                                [item.id]: { ...d, html_template: e.target.value },
-                                            }))
-                                        }
-                                        as="textarea"
-                                        rows={4}
-                                    />
-                                    <FormField
-                                        label="Text body"
-                                        value={d.text_template}
-                                        onChange={(e: any) =>
-                                            model.setTemplateDrafts((v) => ({
-                                                ...v,
-                                                [item.id]: { ...d, text_template: e.target.value },
-                                            }))
-                                        }
-                                        as="textarea"
-                                        rows={3}
-                                    />
-                                    <Switch
-                                        aria-label={`Activate template ${item.key}`}
-                                        checked={d.is_active}
-                                        onCheckedChange={(checked) =>
-                                            model.setTemplateDrafts((v) => ({
-                                                ...v,
-                                                [item.id]: { ...d, is_active: checked },
-                                            }))
-                                        }
-                                    />
-                                    <Button
-                                        variant="outline"
-                                        disabled={saving}
-                                        onClick={() => model.updateTemplateMutation.mutate({ id: item.id, draft: d })}
-                                        type="button"
-                                    >
-                                        {saving ? "Saving..." : "Save template"}
-                                    </Button>
+                                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                                    <p className="break-all font-medium">{item.key}</p>
+                                    <label className="flex items-center gap-2 text-sm/5">
+                                        <Switch
+                                            aria-label={`Activate template ${item.key}`}
+                                            checked={d.is_active}
+                                            onCheckedChange={(checked) =>
+                                                model.setTemplateDrafts((v) => ({
+                                                    ...v,
+                                                    [item.id]: { ...d, is_active: checked },
+                                                }))
+                                            }
+                                        />
+                                        Active
+                                    </label>
                                 </div>
+                                <AdvancedSettings title="Edit template">
+                                    <Stack gap="sm" className="pt-2">
+                                        <FormGrid columns="2">
+                                            <FormField
+                                                label="Name"
+                                                value={d.name}
+                                                onChange={(e: any) =>
+                                                    model.setTemplateDrafts((v) => ({
+                                                        ...v,
+                                                        [item.id]: { ...d, name: e.target.value },
+                                                    }))
+                                                }
+                                            />
+                                            <FormField
+                                                label="Subject"
+                                                value={d.subject_template}
+                                                onChange={(e: any) =>
+                                                    model.setTemplateDrafts((v) => ({
+                                                        ...v,
+                                                        [item.id]: { ...d, subject_template: e.target.value },
+                                                    }))
+                                                }
+                                            />
+                                        </FormGrid>
+                                        <FormField
+                                            label="HTML body"
+                                            value={d.html_template}
+                                            onChange={(e: any) =>
+                                                model.setTemplateDrafts((v) => ({
+                                                    ...v,
+                                                    [item.id]: { ...d, html_template: e.target.value },
+                                                }))
+                                            }
+                                            as="textarea"
+                                            rows={4}
+                                        />
+                                        <FormField
+                                            label="Text body"
+                                            value={d.text_template}
+                                            onChange={(e: any) =>
+                                                model.setTemplateDrafts((v) => ({
+                                                    ...v,
+                                                    [item.id]: { ...d, text_template: e.target.value },
+                                                }))
+                                            }
+                                            as="textarea"
+                                            rows={3}
+                                        />
+                                        <ActionBar align="start">
+                                            <Button
+                                                variant="outline"
+                                                disabled={saving}
+                                                onClick={() =>
+                                                    model.updateTemplateMutation.mutate({ id: item.id, draft: d })
+                                                }
+                                                type="button"
+                                            >
+                                                {saving ? "Saving..." : "Save template"}
+                                            </Button>
+                                        </ActionBar>
+                                    </Stack>
+                                </AdvancedSettings>
                             </div>
                         );
                     })}
                 </div>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

@@ -1,6 +1,9 @@
-import { PaginationControls } from "../../components/ui/pagination";
-import { QueryBoundary } from "../../components/ui/QueryBoundary";
-import { SectionCard } from "../../components/Section";
+import { History } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { PaginationControls } from "@/components/ui/pagination";
+import { QueryBoundary } from "@/components/ui/QueryBoundary";
+import { SectionCard } from "@/components/Section";
 import type { useMemoryWorkspace } from "./useMemoryWorkspace";
 
 type MemoryAuditPanelProps = {
@@ -21,59 +24,56 @@ export function MemoryAuditPanel({
     onPageChange,
 }: MemoryAuditPanelProps) {
     return (
-        <SectionCard title="Audit history" description="Remember / forget operations for your account.">
-            <details open={isOpen} onToggle={(event) => onOpenChange(event.currentTarget.open)}>
-                <summary className="cursor-pointer font-medium">Show audit history</summary>
-                {isOpen ? (
-                    <QueryBoundary
-                        isLoading={query.isLoading}
-                        isError={query.isError}
-                        error={query.error}
-                        onRetry={() => void query.refetch()}
-                    >
-                        <div className="min-w-0 max-w-full overflow-x-auto">
-                            <table className="w-full text-sm/5">
-                                <thead>
-                                    <tr className="border-b border-border">
-                                        <th scope="col" className="p-2 text-left">
-                                            Operation
-                                        </th>
-                                        <th scope="col" className="p-2 text-left">
-                                            Level
-                                        </th>
-                                        <th scope="col" className="p-2 text-left">
-                                            Agent
-                                        </th>
-                                        <th scope="col" className="p-2 text-left">
-                                            Source ref
-                                        </th>
-                                        <th scope="col" className="p-2 text-left">
-                                            When
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {(query.data?.items ?? []).map((log) => (
-                                        <tr key={log.id} className="border-b border-border">
-                                            <td className="p-2">{log.operation}</td>
-                                            <td className="p-2">{log.memory_level ?? "—"}</td>
-                                            <td className="p-2">{log.agent_id ?? "—"}</td>
-                                            <td className="p-2">{log.source_ref ?? "—"}</td>
-                                            <td className="p-2">{new Date(log.created_at).toLocaleString()}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                        <PaginationControls
-                            count={query.data?.total ?? 0}
-                            page={Math.floor(offset / pageSize)}
-                            rowsPerPage={pageSize}
-                            onPageChange={onPageChange}
-                        />
-                    </QueryBoundary>
-                ) : null}
-            </details>
+        <SectionCard
+            title="Audit history"
+            description="Remember and forget operations for your account."
+            action={
+                <Button variant="outline" size="sm" type="button" onClick={() => onOpenChange(!isOpen)}>
+                    <History />
+                    {isOpen ? "Hide" : "Show"}
+                </Button>
+            }
+        >
+            {!isOpen ? (
+                <p className="text-sm text-muted-foreground">Audit history is hidden.</p>
+            ) : (
+                <QueryBoundary
+                    isLoading={query.isLoading}
+                    isError={query.isError}
+                    error={query.error}
+                    onRetry={() => void query.refetch()}
+                >
+                    {(query.data?.items ?? []).length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No audit entries yet.</p>
+                    ) : (
+                        <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto pe-1">
+                            {(query.data?.items ?? []).map((log) => (
+                                <li key={log.id} className="flex flex-col gap-1 rounded-md border border-border p-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Badge variant={log.operation === "forget" ? "destructive" : "secondary"}>
+                                            {log.operation}
+                                        </Badge>
+                                        {log.memory_level && <Badge variant="outline">{log.memory_level}</Badge>}
+                                        <span className="text-xs/4 text-muted-foreground">
+                                            {new Date(log.created_at).toLocaleString()}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs/4 text-muted-foreground break-words">
+                                        Agent {log.agent_id ?? "—"}
+                                        {log.source_ref ? ` · ${log.source_ref}` : ""}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <PaginationControls
+                        count={query.data?.total ?? 0}
+                        page={Math.floor(offset / pageSize)}
+                        rowsPerPage={pageSize}
+                        onPageChange={onPageChange}
+                    />
+                </QueryBoundary>
+            )}
         </SectionCard>
     );
 }

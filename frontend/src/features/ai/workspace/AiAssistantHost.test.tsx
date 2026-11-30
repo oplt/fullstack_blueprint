@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -16,6 +16,7 @@ vi.mock("@/lib/capabilities", () => ({
 
 import { AiAssistantProvider } from "./AiAssistantContext.tsx";
 import { AiAssistantHost } from "./AiAssistantHost.tsx";
+import { AiConversationsProvider } from "./conversationStore.tsx";
 
 function renderHost(path = "/dashboard") {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -23,7 +24,9 @@ function renderHost(path = "/dashboard") {
         <QueryClientProvider client={client}>
             <MemoryRouter initialEntries={[path]}>
                 <AiAssistantProvider>
-                    <AiAssistantHost />
+                    <AiConversationsProvider>
+                        <AiAssistantHost />
+                    </AiConversationsProvider>
                 </AiAssistantProvider>
             </MemoryRouter>
         </QueryClientProvider>,
@@ -42,21 +45,34 @@ describe("AiAssistantHost", () => {
         expect(launcher).toBeInTheDocument();
         expect(panel).toHaveAttribute("hidden");
         await userEvent.click(launcher);
-        expect(panel).not.toHaveAttribute("hidden");
+        await waitFor(() => expect(panel).not.toHaveAttribute("hidden"));
+        expect(panel).toHaveAttribute("data-presentation", "floating");
         expect(screen.getByRole("button", { name: "Minimize AI Assistant" })).toBe(launcher);
         await userEvent.click(launcher);
-        expect(panel).toHaveAttribute("hidden");
+        await waitFor(() => expect(panel).toHaveAttribute("hidden"));
     });
 
-    it("presents the same single workspace inline on /ai", async () => {
-        renderHost("/ai");
-        const headings = await screen.findAllByRole("heading", { name: "AI Assistant" });
-        expect(headings).toHaveLength(1);
-        const toggle = screen.getByRole("button", { name: "Minimize AI Assistant" });
+    it("supports docked and fullscreen modes", async () => {
+        renderHost();
         const panel = screen.getByLabelText("AI Assistant panel");
-        expect(panel).not.toHaveAttribute("hidden");
-        await userEvent.click(toggle);
+        await userEvent.click(screen.getByRole("button", { name: "Open AI Assistant" }));
+        await waitFor(() => expect(panel).not.toHaveAttribute("hidden"));
+        await userEvent.click(await screen.findByRole("button", { name: "Dock assistant" }));
+        await waitFor(() => expect(panel).toHaveAttribute("data-presentation", "docked"));
+        await userEvent.click(screen.getByRole("button", { name: "Open fullscreen" }));
+        await waitFor(() => expect(panel).toHaveAttribute("data-presentation", "fullscreen"));
+        await userEvent.click(screen.getByRole("button", { name: "Exit fullscreen" }));
+        await waitFor(() => expect(panel).toHaveAttribute("data-presentation", "floating"));
+    });
+
+    it("does not embed the assistant inside AI Studio routes", async () => {
+        renderHost("/ai");
+        const panel = screen.getByLabelText("AI Assistant panel");
         expect(panel).toHaveAttribute("hidden");
+        const toggle = screen.getByRole("button", { name: "Open AI Assistant" });
+        await userEvent.click(toggle);
+        await waitFor(() => expect(panel).not.toHaveAttribute("hidden"));
+        expect(panel).toHaveAttribute("data-presentation", "floating");
     });
 
     it("does not mount assistant UI when AI is disabled", () => {

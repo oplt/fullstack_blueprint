@@ -60,9 +60,12 @@ export function NotificationPreferencesForm({ query, mutation }: Props) {
                                 aria-describedby={`${option.id}-description`}
                                 onCheckedChange={(checked) => mutation.mutate({ [option.key]: checked })}
                             />
-                            <span className="grid gap-1">
-                                <span className="font-medium">{option.label}</span>
-                                <span id={`${option.id}-description`} className="text-sm/5 text-muted-foreground">
+                            <span className="grid min-w-0 gap-1">
+                                <span className="break-words font-medium">{option.label}</span>
+                                <span
+                                    id={`${option.id}-description`}
+                                    className="break-words text-sm/5 text-muted-foreground"
+                                >
                                     {option.description}
                                 </span>
                             </span>

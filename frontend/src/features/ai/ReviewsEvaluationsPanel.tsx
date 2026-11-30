@@ -1,8 +1,8 @@
 import { SectionCard } from "../../components/Section";
+import { Stack } from "../../components/PageLayout";
 import type { AiStudioModel } from "./useAiStudioView";
 import { ReviewQueueSection } from "./ReviewQueueSection";
 import { EvaluationDatasetBuilder } from "./EvaluationDatasetBuilder";
-import { EvaluationResults } from "./EvaluationResults";
 
 export function ReviewsEvaluationsPanel({ m }: { m: AiStudioModel }) {
     return (
@@ -10,13 +10,12 @@ export function ReviewsEvaluationsPanel({ m }: { m: AiStudioModel }) {
             title="Reviews and evaluations"
             description="Route sensitive outputs through human approval and keep reusable benchmark datasets for prompt regression testing."
         >
-            <div className="flex gap-4">
+            <Stack gap="lg">
                 <ReviewQueueSection model={m} />
-                <div className="flex gap-3">
+                <div className="min-w-0 border-t border-border pt-4">
                     <EvaluationDatasetBuilder model={m} />
-                    <EvaluationResults model={m} />
                 </div>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

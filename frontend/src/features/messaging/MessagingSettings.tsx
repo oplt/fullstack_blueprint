@@ -6,6 +6,7 @@ import { MessageCircle, ShieldCheck } from "lucide-react";
 import { messagingApi } from "@/api/messaging";
 import { Badge } from "@/components/ui/badge";
 import { SectionCard } from "@/components/Section";
+import { Stack } from "../../components/PageLayout";
 import { queryKeys } from "@/lib/queryKeys";
 import { useAuth } from "@/features/identity/useAuth";
 
@@ -64,8 +65,10 @@ export function MessagingSettings() {
                 }
                 description="Link a phone to the workspace assistant, manage provider installations and review activity."
             >
-                <HealthSummary userId={currentUser.id} />
-                <AiReadiness userId={currentUser.id} />
+                <Stack gap="md">
+                    <HealthSummary userId={currentUser.id} />
+                    <AiReadiness userId={currentUser.id} />
+                </Stack>
             </SectionCard>
             {isAdmin && (
                 <SectionCard
@@ -76,8 +79,10 @@ export function MessagingSettings() {
                     }
                     description="Provider credentials are encrypted, write-only and scoped to this deployment."
                 >
-                    <MessagingInstallations key={currentUser.id} />
-                    <MessagingDiagnostics key={`diagnostics-${currentUser.id}`} userId={currentUser.id} />
+                    <Stack gap="md">
+                        <MessagingInstallations key={currentUser.id} />
+                        <MessagingDiagnostics key={`diagnostics-${currentUser.id}`} userId={currentUser.id} />
+                    </Stack>
                 </SectionCard>
             )}
             <MessagingChannels key={currentUser.id} userId={currentUser.id} />

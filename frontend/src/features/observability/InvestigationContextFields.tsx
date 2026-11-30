@@ -1,4 +1,5 @@
 import { FormField } from "@/components/ui/form-field";
+import { FormGrid } from "@/components/ui/FormGrid";
 import { SectionCard } from "../../components/Section";
 import { ENVIRONMENTS, SERVICES, TIME_RANGES } from "./observabilityModel";
 import type { ObservabilityViewModel } from "./useObservabilityView";
@@ -11,7 +12,7 @@ export function InvestigationContextFields({ filters, setters }: Props) {
             title="Investigation context"
             description="These fields are passed as safe Grafana query parameters when a dashboard supports them."
         >
-            <div className="grid gap-4">
+            <FormGrid columns="3">
                 <FormField
                     as="select"
                     label="Service"
@@ -66,7 +67,7 @@ export function InvestigationContextFields({ filters, setters }: Props) {
                     onChange={(event: any) => setters.setTraceId(event.target.value)}
                     placeholder="trace id"
                 />
-            </div>
+            </FormGrid>
         </SectionCard>
     );
 }

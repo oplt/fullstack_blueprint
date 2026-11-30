@@ -9,7 +9,8 @@ import type { PlatformConfig } from "@/features/platform/api";
 import type { SubscriptionPlan } from "@/features/billing/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
-import { PageHeader, PageShell } from "../../components/PageLayout";
+import { useTabQueryParam } from "../../app/searchParams";
+import { PageHeader, PageShell, PageTabs, Stack, TabsPanel } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { usePlatformAdminContent } from "./usePlatformAdminContent";
 import { AdminPlatformStats } from "./AdminPlatformStats";
@@ -17,6 +18,16 @@ import { CloneConfigSection } from "./CloneConfigSection";
 import { FlagsSection } from "./FlagsSection";
 import { PlansSection } from "./PlansSection";
 import { TemplatesSection } from "./TemplatesSection";
+
+type AdminPlatformTab = "configuration" | "plans" | "flags" | "templates";
+
+const ADMIN_PLATFORM_TABS: ReadonlyArray<{ value: AdminPlatformTab; label: string }> = [
+    { value: "configuration", label: "Configuration" },
+    { value: "plans", label: "Plans" },
+    { value: "flags", label: "Feature flags" },
+    { value: "templates", label: "Email templates" },
+];
+const ADMIN_PLATFORM_TAB_VALUES = ["configuration", "plans", "flags", "templates"] as const;
 
 function AdminPlatformContent({
     config,
@@ -30,6 +41,7 @@ function AdminPlatformContent({
     templates: EmailTemplate[];
 }) {
     const model = usePlatformAdminContent(config, plans, flags, templates);
+    const [tab, setTab] = useTabQueryParam<AdminPlatformTab>(ADMIN_PLATFORM_TAB_VALUES, "configuration");
     return (
         <PageShell width="wide">
             <AdministrationTabs />
@@ -38,10 +50,26 @@ function AdminPlatformContent({
                 description="Manage platform configuration, plans, flags, and templates."
             />
             <AdminPlatformStats config={model.configDraft} plans={plans} flags={flags} templates={templates} />
-            <CloneConfigSection source={config} model={model} />
-            <PlansSection plans={plans} model={model} />
-            <FlagsSection flags={flags} model={model} />
-            <TemplatesSection templates={templates} model={model} />
+            <PageTabs
+                value={tab}
+                onChange={setTab}
+                tabs={[...ADMIN_PLATFORM_TABS]}
+                ariaLabel="Platform administration panels"
+                className="mb-0"
+            >
+                <TabsPanel value="configuration" keepMounted>
+                    <CloneConfigSection source={config} model={model} />
+                </TabsPanel>
+                <TabsPanel value="plans" keepMounted>
+                    <PlansSection plans={plans} model={model} />
+                </TabsPanel>
+                <TabsPanel value="flags" keepMounted>
+                    <FlagsSection flags={flags} model={model} />
+                </TabsPanel>
+                <TabsPanel value="templates" keepMounted>
+                    <TemplatesSection templates={templates} model={model} />
+                </TabsPanel>
+            </PageTabs>
         </PageShell>
     );
 }
@@ -104,7 +132,7 @@ function AdminPlatformErrors({
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <div className="mt-4 flex gap-4">
+            <Stack gap="sm">
                 {entries
                     .filter((entry) => entry.missing)
                     .map((entry) => (
@@ -116,7 +144,7 @@ function AdminPlatformErrors({
                             onRetry={entry.retry}
                         />
                     ))}
-            </div>
+            </Stack>
         </PageShell>
     );
 }

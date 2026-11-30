@@ -1,5 +1,9 @@
 # Backend core migration decisions
 
+MCP lifecycle, tool revision, revocation, and replay invariants are recorded in
+[MCP hardening and implementation status](mcp-decisions.md). They reuse the shared
+credential store, processing policies, tool registry, gateway and agent runtime.
+
 Section 6 moves operational HTTP composition into `backend/api` and shared telemetry into `backend/core/observability`. For ambiguous merges, an independent provider lifecycle, authorization boundary or import-time side effect takes precedence over reducing the file count.
 
 | Previous owner | Decision and reason |

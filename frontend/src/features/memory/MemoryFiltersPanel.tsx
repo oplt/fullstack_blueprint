@@ -1,7 +1,7 @@
+import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FormField } from "../../components/ui/form-field";
-import { SectionCard } from "../../components/Section";
-import { Search } from "lucide-react";
+import { FormField } from "@/components/ui/form-field";
+import { SectionCard } from "@/components/Section";
 import { MEMORY_LEVELS, useMemoryWorkspace } from "./useMemoryWorkspace";
 
 type Workspace = ReturnType<typeof useMemoryWorkspace>;
@@ -16,82 +16,99 @@ export function MemoryFiltersPanel({ workspace }: Props) {
         projectId,
         setProjectId,
         projects,
+        projectsEnabled,
         agentId,
         setAgentId,
         searchQuery,
         setSearchQuery,
         searchResultsQuery,
         submitSearch,
-        searchCriteria,
+        isSearching,
     } = workspace;
+
     return (
-        <SectionCard title="Filters & search" description="Scope by level, project, and agent.">
-            <div className="flex gap-4">
-                <div className="flex flex-col sm:flex-row gap-4 flex-wrap">
+        <SectionCard
+            title="Filters & search"
+            description="Scope by level, project and agent, then search retained memories."
+            action={
+                isSearching ? (
+                    <Button variant="outline" size="sm" onClick={clearSearch} type="button">
+                        <X />
+                        Clear search
+                    </Button>
+                ) : null
+            }
+        >
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <FormField
+                    as="select"
+                    label="Memory level"
+                    value={memoryLevel}
+                    onChange={(event) => {
+                        setMemoryLevel(event.target.value);
+                        setOffset(0);
+                        clearSearch();
+                    }}
+                >
+                    <option value="">All levels</option>
+                    {MEMORY_LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                            {level}
+                        </option>
+                    ))}
+                </FormField>
+                {projectsEnabled && (
                     <FormField
                         as="select"
-                        label="Memory level"
-                        value={memoryLevel}
-                        onChange={(e: any) => {
-                            setMemoryLevel(e.target.value);
+                        label="Project"
+                        value={projectId}
+                        onChange={(event) => {
+                            setProjectId(event.target.value);
                             setOffset(0);
                             clearSearch();
                         }}
                     >
-                        <option value="">All levels</option>
-                        {MEMORY_LEVELS.map((level) => (
-                            <option key={level}>{level}</option>
+                        <option value="">All projects</option>
+                        {projects.map((project) => (
+                            <option key={project.id} value={project.id}>
+                                {project.name}
+                            </option>
                         ))}
                     </FormField>
-                    {workspace.projectsEnabled && (
+                )}
+                <FormField
+                    label="Agent ID"
+                    value={agentId}
+                    onChange={(event) => {
+                        setAgentId(event.target.value);
+                        setOffset(0);
+                        clearSearch();
+                    }}
+                />
+                <div className="flex min-w-0 items-end gap-2">
+                    <div className="min-w-0 flex-1">
                         <FormField
-                            as="select"
-                            label="Project"
-                            value={projectId}
-                            onChange={(e: any) => {
-                                setProjectId(e.target.value);
-                                setOffset(0);
-                                clearSearch();
+                            label="Search query"
+                            value={searchQuery}
+                            onChange={(event) => setSearchQuery(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    submitSearch();
+                                }
                             }}
-                        >
-                            <option value="">All projects</option>
-                            {projects.map((project) => (
-                                <option key={project.id} value={project.id}>
-                                    {project.name}
-                                </option>
-                            ))}
-                        </FormField>
-                    )}
-                    <FormField
-                        label="Agent ID"
-                        value={agentId}
-                        onChange={(e: any) => {
-                            setAgentId(e.target.value);
-                            setOffset(0);
-                            clearSearch();
-                        }}
-                    />
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                    <FormField
-                        label="Search query"
-                        value={searchQuery}
-                        onChange={(e: any) => setSearchQuery(e.target.value)}
-                    />
+                        />
+                    </div>
                     <Button
                         variant="default"
+                        size="icon"
+                        aria-label="Search memories"
                         disabled={!searchQuery.trim() || searchResultsQuery.isLoading}
                         onClick={submitSearch}
                         type="button"
                     >
                         <Search />
-                        Search
                     </Button>
-                    {searchCriteria ? (
-                        <Button variant="outline" onClick={clearSearch} type="button">
-                            Clear search
-                        </Button>
-                    ) : null}
                 </div>
             </div>
         </SectionCard>

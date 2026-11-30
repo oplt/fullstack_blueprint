@@ -3,6 +3,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Switch } from "@/components/ui/switch";
 import type { PlatformConfig } from "@/features/platform/api";
 import { FormGrid } from "../../components/ui/FormGrid";
+import { Stack } from "../../components/PageLayout";
 import { ResponsiveCardGrid } from "../../components/Section";
 import { SectionCard } from "../../components/Section";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
@@ -36,18 +37,41 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                 </Button>
             }
         >
-            <div className="flex gap-6">
+            <Stack gap="md">
                 {model.saveConfigMutation.isError && (
                     <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {getQueryErrorMessage(model.saveConfigMutation.error, "Failed to save platform config.")}
                     </div>
                 )}
-                <FormField
-                    label="App name"
-                    value={draft.app_name}
-                    onChange={(e: any) => set((v) => ({ ...v, app_name: e.target.value }))}
-                />
                 <FormGrid columns="2">
+                    <FormField
+                        label="App name"
+                        value={draft.app_name}
+                        onChange={(e: any) => set((v) => ({ ...v, app_name: e.target.value }))}
+                    />
+                    <FormField
+                        label="Module pack"
+                        as="select"
+                        value={draft.module_pack}
+                        onChange={(e: any) => {
+                            const module_pack = e.target.value;
+                            const defaults =
+                                source.available_module_packs.find((pack) => pack.key === module_pack)?.modules ?? [];
+                            set((v) => ({
+                                ...v,
+                                module_pack,
+                                module_states: Object.fromEntries(
+                                    source.module_catalog.map((item) => [item.key, defaults.includes(item.key)]),
+                                ),
+                            }));
+                        }}
+                    >
+                        {source.available_module_packs.map((pack) => (
+                            <option key={pack.key} value={pack.key}>
+                                {pack.label}
+                            </option>
+                        ))}
+                    </FormField>
                     <FormField
                         label="Core domain singular"
                         value={draft.core_domain_singular}
@@ -59,35 +83,14 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                         onChange={(e: any) => set((v) => ({ ...v, core_domain_plural: e.target.value }))}
                     />
                 </FormGrid>
-                <FormField
-                    label="Module pack"
-                    as="select"
-                    value={draft.module_pack}
-                    onChange={(e: any) => {
-                        const module_pack = e.target.value;
-                        const defaults =
-                            source.available_module_packs.find((pack) => pack.key === module_pack)?.modules ?? [];
-                        set((v) => ({
-                            ...v,
-                            module_pack,
-                            module_states: Object.fromEntries(
-                                source.module_catalog.map((item) => [item.key, defaults.includes(item.key)]),
-                            ),
-                        }));
-                    }}
-                >
-                    {source.available_module_packs.map((pack) => (
-                        <option key={pack.key}>{pack.label}</option>
-                    ))}
-                </FormField>
                 {activePack && (
                     <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {activePack.description}
                     </div>
                 )}
-                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
-                    <div className="flex flex-row gap-3 justify-between">
-                        <div>
+                <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground">
+                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0">
                             <p>MFA authentication</p>
                             <p className="text-muted-foreground">
                                 Show the authenticator code field on the login page.
@@ -106,12 +109,12 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                         {source.module_catalog.map((item) => (
                             <div
                                 key={item.key}
-                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                                className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
                             >
-                                <div className="flex flex-row gap-3 justify-between">
-                                    <div>
-                                        <p>{item.label}</p>
-                                        <p className="text-muted-foreground">{item.description}</p>
+                                <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="break-words">{item.label}</p>
+                                        <p className="break-words text-muted-foreground">{item.description}</p>
                                     </div>
                                     <Switch
                                         aria-label={`Enable ${item.label}`}
@@ -128,7 +131,7 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                         ))}
                     </ResponsiveCardGrid>
                 </div>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

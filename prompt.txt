@@ -1,77 +1,518 @@
-Refactor the AI Studio navigation, frontend architecture and global AI assistant in `fullstack_blueprint`.
+# AI Studio UI Refactoring — Layout, Responsiveness and Design System Compliance
 
-### 1. Sidebar simplification
+## 1. Objective
+Improve the interface to achieve a compact, modern, responsive, professional and production-ready AI Studio without introducing a separate design system or new CSS styles.
 
-- Remove Playground, Knowledge & RAG, Memory and Agents submenu items from the main sidebar.
-- Replace the expandable AI Studio menu with a single navigation item pointing to `/ai`.
-- Correct active route detection for `/ai` and all nested AI routes.
-- Respect feature flags and user permissions.
+## 2. Mandatory design constraints
 
-### 2. AI Studio layout
+Before making changes, analyze:
 
-Create a shared AI Studio layout containing route-aware horizontal navigation tabs:
+- `design.md`
+- `frontend/src/index.css` or the actual canonical `index.css` location
+- Existing shared UI components
+- Existing layout primitives and utility classes
+- AI Studio pages and components
+- Existing responsive layout implementations
+- Existing accordion, collapsible, dialog, drawer and tab components
+- Existing design-system validation scripts
 
-- Overview
-- Models
-- Knowledge & RAG
-- Memory
-- Agents
-- MCP
-- Conversations
-- Usage
+Strictly follow these rules:
 
-Display only implemented, enabled and authorized features.
+1. `design.md` must remain the single source of truth for UI design.
+2. `index.css` must remain the only application-level CSS reference.
+3. Reuse existing CSS classes, design tokens, spacing, typography and layout utilities.
+4. Do not introduce any new CSS classes or declarations.
+5. Do not introduce new CSS files, CSS modules or inline styles.
+6. Do not introduce hardcoded colors, font sizes, spacing values or dimensions.
+7. Do not introduce arbitrary Tailwind values or utilities outside the existing design system.
+8. Do not introduce Material UI, Bootstrap or other competing UI frameworks.
+9. Reuse existing shadcn/ui components and Lucide icons.
+10. If an appropriate style or component does not exist, document the limitation rather than introducing an unauthorized style.
+11. Do not use global CSS modifications to compensate for component-specific layout problems.
+12. Prefer fixing JSX structure, component composition and existing class assignments.
 
-Use nested routes under `/ai/*` rather than local tab state alone. Preserve browser history, direct URLs, lazy loading and deep linking.
+## 3. Fix critical layout problems on the Overview tab
 
-Add backward-compatible redirects from existing routes.
+Inspect every component rendered on `/ai`, particularly:
 
-### 3. Architectural boundaries
+- Version builder
+- Prompt templates
+- Retrieval documents
+- Reviews and evaluations
+- Review queue
+- Evaluation datasets
+- Evaluation cases
+- Prompt execution configurations
+- Provider and model configurations
+- Empty states
 
-- Preserve independent feature modules for RAG, memory, agents, MCP and model management.
-- Use AI Studio as a composition and navigation layer.
-- Do not merge independent feature logic into a monolithic AI module.
-- Avoid circular dependencies, unnecessary abstractions and duplicate API clients.
-- Reuse existing components, hooks, types and services.
+The current interface exhibits problems including:
 
-### 4. Global AI assistant
+- Form fields extending outside their parent containers.
+- Labels and descriptions exceeding available widths.
+- Excessive horizontal alignment of unrelated elements.
+- Input fields becoming extremely narrow.
+- Overlapping buttons and adjacent cards.
+- Text wrapping into excessively narrow columns.
+- Unnecessary horizontal page scrolling.
+- Excessive empty vertical space.
+- Inconsistent card heights.
+- Poor alignment of inputs, labels and action buttons.
 
-- Remove the embedded chat interface from the AI Studio page.
-- Preserve its unique capabilities in the global AI assistant.
-- Support collapsed, expanded, docked and fullscreen modes.
-- Fix viewport overflow, clipping, positioning and responsive behaviour.
-- Preserve conversation state and streaming across route navigation.
-- Allow users to resume conversations from AI Studio directly in the global assistant.
-- Ensure only one active chat interface and one authoritative conversation state.
+Identify the actual root causes rather than applying superficial visual fixes.
 
-### 5. Memory page improvements
+Inspect flex and grid configurations, parent-child sizing relationships, minimum-content widths, shrink behavior, wrapping behavior, inherited styles and responsive breakpoints.
 
-- Redesign the filters into a compact responsive layout.
-- Improve memory list sizing and empty states.
-- Move destructive memory operations into an accessible confirmation dialog.
-- Disable destructive actions when no memory is selected.
-- Improve audit history presentation.
-- Eliminate horizontal overflow and unnecessary whitespace.
+Refactor the layout using existing design-system classes and components.
 
-### 6. Design system compliance
+### Required layout behavior
 
-- Treat `design.md` as the authoritative design specification.
-- Treat `index.css` as the centralized CSS reference.
-- Use existing shadcn/ui components and Lucide icons.
-- Remove redundant styling, obsolete components and unused imports.
-- Do not introduce additional CSS files or competing component libraries.
-- Ensure light mode, dark mode, keyboard navigation, accessibility and responsive behaviour.
+- Every component must remain inside its parent container.
+- Cards must never overlap adjacent cards.
+- Form fields must have sufficient usable width.
+- Inputs and textareas must respect their available container widths.
+- Buttons must not push other components outside their containers.
+- Form fields must wrap or stack when horizontal space becomes insufficient.
+- Card heights must be content-driven unless an existing design pattern requires otherwise.
+- Avoid stretching short cards to match unnecessarily tall adjacent cards.
+- Eliminate horizontal page overflow.
+- Do not use overflow hiding to conceal broken layouts.
+- Preserve intentional internal scrolling for tables or code blocks where appropriate.
 
-### 7. Verification
+## 4. Introduce progressive disclosure
 
-- Verify route redirects and direct navigation.
-- Verify feature flags and permission enforcement.
-- Test conversation persistence and streaming across routes.
-- Test mobile, tablet and desktop layouts.
-- Update unit, integration and end-to-end tests.
-- Run linting, type checking, production build and relevant tests.
-- Update architecture documentation.
+Review all AI Studio cards, forms and sections.
 
-First inspect the actual repository structure and identify the existing implementation files. Adapt the proposed architecture to the established project conventions rather than creating duplicate modules.
+Identify components that are unnecessarily long, contain too many configuration fields or display advanced functionality that users do not need continuously.
 
-Report all modified, created and deleted files, architectural decisions, test results and unresolved issues.
+Use existing Accordion, Collapsible, Dialog, Sheet or equivalent shared components to organize these sections.
+
+Apply progressive disclosure based on the importance and frequency of use of each feature.
+
+| Content type | Preferred presentation |
+|---|---|
+| Essential information | Always visible |
+| Advanced configuration | Collapsible section |
+| Long configuration forms | Expandable card or existing drawer |
+| Create/edit operations | Existing dialog or sheet |
+| Additional metadata | Collapsible details |
+| Long descriptions | Existing line-clamp pattern with full-text access |
+| Large result sets | Existing pagination or bounded scrolling |
+| JSON and technical configurations | Expandable editor or existing code component |
+| Empty states | Compact empty-state component |
+| Infrequently used settings | Advanced settings section |
+
+Do not make every card collapsible indiscriminately.
+
+Use collapsible sections only where they improve usability and reduce visual clutter.
+
+### Expandable component requirements
+
+- Clear section title.
+- Optional short description.
+- Existing Lucide chevron icon.
+- Clear expanded/collapsed state.
+- Keyboard accessibility.
+- Appropriate ARIA attributes.
+- Preservation of form values when collapsed.
+- Existing transition behavior, if supported.
+- Consistent spacing and alignment.
+
+Important validation errors, statuses and primary actions must remain discoverable.
+
+## 5. Refactor the Version builder
+
+The current Version builder places too many configuration fields within a single horizontal layout.
+
+Organize the fields into logical groups.
+
+### Basic configuration
+
+- Selected template
+- Provider
+- Model name
+- Response format
+
+### Prompt configuration
+
+- System prompt
+- User prompt template
+- Variable names
+
+Use properly sized multiline textareas for prompt content.
+
+Do not place large textareas alongside numerous narrow input fields.
+
+### Advanced configuration — collapsible
+
+- Temperature
+- Rollout percentage
+- Input token pricing
+- Output token pricing
+- Other existing deployment and model parameters
+
+### Actions
+
+Place the Create prompt version button in a dedicated action area using the existing form or card action layout.
+
+The button must not overlap any adjacent card.
+
+Preserve all existing functionality, validation, defaults and API contracts.
+
+## 6. Refactor Retrieval documents
+
+Separate retrieval document functionality into clearly identifiable workflows.
+
+### Document overview
+
+Display a compact summary of existing documents, ingestion status and relevant metadata already available from the application.
+
+### Add document
+
+Organize document creation and uploading into separate sections or existing dialog components.
+
+**Text document creation:**
+
+- Document title
+- Description
+- Document content
+- Create text document action
+
+**File upload:**
+
+- File selection
+- Upload description
+- Upload action
+- Existing validation and upload status
+
+Avoid placing all document creation and upload controls in a single horizontal row.
+
+Long document contents and metadata should use expandable sections or existing detail views.
+
+Do not introduce unnecessary empty card space.
+
+## 7. Refactor Reviews and evaluations
+
+The current Reviews and evaluations component displays too many unrelated controls horizontally.
+
+Separate the component into logical subsections.
+
+### Review queue
+
+- Pending reviews
+- Review status
+- Existing review actions
+- Compact empty state
+
+### Evaluation datasets
+
+- Existing dataset selection
+- Dataset list
+- Create dataset action
+- Dataset metadata
+
+Move dataset creation fields into an existing expandable section or dialog where appropriate.
+
+### Evaluation cases
+
+Make the case editor expandable.
+
+Group the following fields:
+
+- Selected dataset
+- Case input variables JSON
+- Retrieval query
+- Expected chunk IDs
+- Expected output text
+- Expected output JSON
+- Notes
+
+JSON and multiline text fields should receive sufficient width.
+
+### Evaluation execution
+
+Provide a separate area containing:
+
+- Prompt version selection
+- Run evaluation action
+- Existing evaluation status
+- Evaluation results
+
+Avoid displaying dataset creation, case creation and evaluation execution as one continuous horizontal form.
+
+## 8. Fix typography and text overflow across AI Studio
+
+Audit every text element rendered across the AI Studio tabs.
+
+Inspect:
+
+- Card titles
+- Section headings
+- Descriptions
+- Form labels
+- Helper text
+- Validation messages
+- Button labels
+- Dropdown options
+- Input values
+- Textarea content
+- Badges
+- Empty states
+- Table cells
+- JSON content
+- Document names
+- Model names
+- Provider names
+
+Use only existing typography classes defined or authorized by the design system.
+
+Apply the following principles:
+
+- Maintain a consistent typography hierarchy.
+- Use appropriate existing heading sizes.
+- Use existing secondary typography for descriptions.
+- Use existing compact typography for metadata and helper text.
+- Allow normal word wrapping where necessary.
+- Prevent excessively narrow text columns.
+- Prevent long identifiers from expanding their parent containers.
+- Use existing truncation utilities where appropriate.
+- Provide access to full truncated values through existing tooltips or expandable details.
+- Preserve full visibility of important validation errors.
+- Preserve full text in editable fields.
+- Avoid reducing font sizes as a substitute for fixing incorrect layouts.
+
+Do not shorten meaningful content simply to conceal layout problems.
+
+Shorten unnecessarily verbose labels or descriptions where their meaning can be preserved.
+
+## 9. Improve responsive layout
+
+Use the application's existing responsive design patterns and breakpoints.
+
+### Large screens
+
+- Use two-column layouts for independent cards when sufficient space is available.
+- Use full-width layouts for complex forms and large editors when necessary.
+- Avoid excessively wide text content.
+- Align cards consistently without forcing identical heights.
+
+### Medium screens
+
+- Reduce the number of form columns.
+- Stack complex configuration groups.
+- Allow action buttons to wrap appropriately.
+- Maintain usable input widths.
+
+### Small screens
+
+- Use single-column layouts where necessary.
+- Stack labels, inputs and actions.
+- Prevent page-level horizontal overflow.
+- Preserve access to all features.
+- Ensure collapsible sections and dialogs remain usable.
+
+Test the page with the sidebar both expanded and collapsed.
+
+## 10. Improve the AI Studio Overview information hierarchy
+
+The Overview tab should function as a concise workspace overview rather than an unrestricted collection of configuration forms.
+
+Analyze whether detailed configuration forms belong on the Overview tab or should be placed in existing feature-specific tabs.
+
+Prioritize:
+
+1. AI Studio status and essential information.
+2. Frequently used actions.
+3. Recent activity, where existing data is available.
+4. Prompt and retrieval summaries.
+5. Review and evaluation summaries.
+6. Advanced configuration through expandable sections or existing dedicated tabs.
+
+Avoid duplicating functionality already available in another AI Studio tab.
+
+Do not introduce a second navigation system unnecessarily.
+
+Preserve existing routes, deep links, permissions and feature accessibility.
+
+Do not introduce an additional in-page chatbot if the application already provides a global floating AI assistant.
+
+## 11. Reuse shared components
+
+Search the existing frontend component library before implementing any changes.
+
+Prefer existing components for:
+
+- Cards
+- Card headers
+- Card descriptions
+- Card content
+- Card footers
+- Form fields
+- Buttons
+- Inputs
+- Textareas
+- Select components
+- Switches
+- Tabs
+- Accordions
+- Collapsible sections
+- Dialogs
+- Drawers
+- Tooltips
+- Badges
+- Empty states
+- Loading states
+- Error states
+- Responsive layouts
+
+Remove unnecessary nested wrappers and redundant layout containers.
+
+Where multiple AI Studio components implement the same structural pattern, reuse an appropriate existing shared component.
+
+Avoid overengineering and unnecessary abstraction layers.
+
+Reduce code duplication and component complexity without compromising maintainability.
+
+## 12. Audit other AI Studio tabs
+
+Do not limit the audit to the Overview tab.
+
+Inspect all existing AI Studio tabs and nested components for the same problems:
+
+- Horizontal overflow
+- Oversized text
+- Excessively long containers
+- Overlapping elements
+- Narrow inputs
+- Unnecessary whitespace
+- Inconsistent typography
+- Repeated configuration forms
+- Incorrect responsive behavior
+- Redundant wrappers
+- Unnecessary CSS
+- Violations of `design.md`
+
+Apply the same refactoring principles wherever applicable.
+
+Do not unnecessarily modify unrelated application modules.
+
+## 13. Functional preservation
+
+This is primarily a frontend layout and usability refactoring task.
+
+Do not break or unnecessarily modify:
+
+- Backend API contracts
+- Authentication and authorization
+- Organization and tenant isolation
+- React Query cache behavior
+- Form validation
+- Prompt template management
+- Prompt version creation
+- Model and provider selection
+- Document ingestion
+- RAG retrieval
+- Human review workflows
+- Evaluation datasets
+- Evaluation execution
+- Existing integrations
+- Internationalization
+- Dark and light themes
+
+Preserve unsaved form state when users expand or collapse configuration sections.
+
+Do not introduce new backend endpoints solely to support visual changes.
+
+## 14. Validation and testing
+
+Run the repository's existing frontend validation commands, including the applicable:
+
+- TypeScript type checking
+- ESLint
+- Unit tests
+- Component tests
+- Production build
+- Design-system validation
+- Playwright or existing end-to-end tests
+
+Verify the interface at the following viewport widths:
+
+- 360px
+- 390px
+- 768px
+- 1024px
+- 1280px
+- 1440px
+- 1920px
+- 2560px
+
+Test both light and dark themes.
+
+Test with:
+
+- Sidebar expanded and collapsed.
+- Long document titles.
+- Long model and provider names.
+- Long translated labels.
+- Large JSON inputs.
+- Long prompt templates.
+- Empty datasets.
+- Populated datasets.
+- Validation errors.
+- Loading states.
+- Expanded and collapsed sections.
+- Browser zoom at 125%, 150% and 200%.
+
+Where the existing testing infrastructure permits, introduce regression tests verifying that:
+
+- The page does not produce unintended horizontal overflow.
+- Cards do not overlap.
+- Form controls remain within their parent containers.
+- Collapsible sections preserve form state.
+- Keyboard navigation works.
+- All existing actions remain functional.
+
+## 15. Strict acceptance criteria
+
+The task is complete only when:
+
+- No unintended horizontal page scrolling exists.
+- No text extends beyond its containing element.
+- No cards overlap.
+- No buttons overlap adjacent components.
+- No form fields become unusably narrow.
+- No unnecessary large empty containers remain.
+- Complex forms are logically grouped.
+- Advanced configurations are expandable where appropriate.
+- Typography is consistent with the existing design system.
+- Responsive layouts function correctly.
+- Existing functionality remains intact.
+- No new CSS files are introduced.
+- No new CSS declarations or classes are introduced.
+- No inline styles are introduced.
+- `index.css` remains unchanged.
+- `design.md` remains unchanged.
+- No unnecessary frontend dependencies are introduced.
+- All applicable tests and design-system checks pass.
+
+Do not weaken existing design-system validation rules to make the changes pass.
+
+## 16. Required implementation report
+
+After completing the implementation, provide:
+
+1. Root causes of the original layout problems.
+2. Exact paths of all modified files.
+3. Summary of changes per file.
+4. Existing CSS classes and shared components reused.
+5. List of sections converted into expandable components.
+6. List of redundant wrappers and duplicated code removed.
+7. Before-and-after screenshots where browser testing is available.
+8. Responsive testing results.
+9. Build, lint, test and design-system validation results.
+10. Confirmation that `index.css` and `design.md` remain unchanged.
+11. Remaining limitations, if any.
+
+Inspect the repository before choosing file paths or component names. Do not assume a directory structure that does not exist.
+
+Implement the fixes directly rather than merely providing recommendations. Prioritize a clean, compact, maintainable and production-ready AI Studio that remains fully consistent with the application's existing design system.

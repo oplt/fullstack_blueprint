@@ -54,7 +54,7 @@ export function HealthStatusCard({ title, status, detail, metric, lastCheckedAt,
             </CardHeader>
             <CardContent className="flex flex-1 flex-col gap-2">
                 {metric && <p className="tabular-nums break-words">{metric}</p>}
-                <p className="flex-1 text-xs/4 text-muted-foreground">{detail}</p>
+                <p className="flex-1 break-words text-xs/4 text-muted-foreground">{detail}</p>
                 {checkedAt && <span className="text-xs text-muted-foreground">Checked {checkedAt}</span>}
             </CardContent>
         </Card>

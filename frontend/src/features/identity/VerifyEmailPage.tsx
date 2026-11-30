@@ -40,7 +40,7 @@ function ResendVerificationForm({ email, resendDone, resending, resendError, onE
                     {resending ? "Sending..." : "Resend verification email"}
                 </Button>
             )}
-            <Button variant="ghost" render={<RouterLink to="/" />} type="button">
+            <Button variant="ghost" render={<RouterLink to="/" />} nativeButton={false} type="button">
                 Back to sign in
             </Button>
         </div>
@@ -82,7 +82,7 @@ function VerifyStatusContent({
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Your email has been verified. You can now sign in.
                 </div>
-                <Button variant="default" render={<RouterLink to="/" />} type="button">
+                <Button variant="default" render={<RouterLink to="/" />} nativeButton={false} type="button">
                     Go to sign in
                 </Button>
             </div>

@@ -66,7 +66,7 @@ export function AgentRetrievalSettings({
                                         size="category"
                                         aria-pressed={selected}
                                         onClick={() => toggleDocument(document.id)}
-                                        className="h-auto min-h-8 px-2 py-1 text-xs/4"
+                                        className="h-auto min-h-8 max-w-full whitespace-normal px-2 py-1 text-xs/4"
                                     >
                                         {document.original_filename || document.filename}
                                     </Button>
