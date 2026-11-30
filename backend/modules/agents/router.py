@@ -26,7 +26,7 @@ from backend.modules.ai.schemas import (
     run_to_response,
     workflow_run_to_response,
 )
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
 from backend.modules.identity.models import User
 
 router = APIRouter()
@@ -82,6 +82,7 @@ async def create_agent_run(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     service = AgentService(db)
     try:
@@ -121,6 +122,7 @@ async def create_agent_definition(
     payload: AiAgentDefinitionCreate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     definition = await AgentWorkflowService(db).create_definition(current_user, payload)
     return agent_definition_to_response(definition)
@@ -132,12 +134,14 @@ async def start_agent_workflow(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
+    organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     workflow = await AgentWorkflowService(db).start(
         current_user,
         definition_id=payload.definition_id,
         user_message=payload.user_message,
         idempotency_key=payload.idempotency_key,
+        organization_id=organization_id,
     )
     return workflow_run_to_response(workflow)
 
@@ -162,6 +166,7 @@ async def approve_agent_workflow(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     workflow = await AgentWorkflowService(db).approve_and_resume(
         current_user, workflow_id, approval_id
@@ -185,6 +190,7 @@ async def resume_agent_workflow(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     workflow = await AgentWorkflowService(db).resume(current_user, workflow_id)
     return workflow_run_to_response(workflow)

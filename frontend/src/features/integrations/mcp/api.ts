@@ -8,11 +8,11 @@ export type McpAudit = { action: string; created_at: string; metadata: Record<st
 const base = "/mcp";
 const path = (id: string) => `${base}/connections/${encodeURIComponent(id)}`;
 export const listServers = (signal?: AbortSignal) => apiFetch<McpServer[]>(`${base}/servers`, { signal });
-export const listConnections = (signal?: AbortSignal) =>
-    apiFetch<McpConnection[]>(`${base}/connections`, { signal });
+export const listConnections = (signal?: AbortSignal) => apiFetch<McpConnection[]>(`${base}/connections`, { signal });
 export const connect = (serverName: string, bearerToken: string | null) =>
     apiFetch<McpConnection>(`${base}/connections`, {
-        method: "POST", body: JSON.stringify({ server_name: serverName, bearer_token: bearerToken }),
+        method: "POST",
+        body: JSON.stringify({ server_name: serverName, bearer_token: bearerToken }),
     });
 export const testConnection = (id: string) => apiFetch<McpConnection>(`${path(id)}/test`, { method: "POST" });
 export const rotateCredentials = (id: string, credentials: CredentialUpdateRequest) =>
@@ -20,7 +20,8 @@ export const rotateCredentials = (id: string, credentials: CredentialUpdateReque
 export const discover = (id: string) => apiFetch<McpConnection>(`${path(id)}/discover`, { method: "POST" });
 export const setConsent = (id: string, toolIds: string[], version: number) =>
     apiFetch<McpConnection>(`${path(id)}/tools`, {
-        method: "PUT", body: JSON.stringify({ tool_ids: toolIds, version }),
+        method: "PUT",
+        body: JSON.stringify({ tool_ids: toolIds, version }),
     });
 export const disconnect = (id: string) => apiFetch<void>(path(id), { method: "DELETE" });
 export const listActivity = (id: string, signal?: AbortSignal) =>

@@ -22,8 +22,10 @@ class McpConnection(Base):
     endpoint_hash: Mapped[str] = mapped_column(String(64))
     catalog: Mapped[list] = mapped_column(JSON, default=list)
     approved: Mapped[list] = mapped_column(JSON, default=list)
-    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
-    generation: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(
+        String(32), default="pending", server_default="pending", index=True
+    )
+    generation: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     discovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)

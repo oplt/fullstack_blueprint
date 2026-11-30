@@ -51,7 +51,8 @@ export function McpConnectionDialog({
         setPending(true);
         setError(null);
         try {
-            if (mode === "rotate" && connectionId) await rotateCredentials(connectionId, { bearer_token: token || null });
+            if (mode === "rotate" && connectionId)
+                await rotateCredentials(connectionId, { bearer_token: token || null });
             else await connect(server.name, token || null);
             setToken("");
             onOpenChange(false);
@@ -64,7 +65,10 @@ export function McpConnectionDialog({
     }
 
     const isBearer = server.auth === "bearer";
-    const title = mode === "rotate" ? `Rotate ${server.display_name ?? server.name}` : `Connect ${server.display_name ?? server.name}`;
+    const title =
+        mode === "rotate"
+            ? `Rotate ${server.display_name ?? server.name}`
+            : `Connect ${server.display_name ?? server.name}`;
     return (
         <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
             <DialogContent className="sm:max-w-lg">
@@ -78,19 +82,29 @@ export function McpConnectionDialog({
                     <div className="rounded-md border border-border bg-muted/30 p-ui-sm text-body-sm">
                         <p className="font-medium">Personal, read-only access</p>
                         <p className="mt-ui-2xs text-muted-foreground">
-                            Only administrator-approved read-only tools can be used. Credentials are sent to {server.host} and are never shown again.
+                            Only administrator-approved read-only tools can be used. Credentials are sent to{" "}
+                            {server.host} and are never shown again.
                         </p>
                     </div>
                     {server.setup_url && (
-                        <a className="inline-flex items-center gap-ui-2xs text-body-sm underline underline-offset-4" href={server.setup_url} target="_blank" rel="noreferrer">
-                            View setup documentation <ExternalLink aria-hidden="true" className="size-(--icon-size-compact)" />
+                        <a
+                            className="inline-flex items-center gap-ui-2xs text-body-sm underline underline-offset-4"
+                            href={server.setup_url}
+                            target="_blank"
+                            rel="noreferrer"
+                        >
+                            View setup documentation{" "}
+                            <ExternalLink aria-hidden="true" className="size-(--icon-size-compact)" />
                         </a>
                     )}
                     {isBearer ? (
                         <div className="flex flex-col gap-ui-xs">
                             <Label htmlFor="mcp-bearer-token">Bearer token</Label>
                             <div className="relative">
-                                <KeyRound aria-hidden="true" className="pointer-events-none absolute left-ui-sm top-1/2 size-(--icon-size-md) -translate-y-1/2 text-muted-foreground" />
+                                <KeyRound
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute left-ui-sm top-1/2 size-(--icon-size-md) -translate-y-1/2 text-muted-foreground"
+                                />
                                 <Input
                                     id="mcp-bearer-token"
                                     className="pr-10 pl-9"
@@ -110,17 +124,31 @@ export function McpConnectionDialog({
                                     aria-label={showToken ? "Hide bearer token" : "Show bearer token"}
                                     onClick={() => setShowToken((visible) => !visible)}
                                 >
-                                    {showToken ? <EyeOff aria-hidden="true" className="size-(--icon-size-md)" /> : <Eye aria-hidden="true" className="size-(--icon-size-md)" />}
+                                    {showToken ? (
+                                        <EyeOff aria-hidden="true" className="size-(--icon-size-md)" />
+                                    ) : (
+                                        <Eye aria-hidden="true" className="size-(--icon-size-md)" />
+                                    )}
                                 </Button>
                             </div>
-                            <p id="mcp-bearer-help" className="text-body-sm text-muted-foreground">Use a dedicated least-privilege token. Do not use your account password.</p>
+                            <p id="mcp-bearer-help" className="text-body-sm text-muted-foreground">
+                                Use a dedicated least-privilege token. Do not use your account password.
+                            </p>
                         </div>
                     ) : (
-                        <p className="text-body-sm text-muted-foreground">This service does not require a credential. The server handshake will verify access.</p>
+                        <p className="text-body-sm text-muted-foreground">
+                            This service does not require a credential. The server handshake will verify access.
+                        </p>
                     )}
-                    {error && <p role="alert" className="text-body-sm text-destructive">{error}</p>}
+                    {error && (
+                        <p role="alert" className="text-body-sm text-destructive">
+                            {error}
+                        </p>
+                    )}
                     <DialogFooter>
-                        <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>Cancel</DialogClose>
+                        <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
+                            Cancel
+                        </DialogClose>
                         <Button type="submit" disabled={pending || (isBearer && !token)}>
                             {pending ? "Verifying…" : mode === "rotate" ? "Verify and replace" : "Verify and connect"}
                         </Button>

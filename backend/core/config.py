@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -170,6 +171,7 @@ class Settings(BaseSettings):
 
     # Messaging bridges (Telegram/WhatsApp). Disabled unless explicitly enabled.
     MESSAGING_ENABLED: bool = False
+    MESSAGING_PUBLIC_BASE_URL: str = ""
     MESSAGING_TELEGRAM_TOKEN: str = ""
     MESSAGING_TELEGRAM_WEBHOOK_SECRET: str = ""
     MESSAGING_TELEGRAM_BOT_USERNAME: str = ""
@@ -199,9 +201,12 @@ class Settings(BaseSettings):
     MESSAGING_WORKER_POLL_SECONDS: float = Field(default=1.0, gt=0, le=60)
     MESSAGING_PER_LINK_PENDING_LIMIT: int = Field(default=20, ge=1, le=1000)
     MESSAGING_PER_LINK_RATE_LIMIT: int = Field(default=10, ge=1, le=1000)
+    MESSAGING_PER_INSTALLATION_RATE_LIMIT: int = Field(default=1000, ge=1, le=100000)
+    MESSAGING_MAX_QUEUE_AGE_SECONDS: int = Field(default=86400, ge=60, le=604800)
     MESSAGING_PER_OWNER_DAILY_LIMIT: int = Field(default=200, ge=1, le=100_000)
     MESSAGING_DEDUPE_RETENTION_DAYS: int = Field(default=7, ge=1, le=90)
     MESSAGING_CONTENT_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
+    MESSAGING_METRICS_PORT: int = Field(default=0, ge=0, le=65535)
     MESSAGING_WORKER_HEARTBEAT_SECONDS: int = Field(default=20, ge=5, le=300)
     PROMETHEUS_METRICS_ENABLED: bool = True
     PROMETHEUS_METRICS_PATH: str = "/metrics"
@@ -276,6 +281,8 @@ class Settings(BaseSettings):
     AI_AGENT_MAX_TOKENS: int = Field(default=16_000, ge=1)
     AI_AGENT_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=3600)
     AI_APPROVAL_TTL_SECONDS: int = Field(default=900, ge=30, le=86_400)
+    INTEGRATION_CREDENTIAL_KEY: SecretStr = SecretStr("")
+    INTEGRATION_CREDENTIAL_PREVIOUS_KEYS_JSON: SecretStr = SecretStr("[]")
     AI_MCP_ENABLED: bool = False
     AI_MCP_CREDENTIAL_KEY: SecretStr = SecretStr("")
     AI_MCP_SERVERS_JSON: str = ""
@@ -349,6 +356,9 @@ class Settings(BaseSettings):
     # responses, and split dictation/meeting quotas.
     STT_PRELOAD_MODEL: bool = True
     STT_PRELOAD_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=600)
+    # Prefer a provisioned/cached model; do not contact Hugging Face at startup
+    # when a local snapshot already satisfies the pinned model.
+    STT_LOCAL_FILES_ONLY: bool = False
     STT_HTTP_VERBOSE_JSON: bool = True
     STT_HTTP_SUPPORTS_LIVE: bool = False
     STT_DICTATION_DAILY_AUDIO_SECONDS_PER_USER: int = Field(default=0, ge=0)
@@ -575,6 +585,24 @@ class Settings(BaseSettings):
             "script-src 'self'; "
             "base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
         )
+
+    @field_validator("MESSAGING_PUBLIC_BASE_URL")
+    @classmethod
+    def messaging_public_url(cls, value: str) -> str:
+        if not value:
+            return ""
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path not in {"", "/"}
+        ):
+            raise ValueError("Messaging public base URL must be an HTTPS origin")
+        return value.rstrip("/")
 
     @field_validator("COOKIE_SAMESITE")
     @classmethod

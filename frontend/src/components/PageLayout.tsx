@@ -92,6 +92,95 @@ export function PageHeader(props: PageHeaderProps) {
     );
 }
 
+type LayoutGap = "xxs" | "xs" | "sm" | "md" | "lg" | "xl";
+
+const verticalGap: Record<LayoutGap, string> = {
+    xxs: "gap-ui-xxs",
+    xs: "gap-ui-xs",
+    sm: "gap-ui-sm",
+    md: "gap-ui-md",
+    lg: "gap-ui-lg",
+    xl: "gap-ui-xl",
+};
+
+const horizontalGap: Record<LayoutGap, string> = verticalGap;
+
+type StackProps = {
+    children: ReactNode;
+    gap?: LayoutGap;
+    as?: "div" | "section" | "article";
+    className?: string;
+};
+
+/** Vertical composition using the shared spacing scale. */
+export function Stack({ children, gap = "md", as: Component = "div", className }: StackProps) {
+    return <Component className={cn("flex min-w-0 flex-col", verticalGap[gap], className)}>{children}</Component>;
+}
+
+type InlineProps = {
+    children: ReactNode;
+    gap?: LayoutGap;
+    align?: "start" | "center" | "end" | "stretch";
+    justify?: "start" | "center" | "end" | "between";
+    wrap?: boolean;
+    as?: "div" | "span" | "section";
+    className?: string;
+};
+
+const inlineAlign = {
+    start: "items-start",
+    center: "items-center",
+    end: "items-end",
+    stretch: "items-stretch",
+} as const;
+const inlineJustify = {
+    start: "justify-start",
+    center: "justify-center",
+    end: "justify-end",
+    between: "justify-between",
+} as const;
+
+/** Horizontal composition with optional wrapping. */
+export function Inline({
+    children,
+    gap = "xs",
+    align = "center",
+    justify = "start",
+    wrap = true,
+    as: Component = "div",
+    className,
+}: InlineProps) {
+    return (
+        <Component
+            className={cn(
+                "flex min-w-0",
+                wrap ? "flex-wrap" : "flex-nowrap",
+                inlineAlign[align],
+                inlineJustify[justify],
+                horizontalGap[gap],
+                className,
+            )}
+        >
+            {children}
+        </Component>
+    );
+}
+
+type ActionBarProps = {
+    children: ReactNode;
+    align?: "start" | "end" | "between";
+    className?: string;
+};
+
+/** Standard save/cancel/delete/submit placement. */
+export function ActionBar({ children, align = "end", className }: ActionBarProps) {
+    return (
+        <div className={cn("flex min-w-0 flex-wrap items-center gap-ui-sm", inlineJustify[align], className)}>
+            {children}
+        </div>
+    );
+}
+
 type PageToolbarProps = {
     children: ReactNode;
     "aria-label"?: string;

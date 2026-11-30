@@ -260,6 +260,43 @@ The nav row collapses behind a menu trigger; multi-column hairline-card grids re
 #### Image Behavior
 The hero mesh gradient is a CSS/SVG composition that scales fluidly. Feature illustrations (node graphs, code editors) are vector/HTML, using theme-aware ink and surfaces, scaling crisply. Customer logos sit in a greyscale strip. No heavy raster photography.
 
+### Layout Primitives
+
+Shared primitives own reusable structure; features own domain content. Use these before writing a custom container:
+
+| Primitive | Responsibility |
+| --- | --- |
+| `PageShell` | Page width (`compact`, `readable`, `default`, `wide`, `full`), alignment and standard vertical rhythm. The application shell owns navigation and outer gutters. |
+| `PageHeader` | Page title, description, optional icon, status, primary/secondary/overflow actions and responsive action wrapping. |
+| `PageToolbar` | Search, filters, sorting, view selection and bulk actions in one wrapping row. |
+| `PageTabs` | Accessible secondary navigation between page sections. |
+| `Stack` / `Inline` | Semantic vertical and horizontal composition with the shared spacing scale and optional wrapping. |
+| `Grid` / `ResponsiveCardGrid` | Card and dashboard grids using content-container breakpoints. |
+| `FormGrid` | Responsive form ratios (`1`, `2`, `3`, `4`, `6-6`, `4-4-4`, `8-4`, `4-8`, `3-9`, `9-3`). |
+| `WorkspaceSplit` | Main/secondary workspace arrangements with responsive collapse. |
+| `SectionCard` / `Section` | Standard section headings, descriptions, optional actions and content grouping. |
+| `ActionBar` | Save, cancel, submit and destructive action placement. |
+| `ScrollRegion` | Scrolling and overflow containment, including required `min-w-0`/`min-h-0`. |
+
+Primitives use typed props, constrained variants and semantic HTML. Do not create a second implementation of an existing primitive or a React wrapper for a single utility.
+
+### Page Templates
+
+Use a template only when it removes meaningful duplication. Templates compose primitives; they do not replace feature logic or add providers.
+
+| Template | Pages | Structure |
+| --- | --- | --- |
+| Dashboard | Dashboard, analytics, monitoring | `PageShell` → `PageHeader` → metrics grid → main grid → activity/secondary content |
+| Resource list | Projects, users, documents, integrations | `PageShell` → `PageHeader` → `PageToolbar` → table or card grid → pagination |
+| Resource detail | Project/agent/document detail | `PageShell` → `PageHeader` → optional `PageTabs` → `WorkspaceSplit` |
+| Form | Create/edit, credentials, onboarding | `PageShell` → `PageHeader` → form sections with `FormGrid` → `ActionBar` |
+| Settings | Profile, administration, platform, integrations | `PageShell` → `PageHeader` → settings navigation/tabs → settings sections |
+| Conversation | AI chat, agents, messaging, voice | conversation history → `ScrollRegion` → composer, with optional context panel |
+| Workspace | RAG, calendar, workflow/kanban editors | full-width or split-panel interactive workspace |
+| Auth | Login, registration, reset, verification, MFA | responsive auth form with optional branding panel |
+
+Keep fundamentally different interfaces out of an inappropriate template. Marketing pages may retain their own public layout. Preserve streaming, scroll, composer, drag/resize and mobile behavior during migration.
+
 ## Elevation & Depth
 
 | Level        | Treatment                                                                                  | Use                                                 |
@@ -450,6 +487,25 @@ Use existing auth shell and form primitives, card surfaces, canonical radius and
 - Storybook imports the same `index.css` and uses the same theme application mechanism. Cover foundations, shared controls, layout, overlays, feedback, data components and representative workspaces in both themes and responsive sizes.
 - Run the existing design checker, lint, type checking, focused component tests, production build and relevant Storybook/browser accessibility checks for design changes. Add targeted visual regression coverage for high-risk surfaces. Automated accessibility checks are not a substitute for manual keyboard, contrast and assistive-technology checks.
 - The design checker should enforce the stylesheet boundary, prohibited imports, token ownership and documented exceptions, including Storybook. Make the relevant check a required CI gate; do not weaken it to pass a migration.
+
+### Automated Design Enforcement
+
+Keep `frontend/scripts/check-design-system.mjs` as the single design validator. It must enforce the stylesheet boundary, prohibited dependencies/imports, token ownership, undefined tokens/recipes, static color ownership, static inline styles, duplicate static recipes, raw SVG/control replacement and documented exceptions. Report unused selectors/tokens, repeated structural class combinations, oversized CSS sections, excessive variants/nesting and CSS/bundle regressions as warnings unless a documented gate promotes them.
+
+Use CSS parsing and TypeScript AST analysis rather than regex alone. Account for references in JSX, TypeScript, CVA, `@apply`, custom-property references, tests, Storybook, theme initialization, public assets and third-party runtime contracts. Keep exceptions narrow and documented. Add validator tests for both valid and invalid examples; never weaken the checker to make a migration pass.
+
+### Rules for Future Frontend Development
+
+1. Check existing shared UI components and layout primitives before creating anything new.
+2. Use a canonical page template when the page fits one.
+3. Prefer semantic Tailwind structural utilities for local composition.
+4. Extract genuinely repeated structure; do not create premature wrappers.
+5. Add global CSS only for shared appearance, complex library integration or documented exceptions.
+6. Keep static design tokens in `index.css`; never introduce another application-authored stylesheet.
+7. Update this specification before changing design intent.
+8. Never duplicate component appearance or introduce another UI framework.
+9. Run `npm run design:check`, typecheck, tests and the production build before submitting frontend changes.
+10. Document every necessary exception and avoid increasing design complexity without a concrete reason.
 
 ### Approved Implementation Exceptions
 

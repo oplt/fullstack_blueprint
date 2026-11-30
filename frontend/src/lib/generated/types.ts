@@ -256,6 +256,9 @@ export type ApiPaths = {
   "/api/v1/messaging/channels/{provider}": {
     delete: {"operationId":"disconnect_api_v1_messaging_channels__provider__delete","tags":["messaging","messaging"]};
   };
+  "/api/v1/messaging/diagnostics": {
+    get: {"operationId":"diagnostics_api_v1_messaging_diagnostics_get","tags":["messaging","messaging"]};
+  };
   "/api/v1/messaging/health": {
     get: {"operationId":"messaging_health_api_v1_messaging_health_get","tags":["messaging","messaging"]};
   };
@@ -285,6 +288,15 @@ export type ApiPaths = {
   };
   "/api/v1/messaging/pair/{pair_id}/confirm": {
     post: {"operationId":"pair_confirm_api_v1_messaging_pair__pair_id__confirm_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/pair/current/{provider}": {
+    get: {"operationId":"current_pair_view_api_v1_messaging_pair_current__provider__get","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/readiness": {
+    get: {"operationId":"ai_readiness_api_v1_messaging_readiness_get","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/readiness/test": {
+    post: {"operationId":"test_ai_readiness_api_v1_messaging_readiness_test_post","tags":["messaging","messaging"]};
   };
   "/api/v1/messaging/webhooks/telegram": {
     post: {"operationId":"telegram_api_v1_messaging_webhooks_telegram_post","tags":["messaging","messaging"]};
@@ -1162,14 +1174,15 @@ export type backend__modules__messaging__schemas__JobResponse = {
     "created_at": string;
     "delivered_at"?: string | null;
     "delivery_status"?: string | null;
-    "direction": string;
+    "direction": "inbound" | "outbound";
     "error": string | null;
     "id": string;
+    "installation_id"?: string | null;
     "provider": "telegram" | "whatsapp";
     "provider_accepted_at"?: string | null;
     "provider_message_id"?: string | null;
     "reply": string | null;
-    "status": string;
+    "status": "pending" | "generating" | "ready_to_send" | "sending" | "accepted" | "failed" | "uncertain" | "cancelled";
     "text": string;
   };
 
@@ -1267,8 +1280,12 @@ export type CapabilityManifestResponse = {
 export type Channel = {
     "address_hint"?: string | null;
     "configured": boolean;
+    "delivery_allowed"?: boolean;
     "installation_hint"?: string | null;
+    "installation_id"?: string | null;
+    "installations"?: Array<InstallationOption>;
     "last_inbound_at"?: string | null;
+    "link_status"?: string;
     "linked": boolean;
     "provider": "telegram" | "whatsapp";
     "window_open"?: boolean | null;
@@ -1404,6 +1421,11 @@ export type ExecuteActionsResponse = {
     "skipped"?: Array<string>;
   };
 
+export type FailureCount = {
+    "code": "delivery_unconfirmed" | "delivery_timeout" | "invalid_provider_config" | "invalid_provider_response" | "invalid_recipient" | "provider_auth_failed" | "provider_disabled" | "provider_rate_limited" | "provider_rejected" | "provider_timeout" | "provider_unavailable" | "channel_unavailable" | "processing_policy_blocked" | "local_ai_unavailable" | "local_prompt_missing" | "ai_timeout" | "ai_execution_failed" | "empty_message" | "empty_ai_response" | "queue_age_exceeded" | "link_revoked" | "credentials_rotated" | "installation_revoked" | "provider_delivery_failed" | "retry_after_exceeds_queue_age" | "other";
+    "count": number;
+  };
+
 export type FeatureFlagCreate = {
     "description"?: string | null;
     "is_enabled"?: boolean;
@@ -1474,6 +1496,11 @@ export type InstallationCreate = {
     "whatsapp_verify_token"?: string | null;
   };
 
+export type InstallationOption = {
+    "id": string;
+    "label": string;
+  };
+
 export type InstallationRotate = {
     "telegram_token"?: string | null;
     "telegram_webhook_secret"?: string | null;
@@ -1491,6 +1518,7 @@ export type InstallationTestResult = {
   };
 
 export type InstallationView = {
+    "callback_url"?: string | null;
     "created_at": string;
     "error_code"?: string | null;
     "generation": number;
@@ -2042,6 +2070,7 @@ export type PaginatedResponse_WebhookEndpointResponse_ = {
   };
 
 export type PairRequest = {
+    "installation_id"?: string | null;
     "provider": "telegram" | "whatsapp";
   };
 
@@ -2058,7 +2087,7 @@ export type PairView = {
     "provider": "telegram" | "whatsapp";
     "remote_address_hint"?: string | null;
     "remote_name"?: string | null;
-    "status": string;
+    "status": "pending" | "pending_confirmation" | "consumed" | "expired" | "cancelled";
   };
 
 export type ParticipantCreate = {
@@ -2217,6 +2246,17 @@ export type ProposedAction = {
     "requires_approval"?: boolean;
     "title": string;
     "type": "project.create" | "task.create" | "note.link";
+  };
+
+export type QueueCount = {
+    "count": number;
+    "status": "pending" | "generating" | "ready_to_send" | "sending" | "accepted" | "failed" | "uncertain" | "cancelled" | "other";
+  };
+
+export type QueueDiagnostics = {
+    "counts": Array<QueueCount>;
+    "failures_last_24_hours": Array<FailureCount>;
+    "oldest_queued_seconds": number;
   };
 
 export type RagAskRequest = {

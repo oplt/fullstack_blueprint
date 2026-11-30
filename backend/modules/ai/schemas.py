@@ -206,6 +206,7 @@ class AiPageContext(BaseModel):
 
 
 class AiStreamRequest(RequestModel):
+    assistant_mode: Literal["native", "mcp"] = "native"
     provider_key: str | None = Field(default=None, min_length=2, max_length=64)
     model: str | None = Field(default=None, min_length=2, max_length=128)
     system_prompt: str = Field(default="", max_length=32_000)

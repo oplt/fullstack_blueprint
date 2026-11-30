@@ -1,0 +1,74 @@
+"""Shared, owner-scoped prompt readiness for the API and queue worker."""
+
+import asyncio
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.core.config import settings
+from backend.core.processing_policy import endpoint_is_local
+from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
+from backend.modules.ai.prompts import template_variables
+from backend.modules.ai.runs import AiRunService
+
+
+def prompt_valid(version: AiPromptVersion) -> bool:
+    return "user_message" in template_variables(
+        version.user_prompt_template or ""
+    ) and "user_message" not in template_variables(version.system_prompt or "")
+
+
+async def messaging_prompt(db: AsyncSession, user_id: str) -> AiPromptVersion | None:
+    return await db.scalar(
+        select(AiPromptVersion)
+        .join(AiPromptTemplate, AiPromptTemplate.active_version_id == AiPromptVersion.id)
+        .where(
+            AiPromptTemplate.user_id == user_id,
+            AiPromptTemplate.key == "messaging",
+            AiPromptTemplate.is_active.is_(True),
+            AiPromptVersion.is_published.is_(True),
+            AiPromptVersion.prompt_template_id == AiPromptTemplate.id,
+            AiPromptVersion.provider_key == "openai_compatible",
+            AiPromptVersion.response_format == "text",
+        )
+    )
+
+
+async def readiness(db: AsyncSession, user_id: str) -> list[str]:
+    reasons = []
+    if not settings.AI_ENABLED or not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
+        reasons.append("trusted_local_ai_required")
+    version = await messaging_prompt(db, user_id)
+    if version is None:
+        reasons.append("publish_active_messaging_prompt")
+    elif not prompt_valid(version):
+        reasons.append("user_message_placeholder_required_in_user_role_only")
+    return reasons
+
+
+async def test_inference(db: AsyncSession, user) -> bool:
+    """Explicit user action; never sends a phone message or discloses prompt contents."""
+    if await readiness(db, user.id):
+        raise HTTPException(409, "Assistant setup is incomplete")
+    version = await messaging_prompt(db, user.id)
+    if version is None:
+        raise HTTPException(409, "Assistant setup is incomplete")
+    await db.commit()
+    try:
+        async with asyncio.timeout(min(30, settings.AI_REQUEST_TIMEOUT_SECONDS)):
+            run = await AiRunService(db).run_prompt(
+                user,
+                prompt_template_key=None,
+                prompt_version_id=version.id,
+                variables={"user_message": "Reply with Ready."},
+                retrieval_query=None,
+                document_ids=[],
+                top_k=1,
+                review_required=False,
+                commit=True,
+            )
+        return bool((run.output_text or "").strip())
+    except Exception:
+        await db.rollback()
+        raise HTTPException(503, "Assistant inference test failed") from None

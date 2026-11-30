@@ -151,7 +151,7 @@
     --radius-sm: var(--ui-radius-sm);
     --radius-md: var(--ui-radius-md);
     --radius-lg: var(--ui-radius-lg);
-    --radius-xl: var(--ui-radius-xl);
+    --radius-xl: var(--ui-radius-lg);
     --radius-pill: var(--ui-radius-pill);
     --radius-pill-category: var(--ui-radius-pill-category);
     --radius-full: var(--ui-radius-full);
@@ -292,7 +292,6 @@
     --ui-radius-sm: 6px;
     --ui-radius-md: 12px;
     --ui-radius-lg: 16px;
-    --ui-radius-xl: var(--ui-radius-lg);
     --ui-radius-pill: 100px;
     --ui-radius-pill-category: 64px;
     --ui-radius-full: 9999px;
@@ -307,14 +306,14 @@
     --space-3xl: 64px;
     --space-4xl: 96px;
     --section-rhythm: 128px;
-    --spacing-page: var(--space-md);
+    --spacing-page: var(--space-lg);
     --spacing-section-gap: var(--space-sm);
     /* Layout dimensions. Content breakpoints remain literal below. */
     --container-compact: 600px;
     --container-readable: 900px;
     --container-default: 1200px;
     --container-wide: 1440px;
-    --page-gutter-mobile: var(--space-xs);
+    --page-gutter-mobile: var(--space-sm);
     --page-gutter-desktop: var(--spacing-page);
     --sidebar-width: 256px;
     --sidebar-collapsed-width: 72px;
@@ -351,7 +350,6 @@
     --icon-size-sm: var(--space-sm);
     --icon-size-md: var(--space-md);
     --icon-size-lg: 20px;
-    --icon-size-xl: var(--space-lg);
     --icon-size-compact: 14px;
     --qr-code-size: 220px;
     --qr-frame-size: 16rem;
@@ -388,7 +386,6 @@
     --motion-slow: 320ms;
     --motion-easing: cubic-bezier(0.2, 0, 0, 1);
     --motion-scale-enter: 0.96;
-    --motion-shift: var(--space-xs);
     --motion-pulse-duration: 2s;
     --motion-spin-duration: 1s;
     /* Chart defaults: numeric properties are consumed by the chart adapter. */
@@ -703,10 +700,6 @@
     .page-shell__content[data-width="full"] {
         max-width: none;
     }
-    .dashboard-project,
-    .ui-account-check {
-        @apply ds-bordered-md bg-card;
-    }
     /* Canonical Card density (legacy slot retained for incremental upgrades). */
     :is([data-slot="card"], [data-slot="section-card"]) {
         --card-spacing: var(--card-padding);
@@ -717,39 +710,10 @@
     :is([data-slot="card"], [data-slot="section-card"])[data-size="lg"] {
         --card-spacing: var(--card-padding-large);
     }
-    .stack {
-        display: flex;
-        flex-direction: column;
-        gap: var(--layout-gap, var(--spacing-section-gap));
-    }
-    .inline {
-        display: flex;
-        align-items: center;
-        gap: var(--layout-gap, var(--space-sm));
-    }
     .dashboard-grid {
         display: grid;
         align-items: stretch;
         gap: var(--spacing-section-gap);
-    }
-    .dashboard-project-list {
-        gap: var(--card-gap-default);
-    }
-    .dashboard-project {
-        padding: var(--card-padding);
-        cursor: pointer;
-    }
-    .trace-step {
-        border-radius: var(--ui-radius-md);
-        background: var(--muted);
-        padding: var(--card-padding-dense);
-        border-left: 3px solid var(--primary);
-    }
-    .trace-step--error {
-        border-left-color: var(--destructive);
-    }
-    .trace-step--warning {
-        border-left-color: var(--warning);
     }
     /* Content-width thresholds specified in DESIGN.md. */
     @container page-content (min-width: 640px) {
@@ -1221,20 +1185,16 @@
     .ui-stat-icon[data-tone="secondary"] {
         @apply bg-secondary text-secondary-foreground;
     }
-    .ui-stat-icon[data-tone="success"],
-    .ui-health-icon[data-tone="healthy"] {
+    .ui-stat-icon[data-tone="success"] {
         @apply ds-success-tone;
     }
-    .ui-stat-icon[data-tone="warning"],
-    .ui-health-icon[data-tone="degraded"] {
+    .ui-stat-icon[data-tone="warning"] {
         @apply ds-warning-tone;
     }
-    .ui-stat-icon[data-tone="error"],
-    .ui-health-icon[data-tone="down"] {
+    .ui-stat-icon[data-tone="error"] {
         @apply ds-danger-tone;
     }
-    .ui-stat-icon[data-tone="info"],
-    .ui-health-icon[data-tone="not_configured"] {
+    .ui-stat-icon[data-tone="info"] {
         @apply ds-information-tone;
     }
     .ui-stat-value-skeleton {
@@ -1358,9 +1318,6 @@
     /* Form composition, read-only tables, navigation, and compact DayPicker geometry. */
     .ui-field-set,
     .ui-auth-points,
-    .ui-task-content {
-        @apply flex flex-col gap-ui-sm;
-    }
     .ui-field-legend {
         @apply mb-1.5 text-label-sm;
     }
@@ -1747,9 +1704,6 @@
         @apply relative border-transparent print:border-(--fc-event-color) bg-(--fc-event-color) hover:bg-(--calendar-event-hover) print:bg-(--calendar-print-background);
     }
     .ui-fc-block-dragging,
-    .ui-task-card[data-dragging="true"] {
-        @apply opacity-75;
-    }
     .ui-fc-block-inner {
         color: var(--fc-event-contrast-color);
         @media print {
@@ -1856,7 +1810,6 @@
     }
     .ui-fc-popover {
         @apply border rounded-md overflow-hidden shadow-overlay m-1 bg-popover text-popover-foreground pointer-events-auto min-w-60;
-        --fc-popover-z: var(--z-popover);
     }
     .ui-fc-popover-close {
         @apply absolute top-2 end-2 size-8 rounded-full items-center justify-center hover:bg-foreground/5 focus-visible:outline-3 outline-ring/50;
@@ -1980,11 +1933,7 @@
     .ui-sidebar-link[aria-current="page"] {
         @apply bg-sidebar-accent text-sidebar-accent-foreground font-medium;
     }
-    .ui-sidebar-link svg {
-        @apply shrink-0;
-        width: var(--icon-size-lg);
-        height: var(--icon-size-lg);
-    }
+    .ui-sidebar-link svg,
     .ui-sidebar-group,
     .ui-sidebar-parent-group {
         @apply space-y-ui-xxs;
@@ -1998,11 +1947,6 @@
     .ui-sidebar-parent {
         @apply w-full justify-start gap-ui-sm px-ui-sm py-ui-xs text-body-md text-sidebar-foreground hover:bg-sidebar-accent;
         min-height: var(--control-height);
-    }
-    .ui-sidebar-parent svg {
-        @apply shrink-0;
-        width: var(--icon-size-lg);
-        height: var(--icon-size-lg);
     }
     .ui-sidebar-chevron {
         @apply ms-auto size-(--icon-size-compact) shrink-0;
@@ -2063,19 +2007,6 @@
         font-size: var(--metric-value-size);
         line-height: var(--type-page-title-line);
     }
-    .ui-health-icon {
-        @apply grid shrink-0 place-items-center rounded-md size-ui-xxl bg-muted text-muted-foreground;
-    }
-    .ui-task-card[data-selected="true"] {
-        @apply border-primary bg-primary/10;
-    }
-    .ui-task-card[draggable="true"] {
-        @apply cursor-grab;
-    }
-    .ui-chart-empty {
-        @apply grid place-items-center ds-muted-copy;
-        min-height: var(--chart-height);
-    }
     .ui-chart-plot .recharts-tooltip-cursor {
         stroke: var(--chart-grid-color);
     }
@@ -2090,7 +2021,7 @@
         width: var(--qr-code-size);
         height: var(--qr-code-size);
     }
-    .ui-dialog:has(.ui-dialog-close) .ui-dialog-header {
+    .ui-modal:has(.ui-dialog-close) .ui-dialog-header {
         padding-inline-end: var(--control-height);
     }
     .ui-sidebar-account-menu {
@@ -2120,26 +2051,11 @@
     .ui-app-shell[data-collapsed="true"] .ui-app-sidebar .ui-sidebar-account-trigger {
         @apply justify-center px-0;
     }
-    .ui-health-card,
-    .ui-shortcut-card {
-        min-height: 0;
-    }
-    .ui-task-title {
-        @apply h-auto min-w-0 justify-start whitespace-normal text-left text-label-sm;
-        min-height: var(--control-height);
-        padding-inline: 0;
-    }
     .ui-account-health {
         @apply grid min-w-0 grid-cols-1 gap-ui-xs;
         @variant sm {
             grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
         }
-    }
-    .ui-account-check {
-        @apply min-w-0 p-(--card-padding-dense);
-    }
-    .ui-account-check-description {
-        @apply mt-ui-xs ds-muted-copy;
     }
     .ui-generated-field {
         @apply block space-y-ui-xxs text-label-sm;
@@ -2195,9 +2111,6 @@
     }
     .ui-data-table-page-size {
         @apply flex items-center gap-ui-xxs;
-    }
-    .ui-task-meta {
-        @apply flex flex-wrap gap-ui-xs;
     }
     .ui-generated-item-heading {
         @apply flex min-w-0 flex-wrap items-center justify-between gap-ui-xs;

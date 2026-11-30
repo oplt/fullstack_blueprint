@@ -3,29 +3,29 @@
 from __future__ import annotations
 
 import base64
-import hashlib
-import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import cast
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.core.processing_policy import ProcessingPolicy, allows_cloud_text, resolve_policy
 from backend.modules.identity.models import User
-from backend.modules.integrations.service import IntegrationRegistry
 
+from .adapters import registered_providers
+from .admission import installation_has_capacity, link_counts, lock_link
+from .diagnostics import queue_diagnostics
 from .installations import (
     ResolvedInstallation,
     active_installations,
-    credential_cipher,
-    env_credentials,
-    installation_credentials,
 )
+from .installations import installation_credentials_by_link as _link_credentials
 from .metrics import messaging_events_total
 from .models import (
     MessagingInbox,
@@ -36,21 +36,49 @@ from .models import (
     now,
     uid,
 )
+from .pairing import (
+    _accept_pair,
+    cancel_pair,
+    confirm_pair,
+    create_pair,
+    current_pair,
+    get_pair,
+    pair_status,
+)
+from .policies import (
+    ACTIVE_LINK_STATUS,
+    _audit,
+    digest,
+    eligible,
+    ensure_external_delivery_allowed,
+    external_delivery_allowed,
+    window_open,
+)
 from .providers import (
     Incoming,
     NormalizedBatch,
     Provider,
-    ProviderCredentials,
     configured,
-    credentials_configured,
 )
-from .schemas import Channel, MessagePage
+from .schemas import Channel, InstallationOption, JobResponse, MessagePage
 
-PAIR_TOKEN_LENGTH = 32
+__all__ = [
+    "_link_credentials",
+    "cancel_pair",
+    "confirm_pair",
+    "create_pair",
+    "current_pair",
+    "digest",
+    "external_delivery_allowed",
+    "get_pair",
+    "pair_status",
+    "queue_diagnostics",
+]
+
+MAX_CURSOR_LENGTH = 256
 MAX_MESSAGE_LENGTH = 1800
 MAX_PAGE_SIZE = 50
 DEFAULT_PAGE_SIZE = 25
-ACTIVE_LINK_STATUS = "active"
 TERMINAL_JOB_STATUSES = ("accepted", "failed", "uncertain", "cancelled")
 
 
@@ -96,69 +124,40 @@ class IngestSummary:
         }
 
 
-def digest(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-async def _audit(db: AsyncSession, user_id: str | None, action: str, metadata: dict) -> None:
-    await IntegrationRegistry(db, credential_cipher()).audit(
-        user_id or "deployment", None, user_id, action, metadata
-    )
-
-
-def eligible(user: User | None) -> bool:
-    return bool(
-        user and user.is_active and (user.is_verified or not settings.REQUIRE_EMAIL_VERIFICATION)
-    )
-
-
-def window_open(link: MessagingLink) -> bool:
-    if link.provider != "whatsapp":
-        return True
-    grace = timedelta(minutes=settings.MESSAGING_WHATSAPP_SESSION_GRACE_MINUTES)
-    window = timedelta(hours=settings.MESSAGING_WHATSAPP_SESSION_HOURS)
-    return now() - link.last_inbound_at < window - grace
-
-
-def external_delivery_allowed() -> bool:
-    policy = resolve_policy()
-    if policy is ProcessingPolicy.LOCAL_ONLY:
-        return False
-    return allows_cloud_text(policy)
-
-
-def ensure_external_delivery_allowed() -> None:
-    if not external_delivery_allowed():
-        raise HTTPException(
-            403,
-            "External messaging delivery is blocked by the active processing policy",
-        )
-
-
 async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
-    links = (
-        await db.scalars(
-            select(MessagingLink).where(
-                MessagingLink.user_id == user_id, MessagingLink.status == ACTIVE_LINK_STATUS
-            )
-        )
-    ).all()
+    links = (await db.scalars(select(MessagingLink).where(MessagingLink.user_id == user_id))).all()
     by_provider = {link.provider: link for link in links}
-    providers: tuple[Provider, ...] = ("telegram", "whatsapp")
+    providers = registered_providers()
     result: list[Channel] = []
     for provider in providers:
         link = by_provider.get(provider)
         installations = await active_installations(db, provider)
-        available = bool(installations) or configured(provider)
+        available = (
+            settings.MESSAGING_ENABLED
+            and (provider != "whatsapp" or settings.MESSAGING_WHATSAPP_ENABLED)
+            and (bool(installations) or configured(provider))
+        )
+        selected = next(
+            (row for row in installations if link and row.id == link.installation_id), None
+        )
         result.append(
             Channel(
                 provider=provider,
                 configured=available,
-                linked=bool(link),
+                delivery_allowed=external_delivery_allowed(),
+                linked=bool(link and link.status == ACTIVE_LINK_STATUS),
+                link_status=link.status if link else "unlinked",
+                installation_id=link.installation_id if link else None,
+                installations=[
+                    InstallationOption(
+                        id=row.id, label=row.label or row.remote_account_hint or row.provider
+                    )
+                    for row in installations
+                ],
                 address_hint="••••" + link.address[-4:] if link else None,
                 last_inbound_at=link.last_inbound_at if link else None,
                 window_open=window_open(link) if link else None,
-                installation_hint=installations[0].remote_account_hint if installations else None,
+                installation_hint=selected.remote_account_hint if selected else None,
             )
         )
     return result
@@ -173,10 +172,15 @@ def decode_cursor(cursor: str | None) -> tuple[datetime, str] | None:
     if not cursor:
         return None
     try:
+        if len(cursor) > MAX_CURSOR_LENGTH:
+            raise ValueError
         padded = cursor + "=" * (-len(cursor) % 4)
         raw = base64.urlsafe_b64decode(padded.encode()).decode()
         created, job_id = raw.split("|", 1)
-        return datetime.fromisoformat(created), job_id
+        timestamp = datetime.fromisoformat(created)
+        if timestamp.tzinfo is None or str(UUID(job_id)) != job_id:
+            raise ValueError
+        return timestamp, job_id
     except (ValueError, UnicodeError, TypeError):
         raise HTTPException(422, "Invalid message cursor") from None
 
@@ -190,6 +194,8 @@ async def list_messages(  # noqa: PLR0913
     provider: Provider | None = None,
     direction: str | None = None,
     status: str | None = None,
+    installation_id: str | None = None,
+    delivery_status: str | None = None,
 ) -> MessagePage:
     limit = max(1, min(limit, MAX_PAGE_SIZE))
     statement = (
@@ -199,6 +205,10 @@ async def list_messages(  # noqa: PLR0913
         .order_by(MessagingJob.created_at.desc(), MessagingJob.id.desc())
         .limit(limit + 1)
     )
+    if installation_id:
+        statement = statement.where(MessagingJob.installation_id == installation_id)
+    if delivery_status:
+        statement = statement.where(MessagingJob.delivery_status == delivery_status)
     if provider:
         statement = statement.where(MessagingJob.provider == provider)
     if direction:
@@ -216,159 +226,32 @@ async def list_messages(  # noqa: PLR0913
     has_more = len(rows) > limit
     rows = rows[:limit]
     return MessagePage(
-        items=rows,
+        items=[JobResponse.model_validate(row) for row in rows],
         next_cursor=encode_cursor(rows[-1]) if has_more and rows else None,
     )
 
 
-async def create_pair(db: AsyncSession, user_id: str, provider: Provider):
-    if not configured(provider) and not await active_installations(db, provider):
-        raise HTTPException(503, "Channel unavailable")
-    ensure_external_delivery_allowed()
-    # Serialize pairing creation/revocation for the same owner.
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
-    existing = await db.scalar(
-        select(MessagingLink.id).where(
-            MessagingLink.user_id == user_id,
-            MessagingLink.provider == provider,
-            MessagingLink.status == ACTIVE_LINK_STATUS,
-        )
+async def _disable_link(db: AsyncSession, user_id: str, provider: Provider) -> None:
+    links = select(MessagingLink.id).where(
+        MessagingLink.user_id == user_id, MessagingLink.provider == provider
     )
-    if existing:
-        raise HTTPException(409, "Disconnect the existing channel first")
     await db.execute(
-        delete(MessagingLink).where(
-            MessagingLink.user_id == user_id,
-            MessagingLink.provider == provider,
-            MessagingLink.status != ACTIVE_LINK_STATUS,
+        update(MessagingJob)
+        .where(
+            MessagingJob.link_id.in_(links),
+            MessagingJob.status.in_(("pending", "generating", "ready_to_send")),
+        )
+        .values(
+            status="cancelled",
+            error="link_revoked",
+            claim_token=None,
+            lease_expires_at=None,
+            completed_at=now(),
         )
     )
-    installations = await active_installations(db, provider)
-    installation = installations[0] if installations else None
-    if installation is None:
-        credentials = env_credentials(provider)
-        destination = (
-            credentials.telegram_bot_username
-            if provider == "telegram"
-            else credentials.whatsapp_display_number
-        )
-    else:
-        destination = installation.remote_account_hint
-    if not destination:
-        raise HTTPException(503, "Channel destination not configured")
     await db.execute(
-        delete(MessagingPair).where(
-            MessagingPair.user_id == user_id, MessagingPair.provider == provider
-        )
+        update(MessagingLink).where(MessagingLink.id.in_(links)).values(status="revoked")
     )
-    token = secrets.token_urlsafe(24)
-    expires = now() + timedelta(seconds=settings.MESSAGING_PAIR_TTL_SECONDS)
-    pair = MessagingPair(
-        digest=digest(token),
-        user_id=user_id,
-        provider=provider,
-        installation_id=installation.id if installation else None,
-        status="pending",
-        expires_at=expires,
-    )
-    db.add(pair)
-    await _audit(db, user_id, "messaging.pair_requested", {"provider": provider})
-    await db.commit()
-    return token, expires, pair.digest, destination
-
-
-async def get_pair(db: AsyncSession, user_id: str, pair_id: str) -> MessagingPair:
-    pair = await db.scalar(
-        select(MessagingPair).where(
-            MessagingPair.digest == pair_id, MessagingPair.user_id == user_id
-        )
-    )
-    if pair is None:
-        raise HTTPException(404, "Pairing request not found")
-    return pair
-
-
-async def pair_status(db: AsyncSession, user_id: str, pair_id: str) -> MessagingPair:
-    pair = await get_pair(db, user_id, pair_id)
-    if pair.status == "pending" and pair.expires_at <= now():
-        pair.status = "expired"
-        await db.commit()
-    return pair
-
-
-async def cancel_pair(db: AsyncSession, user_id: str, pair_id: str) -> None:
-    pair = await get_pair(db, user_id, pair_id)
-    pair.status = "cancelled"
-    pair.consumed_at = now()
-    await _audit(db, user_id, "messaging.pair_cancelled", {"provider": pair.provider})
-    await db.commit()
-
-
-async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> MessagingLink:
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
-    pair = await db.scalar(
-        select(MessagingPair)
-        .where(MessagingPair.digest == pair_id, MessagingPair.user_id == user_id)
-        .with_for_update()
-    )
-    if pair is None:
-        raise HTTPException(404, "Pairing request not found")
-    if pair.status == "consumed":
-        raise HTTPException(409, "Pairing request was already used")
-    if pair.status != "pending_confirmation":
-        raise HTTPException(409, "Pairing request is not ready for confirmation")
-    if pair.expires_at <= now():
-        pair.status = "expired"
-        await db.commit()
-        raise HTTPException(410, "Pairing request expired")
-    user = await db.get(User, user_id)
-    if not eligible(user) or not pair.remote_address:
-        raise HTTPException(403, "Account is not eligible for pairing")
-    generation = 0
-    if pair.installation_id:
-        from .models import MessagingInstallation  # noqa: PLC0415 - avoid import cycle
-
-        installation = await db.get(MessagingInstallation, pair.installation_id)
-        if installation is None or installation.status not in {"active", "degraded"}:
-            raise HTTPException(409, "Provider installation is no longer available")
-        generation = installation.generation
-    created = now()
-    link = MessagingLink(
-        id=uid(),
-        user_id=user_id,
-        installation_id=pair.installation_id,
-        provider=pair.provider,
-        address=pair.remote_address,
-        status=ACTIVE_LINK_STATUS,
-        generation=generation,
-        created_at=created,
-        last_inbound_at=created,
-    )
-    try:
-        async with db.begin_nested():
-            await db.execute(
-                insert(MessagingLink).values(
-                    id=link.id,
-                    user_id=link.user_id,
-                    installation_id=link.installation_id,
-                    provider=link.provider,
-                    address=link.address,
-                    status=link.status,
-                    generation=link.generation,
-                    created_at=link.created_at,
-                    last_inbound_at=link.last_inbound_at,
-                )
-            )
-    except IntegrityError:
-        pair.status = "consumed"
-        pair.consumed_at = now()
-        await db.commit()
-        raise HTTPException(409, "This provider account is already linked") from None
-    pair.status = "consumed"
-    pair.consumed_at = now()
-    await _audit(db, user_id, "messaging.pair_confirmed", {"provider": pair.provider})
-    await db.commit()
-    return link
 
 
 async def revoke(db: AsyncSession, user_id: str, provider: Provider):
@@ -379,52 +262,8 @@ async def revoke(db: AsyncSession, user_id: str, provider: Provider):
             MessagingPair.user_id == user_id, MessagingPair.provider == provider
         )
     )
-    await db.execute(
-        delete(MessagingLink).where(
-            MessagingLink.user_id == user_id, MessagingLink.provider == provider
-        )
-    )
+    await _disable_link(db, user_id, provider)
     await db.commit()
-
-
-async def _accept_pair(
-    db: AsyncSession, resolved: ResolvedInstallation, event: Incoming, token: str
-) -> None:
-    if len(token) != PAIR_TOKEN_LENGTH:
-        raise ValueError("invalid pairing token")
-    key = digest(token)
-    owner = await db.scalar(
-        select(MessagingPair.user_id).where(
-            MessagingPair.digest == key, MessagingPair.provider == event.provider
-        )
-    )
-    if not owner:
-        raise ValueError("unknown pairing token")
-    await db.execute(select(User.id).where(User.id == owner).with_for_update())
-    pair = await db.scalar(
-        select(MessagingPair)
-        .where(MessagingPair.digest == key, MessagingPair.provider == event.provider)
-        .with_for_update()
-    )
-    if pair is None or pair.installation_id != resolved.installation_id:
-        raise ValueError("unknown pairing token")
-    user = await db.get(User, owner)
-    if (
-        not eligible(user)
-        or pair.expires_at <= now()
-        or event.timestamp < pair.expires_at - timedelta(hours=1)
-    ):
-        raise ValueError("expired pairing token")
-    if pair.status == "pending_confirmation":
-        if pair.remote_address != event.address:
-            raise ValueError("pairing conflict")
-        return
-    if pair.status != "pending":
-        raise ValueError("unusable pairing token")
-    pair.status = "pending_confirmation"
-    pair.remote_address = event.address
-    pair.remote_name = event.remote_name
-    pair.expires_at = now() + timedelta(seconds=settings.MESSAGING_PAIR_TTL_SECONDS)
 
 
 def _is_connection_error(exc: BaseException) -> bool:
@@ -450,27 +289,12 @@ async def _enqueue(
             raise IdentityConflict
         raise DuplicateEvent
     if direction == "inbound":
-        recent = await db.scalar(
-            select(func.count())
-            .select_from(MessagingJob)
-            .where(
-                MessagingJob.link_id == link.id,
-                MessagingJob.direction == "inbound",
-                MessagingJob.created_at >= now() - timedelta(minutes=1),
-            )
-        )
-        pending = await db.scalar(
-            select(func.count())
-            .select_from(MessagingJob)
-            .where(
-                MessagingJob.link_id == link.id,
-                MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
-            )
-        )
-        if (
-            recent >= settings.MESSAGING_PER_LINK_RATE_LIMIT
-            or pending >= settings.MESSAGING_PER_LINK_PENDING_LIMIT
-        ):
+        if not await installation_has_capacity(db, link):
+            raise CapacityError
+        recent, pending = await link_counts(db, link.id)
+        if (recent or 0) >= settings.MESSAGING_PER_LINK_RATE_LIMIT or (
+            pending or 0
+        ) >= settings.MESSAGING_PER_LINK_PENDING_LIMIT:
             raise CapacityError
     job = MessagingJob(
         id=uid(),
@@ -511,6 +335,47 @@ async def _record_inbox(
             processed_at=now(),
         )
         .on_conflict_do_nothing(index_elements=["provider", "event_key"])
+    )
+
+
+async def _enqueue_inbound(
+    db: AsyncSession, link: MessagingLink, event: Incoming
+) -> MessagingJob | None:
+    try:
+        async with db.begin_nested():
+            return await _enqueue(
+                db,
+                link,
+                key="in:" + event.event_key,
+                direction="inbound",
+                text=event.text.strip(),
+                status="pending",
+            )
+    except CapacityError:
+        return None
+
+
+async def _queue_inbound_event(
+    db: AsyncSession, resolved: ResolvedInstallation, link: MessagingLink, event: Incoming
+) -> IngestSummary:
+    job = await _enqueue_inbound(db, link, event)
+    if job is None:
+        await _record_inbox(
+            db, resolved=resolved, event=event, outcome="throttled", error_code="capacity_reached"
+        )
+        return IngestSummary(throttled=1)
+    await _record_inbox(db, resolved=resolved, event=event, outcome="accepted", job_id=job.id)
+    return IngestSummary(accepted=1)
+
+
+def _link_matches_event(
+    link: MessagingLink, resolved: ResolvedInstallation, event: Incoming
+) -> bool:
+    return (
+        link.status == ACTIVE_LINK_STATUS
+        and link.address == event.address
+        and link.installation_id == resolved.installation_id
+        and link.generation == resolved.generation
     )
 
 
@@ -566,21 +431,23 @@ async def _ingest_one(  # noqa: PLR0911
             db, resolved=resolved, event=event, outcome="ignored", error_code="stale_link"
         )
         return IngestSummary(ignored=1)
+    link = await lock_link(db, link)
+    if not _link_matches_event(link, resolved, event):
+        await _record_inbox(
+            db, resolved=resolved, event=event, outcome="ignored", error_code="unlinked"
+        )
+        return IngestSummary(ignored=1)
+    if text == "/unlink confirm":
+        await _disable_link(db, link.user_id, event.provider)
+        await _audit(db, link.user_id, "messaging.phone_unlinked", {"provider": event.provider})
+        await _record_inbox(db, resolved=resolved, event=event, outcome="unlinked")
+        return IngestSummary(accepted=1)
     await db.execute(
         update(MessagingLink)
         .where(MessagingLink.id == link.id, MessagingLink.last_inbound_at < event.timestamp)
         .values(last_inbound_at=min(event.timestamp, now()))
     )
-    job = await _enqueue(
-        db,
-        link,
-        key="in:" + event.event_key,
-        direction="inbound",
-        text=text,
-        status="pending",
-    )
-    await _record_inbox(db, resolved=resolved, event=event, outcome="accepted", job_id=job.id)
-    return IngestSummary(accepted=1)
+    return await _queue_inbound_event(db, resolved, link, event)
 
 
 def _event_within_window(event: Incoming) -> bool:
@@ -690,29 +557,16 @@ async def _apply_receipts(db: AsyncSession, resolved: ResolvedInstallation, rece
             job.completed_at = now()
 
 
-async def queue_outbound(  # noqa: C901
-    db: AsyncSession, *, user_id: str, provider: Provider, text: str, request_id: str
-):
-    """Call only after authenticating the owner and approving the exact message."""
+async def _check_outbound_channel(
+    db: AsyncSession, link: MessagingLink, provider: Provider
+) -> None:
+    if not settings.MESSAGING_ENABLED or (
+        provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED
+    ):
+        raise HTTPException(503, "Channel unavailable")
     ensure_external_delivery_allowed()
-    text = text.strip()
-    if not 1 <= len(text) <= MAX_MESSAGE_LENGTH:
-        raise HTTPException(422, "Invalid message length")
     if not configured(provider) and not await active_installations(db, provider):
         raise HTTPException(503, "Channel unavailable")
-    link = await db.scalar(
-        select(MessagingLink)
-        .where(
-            MessagingLink.user_id == user_id,
-            MessagingLink.provider == provider,
-            MessagingLink.status == ACTIVE_LINK_STATUS,
-        )
-        .with_for_update()
-    )
-    if not link:
-        raise HTTPException(404, "Channel not linked")
-    if not eligible(await db.get(User, user_id)):
-        raise HTTPException(403, "Account unavailable")
     credentials = await _link_credentials(db, link)
     if credentials is None:
         raise HTTPException(409, "Channel credentials are no longer valid; re-link the account")
@@ -720,6 +574,36 @@ async def queue_outbound(  # noqa: C901
         raise HTTPException(
             409, "WhatsApp conversation window closed; message the business number first"
         )
+    if not await installation_has_capacity(db, link):
+        raise HTTPException(429, "Provider installation capacity reached")
+
+
+async def queue_outbound(
+    db: AsyncSession, *, user_id: str, provider: Provider, text: str, request_id: str
+):
+    """Call only after authenticating the owner and approving the exact message."""
+    try:
+        request_id = str(UUID(request_id))
+    except ValueError:
+        raise HTTPException(422, "Invalid request ID") from None
+    text = text.strip()
+    if not 1 <= len(text) <= MAX_MESSAGE_LENGTH:
+        raise HTTPException(422, "Invalid message length")
+    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    link = await db.scalar(
+        select(MessagingLink).where(
+            MessagingLink.user_id == user_id,
+            MessagingLink.provider == provider,
+            MessagingLink.status == ACTIVE_LINK_STATUS,
+        )
+    )
+    if not link:
+        raise HTTPException(404, "Channel not linked")
+    link = await lock_link(db, link)
+    if link.status != ACTIVE_LINK_STATUS:
+        raise HTTPException(409, "Channel unavailable")
+    if not eligible(await db.get(User, user_id)):
+        raise HTTPException(403, "Account unavailable")
     key = "out:" + link.id + ":" + request_id
     previous = await db.scalar(
         select(MessagingJob).where(MessagingJob.provider == provider, MessagingJob.event_key == key)
@@ -728,6 +612,7 @@ async def queue_outbound(  # noqa: C901
         if previous.text != text:
             raise HTTPException(409, "Request ID already used for different text")
         return previous
+    await _check_outbound_channel(db, link, provider)
     today = await db.scalar(
         select(func.count())
         .select_from(MessagingJob)
@@ -738,7 +623,7 @@ async def queue_outbound(  # noqa: C901
             MessagingJob.created_at >= now() - timedelta(days=1),
         )
     )
-    if today >= settings.MESSAGING_PER_OWNER_DAILY_LIMIT:
+    if (today or 0) >= settings.MESSAGING_PER_OWNER_DAILY_LIMIT:
         raise HTTPException(429, "Daily outbound message limit reached")
     pending = await db.scalar(
         select(func.count())
@@ -748,7 +633,7 @@ async def queue_outbound(  # noqa: C901
             MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
         )
     )
-    if pending >= settings.MESSAGING_PER_LINK_PENDING_LIMIT:
+    if (pending or 0) >= settings.MESSAGING_PER_LINK_PENDING_LIMIT:
         raise HTTPException(429, "Messaging capacity reached")
     job = MessagingJob(
         id=uid(),
@@ -772,21 +657,6 @@ async def queue_outbound(  # noqa: C901
     return job
 
 
-async def _link_credentials(db: AsyncSession, link: MessagingLink) -> ProviderCredentials | None:
-    if link.installation_id:
-        from .models import MessagingInstallation  # noqa: PLC0415 - avoid import cycle
-
-        installation = await db.get(MessagingInstallation, link.installation_id)
-        if installation is None or installation.status not in {"active", "degraded"}:
-            return None
-        if installation.generation != link.generation:
-            return None
-        credentials = installation_credentials(installation)
-    else:
-        credentials = env_credentials(link.provider)  # type: ignore[arg-type]
-    return credentials if credentials_configured(link.provider, credentials) else None  # type: ignore[arg-type]
-
-
 async def installation_or_404(db: AsyncSession, installation_id: str):
     from .models import MessagingInstallation  # noqa: PLC0415 - avoid import cycle
 
@@ -797,28 +667,62 @@ async def installation_or_404(db: AsyncSession, installation_id: str):
 
 
 async def cleanup(db: AsyncSession) -> dict[str, int]:
-    pairs = await db.execute(
-        delete(MessagingPair).where(
-            MessagingPair.expires_at
-            < now() - timedelta(seconds=settings.MESSAGING_PAIR_TTL_SECONDS)
-        )
+    pairs = (
+        select(MessagingPair.digest)
+        .where(MessagingPair.expires_at < now())
+        .limit(500)
+        .with_for_update(skip_locked=True)
     )
-    inbox = await db.execute(
-        delete(MessagingInbox).where(
+    inbox = (
+        select(MessagingInbox.id)
+        .where(
             MessagingInbox.received_at
             < now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
         )
+        .limit(500)
+        .with_for_update(skip_locked=True)
     )
-    content = await db.execute(
-        delete(MessagingJob).where(
+    jobs = (
+        select(MessagingJob.id)
+        .where(
             MessagingJob.status.in_(TERMINAL_JOB_STATUSES),
             MessagingJob.created_at
             < now() - timedelta(days=settings.MESSAGING_CONTENT_RETENTION_DAYS),
         )
+        .limit(500)
+        .with_for_update(skip_locked=True)
     )
+    receipts = (
+        select(MessagingReceipt.id)
+        .where(
+            MessagingReceipt.applied_at
+            < now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
+        )
+        .limit(500)
+        .with_for_update(skip_locked=True)
+    )
+    counts = {}
+    for kind, model, key, query in (
+        ("pairs", MessagingPair, MessagingPair.digest, pairs),
+        ("inbox", MessagingInbox, MessagingInbox.id, inbox),
+        ("jobs", MessagingJob, MessagingJob.id, jobs),
+        ("receipts", MessagingReceipt, MessagingReceipt.id, receipts),
+    ):
+        result = await db.execute(delete(model).where(key.in_(query)))
+        counts[kind] = int(cast(CursorResult, result).rowcount or 0)
     await db.commit()
-    return {
-        "pairs": int(pairs.rowcount or 0),
-        "inbox": int(inbox.rowcount or 0),
-        "jobs": int(content.rowcount or 0),
-    }
+    return counts
+
+
+async def ai_readiness(db: AsyncSession, user_id: str) -> list[str]:
+    from .readiness import readiness  # noqa: PLC0415
+
+    return await readiness(db, user_id)
+
+
+async def test_ai_readiness(db: AsyncSession, user: User) -> bool:
+    from .readiness import test_inference  # noqa: PLC0415
+
+    if not eligible(user):
+        raise HTTPException(403, "Account unavailable")
+    return await test_inference(db, user)

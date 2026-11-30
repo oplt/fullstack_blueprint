@@ -1,107 +1,46 @@
+import type {
+    Channel as ApiChannel,
+    QueueDiagnostics,
+    PairResponse as ApiPair,
+    PairView as ApiPairView,
+    InstallationView as ApiInstallation,
+    InstallationRotate as ApiCredentials,
+    InstallationCreate as ApiInstallationInput,
+    MessagingHealth as ApiHealth,
+    MessagePage as ApiMessagePage,
+    backend__modules__messaging__schemas__JobResponse as ApiMessage,
+} from "@/lib/generated/types";
 import { apiFetch } from "@/lib/api";
 
-export type Provider = "telegram" | "whatsapp";
-export type JobStatus =
-    | "pending"
-    | "generating"
-    | "ready_to_send"
-    | "sending"
-    | "accepted"
-    | "failed"
-    | "uncertain"
-    | "cancelled";
+export type Provider = ApiChannel["provider"];
+export type JobStatus = ApiMessage["status"];
 
-export type Channel = {
-    provider: Provider;
-    configured: boolean;
-    linked: boolean;
-    address_hint: string | null;
-    last_inbound_at: string | null;
-    window_open: boolean | null;
-    installation_hint: string | null;
-};
+export type Channel = ApiChannel;
 
-export type Pair = {
-    pair_id: string;
-    command: string;
-    destination: string;
-    expires_at: string;
-};
+export type Pair = ApiPair;
 
-export type PairView = {
-    pair_id: string;
-    provider: Provider;
-    status: "pending" | "pending_confirmation" | "consumed" | "expired" | "cancelled";
-    expires_at: string;
-    remote_address_hint: string | null;
-    remote_name: string | null;
-};
+export type PairView = ApiPairView;
 
-export type Message = {
-    id: string;
-    provider: Provider;
-    direction: "inbound" | "outbound";
-    status: JobStatus;
-    text: string;
-    reply: string | null;
-    error: string | null;
-    delivery_status: string | null;
-    provider_message_id: string | null;
-    created_at: string;
-    provider_accepted_at: string | null;
-    delivered_at: string | null;
-};
-
-export type MessagePage = {
-    items: Message[];
-    next_cursor: string | null;
-};
+export type Message = ApiMessage;
+export type MessagePage = ApiMessagePage;
 
 export type MessageFilters = {
     provider?: Provider;
     direction?: "inbound" | "outbound";
     status?: JobStatus;
+    installation_id?: string;
+    delivery_status?: "accepted" | "delivered" | "read" | "failed" | "uncertain";
     limit?: number;
     cursor?: string | null;
 };
 
-export type Installation = {
-    id: string;
-    provider: Provider;
-    label: string;
-    status: string;
-    health_status: string;
-    generation: number;
-    remote_account_hint: string | null;
-    webhook_secret_configured: boolean;
-    webhook_path: string;
-    last_checked_at: string | null;
-    created_at: string;
-    error_code: string | null;
-};
+export type Installation = ApiInstallation;
 
-export type InstallationCredentials = {
-    telegram_token?: string;
-    telegram_webhook_secret?: string;
-    whatsapp_token?: string;
-    whatsapp_phone_id?: string;
-    whatsapp_app_secret?: string;
-    whatsapp_verify_token?: string;
-    whatsapp_graph_version?: string;
-    whatsapp_display_number?: string;
-};
+export type InstallationCredentials = ApiCredentials;
 
-export type InstallationInput = InstallationCredentials & {
-    provider: Provider;
-    label?: string;
-};
+export type InstallationInput = ApiInstallationInput;
 
-export type MessagingHealth = {
-    enabled: boolean;
-    worker_healthy: boolean;
-    installations: number;
-    degraded_reasons: string[];
-};
+export type MessagingHealth = ApiHealth;
 
 function query(params: Record<string, string | number | undefined | null>): string {
     const search = new URLSearchParams();
@@ -113,12 +52,15 @@ function query(params: Record<string, string | number | undefined | null>): stri
 }
 
 export const messagingApi = {
-    channels: (signal?: AbortSignal) =>
-        apiFetch<Channel[]>("/messaging/channels", { signal, cache: "no-store" }),
+    diagnostics: (signal?: AbortSignal) =>
+        apiFetch<QueueDiagnostics>("/messaging/diagnostics", { signal, cache: "no-store" }),
+    channels: (signal?: AbortSignal) => apiFetch<Channel[]>("/messaging/channels", { signal, cache: "no-store" }),
     messages: (filters: MessageFilters = {}, signal?: AbortSignal) =>
         apiFetch<MessagePage>(`/messaging/messages${query(filters)}`, { signal, cache: "no-store" }),
-    pair: (provider: Provider) =>
-        apiFetch<Pair>("/messaging/pair", { method: "POST", body: JSON.stringify({ provider }) }),
+    pair: (provider: Provider, installation_id?: string) =>
+        apiFetch<Pair>("/messaging/pair", { method: "POST", body: JSON.stringify({ provider, installation_id }) }),
+    currentPair: (provider: Provider, signal?: AbortSignal) =>
+        apiFetch<PairView | null>(`/messaging/pair/current/${provider}`, { signal, cache: "no-store" }),
     pairStatus: (pairId: string, signal?: AbortSignal) =>
         apiFetch<PairView>(`/messaging/pair/${encodeURIComponent(pairId)}`, { signal, cache: "no-store" }),
     confirmPair: (pairId: string) =>
@@ -131,8 +73,9 @@ export const messagingApi = {
             method: "POST",
             body: JSON.stringify({ provider, text, request_id }),
         }),
-    health: (signal?: AbortSignal) =>
-        apiFetch<MessagingHealth>("/messaging/health", { signal, cache: "no-store" }),
+    testReadiness: () => apiFetch<boolean>("/messaging/readiness/test", { method: "POST" }),
+    readiness: (signal?: AbortSignal) => apiFetch<string[]>("/messaging/readiness", { signal, cache: "no-store" }),
+    health: (signal?: AbortSignal) => apiFetch<MessagingHealth>("/messaging/health", { signal, cache: "no-store" }),
     installations: (signal?: AbortSignal) =>
         apiFetch<Installation[]>("/messaging/installations", { signal, cache: "no-store" }),
     createInstallation: (input: InstallationInput) =>

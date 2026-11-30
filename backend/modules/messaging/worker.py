@@ -12,37 +12,46 @@ is never automatically resent.
 
 import asyncio
 import logging
+import os
 import secrets
 import socket
 from datetime import timedelta
 from time import perf_counter
 
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import aliased
 
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal, engine
-from backend.core.processing_policy import PolicyViolation, ensure_text_allowed, resolve_policy
-from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
+from backend.core.processing_policy import (
+    PolicyViolation,
+    endpoint_is_local,
+    ensure_text_allowed,
+    resolve_policy,
+)
 from backend.modules.ai.runs import AiRunService
 from backend.modules.identity.models import User
 from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.platform.service import PlatformConfigService
 
-from .installations import credential_cipher, installation_credentials
+from .adapters import get_adapter
+from .installations import credential_cipher, installation_credentials_by_link
 from .metrics import (
     messaging_cleanup_total,
     messaging_delivery_latency_ms,
     messaging_failures_total,
     messaging_inference_latency_ms,
+    messaging_oldest_pending_seconds,
     messaging_queue_claims_total,
+    messaging_queue_depth,
     messaging_uncertain_total,
     messaging_worker_heartbeat_total,
 )
-from .models import MessagingInstallation, MessagingJob, MessagingLink, now, uid
-from .providers import DeliveryError, ProviderCredentials, deliver
+from .models import MessagingJob, MessagingLink, now, uid
+from .providers import DeliveryError, ProviderCredentials
+from .readiness import messaging_prompt, prompt_valid
 from .service import (
     cleanup as cleanup_content,
 )
@@ -60,6 +69,7 @@ SHORTENED_REPLY_LENGTH = 1760
 DELIVERY_LEASE_MARGIN_SECONDS = 30
 HEARTBEAT_TTL_SECONDS = 60
 DEFAULT_RETRY_AFTER_SECONDS = 5
+WORKER_INSTANCE = f"{socket.gethostname()}:{os.getpid()}:{uid()}"
 
 
 def backoff_seconds(attempt: int, retry_after_seconds: int | None = None) -> int:
@@ -67,9 +77,9 @@ def backoff_seconds(attempt: int, retry_after_seconds: int | None = None) -> int
     base = settings.MESSAGING_RETRY_BASE_SECONDS * (2**exponent)
     delay = min(base, settings.MESSAGING_RETRY_MAX_SECONDS)
     if retry_after_seconds:
-        delay = max(delay, min(retry_after_seconds, settings.MESSAGING_RETRY_MAX_SECONDS))
+        delay = max(delay, retry_after_seconds)
     jitter = secrets.randbelow(max(1, delay // 5 + 1))
-    return min(settings.MESSAGING_RETRY_MAX_SECONDS, delay + jitter)
+    return delay + jitter
 
 
 def _help_reply() -> str:
@@ -78,6 +88,7 @@ def _help_reply() -> str:
         "/help - show this message\n"
         "/status - show this link and queue status\n"
         "/ask <question> - ask the workspace assistant\n"
+        "/unlink confirm - disconnect this phone and cancel queued work\n"
         "Anything else is treated as a question."
     )
 
@@ -93,14 +104,15 @@ def _status_reply(link: MessagingLink, job: MessagingJob) -> str:
 
 
 def _command(text: str) -> tuple[str | None, str]:
-    stripped = text.strip()
-    if stripped == "/help":
-        return "help", stripped
-    if stripped == "/status":
-        return "status", stripped
-    if stripped.startswith("/ask "):
-        return "ask", stripped.removeprefix("/ask ").strip()
-    return None, stripped
+    parts = text.strip().split(maxsplit=1)
+    if not parts:
+        return None, ""
+    if not parts[0].startswith("/"):
+        return None, text.strip()
+    command = parts[0][1:].lower()
+    return command if command in {"help", "status", "ask"} else "unknown", parts[1] if len(
+        parts
+    ) > 1 else ""
 
 
 def shorten_reply(reply: str) -> str:
@@ -133,7 +145,29 @@ async def _audit(job: MessagingJob, action: str, code: str | None = None) -> Non
 
 async def _recover_expired(db) -> None:
     current = now()
-    recovered = await db.execute(
+    expired = (
+        select(MessagingJob.id)
+        .where(
+            MessagingJob.status.in_(("pending", "ready_to_send")),
+            MessagingJob.created_at
+            < current - timedelta(seconds=settings.MESSAGING_MAX_QUEUE_AGE_SECONDS),
+        )
+        .limit(500)
+        .with_for_update(skip_locked=True)
+    )
+    await db.execute(
+        update(MessagingJob)
+        .where(MessagingJob.id.in_(expired))
+        .values(
+            status="failed",
+            error="queue_age_exceeded",
+            completed_at=current,
+            claim_token=None,
+            lease_expires_at=None,
+        )
+    )
+
+    await db.execute(
         update(MessagingJob)
         .where(
             MessagingJob.status == "sending",
@@ -151,7 +185,7 @@ async def _recover_expired(db) -> None:
     )
     # A completed AI run whose worker crashed before recording ready_to_send can
     # be advanced without generating again.
-    completed = await db.execute(
+    await db.execute(
         update(MessagingJob)
         .where(
             MessagingJob.status == "generating",
@@ -167,10 +201,10 @@ async def _recover_expired(db) -> None:
             next_attempt_at=current,
         )
     )
-    safe = await db.execute(
+    await db.execute(
         update(MessagingJob)
         .where(
-            MessagingJob.status.in_(("generating", "ready_to_send")),
+            MessagingJob.status == "generating",
             MessagingJob.lease_expires_at.is_not(None),
             MessagingJob.lease_expires_at < current,
         )
@@ -181,13 +215,19 @@ async def _recover_expired(db) -> None:
             next_attempt_at=current,
         )
     )
-    if (recovered.rowcount or completed.rowcount or safe.rowcount) and db.in_transaction():
-        await db.commit()
+    await db.execute(
+        update(MessagingJob)
+        .where(
+            MessagingJob.status == "ready_to_send",
+            MessagingJob.lease_expires_at < current,
+        )
+        .values(claim_token=None, lease_expires_at=None)
+    )
+    await db.commit()
 
 
 async def claim() -> tuple[str, str] | None:
     async with SessionLocal() as db:
-        await _recover_expired(db)
         earlier = aliased(MessagingJob)
         earlier_exists = (
             select(earlier.id)
@@ -209,6 +249,7 @@ async def claim() -> tuple[str, str] | None:
             select(MessagingJob)
             .where(
                 claimable,
+                MessagingJob.attempt_count < settings.MESSAGING_MAX_ATTEMPTS,
                 MessagingJob.next_attempt_at <= now(),
                 ~earlier_exists,
             )
@@ -220,7 +261,7 @@ async def claim() -> tuple[str, str] | None:
             await db.commit()
             return None
         token = str(uid())
-        job.status = "generating"
+        job.status = "generating" if job.status == "pending" else "ready_to_send"
         job.claim_token = token
         job.lease_expires_at = now() + timedelta(seconds=settings.MESSAGING_LEASE_SECONDS)
         job.attempt_count += 1
@@ -247,22 +288,11 @@ async def _load_claimed(
     user = await db.get(User, link.user_id) if link else None
     if link is None or user is None or link.status != "active":
         return None
-    credentials = None
-    if link.installation_id:
-        installation = await db.get(MessagingInstallation, link.installation_id)
-        if (
-            installation is None
-            or installation.status not in {"active", "degraded"}
-            or installation.generation != link.generation
-        ):
-            return None
-        credentials = installation_credentials(installation)
-    else:
-        from .providers import credentials_configured, env_credentials  # noqa: PLC0415
-
-        credentials = env_credentials(link.provider)  # type: ignore[arg-type]
-        if not credentials_configured(link.provider, credentials):  # type: ignore[arg-type]
-            return None
+    if link.provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED:
+        return None
+    credentials = await installation_credentials_by_link(db, link)
+    if credentials is None:
+        return None
     return job, link, user, credentials
 
 
@@ -318,7 +348,7 @@ async def _fail_generation(job_id: str, token: str, code: str, *, retryable: boo
 async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR0912, PLR0915
     try:
         async with SessionLocal() as db:
-            loaded = await _load_claimed(db, job_id, token, ("generating",))
+            loaded = await _load_claimed(db, job_id, token, ("generating", "ready_to_send"))
             if loaded is None:
                 await _fail_generation(job_id, token, "channel_unavailable", retryable=False)
                 return False
@@ -331,12 +361,16 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 await db.rollback()
                 await _fail_generation(job_id, token, "processing_policy_blocked", retryable=False)
                 return False
+            if job.status == "ready_to_send":
+                return True
             if job.direction == "outbound":
                 job.status = "ready_to_send"
                 job.lease_expires_at = now() + timedelta(seconds=settings.MESSAGING_LEASE_SECONDS)
                 await db.commit()
                 return True
             command, text = _command(job.text)
+            if command == "unknown" or (command == "ask" and not text):
+                command = "help"
             if command == "help":
                 job.reply = _help_reply()
                 job.status = "ready_to_send"
@@ -353,25 +387,13 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 await db.rollback()
                 await _fail_generation(job_id, token, "empty_message", retryable=False)
                 return False
-            if not settings.AI_ENABLED or not settings.AI_COMPATIBLE_BASE_URL:
+            if not settings.AI_ENABLED or not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
                 await db.rollback()
                 await _fail_generation(job_id, token, "local_ai_unavailable", retryable=False)
                 return False
             await PlatformConfigService(db).ensure_module_enabled("ai")
-            version = await db.scalar(
-                select(AiPromptVersion)
-                .join(AiPromptTemplate, AiPromptTemplate.active_version_id == AiPromptVersion.id)
-                .where(
-                    AiPromptTemplate.user_id == user.id,
-                    AiPromptTemplate.key == "messaging",
-                    AiPromptTemplate.is_active.is_(True),
-                    AiPromptVersion.is_published.is_(True),
-                    AiPromptVersion.prompt_template_id == AiPromptTemplate.id,
-                    AiPromptVersion.provider_key == "openai_compatible",
-                    AiPromptVersion.response_format == "text",
-                )
-            )
-            if not version or "{user_message}" not in (version.user_prompt_template or ""):
+            version = await messaging_prompt(db, user.id)
+            if version is None or not prompt_valid(version):
                 await db.rollback()
                 await _fail_generation(job_id, token, "local_prompt_missing", retryable=False)
                 return False
@@ -389,7 +411,13 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
             await db.commit()
             inference_started = perf_counter()
             try:
-                async with asyncio.timeout(min(120.0, settings.AI_REQUEST_TIMEOUT_SECONDS)):
+                async with asyncio.timeout(
+                    min(
+                        120.0,
+                        settings.AI_REQUEST_TIMEOUT_SECONDS,
+                        max(1.0, settings.MESSAGING_LEASE_SECONDS - DELIVERY_LEASE_MARGIN_SECONDS),
+                    )
+                ):
                     run = await AiRunService(db).run_prompt(
                         user,
                         prompt_template_key=None,
@@ -428,9 +456,10 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                     lease_expires_at=now() + timedelta(seconds=settings.MESSAGING_LEASE_SECONDS),
                     error=None,
                 )
+                .returning(MessagingJob.id)
             )
             await db.commit()
-            if result.rowcount != 1:
+            if result.scalar_one_or_none() is None:
                 logger.warning("Messaging generation fenced out for job %s", job_id)
                 return False
             return True
@@ -452,7 +481,7 @@ async def _authorize_send(
             return None
         job, link, user, credentials = loaded
         provider, address, body = link.provider, link.address, job.reply or job.text
-        if not eligible(user) or not window_open(link):
+        if not eligible(user) or not window_open(link) or not settings.MESSAGING_ENABLED:
             job.status = "failed"
             job.error = "channel_unavailable"
             job.completed_at = now()
@@ -520,10 +549,19 @@ async def _record_failure(job: MessagingJob, token: str, exc: DeliveryError) -> 
             current.lease_expires_at = None
         elif exc.retryable and current.attempt_count < settings.MESSAGING_MAX_ATTEMPTS:
             delay = backoff_seconds(current.attempt_count, exc.retry_after_seconds)
-            current.status = "pending"
-            current.error = exc.code
-            current.next_attempt_at = now() + timedelta(seconds=delay)
-            current.retry_after_at = current.next_attempt_at
+            remaining = (
+                settings.MESSAGING_MAX_QUEUE_AGE_SECONDS
+                - (now() - current.created_at).total_seconds()
+            )
+            if delay > remaining:
+                current.status = "failed"
+                current.error = "retry_after_exceeds_queue_age"
+                current.completed_at = now()
+            else:
+                current.status = "ready_to_send"
+                current.error = exc.code
+                current.next_attempt_at = now() + timedelta(seconds=delay)
+                current.retry_after_at = current.next_attempt_at
             current.claim_token = None
             current.lease_expires_at = None
         else:
@@ -547,7 +585,7 @@ async def send(client: httpx.AsyncClient, job_id: str, token: str) -> None:
     delivery_started = perf_counter()
     try:
         async with asyncio.timeout(settings.MESSAGING_SEND_TIMEOUT_SECONDS):
-            result = await deliver(client, provider, address, text, credentials)  # type: ignore[arg-type]
+            result = await get_adapter(provider).send(client, address, text, credentials)
     except DeliveryError as exc:
         await _record_failure(job, token, exc)
         return
@@ -578,10 +616,27 @@ async def _heartbeat() -> None:
     try:
         from backend.core.cache import get_redis_client  # noqa: PLC0415
 
+        async with SessionLocal() as db:
+            rows = (
+                await db.execute(
+                    select(MessagingJob.status, func.count()).group_by(MessagingJob.status)
+                )
+            ).all()
+            oldest = await db.scalar(
+                select(func.min(MessagingJob.created_at)).where(
+                    MessagingJob.status.in_(ACTIVE_QUEUE_STATUSES)
+                )
+            )
+        counts = dict(rows)
+        for status in (*ACTIVE_QUEUE_STATUSES, "accepted", "failed", "cancelled", "uncertain"):
+            messaging_queue_depth.labels(status=status).set(counts.get(status, 0))
+        messaging_oldest_pending_seconds.set(
+            max(0, (now() - oldest).total_seconds()) if oldest else 0
+        )
         await get_redis_client().set(
-            f"ga:messaging:worker:health:{socket.gethostname()}",
+            f"ga:messaging:worker:health:{WORKER_INSTANCE}",
             now().isoformat(),
-            ex=HEARTBEAT_TTL_SECONDS,
+            ex=max(HEARTBEAT_TTL_SECONDS, settings.MESSAGING_WORKER_HEARTBEAT_SECONDS * 3),
         )
         messaging_worker_heartbeat_total.inc()
     except Exception:
@@ -600,49 +655,41 @@ async def _cleanup_loop() -> None:
             logger.exception("Messaging cleanup failed")
 
 
-async def main():  # noqa: C901, PLR0912
+async def _recover_queue() -> None:
+    async with SessionLocal() as db:
+        await _recover_expired(db)
+
+
+async def main():
     if not settings.MESSAGING_ENABLED:
-        raise SystemExit("Messaging is disabled")
+        logger.info("Messaging is disabled; worker was not started")
+        return
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.CRITICAL)
-    loop = asyncio.get_running_loop()
-    next_cleanup = 0.0
-    running: set[asyncio.Task] = set()
+    from .supervisor import supervise  # noqa: PLC0415
+
+    metrics_server = None
+    if settings.MESSAGING_METRICS_PORT:
+        from prometheus_client import start_http_server  # noqa: PLC0415
+
+        metrics_server, _thread = start_http_server(settings.MESSAGING_METRICS_PORT)
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(settings.MESSAGING_SEND_TIMEOUT_SECONDS, connect=3),
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
-            while True:
-                if loop.time() >= next_cleanup:
-                    await _cleanup_loop()
-                    next_cleanup = loop.time() + 3600
-                while len(running) < settings.MESSAGING_WORKER_CONCURRENCY:
-                    claimed = await claim()
-                    if not claimed:
-                        break
-                    task = asyncio.create_task(process(client, *claimed))
-                    running.add(task)
-                    task.add_done_callback(running.discard)
-                await _heartbeat()
-                if not running:
-                    await asyncio.sleep(settings.MESSAGING_WORKER_POLL_SECONDS)
-                else:
-                    done, _pending = await asyncio.wait(
-                        running, timeout=settings.MESSAGING_WORKER_POLL_SECONDS
-                    )
-                    for task in done:
-                        if task.exception() is not None:
-                            logger.error("Messaging worker task failed")
+        await supervise(
+            claim=claim,
+            process=process,
+            recover=_recover_queue,
+            cleanup=_cleanup_loop,
+            heartbeat=_heartbeat,
+        )
     finally:
-        for task in running:
-            task.cancel()
-        if running:
-            await asyncio.gather(*running, return_exceptions=True)
+        if metrics_server is not None:
+            metrics_server.shutdown()
+            metrics_server.server_close()
         await engine.dispose()
+        from backend.core.cache import get_redis_client  # noqa: PLC0415
         from backend.modules.ai.providers import close_ai_provider_http_clients  # noqa: PLC0415
 
+        await get_redis_client().aclose()
         await close_ai_provider_http_clients()
 
 

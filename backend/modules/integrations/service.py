@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 import ipaddress
-import json
 import socket
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +19,8 @@ from backend.modules.capabilities.models import (
     IntegrationDefinition,
     TenantIntegration,
 )
+
+from .credentials import IntegrationSecretCipher
 
 
 class OutboundUrlPolicy:
@@ -65,18 +63,6 @@ async def _resolve_public_addresses(host: str, port: int) -> set[str]:
             status_code=422, detail="Integration host resolves to a private address"
         )
     return addresses
-
-
-class IntegrationSecretCipher:
-    def __init__(self, secret: str | None = None) -> None:
-        raw = hashlib.sha256((secret or settings.JWT_SECRET).encode()).digest()
-        self._fernet = Fernet(base64.urlsafe_b64encode(raw))
-
-    def encrypt(self, credentials: dict[str, str]) -> str:
-        return self._fernet.encrypt(json.dumps(credentials, sort_keys=True).encode()).decode()
-
-    def decrypt(self, ciphertext: str) -> dict[str, str]:
-        return json.loads(self._fernet.decrypt(ciphertext.encode()).decode())
 
 
 ConnectionTester = Callable[[dict[str, str]], Awaitable[bool]]
@@ -146,9 +132,10 @@ class IntegrationRegistry:
 
     async def revoke(self, *, tenant_id: str, integration_id: str, user_id: str) -> None:
         row = await self.db.scalar(
-            select(TenantIntegration).where(
-                TenantIntegration.id == integration_id, TenantIntegration.tenant_id == tenant_id
-            )
+            select(TenantIntegration)
+            .where(TenantIntegration.id == integration_id, TenantIntegration.tenant_id == tenant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if row is None:
             raise HTTPException(status_code=404, detail="Integration not found")
@@ -156,6 +143,36 @@ class IntegrationRegistry:
         row.revoked_at = datetime.now(UTC)
         row.encrypted_credentials = None
         await self.audit(tenant_id, row.id, user_id, "revoked", {})
+
+    async def replace_credentials(
+        self,
+        *,
+        tenant_id: str,
+        integration_id: str,
+        user_id: str,
+        credentials: dict[str, str],
+        reactivate: bool = False,
+        action: str = "credentials_replaced",
+    ) -> TenantIntegration:
+        row = await self.db.scalar(
+            select(TenantIntegration)
+            .where(
+                TenantIntegration.id == integration_id,
+                TenantIntegration.tenant_id == tenant_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        expected = "revoked" if reactivate else "active"
+        if row is None or row.status != expected:
+            raise HTTPException(409, "Integration state changed")
+        row.encrypted_credentials = self.cipher.encrypt(credentials)
+        row.status = "active"
+        row.revoked_at = None
+        row.health_status = "unknown"
+        row.updated_at = datetime.now(UTC)
+        await self.audit(tenant_id, row.id, user_id, action, {})
+        return row
 
     async def refresh(
         self,

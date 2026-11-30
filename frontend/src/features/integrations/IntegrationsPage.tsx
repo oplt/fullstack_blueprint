@@ -72,8 +72,7 @@ function MessagingSection({ enabled }: { enabled: boolean }) {
     return (
         <SectionCard title="Messaging bridges" description="Connect Telegram or WhatsApp to the workspace assistant.">
             <p role="status">
-                Messaging is currently disabled. Enable MESSAGING_ENABLED and configure provider credentials to use
-                it.
+                Messaging is currently disabled. Enable MESSAGING_ENABLED and configure provider credentials to use it.
             </p>
         </SectionCard>
     );
@@ -102,7 +101,10 @@ export default function IntegrationsPage() {
     const hasPlatformModules = Object.values(m.enabled).some(Boolean);
     return (
         <PageShell width="wide">
-            <PageHeader title="Integrations" description="Connect workspace services and manage platform capabilities." />
+            <PageHeader
+                title="Integrations"
+                description="Connect workspace services and manage platform capabilities."
+            />
             {hasPlatformModules && <PlatformMetrics m={m} />}
             {hasPlatformModules && visible.length === 0 && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">

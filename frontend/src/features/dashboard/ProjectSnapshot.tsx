@@ -6,6 +6,7 @@ import { projectPath, ROUTES } from "../../app/routes";
 import { EmptyState } from "../../components/Feedback";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
+import { Stack } from "../../components/PageLayout";
 
 type Props = {
     enabled: boolean;
@@ -56,9 +57,13 @@ export function ProjectSnapshot({
                     />
                 }
             >
-                <div className="stack dashboard-project-list">
+                <Stack gap="xs">
                     {projects?.slice(0, 6).map((project) => (
-                        <Link key={project.id} to={projectPath(project.id)} className="dashboard-project control-focus">
+                        <Link
+                            key={project.id}
+                            to={projectPath(project.id)}
+                            className="ds-bordered-md cursor-pointer bg-card p-(--card-padding) control-focus"
+                        >
                             <p>{project.name}</p>
                             <p className="mt-1 text-muted-foreground">
                                 {project.description ||
@@ -74,7 +79,7 @@ export function ProjectSnapshot({
                             View all
                         </Link>
                     )}
-                </div>
+                </Stack>
             </QueryBoundary>
         </SectionCard>
     );

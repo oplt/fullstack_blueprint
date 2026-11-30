@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { HealthStatus } from "./types";
@@ -8,6 +9,14 @@ const STATUS_VARIANTS: Record<HealthStatus, "success" | "warning" | "destructive
     down: "destructive",
     unknown: "outline",
     not_configured: "information",
+};
+
+const ICON_TONES: Record<HealthStatus, string> = {
+    healthy: "ds-success-tone",
+    degraded: "ds-warning-tone",
+    down: "ds-danger-tone",
+    unknown: "",
+    not_configured: "ds-information-tone",
 };
 type HealthStatusCardProps = {
     title: string;
@@ -26,7 +35,7 @@ function formatCheckedAt(value?: string | null) {
 export function HealthStatusCard({ title, status, detail, metric, lastCheckedAt, icon }: HealthStatusCardProps) {
     const checkedAt = formatCheckedAt(lastCheckedAt);
     return (
-        <Card as="article" size="sm" className="ui-health-card">
+        <Card as="article" size="sm" className="min-h-0">
             <CardHeader className="flex items-start justify-between gap-ui-xs">
                 <div className="min-w-0">
                     <CardTitle as="h3">{title}</CardTitle>
@@ -34,7 +43,12 @@ export function HealthStatusCard({ title, status, detail, metric, lastCheckedAt,
                         {status.replaceAll("_", " ")}
                     </Badge>
                 </div>
-                <div className="ui-health-icon" data-tone={status}>
+                <div
+                    className={cn(
+                        "grid size-ui-xxl shrink-0 place-items-center rounded-md bg-muted text-muted-foreground",
+                        ICON_TONES[status],
+                    )}
+                >
                     {icon}
                 </div>
             </CardHeader>

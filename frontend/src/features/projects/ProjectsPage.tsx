@@ -141,9 +141,7 @@ export default function ProjectsPage() {
                     New {coreDomainSingular.toLowerCase()}
                 </Button>
             </PageToolbar>
-            <SectionCard
-                title={`Your ${coreDomainPlural}`}
-            >
+            <SectionCard title={`Your ${coreDomainPlural}`}>
                 <QueryBoundary
                     isLoading={isLoading}
                     isError={isError}

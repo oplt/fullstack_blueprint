@@ -1,11 +1,31 @@
 from datetime import datetime
+from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from .providers import Provider, ProviderCredentials
 
+JobStatus = Literal[
+    "pending",
+    "generating",
+    "ready_to_send",
+    "sending",
+    "accepted",
+    "failed",
+    "uncertain",
+    "cancelled",
+]
+Direction = Literal["inbound", "outbound"]
+
+
+class InstallationOption(BaseModel):
+    id: str
+    label: str
+
 
 class Channel(BaseModel):
+    delivery_allowed: bool = True
     provider: Provider
     configured: bool
     linked: bool
@@ -13,11 +33,15 @@ class Channel(BaseModel):
     last_inbound_at: datetime | None = None
     window_open: bool | None = None
     installation_hint: str | None = None
+    installation_id: str | None = None
+    link_status: str = "unlinked"
+    installations: list[InstallationOption] = Field(default_factory=list)
 
 
 class PairRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: Provider
+    installation_id: str | None = None
 
 
 class PairResponse(BaseModel):
@@ -27,10 +51,13 @@ class PairResponse(BaseModel):
     expires_at: datetime
 
 
+PairStatus = Literal["pending", "pending_confirmation", "consumed", "expired", "cancelled"]
+
+
 class PairView(BaseModel):
     pair_id: str
     provider: Provider
-    status: str
+    status: PairStatus
     expires_at: datetime
     remote_address_hint: str | None = None
     remote_name: str | None = None
@@ -40,15 +67,16 @@ class SendRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     provider: Provider
     text: str = Field(min_length=1, max_length=1800)
-    request_id: str = Field(pattern=r"^[a-fA-F0-9-]{36}$")
+    request_id: UUID
 
 
 class JobResponse(BaseModel):
+    installation_id: str | None = None
     model_config = ConfigDict(from_attributes=True)
     id: str
     provider: Provider
-    direction: str
-    status: str
+    direction: Direction
+    status: JobStatus
     text: str
     reply: str | None
     error: str | None
@@ -112,6 +140,7 @@ class InstallationRotate(_CredentialInput):
 
 
 class InstallationView(BaseModel):
+    callback_url: str | None = None
     id: str
     provider: Provider
     label: str

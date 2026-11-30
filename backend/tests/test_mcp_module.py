@@ -3,7 +3,8 @@ from types import SimpleNamespace
 import pytest
 from jsonschema import ValidationError
 
-from backend.modules.mcp.client import check_schema, descriptor, validate_arguments
+from backend.modules.mcp.client import _result_payload, check_schema, descriptor, validate_arguments
+from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.registry import Server, tool_id
 
 SCHEMA = {
@@ -77,3 +78,27 @@ def test_legacy_allowlist_is_not_an_approval():
         descriptor(server, SimpleNamespace(name="search", description="", inputSchema=SCHEMA))
         is None
     )
+
+
+def test_connection_server_defaults_match_deployed_revision():
+
+    columns = McpConnection.__table__.c
+    assert columns.status.server_default is not None
+    assert columns.status.server_default.arg == "pending"
+    assert columns.generation.server_default is not None
+    assert columns.generation.server_default.arg == "0"
+
+
+def test_schema_work_budget_rejects_large_compositions():
+    with pytest.raises(ValueError, match="complexity|work|nodes"):
+        check_schema({"type": "object", "allOf": [{"type": "object"} for _ in range(2500)]})
+
+
+def test_result_truncation_uses_bytes_and_reports_incompleteness():
+    result = _result_payload(
+        SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="é" * 20000)], structuredContent=None
+        )
+    )
+    assert len(result["content"].encode("utf-8")) <= 20_000
+    assert result["truncated"] is True

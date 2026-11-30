@@ -4229,6 +4229,11 @@
             "title": "Configured",
             "type": "boolean"
           },
+          "delivery_allowed": {
+            "default": true,
+            "title": "Delivery Allowed",
+            "type": "boolean"
+          },
           "installation_hint": {
             "anyOf": [
               {
@@ -4239,6 +4244,24 @@
               }
             ],
             "title": "Installation Hint"
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
+          },
+          "installations": {
+            "items": {
+              "$ref": "#/components/schemas/InstallationOption"
+            },
+            "title": "Installations",
+            "type": "array"
           },
           "last_inbound_at": {
             "anyOf": [
@@ -4251,6 +4274,11 @@
               }
             ],
             "title": "Last Inbound At"
+          },
+          "link_status": {
+            "default": "unlinked",
+            "title": "Link Status",
+            "type": "string"
           },
           "linked": {
             "title": "Linked",
@@ -4990,6 +5018,52 @@
         "title": "ExecuteActionsResponse",
         "type": "object"
       },
+      "FailureCount": {
+        "properties": {
+          "code": {
+            "enum": [
+              "delivery_unconfirmed",
+              "delivery_timeout",
+              "invalid_provider_config",
+              "invalid_provider_response",
+              "invalid_recipient",
+              "provider_auth_failed",
+              "provider_disabled",
+              "provider_rate_limited",
+              "provider_rejected",
+              "provider_timeout",
+              "provider_unavailable",
+              "channel_unavailable",
+              "processing_policy_blocked",
+              "local_ai_unavailable",
+              "local_prompt_missing",
+              "ai_timeout",
+              "ai_execution_failed",
+              "empty_message",
+              "empty_ai_response",
+              "queue_age_exceeded",
+              "link_revoked",
+              "credentials_rotated",
+              "installation_revoked",
+              "provider_delivery_failed",
+              "retry_after_exceeds_queue_age",
+              "other"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "count"
+        ],
+        "title": "FailureCount",
+        "type": "object"
+      },
       "FeatureFlagCreate": {
         "additionalProperties": false,
         "properties": {
@@ -5444,6 +5518,24 @@
         "title": "InstallationCreate",
         "type": "object"
       },
+      "InstallationOption": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "InstallationOption",
+        "type": "object"
+      },
       "InstallationRotate": {
         "additionalProperties": false,
         "properties": {
@@ -5583,6 +5675,17 @@
       },
       "InstallationView": {
         "properties": {
+          "callback_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Callback Url"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -8607,6 +8710,17 @@
       "PairRequest": {
         "additionalProperties": false,
         "properties": {
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
+          },
           "provider": {
             "enum": [
               "telegram",
@@ -8693,6 +8807,13 @@
             "title": "Remote Name"
           },
           "status": {
+            "enum": [
+              "pending",
+              "pending_confirmation",
+              "consumed",
+              "expired",
+              "cancelled"
+            ],
             "title": "Status",
             "type": "string"
           }
@@ -9705,6 +9826,64 @@
           "title"
         ],
         "title": "ProposedAction",
+        "type": "object"
+      },
+      "QueueCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "generating",
+              "ready_to_send",
+              "sending",
+              "accepted",
+              "failed",
+              "uncertain",
+              "cancelled",
+              "other"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "count"
+        ],
+        "title": "QueueCount",
+        "type": "object"
+      },
+      "QueueDiagnostics": {
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/QueueCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "failures_last_24_hours": {
+            "items": {
+              "$ref": "#/components/schemas/FailureCount"
+            },
+            "title": "Failures Last 24 Hours",
+            "type": "array"
+          },
+          "oldest_queued_seconds": {
+            "title": "Oldest Queued Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counts",
+          "failures_last_24_hours",
+          "oldest_queued_seconds"
+        ],
+        "title": "QueueDiagnostics",
         "type": "object"
       },
       "RagAskRequest": {
@@ -11962,7 +12141,7 @@
             "type": "string"
           },
           "request_id": {
-            "pattern": "^[a-fA-F0-9-]{36}$",
+            "format": "uuid",
             "title": "Request Id",
             "type": "string"
           },
@@ -13489,6 +13668,10 @@
             "title": "Delivery Status"
           },
           "direction": {
+            "enum": [
+              "inbound",
+              "outbound"
+            ],
             "title": "Direction",
             "type": "string"
           },
@@ -13506,6 +13689,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
           },
           "provider": {
             "enum": [
@@ -13550,6 +13744,16 @@
             "title": "Reply"
           },
           "status": {
+            "enum": [
+              "pending",
+              "generating",
+              "ready_to_send",
+              "sending",
+              "accepted",
+              "failed",
+              "uncertain",
+              "cancelled"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -17313,6 +17517,22 @@
         "operationId": "connect_api_v1_mcp_connections_post",
         "parameters": [
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17494,6 +17714,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17562,6 +17798,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17620,6 +17872,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -17675,6 +17943,22 @@
             "schema": {
               "title": "Cid",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
             }
           },
           {
@@ -19546,6 +19830,56 @@
         ]
       }
     },
+    "/api/v1/messaging/diagnostics": {
+      "get": {
+        "operationId": "diagnostics_api_v1_messaging_diagnostics_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueDiagnostics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diagnostics",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messaging/health": {
       "get": {
         "operationId": "messaging_health_api_v1_messaging_health_get",
@@ -19945,6 +20279,10 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "inbound",
+                    "outbound"
+                  ],
                   "type": "string"
                 },
                 {
@@ -19961,6 +20299,16 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "pending",
+                    "generating",
+                    "ready_to_send",
+                    "sending",
+                    "accepted",
+                    "failed",
+                    "uncertain",
+                    "cancelled"
+                  ],
                   "type": "string"
                 },
                 {
@@ -19968,6 +20316,46 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "installation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Installation Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delivery_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "accepted",
+                    "delivered",
+                    "read",
+                    "failed",
+                    "uncertain"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Delivery Status"
             }
           },
           {
@@ -20134,6 +20522,77 @@
         ]
       }
     },
+    "/api/v1/messaging/pair/current/{provider}": {
+      "get": {
+        "operationId": "current_pair_view_api_v1_messaging_pair_current__provider__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "telegram",
+                "whatsapp"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PairView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Current Pair View Api V1 Messaging Pair Current  Provider  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Current Pair View",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messaging/pair/{pair_id}": {
       "delete": {
         "operationId": "pair_cancel_api_v1_messaging_pair__pair_id__delete",
@@ -20289,6 +20748,111 @@
           }
         },
         "summary": "Pair Confirm",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/readiness": {
+      "get": {
+        "operationId": "ai_readiness_api_v1_messaging_readiness_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Ai Readiness Api V1 Messaging Readiness Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ai Readiness",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/readiness/test": {
+      "post": {
+        "operationId": "test_ai_readiness_api_v1_messaging_readiness_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Test Ai Readiness Api V1 Messaging Readiness Test Post",
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Ai Readiness",
         "tags": [
           "messaging",
           "messaging"

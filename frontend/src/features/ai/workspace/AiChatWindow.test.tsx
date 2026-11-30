@@ -7,6 +7,7 @@ const streamMock = vi.hoisted(() => ({ streamChat: vi.fn() }));
 
 vi.mock("./streamChat.ts", () => ({ streamChat: streamMock.streamChat }));
 vi.mock("@/features/integrations/mcp/api", () => ({ listConnections: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/features/platform/hooks", () => ({ usePlatformMetadata: () => ({ data: { available_features: [] } }) }));
 vi.mock("@/shared/speech/useInlineVoice", () => ({
     useInlineVoice: () => ({
         waveformRef: { current: null },
@@ -22,6 +23,7 @@ vi.mock("@/shared/speech/useInlineVoice", () => ({
     }),
 }));
 
+import { listConnections } from "@/features/integrations/mcp/api";
 import { AiChatWindow } from "./AiChatWindow";
 
 function renderWindow() {
@@ -41,6 +43,12 @@ describe("AiChatWindow new chat", () => {
     it("keeps New chat available before any message exists", () => {
         renderWindow();
         expect(screen.getByRole("button", { name: /new chat/i })).toBeInTheDocument();
+    });
+
+    it("does not call the MCP connections endpoint while MCP is disabled", () => {
+        renderWindow();
+        expect(screen.getByRole("button", { name: /new chat/i })).toBeInTheDocument();
+        expect(listConnections).not.toHaveBeenCalled();
     });
 
     it("discards an in-flight response when a new chat starts", async () => {

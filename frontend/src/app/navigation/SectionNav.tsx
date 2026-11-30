@@ -12,10 +12,7 @@ export function SectionNav({ section }: { section: SectionId }) {
     const activeTab = getActiveSectionTab(location.pathname, tabs, location.search) ?? tabs[0];
     const labelKey = section === "settings" ? "navigation.settingsNavigation" : "navigation.administrationNavigation";
     return (
-        <nav
-            aria-label={t(labelKey)}
-            className="mb-ui-md w-full min-w-0 overflow-x-auto border-b border-border"
-        >
+        <nav aria-label={t(labelKey)} className="mb-ui-md w-full min-w-0 overflow-x-auto border-b border-border">
             <div className="flex w-fit items-center gap-ui-xxs">
                 {tabs.map((item) => {
                     const active = item.id === activeTab.id;

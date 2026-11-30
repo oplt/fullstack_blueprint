@@ -1,6 +1,9 @@
 import json
 import logging
 import secrets
+from dataclasses import replace
+from typing import Literal, cast
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -14,6 +17,8 @@ from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 
 from . import service
+from .adapters import get_adapter, registered_providers
+from .diagnostics import QueueDiagnostics
 from .installations import (
     ResolvedInstallation,
     create_installation,
@@ -27,24 +32,24 @@ from .models import MessagingInstallation
 from .providers import (
     NormalizedBatch,
     Provider,
-    ProviderCredentials,
     configured,
     equals,
-    normalize_telegram_batch,
-    normalize_whatsapp_batch,
 )
 from .schemas import (
     Channel,
+    Direction,
     IngestionResult,
     InstallationCreate,
     InstallationRotate,
     InstallationTestResult,
     InstallationView,
     JobResponse,
+    JobStatus,
     MessagePage,
     MessagingHealth,
     PairRequest,
     PairResponse,
+    PairStatus,
     PairView,
     SendRequest,
 )
@@ -100,10 +105,26 @@ def installation_view(row: MessagingInstallation) -> InstallationView:
         remote_account_hint=row.remote_account_hint,
         webhook_secret_configured=bool(row.webhook_secret_digest),
         webhook_path=f"{WEBHOOK_PATH_PREFIX}/{row.provider}/{row.id}",
+        callback_url=f"{settings.MESSAGING_PUBLIC_BASE_URL}{WEBHOOK_PATH_PREFIX}/{row.provider}/{row.id}"
+        if settings.MESSAGING_PUBLIC_BASE_URL
+        else None,
         last_checked_at=row.last_checked_at,
         created_at=row.created_at,
         error_code=row.error_code,
     )
+
+
+@router.post("/readiness/test", response_model=bool)
+async def test_ai_readiness(
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    await check_rate_limit(f"messaging:readiness-test:{user.id}", 3, 300)
+    return await service.test_ai_readiness(db, user)
+
+
+@router.get("/readiness", response_model=list[str])
+async def ai_readiness(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await service.ai_readiness(db, user.id)
 
 
 @router.get("/channels", response_model=list[Channel])
@@ -116,9 +137,28 @@ async def pair(
     payload: PairRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     await check_rate_limit(f"messaging:pair:{user.id}", 5, 300)
-    token, expiry, pair_id, destination = await service.create_pair(db, user.id, payload.provider)
+    token, expiry, pair_id, destination = await service.create_pair(
+        db, user.id, payload.provider, payload.installation_id
+    )
     return PairResponse(
         pair_id=pair_id, command=f"/link {token}", destination=destination, expires_at=expiry
+    )
+
+
+@router.get("/pair/current/{provider}", response_model=PairView | None)
+async def current_pair_view(
+    provider: Provider, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
+    row = await service.current_pair(db, user.id, provider)
+    if row is None:
+        return None
+    return PairView(
+        pair_id=row.digest,
+        provider=provider,
+        status=cast(PairStatus, row.status),
+        expires_at=row.expires_at,
+        remote_address_hint=_hint(row.remote_address),
+        remote_name=row.remote_name if row.status == "pending_confirmation" else None,
     )
 
 
@@ -132,7 +172,7 @@ async def pair_view(
     return PairView(
         pair_id=pair.digest,
         provider=pair.provider,  # type: ignore[arg-type]
-        status=pair.status,
+        status=cast(PairStatus, pair.status),
         expires_at=pair.expires_at,
         remote_address_hint=_hint(pair.remote_address),
         remote_name=pair.remote_name if pair.status == "pending_confirmation" else None,
@@ -178,7 +218,7 @@ async def send(
         user_id=user.id,
         provider=payload.provider,
         text=payload.text,
-        request_id=payload.request_id,
+        request_id=str(payload.request_id),
     )
 
 
@@ -187,8 +227,10 @@ async def messages(  # noqa: PLR0913, PLR0917
     limit: int = 25,
     cursor: str | None = None,
     provider: Provider | None = None,
-    direction: str | None = None,
-    status: str | None = None,
+    direction: Direction | None = None,
+    status: JobStatus | None = None,
+    installation_id: UUID | None = None,
+    delivery_status: Literal["accepted", "delivered", "read", "failed", "uncertain"] | None = None,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -200,7 +242,14 @@ async def messages(  # noqa: PLR0913, PLR0917
         provider=provider,
         direction=direction,
         status=status,
+        installation_id=str(installation_id) if installation_id else None,
+        delivery_status=delivery_status,
     )
+
+
+@router.get("/diagnostics", response_model=QueueDiagnostics)
+async def diagnostics(db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)):
+    return await service.queue_diagnostics(db)
 
 
 @router.get("/installations", response_model=list[InstallationView])
@@ -217,9 +266,9 @@ async def create_installation_route(
     await check_rate_limit(f"messaging:installation:{admin.id}", 10, 3600)
     credentials = payload.to_credentials()
     if payload.provider == "whatsapp" and not credentials.whatsapp_verify_token:
-        credentials = _replace_verify_token(credentials, secrets.token_urlsafe(32))
+        credentials = replace(credentials, whatsapp_verify_token=secrets.token_urlsafe(32))
     if payload.provider == "telegram" and not credentials.telegram_webhook_secret:
-        credentials = _replace_telegram_secret(credentials, secrets.token_urlsafe(32))
+        credentials = replace(credentials, telegram_webhook_secret=secrets.token_urlsafe(32))
     row = await create_installation(
         db,
         provider=payload.provider,
@@ -279,7 +328,7 @@ async def messaging_health(
         reasons.append("ai_disabled")
     if not settings.AI_COMPATIBLE_BASE_URL:
         reasons.append("local_ai_endpoint_missing")
-    if not active and not any(configured(provider) for provider in ("telegram", "whatsapp")):
+    if not active and not any(configured(provider) for provider in registered_providers()):
         reasons.append("provider_not_configured")
     return MessagingHealth(
         enabled=settings.MESSAGING_ENABLED,
@@ -302,34 +351,6 @@ async def _worker_healthy() -> bool:
 
 def _hint(address: str | None) -> str | None:
     return "••••" + address[-4:] if address else None
-
-
-def _replace_verify_token(credentials: ProviderCredentials, token: str) -> ProviderCredentials:
-    return ProviderCredentials(
-        telegram_token=credentials.telegram_token,
-        telegram_webhook_secret=credentials.telegram_webhook_secret,
-        telegram_bot_username=credentials.telegram_bot_username,
-        whatsapp_token=credentials.whatsapp_token,
-        whatsapp_phone_id=credentials.whatsapp_phone_id,
-        whatsapp_app_secret=credentials.whatsapp_app_secret,
-        whatsapp_verify_token=token,
-        whatsapp_graph_version=credentials.whatsapp_graph_version,
-        whatsapp_display_number=credentials.whatsapp_display_number,
-    )
-
-
-def _replace_telegram_secret(credentials: ProviderCredentials, token: str) -> ProviderCredentials:
-    return ProviderCredentials(
-        telegram_token=credentials.telegram_token,
-        telegram_webhook_secret=token,
-        telegram_bot_username=credentials.telegram_bot_username,
-        whatsapp_token=credentials.whatsapp_token,
-        whatsapp_phone_id=credentials.whatsapp_phone_id,
-        whatsapp_app_secret=credentials.whatsapp_app_secret,
-        whatsapp_verify_token=credentials.whatsapp_verify_token,
-        whatsapp_graph_version=credentials.whatsapp_graph_version,
-        whatsapp_display_number=credentials.whatsapp_display_number,
-    )
 
 
 async def _ingest(
@@ -358,8 +379,8 @@ async def telegram(request: Request, db: AsyncSession = Depends(get_db)):
     if not settings.MESSAGING_ENABLED:
         raise HTTPException(404, "Channel unavailable")
     resolved = await _resolve_telegram(request, db)
-    batch = normalize_telegram_batch(
-        parse_body(await raw_body(request)), max_events=settings.MESSAGING_MAX_EVENTS
+    batch = get_adapter("telegram").normalize(
+        parse_body(await raw_body(request)), resolved.credentials, settings.MESSAGING_MAX_EVENTS
     )
     return await _ingest(db, resolved, batch)
 
@@ -376,8 +397,8 @@ async def telegram_installation(
     )
     if resolved is None:
         raise HTTPException(403, "Invalid webhook authentication")
-    batch = normalize_telegram_batch(
-        parse_body(await raw_body(request)), max_events=settings.MESSAGING_MAX_EVENTS
+    batch = get_adapter("telegram").normalize(
+        parse_body(await raw_body(request)), resolved.credentials, settings.MESSAGING_MAX_EVENTS
     )
     return await _ingest(db, resolved, batch)
 
@@ -437,10 +458,8 @@ async def _whatsapp_ingest(
         raise HTTPException(403, "Invalid webhook authentication")
     if not resolved.phone_id:
         raise HTTPException(400, "WhatsApp phone number id is not configured")
-    batch = normalize_whatsapp_batch(
-        payload,
-        resolved.phone_id,
-        max_events=settings.MESSAGING_MAX_EVENTS,
+    batch = get_adapter("whatsapp").normalize(
+        payload, resolved.credentials, settings.MESSAGING_MAX_EVENTS
     )
     return await _ingest(db, resolved, batch)
 

@@ -1,5 +1,6 @@
+import { PairingPanel } from "./PairingPanel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, MessageCircle, Send, Unlink } from "lucide-react";
+import { MessageCircle, Send, Unlink } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { messagingApi, type Channel, type Pair } from "@/api/messaging";
@@ -10,98 +11,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { queryKeys } from "@/lib/queryKeys";
 
 import { errorText, PROVIDER_LABELS } from "./messagingModel";
-
-// eslint-disable-next-line complexity
-function PairingPanel({
-    channel,
-    userId,
-    pair,
-    onPair,
-    onDone,
-}: {
-    channel: Channel;
-    userId: string;
-    pair: Pair | null;
-    onPair: (pair: Pair | null) => void;
-    onDone: () => Promise<void>;
-}) {
-    const status = useQuery({
-        queryKey: queryKeys.messaging.pair(userId, pair?.pair_id ?? "none"),
-        queryFn: ({ signal }) => messagingApi.pairStatus(pair?.pair_id ?? "", signal),
-        enabled: Boolean(pair?.pair_id),
-        refetchInterval: (queryState) => {
-            const value = queryState.state.data?.status;
-            return value === "pending" || value === "pending_confirmation" ? 3000 : false;
-        },
-    });
-    const pairing = useMutation({
-        mutationFn: () => messagingApi.pair(channel.provider),
-        onSuccess: (value) => {
-            onPair(value);
-            pairing.reset();
-        },
-    });
-    const confirm = useMutation({
-        mutationFn: (pairId: string) => messagingApi.confirmPair(pairId),
-        onSuccess: async () => {
-            onPair(null);
-            confirm.reset();
-            await onDone();
-        },
-    });
-    const cancel = useMutation({
-        mutationFn: (pairId: string) => messagingApi.cancelPair(pairId),
-        onSuccess: () => {
-            onPair(null);
-            cancel.reset();
-        },
-    });
-    const error = pairing.error || confirm.error || cancel.error || status.error;
-    const current = status.data;
-    const readyToConfirm = current?.status === "pending_confirmation";
-    return (
-        <div className="grid gap-ui-sm">
-            {!pair ? (
-                <Button disabled={pairing.isPending} onClick={() => pairing.mutate()}>
-                    <Link2 /> Generate pairing command
-                </Button>
-            ) : (
-                <div className="grid gap-ui-sm">
-                    <p className="ds-muted-copy">
-                        Send this exact command to {PROVIDER_LABELS[channel.provider]} at {pair.destination}. It
-                        expires at {new Date(pair.expires_at).toLocaleTimeString()}. Keep it private.
-                    </p>
-                    <p className="break-all font-mono text-body-md">{pair.command}</p>
-                    {current && (
-                        <p role="status" className="ds-muted-copy">
-                            Pairing status: {current.status}
-                            {current.remote_address_hint ? ` · ${current.remote_address_hint}` : ""}
-                        </p>
-                    )}
-                    {readyToConfirm && (
-                        <div className="grid gap-ui-sm">
-                            <p>
-                                Confirm linking this remote account: {current?.remote_name ?? "unknown"}{" "}
-                                {current?.remote_address_hint ?? ""}
-                            </p>
-                            <Button disabled={confirm.isPending} onClick={() => confirm.mutate(pair.pair_id)}>
-                                Confirm link
-                            </Button>
-                        </div>
-                    )}
-                    <Button
-                        variant="ghost"
-                        disabled={cancel.isPending}
-                        onClick={() => cancel.mutate(pair.pair_id)}
-                    >
-                        Cancel pairing
-                    </Button>
-                </div>
-            )}
-            {error && <p role="alert">{errorText(error)}</p>}
-        </div>
-    );
-}
 
 // eslint-disable-next-line complexity
 function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) {
@@ -130,8 +39,7 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
         },
     });
     const send = useMutation({
-        mutationFn: (value: { text: string; id: string }) =>
-            messagingApi.send(channel.provider, value.text, value.id),
+        mutationFn: (value: { text: string; id: string }) => messagingApi.send(channel.provider, value.text, value.id),
         onSuccess: async () => {
             setText("");
             attempt.current = null;
@@ -163,23 +71,23 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                 </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-ui-sm">
+                {channel.delivery_allowed === false && (
+                    <p role="status">External delivery is blocked by the active processing policy.</p>
+                )}
+                {channel.link_status && channel.link_status !== "active" && (
+                    <Badge variant="outline">{channel.link_status.replaceAll("_", " ")}</Badge>
+                )}
                 {channel.installation_hint && (
                     <p className="ds-muted-caption">Provider account: {channel.installation_hint}</p>
                 )}
                 {channel.window_open === false && channel.linked && (
                     <p role="status" className="ds-muted-caption">
-                        The WhatsApp 24-hour window is closed. Ask the user to message the business number
-                        before sending a free-form reply.
+                        The WhatsApp 24-hour window is closed. Ask the user to message the business number before
+                        sending a free-form reply.
                     </p>
                 )}
                 {!channel.linked && channel.configured && (
-                    <PairingPanel
-                        channel={channel}
-                        userId={userId}
-                        pair={pair}
-                        onPair={setPair}
-                        onDone={refresh}
-                    />
+                    <PairingPanel channel={channel} userId={userId} pair={pair} onPair={setPair} onDone={refresh} />
                 )}
                 {channel.linked && (
                     <>
@@ -201,7 +109,15 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                                     disabled={busy}
                                     onChange={(event) => setText(event.target.value)}
                                 />
-                                <Button type="submit" disabled={busy || !text.trim()}>
+                                <Button
+                                    type="submit"
+                                    disabled={
+                                        busy ||
+                                        !text.trim() ||
+                                        channel.window_open === false ||
+                                        channel.delivery_allowed === false
+                                    }
+                                >
                                     <Send /> {send.isPending ? "Sending…" : "Send message"}
                                 </Button>
                                 {send.isSuccess && <p role="status">Message queued.</p>}
@@ -214,17 +130,13 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                         ) : (
                             <div className="grid gap-ui-sm">
                                 <p>
-                                    Disconnecting removes the link and its messaging history. An in-flight
-                                    delivery may already have been accepted by the provider.
+                                    Disconnecting cancels queued work and preserves activity history until retention
+                                    cleanup. An in-flight delivery may already have been accepted by the provider.
                                 </p>
                                 <Button variant="destructive" disabled={busy} onClick={() => disconnect.mutate()}>
                                     Confirm disconnect
                                 </Button>
-                                <Button
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={() => setConfirmDisconnect(false)}
-                                >
+                                <Button variant="ghost" disabled={busy} onClick={() => setConfirmDisconnect(false)}>
                                     Cancel
                                 </Button>
                             </div>
@@ -264,8 +176,8 @@ export function MessagingChannels({ userId }: { userId: string }) {
                         </span>
                     </CardTitle>
                     <CardDescription>
-                        An administrator must add Telegram or WhatsApp provider credentials before accounts
-                        can link a phone.
+                        An administrator must add Telegram or WhatsApp provider credentials before accounts can link a
+                        phone.
                     </CardDescription>
                 </CardHeader>
             </Card>
@@ -274,13 +186,12 @@ export function MessagingChannels({ userId }: { userId: string }) {
     return (
         <div className="grid gap-ui-md">
             {channels.data.map((channel) => (
-                <ChannelCard
-                    key={`${userId}-${channel.provider}-${channel.linked}-${channel.installation_hint ?? ""}`}
-                    channel={channel}
-                    userId={userId}
-                />
+                <ChannelCard key={`${userId}-${channel.provider}`} channel={channel} userId={userId} />
             ))}
-            <Button variant="ghost" onClick={() => void queryClient.invalidateQueries({ queryKey: queryKeys.messaging.channels(userId) })}>
+            <Button
+                variant="ghost"
+                onClick={() => void queryClient.invalidateQueries({ queryKey: queryKeys.messaging.channels(userId) })}
+            >
                 Refresh channels
             </Button>
         </div>

@@ -16,6 +16,11 @@ from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.identity.models import User
 
+
+def explicit_mcp_mode(prompt: str, connection_id: str | None = None, mode: str = "native") -> bool:
+    return mode == "mcp" or bool(connection_id) or prompt.lstrip().lower().startswith("mcp:")
+
+
 _READ_TOOL_IDS = (
     "projects.list",
     "projects.get",
@@ -91,12 +96,12 @@ async def run_read_tool_turn(
     user: User,
     policy: ProcessingPolicy,
     mcp_connection_id: str | None = None,
+    assistant_mode: str = "native",
 ) -> AgentRunState:
     registry = build_default_tool_registry()
-    explicit_mcp = bool(mcp_connection_id) or bool(
-        messages
-        and isinstance(messages[-1].content, str)
-        and messages[-1].content.lstrip().lower().startswith("mcp:")
+    last_content = messages[-1].content if messages else ""
+    explicit_mcp = explicit_mcp_mode(
+        last_content if isinstance(last_content, str) else "", mcp_connection_id, assistant_mode
     )
     if explicit_mcp:
         # Explicit external mode does not inherit project/RAG context or history.
@@ -104,7 +109,10 @@ async def run_read_tool_turn(
 
         with use_policy(policy):
             # Restrict each explicit turn to exactly one server.
-            server_name = messages[-1].content.lstrip()[4:].strip().split(maxsplit=1)
+            content = messages[-1].content if messages else ""
+            server_name = (
+                content.lstrip()[4:].strip().split(maxsplit=1) if isinstance(content, str) else []
+            )
             tool_ids = await register_mcp_tools(
                 registry,
                 user.id,

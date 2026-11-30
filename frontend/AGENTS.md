@@ -33,6 +33,17 @@ Apply this section when changing visual appearance, layout, styling, themes or s
 - Essential framework, font and third-party styles are permitted.
 - Canonical token changes must propagate without rewriting feature components.
 
+## Layout and Page Composition
+
+- Check DESIGN.md layout primitives and page templates before creating new page structure.
+- Prefer `PageShell`, `PageHeader`, `PageToolbar`, `PageTabs`, `Stack`, `Inline`, `ActionBar`, `FormGrid`, `WorkspaceSplit`, `ScrollRegion`, `SectionCard` and `ResponsiveCardGrid` from the shared component layer.
+- Use a canonical page template when the page fits one: dashboard, resource list, resource detail, form, settings, conversation, workspace or auth.
+- Compose local structure with semantic Tailwind utilities; extract a shared primitive only when the pattern is genuinely repeated.
+- Keep page-specific content, data fetching and business logic in features; keep reusable structure in shared components.
+- Preserve responsive container-query behavior, `min-w-0`/`min-h-0` containment, focus order and long translated labels.
+- Do not add new global CSS for feature layout. Add shared appearance recipes to `index.css` only when multiple consumers need the same visual role.
+- Run `npm run design:check` before submitting frontend changes; keep the checker as the single validation system.
+
 ## Theme and Branding
 
 - Maintain light/dark palettes, density and radii in index.css.

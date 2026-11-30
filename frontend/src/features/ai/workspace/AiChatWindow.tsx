@@ -13,6 +13,7 @@ import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import type { AiMessage } from "./types";
 import { useQuery } from "@tanstack/react-query";
 import { listConnections } from "@/features/integrations/mcp/api";
+import { usePlatformMetadata } from "@/features/platform/hooks";
 import { queryKeys } from "@/lib/queryKeys";
 
 const MAX_CHATS = 10;
@@ -122,7 +123,9 @@ export function AiChatWindow(props: Props) {
     // The current /ai/stream endpoint is personal (tenant_id = user.id).
     const storageKey =
         isAuthenticated && currentUser?.id ? `${STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}` : null;
-    return <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} mcpUserId={currentUser?.id} {...props} />;
+    return (
+        <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} mcpUserId={currentUser?.id} {...props} />
+    );
 }
 
 // eslint-disable-next-line complexity
@@ -159,15 +162,22 @@ function ChatWorkspace({
     const generating = turn !== null;
     const [voiceStatus, setVoiceStatus] = useState("idle");
     const [mcpConnectionId, setMcpConnectionId] = useState("");
+    const { data: platformMetadata } = usePlatformMetadata();
+    const mcpEnabled = platformMetadata?.available_features?.includes("mcp") ?? false;
     const mcpConnections = useQuery({
         queryKey: queryKeys.mcp.connections(mcpUserId ?? "anonymous"),
         queryFn: ({ signal }) => listConnections(signal),
-        enabled: Boolean(mcpUserId),
+        enabled: Boolean(mcpUserId) && mcpEnabled,
         retry: false,
         staleTime: 15_000,
     });
     const mcpSources = (mcpConnections.data ?? [])
-        .filter((connection) => connection.available && connection.status === "connected" && connection.tools.some((tool) => tool.approved))
+        .filter(
+            (connection) =>
+                connection.available &&
+                connection.status === "connected" &&
+                connection.tools.some((tool) => tool.approved),
+        )
         .map((connection) => ({
             id: connection.id,
             label: connection.server_name,
@@ -322,7 +332,11 @@ function ChatWorkspace({
     }
 
     // eslint-disable-next-line complexity
-    async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[], selectedMcpConnectionId?: string) {
+    async function send(
+        text: string,
+        voiceSources?: { recordingId: string; transcriptId: string }[],
+        selectedMcpConnectionId?: string,
+    ) {
         const voiceSource = voiceSources?.[0];
         const contextForRun = contextEnabled ? pageContext : undefined;
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;

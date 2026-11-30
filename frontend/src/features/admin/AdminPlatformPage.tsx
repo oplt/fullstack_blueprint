@@ -33,7 +33,10 @@ function AdminPlatformContent({
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <PageHeader title="Platform administration" description="Manage platform configuration, plans, flags, and templates." />
+            <PageHeader
+                title="Platform administration"
+                description="Manage platform configuration, plans, flags, and templates."
+            />
             <AdminPlatformStats config={model.configDraft} plans={plans} flags={flags} templates={templates} />
             <CloneConfigSection source={config} model={model} />
             <PlansSection plans={plans} model={model} />

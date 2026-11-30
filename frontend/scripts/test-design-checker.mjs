@@ -57,6 +57,7 @@ try {
     );
     const clean = await run();
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+    assert.match(clean.stderr, /DS-W0[12]/);
     await reject('export const Example = () => <div className="bg-red-500"/>;', /DS-005/);
     await reject('export const Example = () => <div className="data-open:animate-in"/>;', /DS-015/);
     await reject('export const Example = () => <div className="ui-no-such-format"/>;', /DS-014/);

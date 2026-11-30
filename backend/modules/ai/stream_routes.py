@@ -13,6 +13,7 @@ from backend.core.config import settings
 from backend.core.db.dependencies import get_db
 from backend.core.processing_policy import (
     allows_cloud_text,
+    allows_external_tools,
     provider_is_remote,
     strictest,
     use_policy,
@@ -39,7 +40,7 @@ from backend.modules.ai.providers import AiProviderRegistry
 from backend.modules.ai.routing import RoutingPolicy
 from backend.modules.ai.schemas import AiPageContext, AiStreamHistoryMessage, AiStreamRequest
 from backend.modules.ai.streaming import AiStreamService, sse_encode
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
 from backend.modules.identity.models import User
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.answers import RagAnswerService
@@ -57,6 +58,12 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+def _is_explicit_mcp(payload: AiStreamRequest) -> bool:
+    from backend.modules.ai.assistant import explicit_mcp_mode  # noqa: PLC0415
+
+    return explicit_mcp_mode(payload.user_prompt, payload.mcp_connection_id, payload.assistant_mode)
+
+
 @router.post("/stream")
 async def stream_ai_run(
     payload: AiStreamRequest,
@@ -64,6 +71,7 @@ async def stream_ai_run(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     try:
         gateway = AiModelGateway(providers=AiProviderRegistry())
@@ -108,15 +116,27 @@ async def stream_ai_run(
     except AiProviderError as exc:
         raise HTTPException(status_code=422, detail="Invalid conversation context") from exc
     page_context = await _validate_page_context(db, current_user, payload.page_context)
-    if payload.mcp_connection_id:
-        # An explicitly selected external turn is isolated from page/RAG context.
-        page_context = None
     policy = await context_policy(
         db,
         current_user.id,
         recording_id=page_context.recording_id if page_context else None,
         transcript_id=page_context.transcript_id if page_context else None,
     )
+    explicit_mcp = _is_explicit_mcp(payload)
+    if explicit_mcp:
+        # An explicitly selected external turn is isolated from page/RAG context,
+        # but the stricter confidentiality policy inherited from a private
+        # recording or transcript is already folded into `policy` above.
+        page_context = None
+        from backend.modules.mcp.registry import enabled as mcp_enabled  # noqa: PLC0415
+
+        if not mcp_enabled():
+            raise HTTPException(404, "MCP is disabled")
+        if not allows_external_tools(policy, read_only=True):
+            raise HTTPException(
+                status_code=403,
+                detail="External tools are disabled by the active processing policy",
+            )
     voice_keys: set[tuple[str, str]] = set()
     if payload.voice_source is not None:
         voice_keys.add((payload.voice_source.recording_id, payload.voice_source.transcript_id))
@@ -149,7 +169,7 @@ async def stream_ai_run(
     with use_policy(policy):
         context = (
             None
-            if payload.mcp_connection_id
+            if explicit_mcp
             else await _resolve_assistant_context(
                 db,
                 current_user,
@@ -330,7 +350,7 @@ async def stream_ai_run(
         if sources or context is not None
         else None
     )
-    if payload.mcp_connection_id or needs_tools(payload.user_prompt):
+    if explicit_mcp or needs_tools(payload.user_prompt):
         assistant_messages = [
             *[
                 AiMessage(
@@ -357,6 +377,7 @@ async def stream_ai_run(
                 user=current_user,
                 policy=policy,
                 mcp_connection_id=payload.mcp_connection_id,
+                assistant_mode=payload.assistant_mode,
             ),
             media_type="text/event-stream",
             headers={
@@ -615,6 +636,7 @@ async def _generate_agent_stream(
     user: User,
     policy,
     mcp_connection_id: str | None = None,
+    assistant_mode: str = "native",
 ) -> AsyncIterator[str]:
     """Stream agent progress instead of blocking before the response starts."""
     sequence = 0
@@ -641,6 +663,7 @@ async def _generate_agent_stream(
             user=user,
             policy=policy,
             mcp_connection_id=mcp_connection_id,
+            assistant_mode=assistant_mode,
         )
     )
     try:

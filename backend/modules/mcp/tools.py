@@ -6,16 +6,19 @@ from fastapi import HTTPException
 from pydantic import RootModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.config import settings
 from backend.core.db.session import SessionLocal
 from backend.core.processing_policy import allows_external_tools, current_policy
 from backend.modules.agents.contracts import (
     ToolDefinition,
     ToolExecutionContext,
     ToolExecutionDenied,
+    ToolOrigin,
     ToolSideEffect,
     TypedToolRegistry,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
+from backend.modules.mcp.policy import require_remote
 from backend.modules.mcp.registry import enabled, tool_id
 from backend.modules.mcp.service import McpService
 from backend.modules.platform.service import PlatformConfigService
@@ -100,8 +103,9 @@ async def register_mcp_tools(  # noqa: C901
                         required_permissions=frozenset({"ai.tool.read"}),
                         allowed_tenants=frozenset({owner}),
                         external=True,
+                        origin=ToolOrigin.MCP,
                         side_effect=ToolSideEffect.READ_ONLY,
-                        timeout_seconds=20,
+                        timeout_seconds=settings.AI_MCP_CALL_TIMEOUT_SECONDS,
                     ),
                     input_model=RemoteArguments,
                     output_model=RemoteResult,
@@ -116,6 +120,7 @@ async def register_mcp_tools(  # noqa: C901
 
 async def validate_mcp_tool_ids(db: AsyncSession, owner: str, requested: list[str]) -> None:
     """Validate opaque MCP IDs against current personal consent, without parsing IDs."""
+    require_remote()
     if not requested or len(requested) != len(set(requested)) or len(requested) > MAX_MCP_TOOLS:
         raise HTTPException(422, "MCP tool IDs must be unique and bounded")
     service = McpService(db)

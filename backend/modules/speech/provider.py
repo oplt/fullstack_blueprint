@@ -306,12 +306,22 @@ def shutdown_local_executor() -> None:
 def _load_whisper(model: str, device: str, compute_type: str, cpu_threads: int) -> WhisperModel:
     from faster_whisper import WhisperModel  # noqa: PLC0415 - optional heavy import
 
-    return WhisperModel(
-        model,
-        device=device,
-        compute_type=compute_type,
-        cpu_threads=cpu_threads,
-    )
+    kwargs = {
+        "device": device,
+        "compute_type": compute_type,
+        "cpu_threads": cpu_threads,
+    }
+    if not settings.STT_LOCAL_FILES_ONLY:
+        try:
+            # A cached snapshot satisfies the pinned model without any network
+            # access. Only fall back to the Hub when no local files exist.
+            return WhisperModel(model, **kwargs, local_files_only=True)
+        except Exception as exc:
+            logger.debug(
+                "Local speech model not fully cached; falling back to download: %s",
+                type(exc).__name__,
+            )
+    return WhisperModel(model, **kwargs, local_files_only=settings.STT_LOCAL_FILES_ONLY)
 
 
 def _local_model() -> WhisperModel:

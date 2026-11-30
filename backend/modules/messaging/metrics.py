@@ -1,6 +1,6 @@
 """Low-cardinality messaging metrics. Never label by user, phone or message text."""
 
-from prometheus_client import Counter, Histogram
+from prometheus_client import Counter, Gauge, Histogram
 
 messaging_events_total = Counter(
     "messaging_events_total",
@@ -38,4 +38,12 @@ messaging_cleanup_total = Counter(
 messaging_worker_heartbeat_total = Counter(
     "messaging_worker_heartbeat_total",
     "Messaging worker heartbeat writes",
+)
+
+
+messaging_queue_depth = Gauge(
+    "messaging_queue_depth", "Jobs by bounded processing state", ("status",)
+)
+messaging_oldest_pending_seconds = Gauge(
+    "messaging_oldest_pending_seconds", "Age of oldest queued job"
 )

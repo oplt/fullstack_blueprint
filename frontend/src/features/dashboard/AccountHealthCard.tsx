@@ -18,12 +18,12 @@ function AccountCheck({
     inactiveDescription: string;
 }) {
     return (
-        <div className="ui-account-check">
+        <div className="ds-bordered-md min-w-0 bg-card p-(--card-padding-dense)">
             <div className="flex items-start justify-between gap-ui-xs">
                 <p className="text-label-sm">{label}</p>
                 <Badge variant={active ? "success" : "warning"}>{active ? activeValue : inactiveValue}</Badge>
             </div>
-            <p className="ui-account-check-description">{active ? activeDescription : inactiveDescription}</p>
+            <p className="mt-ui-xs ds-muted-copy">{active ? activeDescription : inactiveDescription}</p>
         </div>
     );
 }

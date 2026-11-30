@@ -8,7 +8,7 @@ The backend uses Pydantic Settings, async SQLAlchemy, PostgreSQL with pgvector, 
 
 In GitHub, select **Use this template**, create your application repository, and clone that new repository. Alternatively, clone this repository directly and replace its `origin` remote.
 
-Use Python 3.12–3.14, uv 0.13.9+, Node.js 22.13+ or 24, npm, Make, and Docker Compose v2. CI uses Python 3.14 and Node 22.13. Backend type-checking targets the minimum supported Python 3.12.
+Use Python 3.12–3.14, uv 0.13.9+, Node.js 22.19+ or 24, npm, Make, and Docker Compose v2. CI uses Python 3.14 and Node 22.19. Backend type-checking targets the minimum supported Python 3.12.
 
 From your fresh application clone, run:
 
@@ -54,7 +54,7 @@ The baseline starts a new schema. To carry data from an earlier application, pro
 | RAG | Run `make backend-sync`, set `RAG_ENABLED=true`, configure private S3 storage, and choose an embedding provider. Keep dimensions at 1536 for the baseline unless you migrate and rebuild the index. RAG owns document ingestion for both its API and the AI document UI. |
 | Memory | Run `make backend-sync`, set `MEMORY_ENABLED=true`, and supply the intended hosted, self-hosted, or OSS configuration. |
 | Calendar | Enabled by default. Set `CALENDAR_ENABLED=false` to remove it from API and UI. |
-| Messaging | Set `MESSAGING_ENABLED=true`, `MESSAGING_CREDENTIAL_KEY`, and provider credentials; run `make dev DEV_MESSAGING_WORKER=1` or the Compose `worker` profile. See [backend/modules/messaging/README.md](backend/modules/messaging/README.md). |
+| Messaging | Set `MESSAGING_ENABLED=true`, `MESSAGING_CREDENTIAL_KEY`, and provider credentials; run `make dev DEV_MESSAGING_WORKER=1` or the Compose `messaging` profile. Administrator queue diagnostics show aggregate counts only. See [backend/modules/messaging/README.md](backend/modules/messaging/README.md). |
 | Email and worker | Add `mail` to `COMPOSE_PROFILES`, set `SMTP_HOST=localhost`, `SMTP_PORT=1025`, and `SMTP_TLS=false` for Mailpit. Use `make dev DEV_WORKER=1` with `CELERY_TASK_ALWAYS_EAGER=false` for queued email, ingestion, evaluation, and memory extraction. |
 | Object storage | Add `storage` to `COMPOSE_PROFILES`, install the `storage` extra, and run `make infra ACTION=up`. Set the bucket, endpoint, and credentials in `backend/.env`. The example Compose profile uses `http://localhost:9000`. |
 | PDF extensions | Optional `pdf` and `pdf-ocr` extras add PyMuPDF and OCR adapters. OCR also requires the Tesseract executable. |

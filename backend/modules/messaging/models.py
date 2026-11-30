@@ -93,6 +93,13 @@ class MessagingPair(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     remote_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     remote_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    installation_generation: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    proof_received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    provider_event_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -105,6 +112,7 @@ class MessagingJob(Base):
         Index("ix_messaging_job_ready", "status", "next_attempt_at", "created_at"),
         Index("ix_messaging_job_lease", "status", "lease_expires_at"),
         Index("ix_messaging_job_link_time", "link_id", "created_at"),
+        Index("ix_messaging_job_installation_time", "installation_id", "provider", "created_at"),
     )
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     link_id: Mapped[str] = mapped_column(ForeignKey("messaging_links.id", ondelete="CASCADE"))

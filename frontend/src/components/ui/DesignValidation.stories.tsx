@@ -8,7 +8,7 @@ import { Button } from "./button";
 import { FormField } from "./form-field";
 import { Badge } from "./badge";
 import { ResponsiveCardGrid } from "../Section";
-import { PageShell } from "../PageLayout";
+import { PageShell, Stack } from "../PageLayout";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "./dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { LineChartCard } from "./charts";
@@ -40,7 +40,7 @@ export const Gallery: Story = {
                         <CardTitle as="h2">Controls</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <div className="stack">
+                        <Stack>
                             <FormField label="Project name" placeholder="Name" />
                             <FormField as="textarea" label="Description" />
                             <FormField as="select" label="Mode">
@@ -58,7 +58,7 @@ export const Gallery: Story = {
                                 <Badge variant="warning">Pending</Badge>
                                 <Badge variant="destructive">Failed</Badge>
                             </div>
-                        </div>
+                        </Stack>
                     </CardContent>
                 </Card>
                 <LineChartCard

@@ -99,7 +99,7 @@ function ChartFrame({
                         </ResponsiveContainer>
                     </div>
                 ) : (
-                    <p className="ui-chart-empty" role="status">
+                    <p className="grid min-h-(--chart-height) place-items-center ds-muted-copy" role="status">
                         No chart data available.
                     </p>
                 )}

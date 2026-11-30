@@ -9,7 +9,19 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+
+
+class ToolOrigin(StrEnum):
+    NATIVE = "native"
+    MCP = "mcp"
+    INTEGRATION = "integration"
+
+
+class ReplayPolicy(StrEnum):
+    REVALIDATE_READ = "revalidate_read"
+    RETURN_COMPLETED = "return_completed"
+    NEVER_RETRY_UNKNOWN = "never_retry_unknown"
 
 
 class ToolSideEffect(StrEnum):
@@ -47,11 +59,26 @@ class ToolDefinition(BaseModel):
     allowed_tenants: frozenset[str] = frozenset()
     side_effect: ToolSideEffect = ToolSideEffect.READ_ONLY
     external: bool = False
+    origin: ToolOrigin = ToolOrigin.NATIVE
+    replay_policy: ReplayPolicy = ReplayPolicy.RETURN_COMPLETED
     timeout_seconds: float = Field(default=10.0, gt=0, le=300)
     retry_policy: ToolRetryPolicy = Field(default_factory=ToolRetryPolicy)
     idempotent: bool = True
     approval_requirement: ApprovalRequirement = ApprovalRequirement.NEVER
     audit_policy: ToolAuditPolicy = ToolAuditPolicy.METADATA
+
+    @model_validator(mode="after")
+    def external_replay_policy(self):
+        self.external = self.external or self.origin != ToolOrigin.NATIVE
+        if self.external and self.origin == ToolOrigin.NATIVE:
+            self.origin = ToolOrigin.INTEGRATION
+        if self.external:
+            self.replay_policy = (
+                ReplayPolicy.REVALIDATE_READ
+                if self.side_effect == ToolSideEffect.READ_ONLY
+                else ReplayPolicy.NEVER_RETRY_UNKNOWN
+            )
+        return self
 
 
 class ToolExecutionContext(BaseModel):
@@ -108,7 +135,11 @@ class RegisteredTool:
 
     @property
     def input_schema(self) -> dict[str, Any]:
-        return self.input_schema_override if self.input_schema_override is not None else self.input_model.model_json_schema()
+        return (
+            self.input_schema_override
+            if self.input_schema_override is not None
+            else self.input_model.model_json_schema()
+        )
 
     @property
     def output_schema(self) -> dict[str, Any]:
@@ -126,6 +157,7 @@ class TypedToolRegistry:
 
     def __init__(self) -> None:
         self._tools: dict[tuple[str, int], RegisteredTool] = {}
+        self._latest: dict[str, RegisteredTool] = {}
 
     def register(
         self,
@@ -141,14 +173,18 @@ class TypedToolRegistry:
             raise ValueError(
                 f"Tool already registered: {definition.identifier}@{definition.version}"
             )
-        self._tools[key] = RegisteredTool(definition, input_model, output_model, handler, input_schema_override)
+        self._tools[key] = RegisteredTool(
+            definition, input_model, output_model, handler, input_schema_override
+        )
+        current = self._latest.get(definition.identifier)
+        if current is None or definition.version > current.definition.version:
+            self._latest[definition.identifier] = self._tools[key]
 
     def get(self, identifier: str, version: int | None = None) -> RegisteredTool:
         if version is not None:
             tool = self._tools.get((identifier, version))
         else:
-            candidates = [tool for (name, _), tool in self._tools.items() if name == identifier]
-            tool = max(candidates, key=lambda item: item.definition.version) if candidates else None
+            tool = self._latest.get(identifier)
         if tool is None:
             raise KeyError(f"Unknown tool: {identifier}")
         return tool
@@ -157,7 +193,7 @@ class TypedToolRegistry:
         allowed = set(identifiers) if identifiers is not None else None
         tools = [
             tool
-            for tool in self._tools.values()
+            for tool in self._latest.values()
             if allowed is None or tool.definition.identifier in allowed
         ]
         return [
@@ -170,6 +206,19 @@ class TypedToolRegistry:
             for tool in sorted(tools, key=lambda item: item.definition.identifier)
         ]
 
+    def authorize(
+        self, identifier: str, context: ToolExecutionContext, version: int | None = None
+    ) -> RegisteredTool:
+        tool = self.get(identifier, version)
+        definition = tool.definition
+        if definition.allowed_tenants and context.tenant_id not in definition.allowed_tenants:
+            raise ToolExecutionDenied("Tool is not available for this tenant")
+        if not context.is_admin and not definition.required_permissions.issubset(
+            context.permissions
+        ):
+            raise ToolExecutionDenied("Tool permission denied")
+        return tool
+
     async def execute(
         self,
         identifier: str,
@@ -179,14 +228,8 @@ class TypedToolRegistry:
         version: int | None = None,
         idempotency_key: str | None = None,
     ) -> ToolExecutionResult:
-        tool = self.get(identifier, version)
+        tool = self.authorize(identifier, context, version)
         definition = tool.definition
-        if definition.allowed_tenants and context.tenant_id not in definition.allowed_tenants:
-            raise ToolExecutionDenied("Tool is not available for this tenant")
-        if not context.is_admin and not definition.required_permissions.issubset(
-            context.permissions
-        ):
-            raise ToolExecutionDenied("Tool permission denied")
         validated_input = TypeAdapter(tool.input_model).validate_python(parameters)
         parameters_hash = immutable_action_hash(
             tool_identifier=identifier,
@@ -248,6 +291,9 @@ def immutable_action_hash(
 @dataclass(slots=True)
 class AgentRunState:
     run_id: str
+    organization_id: str | None = None
+    processing_policy: str | None = None
+    checkpoint_sequence: int = 0
     status: str = "running"
     step: int = 0
     tool_calls: int = 0
@@ -258,6 +304,8 @@ class AgentRunState:
     last_error: str | None = None
     approval: ToolApprovalRequest | None = None
     pending_tool_call: dict[str, Any] | None = None
+    pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    completed_tool_call_ids: list[str] = field(default_factory=list)
     output_text: str | None = None
     output_json: dict[str, Any] | None = None
 

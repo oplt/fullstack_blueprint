@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +30,7 @@ class McpRepository:
             McpConnection.owner_id == owner_id, McpConnection.id == connection_id
         )
         if lock:
-            stmt = stmt.with_for_update()
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return await self.db.scalar(stmt)
 
     async def refresh(self, owner_id: str, connection_id: str) -> McpConnection | None:
@@ -63,8 +67,31 @@ class McpRepository:
                 error_code=None,
                 generation=McpConnection.generation + 1,
             )
+            .returning(McpConnection.id)
         )
-        return result.rowcount == 1
+        return result.scalar_one_or_none() is not None
+
+    async def update_health_if_current(
+        self,
+        owner_id: str,
+        connection_id: str,
+        generation: int,
+        *,
+        status: str,
+        error_code: str | None,
+    ) -> bool:
+        result = await self.db.execute(
+            update(McpConnection)
+            .where(
+                McpConnection.owner_id == owner_id,
+                McpConnection.id == connection_id,
+                McpConnection.generation == generation,
+                McpConnection.status != "revoked",
+            )
+            .values(status=status, error_code=error_code, last_checked_at=datetime.now(UTC))
+            .returning(McpConnection.id)
+        )
+        return result.scalar_one_or_none() is not None
 
     async def activity(self, owner_id: str, integration_id: str) -> list[IntegrationAuditEvent]:
         return list(

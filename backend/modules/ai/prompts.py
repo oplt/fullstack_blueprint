@@ -11,7 +11,12 @@ from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.service import AiBaseService
 from backend.modules.identity.models import User
 
-PLACEHOLDER_PATTERN = re.compile(r"{{\\s*([a-zA-Z_][a-zA-Z0-9_]*)\\s*}}")
+PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*}}")
+
+
+def template_variables(template: str) -> set[str]:
+    """Variables recognized by the canonical prompt renderer."""
+    return set(PLACEHOLDER_PATTERN.findall(template))
 
 
 def _render_template(template: str, variables: dict[str, Any]) -> str:

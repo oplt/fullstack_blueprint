@@ -8,6 +8,7 @@ import { formatElapsed } from "./agentTraceModel";
 import { buildAgentTraceSteps } from "./agentTraceModel";
 import type { useAgentWorkspace } from "./useAgentWorkspace";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 type Workspace = ReturnType<typeof useAgentWorkspace>;
 type AgentRun = NonNullable<Workspace["selectedRunQuery"]["data"]>;
@@ -47,7 +48,14 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
                     {traceSteps.map((step) => (
                         <div
                             key={step.id}
-                            className={`trace-step ${step.status === "error" ? "trace-step--error" : step.status === "warn" ? "trace-step--warning" : "trace-step--default"}`}
+                            className={cn(
+                                "rounded-md border-s-[3px] bg-muted p-(--card-padding-dense)",
+                                step.status === "error"
+                                    ? "border-destructive"
+                                    : step.status === "warn"
+                                      ? "border-warning"
+                                      : "border-primary",
+                            )}
                         >
                             <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
                                 <p>{step.title}</p>

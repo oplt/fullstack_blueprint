@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/formatters";
 import { TASK_STATUS_OPTIONS } from "./projectTaskModel";
 function Meta({ task }: { task: ProjectTask }) {
     return (
-        <div className="ui-task-meta">
+        <div className="flex flex-wrap gap-ui-xs">
             <Badge variant="outline">
                 {TASK_STATUS_OPTIONS.find((option) => option.value === task.status)?.label ?? task.status}
             </Badge>
@@ -32,7 +32,7 @@ export function TaskBoardCard({ task, selected, isDragging, onSelect, onDragStar
     return (
         <Card
             size="sm"
-            className="ui-task-card min-w-0"
+            className="min-w-0 cursor-grab data-[dragging=true]:opacity-75 data-[selected=true]:border-primary data-[selected=true]:bg-primary/10"
             data-selected={selected}
             data-dragging={isDragging}
             draggable
@@ -49,11 +49,11 @@ export function TaskBoardCard({ task, selected, isDragging, onSelect, onDragStar
                 onDropBefore();
             }}
         >
-            <CardContent className="ui-task-content">
+            <CardContent className="flex flex-col gap-ui-sm">
                 <div className="flex items-center justify-between gap-ui-xs">
                     <Button
                         variant="link"
-                        className="ui-task-title"
+                        className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-label-sm"
                         onClick={(event) => {
                             event.stopPropagation();
                             onSelect();
@@ -100,13 +100,18 @@ export function TaskListCard({
     onSelect: () => void;
 }) {
     return (
-        <Card size="sm" className="ui-task-card min-w-0 cursor-pointer" data-selected={selected} onClick={onSelect}>
-            <CardContent className="ui-task-content">
+        <Card
+            size="sm"
+            className="min-w-0 cursor-pointer data-[selected=true]:border-primary data-[selected=true]:bg-primary/10"
+            data-selected={selected}
+            onClick={onSelect}
+        >
+            <CardContent className="flex flex-col gap-ui-sm">
                 <div className="flex flex-col justify-between gap-ui-xs md:flex-row">
                     <div>
                         <Button
                             variant="link"
-                            className="ui-task-title"
+                            className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-label-sm"
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onSelect();

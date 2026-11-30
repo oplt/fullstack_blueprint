@@ -1,0 +1,1393 @@
+# TASK: Comprehensive Frontend Design System, CSS and Layout Refactoring
+
+## 1. Role and objective
+
+Act as a senior frontend architect, React engineer, Tailwind CSS v4 specialist and UI/UX design system engineer.
+
+Analyze the latest repository state and comprehensively refactor the frontend architecture to achieve a clean, minimal, maintainable, reusable, responsive and production-ready design system.
+
+Fullstack Blueprint is intended to serve as the foundation for different future applications. Therefore, adding a new feature or module should require minimal styling and layout code.
+
+The primary objectives are:
+
+- Significantly reduce the total number of lines in `frontend/src/index.css`.
+- Reduce total styling and layout complexity across the entire frontend.
+- Eliminate duplicated CSS declarations and Tailwind class combinations.
+- Standardize page structures and component layouts.
+- Create reusable, composable and strongly typed layout primitives.
+- Consolidate existing UI components and their variants.
+- Eliminate unnecessary layout variations between pages.
+- Make frontend development faster and easier.
+- Preserve functionality, accessibility, responsiveness and visual consistency.
+- Prevent future design system degradation through automated validation.
+
+Do not merely produce recommendations. Implement the necessary changes throughout the repository.
+
+---
+
+## 2. Non-negotiable architectural requirements
+
+Maintain the existing technology stack:
+
+- React
+- TypeScript
+- Tailwind CSS v4
+- shadcn/ui
+- Base UI
+- Lucide React
+- Class Variance Authority
+- Existing `cn()` utility
+- Vite
+- Storybook
+- Vitest
+- Playwright
+
+Do not introduce another styling or UI framework.
+
+The authoritative design hierarchy must be:
+
+```text
+DESIGN.md
+    ↓
+index.css
+    ↓
+Shared UI components and layout primitives
+    ↓
+Reusable page templates
+    ↓
+Features and pages
+```
+
+### Mandatory rules
+
+1. `DESIGN.md` must remain the authoritative design specification.
+2. `frontend/src/index.css` must remain the sole application-authored stylesheet.
+3. Do not introduce additional CSS, SCSS, Sass or CSS module files.
+4. Do not introduce independent static theme objects or duplicate design token definitions.
+5. Do not introduce MUI, Material UI, Emotion, Bootstrap or styled-components.
+6. Use existing shadcn/ui components and Base UI primitives.
+7. Use named Lucide React icons.
+8. Use semantic design tokens instead of hardcoded visual values.
+9. Use standard Tailwind structural utilities for simple local layouts.
+10. Extract genuinely repeated structural patterns into shared layout components or reusable CSS utilities.
+11. Keep reusable component appearance in `index.css`.
+12. Do not move unnecessary CSS complexity into long TSX className strings.
+13. Do not introduce unnecessary abstraction layers.
+14. Preserve all existing business logic, functionality, routes, API contracts, permissions and feature configuration.
+15. Do not weaken accessibility, security, responsiveness or test coverage to reduce code size.
+
+---
+
+## 3. Phase 1 — Complete frontend audit
+
+Before implementing changes, inspect the entire frontend repository.
+
+Analyze:
+
+```text
+DESIGN.md
+frontend/src/index.css
+frontend/src/app/
+frontend/src/components/
+frontend/src/features/
+frontend/src/pages/
+frontend/src/shared/
+frontend/src/lib/
+frontend/scripts/
+frontend/package.json
+frontend/.storybook/
+```
+
+Adjust paths according to the actual repository structure.
+
+### 3.1 CSS audit
+
+Identify:
+
+- Total CSS line count and file size.
+- CSS selectors and their consumers.
+- Duplicate selectors.
+- Identical CSS declaration blocks.
+- Semantically equivalent CSS declarations.
+- Unused CSS selectors.
+- Unused CSS custom properties.
+- Unnecessary token aliases.
+- Redundant Tailwind theme mappings.
+- Unnecessary custom Tailwind utilities.
+- Feature-specific global CSS.
+- Duplicate media queries.
+- Duplicate container queries.
+- Redundant specificity.
+- Unnecessary CSS overrides.
+- Unnecessary `!important` declarations.
+- Legacy compatibility selectors.
+- Conflicting light and dark theme rules.
+- Redundant component variants.
+- Unnecessary animations and transitions.
+
+Specifically inspect existing repeated selectors such as:
+
+```text
+.ui-button-variant-marketing
+.ui-button-size-sm
+.ui-button-size-icon-sm
+.ui-responsive-drawer
+.ui-combobox-item
+.ui-tooltip
+```
+
+Determine whether each repeated selector represents legitimate responsive or state-dependent behavior before consolidating it.
+
+Do not blindly delete duplicate selector names.
+
+### 3.2 React and Tailwind audit
+
+Analyze all TSX and relevant TypeScript files for:
+
+- Repeated className combinations.
+- Repeated flex and grid layouts.
+- Duplicate page headers.
+- Duplicate page containers.
+- Duplicate card structures.
+- Duplicate page toolbars.
+- Duplicate forms.
+- Duplicate action bars.
+- Duplicate search and filter interfaces.
+- Duplicate pagination structures.
+- Duplicate loading states.
+- Duplicate error states.
+- Duplicate empty states.
+- Duplicate dialogs and drawers.
+- Duplicate settings sections.
+- Duplicate responsive layouts.
+- Unnecessary wrapper elements.
+- Excessive DOM nesting.
+- Repeated width and height constraints.
+- Hardcoded margins and paddings.
+- Arbitrary static Tailwind values.
+- Static inline visual styles.
+- Dynamically constructed Tailwind class names.
+
+Normalize equivalent class combinations when analyzing duplication. Different class ordering must not prevent detection of equivalent layouts.
+
+### 3.3 Page inventory
+
+Identify every existing application route and page.
+
+For each page, determine:
+
+- Existing layout structure.
+- Page width.
+- Page header implementation.
+- Toolbar implementation.
+- Main content structure.
+- Sidebar usage.
+- Responsive behavior.
+- Scroll behavior.
+- Reusable components.
+- Custom CSS dependencies.
+- Duplicated implementations.
+- Appropriate canonical page template.
+
+### 3.4 Establish baseline metrics
+
+Record:
+
+- `index.css` source lines.
+- `index.css` source bytes.
+- Generated production CSS size.
+- Gzipped production CSS size.
+- Number of CSS selectors.
+- Number of CSS custom properties.
+- Number of custom utilities.
+- Number of duplicated CSS declaration blocks.
+- Number of repeated structural class combinations.
+- Total relevant frontend TSX lines.
+- Number of distinct page layout patterns.
+- Existing design validation errors.
+- Existing build and test failures.
+
+The previously inspected stylesheet contained approximately 2,388 lines and 22 custom utilities. Verify the actual latest values instead of assuming these figures are still correct.
+
+Capture representative screenshots before refactoring where the execution environment permits.
+
+---
+
+## 4. Phase 2 — Refactor DESIGN.md
+
+Update `DESIGN.md` before changing the implementation.
+
+Retain the existing Geist-inspired visual language unless a documented inconsistency requires correction.
+
+Organize the design specification around:
+
+1. Design architecture.
+2. Semantic design tokens.
+3. Light and dark themes.
+4. Typography.
+5. Spacing.
+6. Content widths.
+7. Responsive behavior.
+8. Layout primitives.
+9. Page templates.
+10. UI components.
+11. Form patterns.
+12. Data presentation.
+13. Interactive workspaces.
+14. Accessibility.
+15. Third-party integration exceptions.
+16. Automated design enforcement.
+
+Remove redundant documentation without removing important design requirements.
+
+### 4.1 Resolve existing inconsistencies
+
+Investigate and resolve discrepancies between `DESIGN.md` and `index.css`.
+
+For example, the previously inspected specification defined:
+
+- Mobile gutters: 12px.
+- Desktop gutters: 24px.
+
+However, existing CSS gutter tokens resolved to:
+
+- Mobile gutters: 8px.
+- Desktop gutters: 16px.
+
+Follow the authoritative specification unless a deliberate, justified design decision requires updating it.
+
+Ensure all design values are consistent between documentation and implementation.
+
+---
+
+## 5. Phase 3 — Consolidate the design token system
+
+Audit and simplify the CSS custom property architecture.
+
+Retain semantic tokens for:
+
+- Colors.
+- Typography.
+- Spacing.
+- Radii.
+- Shadows.
+- Layout widths.
+- Control dimensions.
+- Icon dimensions.
+- Motion.
+- Z-index.
+- Charts.
+- Accessibility.
+- Necessary third-party integrations.
+
+### 5.1 Eliminate redundant tokens
+
+Find unnecessary chains such as:
+
+```css
+--token-a: var(--token-b);
+--token-b: var(--token-c);
+--token-c: 16px;
+```
+
+Consolidate these where they do not represent distinct semantic contracts.
+
+Avoid creating multiple tokens for the same conceptual purpose.
+
+Do not merge semantically different tokens solely because their current numerical or color values are identical.
+
+### 5.2 Simplify Tailwind v4 theme mappings
+
+Use Tailwind v4 correctly:
+
+- `@theme` for appropriate static theme values.
+- `@theme inline` for mappings that reference runtime semantic variables.
+- `:root` for runtime light-theme tokens.
+- `[data-theme="dark"]` for dark-theme overrides.
+- `@utility` for genuinely reusable custom utilities.
+- `@layer base` for global element defaults.
+- `@layer components` for shared visual recipes.
+
+Remove redundant mappings and unnecessary intermediate aliases.
+
+Use static, discoverable Tailwind class names.
+
+Do not construct classes dynamically through string interpolation.
+
+### 5.3 Theme compatibility
+
+Inspect:
+
+- Theme initialization.
+- Theme providers.
+- Theme preference persistence.
+- Dark-mode class handling.
+- `data-theme` attributes.
+- Tailwind dark variants.
+- Storybook theme decorators.
+- PWA theme metadata.
+
+Ensure dark mode has one consistent activation contract.
+
+Avoid duplicating palettes in JavaScript or TypeScript.
+
+Preserve pre-paint theme initialization and prevent theme flashing.
+
+---
+
+## 6. Phase 4 — Create a canonical layout system
+
+The repository already contains layout implementations such as:
+
+```text
+frontend/src/components/PageLayout.tsx
+frontend/src/components/ui/WorkspaceSplit.tsx
+frontend/src/components/ui/FormGrid.tsx
+frontend/src/app/AppLayout.tsx
+frontend/src/app/layoutVariants.ts
+```
+
+Reuse, improve and consolidate them.
+
+Do not create competing versions of existing components.
+
+### 6.1 Target directory architecture
+
+Where justified by the actual repository structure, organize shared components as follows:
+
+```text
+frontend/src/
+├── index.css
+├── app/
+│   ├── AppLayout.tsx
+│   └── layoutVariants.ts
+├── components/
+│   ├── ui/
+│   ├── layout/
+│   │   ├── PageShell.tsx
+│   │   ├── PageHeader.tsx
+│   │   ├── PageToolbar.tsx
+│   │   ├── PageTabs.tsx
+│   │   ├── Stack.tsx
+│   │   ├── Inline.tsx
+│   │   ├── Grid.tsx
+│   │   ├── Section.tsx
+│   │   ├── FormGrid.tsx
+│   │   ├── WorkspaceSplit.tsx
+│   │   ├── ScrollRegion.tsx
+│   │   └── ActionBar.tsx
+│   └── templates/
+├── features/
+├── shared/
+└── lib/
+```
+
+This structure is a proposed organization, not a requirement to create a separate file for every trivial component.
+
+Prefer fewer meaningful files over unnecessary file fragmentation.
+
+### 6.2 Layout primitives
+
+Provide a minimal set of strongly typed, composable layout primitives.
+
+#### PageShell
+
+Responsibilities:
+
+- Page content width.
+- Page content alignment.
+- Standard vertical rhythm.
+- Named content container queries.
+- Compact, readable, default, wide and full variants.
+- Optional dense layout.
+
+The application shell owns navigation and outer gutters.
+
+PageShell owns page-specific content constraints.
+
+Avoid duplicate padding and width constraints.
+
+#### PageHeader
+
+Standardize:
+
+- Page title.
+- Description.
+- Optional icon.
+- Status.
+- Primary action.
+- Secondary actions.
+- Overflow actions.
+- Responsive action wrapping.
+
+Every applicable page must use the same PageHeader implementation.
+
+#### PageToolbar
+
+Standardize:
+
+- Search.
+- Filters.
+- Sorting.
+- View selection.
+- Bulk actions.
+- Responsive wrapping.
+
+#### Stack
+
+Provide consistent vertical layout.
+
+Use a limited number of semantic spacing options.
+
+#### Inline
+
+Provide consistent horizontal layout, alignment and optional wrapping.
+
+#### Grid
+
+Consolidate repeated card grids and dashboard grids.
+
+Support a limited number of column variants.
+
+Use container queries when the available content width determines layout behavior.
+
+#### FormGrid
+
+Consolidate responsive form field layouts and supported column ratios.
+
+Eliminate unnecessary ratios where no real consumer requires them.
+
+#### WorkspaceSplit
+
+Support existing legitimate main-panel and secondary-panel arrangements.
+
+Preserve responsive collapse behavior.
+
+Avoid maintaining equivalent split layouts through unrelated selectors.
+
+#### Section
+
+Provide standard section headings, descriptions, optional actions and content grouping.
+
+Avoid introducing unnecessary card wrappers.
+
+#### ActionBar
+
+Standardize save, cancel, delete, submit and related action placement.
+
+#### ScrollRegion
+
+Standardize scrolling, containment and overflow behavior.
+
+Pay particular attention to flex and grid children requiring `min-w-0` or `min-h-0`.
+
+### 6.3 Component implementation rules
+
+- Use typed props.
+- Use constrained variants.
+- Reuse existing `cn()` and CVA where useful.
+- Keep components small and composable.
+- Use semantic HTML.
+- Do not introduce unnecessary React contexts.
+- Do not create a React wrapper for every individual Tailwind utility.
+- Do not create overly generic components with dozens of configuration props.
+- Avoid nested layout wrappers that do not provide useful behavior.
+
+---
+
+## 7. Phase 5 — Standardize responsive behavior
+
+Preserve the documented viewport breakpoints unless a justified change is necessary.
+
+```text
+sm:  640px
+md:  768px
+lg:  1024px
+xl:  1280px
+2xl: 1536px
+```
+
+Preserve canonical content widths:
+
+```text
+Compact:   600px
+Readable:  900px
+Default:  1200px
+Wide:     1440px
+Full:     Fluid
+```
+
+Use content-container breakpoints for card grids:
+
+```text
+Below 640px:  1 column
+640px+:       Up to 2 columns
+960px+:       Up to 3 columns
+1200px+:      Up to 4 columns
+```
+
+Distinguish viewport responsiveness from content-container responsiveness.
+
+A page must remain usable when:
+
+- The application sidebar is expanded.
+- The application sidebar is collapsed.
+- A secondary panel is open.
+- A drawer is open.
+- Browser zoom is increased.
+- Text is translated into a longer language.
+- The content container is narrower than the viewport.
+
+Prefer CSS-based responsive behavior over JavaScript breakpoint detection.
+
+Keep necessary JavaScript breakpoints synchronized with CSS and documentation.
+
+Do not replace working container-query layouts with viewport-only grids simply to reduce CSS.
+
+---
+
+## 8. Phase 6 — Introduce canonical page templates
+
+Classify pages into the following proposed template families.
+
+Only create a reusable template if it eliminates meaningful duplication.
+
+### 8.1 DashboardLayout
+
+For:
+
+- Dashboard.
+- Analytics.
+- Monitoring.
+- System overview.
+
+Standard structure:
+
+```text
+PageShell
+├── PageHeader
+├── MetricsGrid
+├── Main content grid
+└── Activity or secondary content
+```
+
+### 8.2 ResourceListLayout
+
+For:
+
+- Projects.
+- Users.
+- Agents.
+- Documents.
+- API keys.
+- Integrations.
+- Other CRUD resources.
+
+Standard structure:
+
+```text
+PageShell
+├── PageHeader
+├── PageToolbar
+├── Resource table or card grid
+└── Pagination
+```
+
+### 8.3 ResourceDetailLayout
+
+For:
+
+- Project details.
+- Agent details.
+- Document details.
+- Resource configuration.
+
+Standard structure:
+
+```text
+PageShell
+├── PageHeader
+├── Optional PageTabs
+└── WorkspaceSplit
+    ├── Main content
+    └── Metadata or secondary panel
+```
+
+### 8.4 FormLayout
+
+For:
+
+- Create and edit forms.
+- Credentials.
+- Onboarding.
+- Configuration forms.
+
+Standard structure:
+
+```text
+PageShell
+├── PageHeader
+├── Form sections
+│   └── FormGrid
+└── ActionBar
+```
+
+### 8.5 SettingsLayout
+
+For:
+
+- Profile.
+- Administration.
+- Platform settings.
+- Integrations.
+- Messaging providers.
+- Permissions.
+
+Standard structure:
+
+```text
+PageShell
+├── PageHeader
+├── Settings navigation or tabs
+└── Settings sections
+    ├── Description
+    ├── Form controls
+    └── Actions
+```
+
+### 8.6 ConversationLayout
+
+For:
+
+- AI chat.
+- Agents.
+- Messaging.
+- Voice assistant.
+
+Standard structure:
+
+```text
+Conversation workspace
+├── Conversation history
+├── Main message area
+│   ├── ScrollRegion
+│   └── Composer
+└── Optional context panel
+```
+
+Preserve streaming behavior, message scrolling, composer interactions and mobile usability.
+
+### 8.7 WorkspaceLayout
+
+For:
+
+- RAG studio.
+- Calendar.
+- Workflow editors.
+- Kanban boards.
+- Other interactive workspaces.
+
+Support full-width and split-panel variants without creating redundant page structures.
+
+### 8.8 AuthLayout
+
+For:
+
+- Login.
+- Registration.
+- Password reset.
+- Email verification.
+- MFA.
+
+Preserve appropriate responsive form widths and optional branding content.
+
+Marketing pages may retain a separate public-facing layout.
+
+Avoid forcing fundamentally different interfaces into inappropriate templates.
+
+---
+
+## 9. Phase 7 — Consolidate shared UI components
+
+Audit all existing shared UI components.
+
+Prioritize:
+
+```text
+button.tsx
+card.tsx
+badge.tsx
+alert.tsx
+input.tsx
+textarea.tsx
+label.tsx
+field.tsx
+form-field.tsx
+native-select.tsx
+combobox.tsx
+checkbox.tsx
+switch.tsx
+dialog.tsx
+alert-dialog.tsx
+responsive-drawer.tsx
+sheet.tsx
+popover.tsx
+tooltip.tsx
+dropdown-menu.tsx
+table.tsx
+tabs.tsx
+pagination.tsx
+skeleton.tsx
+```
+
+### 9.1 Buttons
+
+Consolidate:
+
+- Button appearance.
+- Shared sizing.
+- Icon sizing.
+- Padding.
+- Alignment.
+- Disabled states.
+- Loading states.
+- Focus states.
+- Hover and active states.
+
+Remove unnecessary button variants after checking every consumer.
+
+Preserve legitimate distinctions between marketing and application controls.
+
+### 9.2 Cards
+
+Standardize:
+
+- Card surface.
+- Borders.
+- Padding.
+- Density.
+- Header.
+- Title.
+- Description.
+- Content.
+- Footer.
+- Actions.
+
+Investigate whether feature-specific cards can be composed using existing Card components.
+
+Eliminate unnecessary card-within-card layouts.
+
+### 9.3 Forms
+
+Standardize:
+
+- Field labels.
+- Input controls.
+- Descriptions.
+- Required indicators.
+- Validation messages.
+- Field groups.
+- Responsive form grids.
+- Submit and cancel actions.
+
+Preserve React Hook Form, Zod validation and existing form contracts.
+
+### 9.4 Dialogs and overlays
+
+Consolidate shared appearance where possible between:
+
+- Dialog.
+- AlertDialog.
+- Sheet.
+- ResponsiveDrawer.
+- Popover.
+- DropdownMenu.
+- Tooltip.
+
+Preserve distinct accessibility and interaction semantics.
+
+Verify:
+
+- Focus trapping.
+- Focus restoration.
+- Escape handling.
+- Portal behavior.
+- Overlay stacking.
+- Nested overlays.
+- Scroll locking.
+- Mobile drawer behavior.
+
+### 9.5 Tables
+
+Standardize:
+
+- Table density.
+- Headers.
+- Cell spacing.
+- Sorting controls.
+- Search.
+- Filtering.
+- Pagination.
+- Selection.
+- Loading states.
+- Error states.
+- Empty states.
+- Horizontal scrolling.
+
+Reuse existing AdvancedDataTable and related table primitives rather than building competing data-table implementations.
+
+### 9.6 Feedback and status components
+
+Consolidate shared patterns for:
+
+- EmptyState.
+- LoadingState.
+- ErrorState.
+- StatusBadge.
+- Alert.
+- Progress.
+- Skeleton.
+- DisabledWithReason.
+
+Do not recreate these patterns inside individual features.
+
+---
+
+## 10. Phase 8 — Simplify index.css
+
+After introducing and migrating the necessary shared layouts and components, simplify the stylesheet.
+
+Target organization:
+
+```css
+/* 01. Imports and Tailwind configuration */
+
+/* 02. Static design tokens */
+
+/* 03. Semantic theme mappings */
+
+/* 04. Light and dark theme palettes */
+
+/* 05. Global base styles */
+
+/* 06. Reusable layout utilities and recipes */
+
+/* 07. Shared component recipes */
+
+/* 08. Third-party integration overrides */
+
+/* 09. Motion and accessibility exceptions */
+```
+
+### 10.1 Target CSS budget
+
+Aim for approximately 400–600 readable, formatted lines where technically feasible.
+
+Treat this as an optimization objective rather than an unconditional requirement.
+
+If legitimate component recipes, accessibility requirements or third-party integrations require more lines, preserve them and document the reasons.
+
+Do not artificially satisfy the target by:
+
+- Minifying source CSS.
+- Placing numerous declarations on one line.
+- Removing necessary comments.
+- Moving all CSS into TSX.
+- Creating additional stylesheet files.
+- Moving CSS into TypeScript constants.
+- Generating hidden duplicate styles.
+- Removing required functionality.
+- Weakening responsive behavior.
+- Removing accessibility states.
+
+Reduce actual architectural complexity.
+
+### 10.2 Consolidate shared CSS recipes
+
+Find declarations that appear repeatedly.
+
+For example, repeated structures such as:
+
+```css
+display: flex;
+align-items: center;
+gap: var(--space-xs);
+```
+
+Should use an existing shared recipe, a small reusable utility or ordinary semantic Tailwind composition.
+
+Use the simplest implementation.
+
+Do not create custom utilities that merely rename a single existing Tailwind class.
+
+### 10.3 Remove feature-specific global CSS
+
+Where appropriate, replace feature-specific global selectors with:
+
+- Existing shared UI components.
+- Existing layout components.
+- Semantic Tailwind structural utilities.
+- Shared component variants.
+
+Retain feature-specific selectors only where they are necessary for complex library integration, interaction states or other documented exceptions.
+
+### 10.4 Third-party styles
+
+Carefully audit styling related to:
+
+- FullCalendar.
+- React DayPicker.
+- Recharts.
+- Base UI.
+- Sonner.
+- Markdown rendering.
+- Other existing third-party components.
+
+FullCalendar-specific geometry, calendar print styling, chart rendering and portal interactions may legitimately require CSS exceptions.
+
+Do not remove necessary integration rules to achieve a numerical line-count target.
+
+Consolidate equivalent rules while preserving functionality.
+
+---
+
+## 11. Phase 9 — Migrate every existing page
+
+Apply the canonical layouts and shared UI components to all existing applicable pages.
+
+Suggested migration order:
+
+1. Dashboard.
+2. Profile.
+3. Settings.
+4. Administration.
+5. Platform configuration.
+6. Messaging and integrations.
+7. Projects.
+8. Notifications.
+9. AI.
+10. Agents.
+11. RAG.
+12. Calendar.
+13. Authentication.
+14. Public and marketing pages.
+15. Remaining modules discovered during the audit.
+
+Adjust the order based on actual dependencies.
+
+For each page:
+
+- Remove duplicate layout implementations.
+- Replace custom page headers with PageHeader.
+- Replace custom page containers with PageShell.
+- Replace repeated card grids with the canonical Grid.
+- Replace repeated form layouts with FormGrid.
+- Replace repeated toolbars with PageToolbar.
+- Replace repeated action layouts with ActionBar.
+- Replace custom cards with shared Card compositions.
+- Remove unnecessary wrappers.
+- Remove duplicate spacing and width constraints.
+- Reuse shared loading, empty and error states.
+- Preserve all page functionality.
+- Preserve translations and accessibility.
+- Preserve responsive behavior.
+
+Do not modify backend business logic or API contracts unless strictly necessary to fix an independently verified issue. Keep unrelated changes out of this refactor.
+
+Delete legacy selectors only after their consumers have been migrated and verified.
+
+---
+
+## 12. Phase 10 — Strengthen design system validation
+
+Improve the existing validator:
+
+```text
+frontend/scripts/check-design-system.mjs
+```
+
+Do not create a competing validation system.
+
+Preserve existing valid checks and update them to support the canonical architecture.
+
+Where appropriate, use CSS parsing and TypeScript AST analysis instead of fragile regular expressions.
+
+### Enforce as errors
+
+- Additional unauthorized application stylesheets.
+- Prohibited UI framework dependencies.
+- Prohibited imports.
+- Undefined CSS tokens.
+- Undefined CSS recipe references.
+- Hardcoded static colors outside authorized locations.
+- Unauthorized static inline visual styles.
+- Dynamically generated Tailwind class names that cannot be discovered at build time.
+- Unauthorized duplicate design token definitions.
+- Equivalent duplicated static CSS recipes without legitimate exceptions.
+- Unapproved alternative page container systems.
+- Unauthorized raw SVG icons.
+- Unauthorized replacement of shared accessible UI controls.
+- Inconsistent theme definitions.
+- Inconsistent documented breakpoints.
+
+### Report as warnings
+
+- Unused CSS selectors.
+- Potentially unused CSS tokens.
+- Repeated long structural class combinations.
+- Excessive component variants.
+- Excessive component nesting.
+- Large CSS sections.
+- Excessive page layout duplication.
+- Unnecessary wrapper components.
+- CSS source size regression.
+- Production CSS bundle size regression.
+
+Do not report legitimate conditional selectors, responsive overrides or state variants as duplicates.
+
+Account for CSS references in:
+
+- JSX.
+- TypeScript.
+- CVA configurations.
+- Data attributes.
+- CSS `@apply` declarations.
+- CSS custom property references.
+- Runtime library contracts.
+- Tests.
+- Storybook.
+- Theme initialization.
+- Public assets.
+- HTML templates.
+
+Document necessary exceptions narrowly.
+
+Do not weaken existing validation merely to make the refactored implementation pass.
+
+Add automated validator tests covering valid and invalid examples.
+
+---
+
+## 13. Phase 11 — Storybook documentation
+
+Extend existing Storybook stories to demonstrate the canonical design system.
+
+Provide representative stories for:
+
+- PageShell.
+- PageHeader.
+- PageToolbar.
+- Stack.
+- Inline.
+- Grid.
+- FormGrid.
+- WorkspaceSplit.
+- Section.
+- ActionBar.
+- Shared feedback components.
+- Dashboard template.
+- Resource list template.
+- Settings template.
+- Conversation workspace.
+
+Only add stories for components and templates that actually exist after consolidation.
+
+Demonstrate:
+
+- Light mode.
+- Dark mode.
+- Mobile layouts.
+- Desktop layouts.
+- Narrow content containers.
+- Long content.
+- Loading states.
+- Empty states.
+- Error states.
+- Disabled states.
+
+Storybook should become the reference for developers adding new modules.
+
+---
+
+## 14. Phase 12 — Accessibility and production testing
+
+Preserve WCAG 2.2 AA requirements.
+
+Verify:
+
+- Keyboard navigation.
+- Visible focus indicators.
+- Accessible labels.
+- Semantic landmarks.
+- Heading hierarchy.
+- Form validation announcements.
+- Color contrast.
+- Reduced-motion preferences.
+- Minimum touch targets.
+- Dialog focus management.
+- Accessible navigation.
+- Screen-reader compatibility.
+- Responsive overflow.
+- Text enlargement.
+- Internationalization.
+
+Test representative viewport widths:
+
+```text
+320px
+375px
+640px
+768px
+1024px
+1280px
+1440px
+1920px
+```
+
+Also test actual content-container widths independently of viewport size.
+
+Test both expanded and collapsed sidebars.
+
+Run the existing available validation commands:
+
+```bash
+cd frontend
+
+npm ci
+npm run design:check
+npm run lint
+npm run format:check
+npm run typecheck
+npm run test
+npm run build
+npm run test:e2e
+npm run storybook:build
+npm run perf:check
+npm run knip
+```
+
+Inspect actual package scripts and their prerequisites before execution.
+
+If additional dependencies, backend services, browser binaries, environment variables or network access are required, report the exact blockers.
+
+Use mocked or existing test fixtures where appropriate, but do not misrepresent mocked tests as full integration tests.
+
+Add regression tests for refactored shared components and layout behavior.
+
+Run visual regression comparisons where supported.
+
+Do not ignore failing tests.
+
+Distinguish pre-existing failures from regressions introduced by this task.
+
+---
+
+## 15. Performance and maintainability requirements
+
+Measure before and after:
+
+- Source stylesheet lines.
+- Source stylesheet bytes.
+- Production CSS bytes.
+- Gzipped production CSS bytes.
+- Relevant TSX source lines.
+- Repeated className combinations.
+- Duplicate declaration blocks.
+- Number of layout patterns.
+- Number of shared component variants.
+- Production JavaScript bundle size.
+
+Ensure that shortening CSS does not cause unnecessary JavaScript growth.
+
+Avoid:
+
+- Unnecessary React memoization.
+- Unnecessary layout providers.
+- Excessive React contexts.
+- Unnecessary component wrappers.
+- Runtime styling engines.
+- Dynamic CSS injection.
+- Excessive CVA configurations.
+- Oversized generic page components.
+- Premature abstractions.
+- Increased rendering complexity.
+
+Do not introduce dependencies unless absolutely necessary and explicitly justified.
+
+---
+
+## 16. Rules for future frontend development
+
+Update the relevant developer documentation and agent instructions, including `AGENTS.md` if present.
+
+Document these permanent rules:
+
+1. Check existing UI components before creating new ones.
+2. Check canonical layout primitives before implementing a custom layout.
+3. Use existing page templates where applicable.
+4. Use semantic Tailwind utilities for local structural composition.
+5. Extract genuinely reusable structural patterns.
+6. Add global CSS only when necessary.
+7. Keep all static design tokens in `index.css`.
+8. Update `DESIGN.md` before changing design intent.
+9. Never introduce another application-authored stylesheet.
+10. Never duplicate existing component appearances.
+11. Never introduce another UI framework.
+12. Document necessary exceptions.
+13. Run design validation before submitting frontend changes.
+14. Do not increase design complexity without a concrete reason.
+
+Include examples demonstrating how to create a new CRUD page, settings page and dashboard using the canonical components.
+
+---
+
+## 17. Execution strategy
+
+Perform the refactoring incrementally.
+
+Recommended implementation sequence:
+
+```text
+Commit 1: Frontend audit and design specification
+Commit 2: Design token and theme consolidation
+Commit 3: Canonical layout primitives
+Commit 4: Shared UI component consolidation
+Commit 5: Standard application page migration
+Commit 6: Settings and integration page migration
+Commit 7: AI, Agents and RAG workspace migration
+Commit 8: Calendar, authentication and remaining pages
+Commit 9: Legacy CSS removal and final CSS consolidation
+Commit 10: Validation, tests, Storybook and documentation
+```
+
+Adjust commit boundaries according to dependencies and actual changes.
+
+Each migration batch should remain internally consistent and buildable.
+
+Avoid introducing temporary duplicate layout systems that remain after the migration.
+
+Preserve unrelated user changes.
+
+Do not use destructive Git operations.
+
+Do not rewrite repository history.
+
+---
+
+## 18. Acceptance criteria
+
+The task is complete only when:
+
+- `DESIGN.md` and implementation are consistent.
+- `index.css` is substantially shorter and easier to understand.
+- Total frontend styling complexity is reduced.
+- Only one application-authored stylesheet exists.
+- Repeated page structures use canonical layouts.
+- Applicable pages use shared layout primitives and templates.
+- Redundant UI component implementations are removed.
+- Verified unused CSS selectors and tokens are removed.
+- Duplicate static CSS recipes are eliminated or explicitly justified.
+- No undefined CSS tokens exist.
+- No unauthorized styling framework exists.
+- Existing application functionality is preserved.
+- Existing authentication and authorization behavior is preserved.
+- Responsive behavior is preserved or improved.
+- Light and dark themes work correctly.
+- Accessibility is preserved or improved.
+- Existing tests pass, except explicitly documented pre-existing failures or environment blockers.
+- Production builds succeed.
+- Design system validation succeeds.
+- Storybook demonstrates canonical layout patterns.
+- Future developers have clear rules for extending the blueprint.
+
+The preferred CSS target is 400–600 lines, but actual complexity reduction and correctness take precedence over an arbitrary line-count requirement.
+
+---
+
+## 19. Final deliverables
+
+Implement the refactoring and provide a final report containing:
+
+### A. Executive summary
+
+Summarize the completed changes and architectural improvements.
+
+### B. Before-and-after metrics
+
+Provide a table containing:
+
+```text
+Metric
+Before
+After
+Absolute reduction
+Percentage reduction
+```
+
+Include source CSS, production CSS, duplicated recipes, token counts, layout patterns and relevant TSX complexity.
+
+### C. Architecture
+
+Provide the final frontend directory tree and explain the responsibilities of each architectural layer.
+
+### D. Layout migration
+
+List:
+
+- Existing pages.
+- Selected canonical layouts.
+- Migration status.
+- Remaining justified exceptions.
+
+### E. Removed code
+
+List:
+
+- Removed CSS selectors.
+- Removed CSS tokens.
+- Removed redundant utilities.
+- Removed duplicate components.
+- Removed legacy compatibility code.
+- Consolidated component variants.
+
+### F. Modified files
+
+List all important created, modified, moved and deleted files with concise explanations.
+
+### G. Validation results
+
+Report every executed test, validation command and build result.
+
+Include exact errors for any blocked or failing checks.
+
+### H. Remaining issues
+
+Classify remaining issues as:
+
+```text
+P0 — Critical
+P1 — High
+P2 — Medium
+P3 — Low
+```
+
+Explain any issue that could not be resolved.
+
+### I. Architectural decisions
+
+Document decisions requiring assumptions, particularly:
+
+- CSS retained despite the target line budget.
+- Layout templates merged or omitted.
+- Existing design values changed.
+- Necessary third-party exceptions.
+- Unavoidable compatibility code.
+- Trade-offs between CSS size, readability and functionality.
+
+### J. Final assessment
+
+Determine whether the frontend is now sufficiently clean, reusable, extensible and maintainable to serve as a production-ready blueprint for future applications.
+
+Do not claim completion without evidence.
+
+Begin by inspecting the latest repository state, establish the baseline, and then implement the refactoring.

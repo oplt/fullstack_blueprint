@@ -15,6 +15,7 @@ from backend.core.processing_policy import (
 )
 from backend.modules.agents.contracts import (
     AgentRunState,
+    ReplayPolicy,
     ToolApprovalRequired,
     ToolExecutionContext,
     ToolExecutionDenied,
@@ -108,7 +109,9 @@ class AgentRuntime:
             run_id=run_id,
             messages=[message.model_dump(mode="json") for message in messages],
         )
-        pending_tool_call = state.pending_tool_call if hasattr(state, "pending_tool_call") else None
+        if not state.pending_tool_calls and state.pending_tool_call is not None:
+            state.pending_tool_calls = [state.pending_tool_call]
+        state.status = "running"
         context = ToolExecutionContext(
             user_id=user_id,
             tenant_id=tenant_id,
@@ -122,12 +125,14 @@ class AgentRuntime:
 
         try:
             async with asyncio.timeout(definition.timeout_seconds):
-                while state.step < definition.max_steps:
+                while state.pending_tool_calls or state.step < definition.max_steps:
                     if cancellation_event and cancellation_event.is_set():
                         state.status = "cancelled"
                         await self._checkpoint(state, checkpoint)
                         return state, None
-                    if pending_tool_call is not None:
+                    if state.pending_tool_calls:
+                        pending_tool_call = state.pending_tool_calls[0]
+                        state.pending_tool_call = pending_tool_call
                         try:
                             result = await self._execute_tool(
                                 pending_tool_call,
@@ -146,10 +151,12 @@ class AgentRuntime:
                                 "content": json.dumps(result.output, sort_keys=True),
                             }
                         )
-                        state.pending_tool_call = None
+                        state.completed_tool_call_ids.append(pending_tool_call["id"])
+                        state.pending_tool_calls.pop(0)
+                        state.pending_tool_call = (
+                            state.pending_tool_calls[0] if state.pending_tool_calls else None
+                        )
                         state.approval = None
-                        pending_tool_call = None
-                        state.step += 1
                         await self._checkpoint(state, checkpoint)
                         continue
 
@@ -220,27 +227,10 @@ class AgentRuntime:
                             kind=AiErrorKind.BUDGET_EXCEEDED,
                             provider_key=definition.provider_key,
                         )
-                    for tool_call in response.tool_calls:
-                        state.pending_tool_call = tool_call.model_dump(mode="json")
-                        try:
-                            result = await self._execute_tool(
-                                state.pending_tool_call,
-                                definition=definition,
-                                context=context,
-                            )
-                        except ToolApprovalRequired as exc:
-                            state.status = "awaiting_approval"
-                            state.approval = exc.request
-                            await self._checkpoint(state, checkpoint)
-                            return state, None
-                        state.messages.append(
-                            {
-                                "role": AiMessageRole.TOOL.value,
-                                "tool_call_id": tool_call.id,
-                                "content": json.dumps(result.output, sort_keys=True),
-                            }
-                        )
-                        state.pending_tool_call = None
+                    state.pending_tool_calls = [
+                        call.model_dump(mode="json") for call in response.tool_calls
+                    ]
+                    state.pending_tool_call = state.pending_tool_calls[0]
                     await self._checkpoint(state, checkpoint)
                 state.status = "failed"
                 state.last_error = "Agent maximum step limit reached"
@@ -272,7 +262,7 @@ class AgentRuntime:
         if tool_identifier not in definition.tool_ids:
             raise ToolExecutionDenied("Tool is not allowed for this agent")
         parameters = tool_call.get("arguments", {})
-        registered = self.tools.get(tool_identifier)
+        registered = self.tools.authorize(tool_identifier, context)
         idempotency_key = immutable_action_hash(
             tool_identifier=tool_identifier,
             tool_version=registered.definition.version,
@@ -280,16 +270,26 @@ class AgentRuntime:
             tenant_id=context.tenant_id,
             run_id=context.run_id,
         )
-        # External MCP reads must recheck connection consent even on replay.
-        cached = None if tool_identifier.startswith("mcp_") else await self.ledger.get(idempotency_key)
-        if cached is not None:
-            return cached
+        # External reads must recheck connection consent even on replay, so they
+        # are never served from the ledger. Replay semantics are driven by tool
+        # metadata, not by an identifier prefix.
         if registered.definition.external:
             ensure_external_tool_allowed(
                 current_policy(),
                 tool_identifier,
                 read_only=registered.definition.side_effect == ToolSideEffect.READ_ONLY,
             )
+        if registered.definition.replay_policy == ReplayPolicy.NEVER_RETRY_UNKNOWN:
+            raise ToolExecutionDenied(
+                "External writes require durable dispatch reconciliation and are disabled"
+            )
+        cached = (
+            await self.ledger.get(idempotency_key)
+            if registered.definition.replay_policy == ReplayPolicy.RETURN_COMPLETED
+            else None
+        )
+        if cached is not None:
+            return cached
         max_attempts = registered.definition.retry_policy.max_attempts
         result: ToolExecutionResult | None = None
         for attempt in range(1, max_attempts + 1):
@@ -334,5 +334,6 @@ class AgentRuntime:
 
     @staticmethod
     async def _checkpoint(state: AgentRunState, callback: CheckpointCallback | None) -> None:
+        state.checkpoint_sequence += 1
         if callback is not None:
             await callback(state)

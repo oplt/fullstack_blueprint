@@ -105,10 +105,10 @@ def test_ingest_summary_merge_is_additive():
 def test_cursor_round_trip_and_invalid_values():
     class Row:
         created_at = now()
-        id = "job-1"
+        id = "00000000-0000-0000-0000-000000000001"
 
     cursor = encode_cursor(Row())  # type: ignore[arg-type]
-    assert decode_cursor(cursor) == (Row.created_at, "job-1")
+    assert decode_cursor(cursor) == (Row.created_at, "00000000-0000-0000-0000-000000000001")
     try:
         decode_cursor("%%%")
     except Exception as exc:

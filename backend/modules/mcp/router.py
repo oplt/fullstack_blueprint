@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
 from backend.modules.identity.models import User
 from backend.modules.mcp.registry import enabled
 from backend.modules.mcp.schemas import (
@@ -43,20 +43,27 @@ async def connect(
     payload: ConnectRequest,
     user: User = Depends(get_current_user),
     svc: McpService = Depends(service),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     return await svc.connect(user.id, payload)
 
 
 @router.post("/connections/{cid}/discover", response_model=ConnectionView)
 async def discover(
-    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+    cid: str,
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     return await svc.discover(user.id, cid)
 
 
 @router.post("/connections/{cid}/test", response_model=ConnectionView)
 async def test_connection(
-    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+    cid: str,
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     return await svc.test(user.id, cid)
 
@@ -67,6 +74,7 @@ async def rotate_credentials(
     payload: CredentialUpdateRequest,
     user: User = Depends(get_current_user),
     svc: McpService = Depends(service),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     return await svc.rotate_credentials(user.id, cid, payload)
 
@@ -77,6 +85,7 @@ async def consent(
     payload: ToolConsent,
     user: User = Depends(get_current_user),
     svc: McpService = Depends(service),
+    _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     return await svc.consent(user.id, cid, payload.tool_ids, payload.version)
 

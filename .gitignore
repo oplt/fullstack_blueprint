@@ -407,3 +407,7 @@ test-results/
 # Generated validation artifacts (may contain environment-specific data)
 /.audit-artifacts/
 
+
+# Local AI models
+/backend/models/*
+!/backend/models/.gitkeep

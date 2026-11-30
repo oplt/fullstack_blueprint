@@ -15,7 +15,10 @@ export default function ObservabilityPage() {
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <PageHeader title="Observability" description="Inspect service health, diagnostics, and operational shortcuts." />
+            <PageHeader
+                title="Observability"
+                description="Inspect service health, diagnostics, and operational shortcuts."
+            />
             <PageToolbar>
                 <Button
                     variant="default"

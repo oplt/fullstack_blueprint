@@ -242,17 +242,28 @@ export function ChatComposer({
             <div hidden={recording}>
                 {mcpSources.length > 0 && (
                     <div className="mb-ui-sm flex flex-col gap-ui-xs rounded-md border border-border bg-muted/20 p-ui-sm">
-                        <label htmlFor="ai-mcp-source" className="text-body-sm font-medium">External source</label>
+                        <label htmlFor="ai-mcp-source" className="text-body-sm font-medium">
+                            External source
+                        </label>
                         <NativeSelect
                             id="ai-mcp-source"
                             value={mcpConnectionId}
                             disabled={generating}
                             onChange={(event) => onMcpConnectionChange?.(event.target.value)}
                         >
-                            <option value="">Local assistant only</option>
-                            {mcpSources.map((source) => <option key={source.id} value={source.id}>{source.label} · {source.toolCount} approved tools</option>)}
+                            <option value="">Blueprint tools only</option>
+                            {mcpSources.map((source) => (
+                                <option key={source.id} value={source.id}>
+                                    {source.label} · {source.toolCount} approved tools
+                                </option>
+                            ))}
                         </NativeSelect>
-                        {mcpConnectionId && <p className="text-body-sm text-warning-foreground" role="status">External data will be sent to the selected service for this turn. RAG and page context are disabled.</p>}
+                        {mcpConnectionId && (
+                            <p className="text-body-sm text-warning-foreground" role="status">
+                                External data will be sent to the selected service for this turn. RAG and page context
+                                are disabled.
+                            </p>
+                        )}
                     </div>
                 )}
                 <Textarea

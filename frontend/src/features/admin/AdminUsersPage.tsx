@@ -20,7 +20,10 @@ export default function AdminUsersPage() {
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <PageHeader title="Users" description="Review workspace accounts, roles, verification, and access status." />
+            <PageHeader
+                title="Users"
+                description="Review workspace accounts, roles, verification, and access status."
+            />
             <PageToolbar>
                 <div className="relative">
                     <Search

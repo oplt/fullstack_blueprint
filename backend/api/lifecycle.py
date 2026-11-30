@@ -20,7 +20,7 @@ _STARTUP_CHECK_TIMEOUT_SECONDS = 10.0
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
     logger.info(
         "Application startup app=%s env=%s log_level=%s",
         settings.APP_NAME,
@@ -53,6 +53,7 @@ async def lifespan(_app: FastAPI):
             from backend.modules.speech.config import validate_speech_config  # noqa: PLC0415 - stt-gated
 
             validate_speech_config()
+        speech_warmup_task: asyncio.Task | None = None
         if settings.STT_ENABLED and settings.STT_PRELOAD_MODEL:
             from backend.modules.speech.provider import (  # noqa: PLC0415 - stt-gated
                 ConfigurableSpeechProvider,
@@ -60,11 +61,17 @@ async def lifespan(_app: FastAPI):
             )
 
             resources.push_async_callback(asyncio.to_thread, shutdown_local_executor)
-            try:
-                await ConfigurableSpeechProvider().warmup()
-                logger.info("Local speech model preloaded")
-            except Exception as exc:
-                logger.warning("Local speech model preload failed: %s", type(exc).__name__)
+
+            # Optional speech warmup must not delay core readiness. Load the
+            # model in the background with the existing bounded timeout.
+            async def _warmup_speech() -> None:
+                try:
+                    await ConfigurableSpeechProvider().warmup()
+                    logger.info("Local speech model preloaded")
+                except Exception as exc:
+                    logger.warning("Local speech model preload failed: %s", type(exc).__name__)
+
+            speech_warmup_task = asyncio.create_task(_warmup_speech())
         if settings.STORAGE_BUCKET:
             async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
                 await object_storage.ensure_bucket()
@@ -85,4 +92,6 @@ async def lifespan(_app: FastAPI):
             yield
         finally:
             logger.info("Application shutdown started")
+            if speech_warmup_task is not None and not speech_warmup_task.done():
+                speech_warmup_task.cancel()
     logger.info("Application shutdown complete")

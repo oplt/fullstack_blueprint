@@ -232,7 +232,7 @@ _migration-check:
 
 _host-versions:
 	$(call require,uv node npm)
-	@node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22 || (a===22 && b<13)) process.exit(1)' || { echo 'ERROR: Node >=22.13 required' >&2; exit 2; }
+	@node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22 || (a===22 && b<19)) process.exit(1)' || { echo 'ERROR: Node >=22.19 required' >&2; exit 2; }
 
 _versions: _host-versions
 	@test -x "$(BACKEND_PYTHON)" || { echo 'Run make install first' >&2; exit 2; }
@@ -258,14 +258,19 @@ _ports: _versions _local-ready _dev-config
 	@if [[ $$DEV_KILL_PORTS = 1 ]]; then \
 	  echo "Releasing development ports $$BACKEND_PORT and $$FRONTEND_PORT..."; \
 	  port_free() { "$(BACKEND_PYTHON)" -S -c 'import socket,sys; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(1)' "$$1" >/dev/null 2>&1; }; \
-	  signal_listeners() { local port="$$1" signal="$$2" listeners pid; \
+	  signal_listeners() { local port="$$1" signal="$$2" listeners pid cmd; \
 	    listeners=$$(ss -H -ltnp "sport = :$$port") || return 1; \
 	    while [[ $$listeners =~ pid=([0-9]+), ]]; do \
 	      pid=$${BASH_REMATCH[1]}; listeners=$${listeners#*pid=$$pid,}; \
-	      if [[ $$pid != "$$$$" && $$pid != "$$PPID" ]] && kill -0 "$$pid" 2>/dev/null; then \
-	        echo "Sending SIG$$signal to PID $$pid (TCP port $$port)"; \
-	        kill -s "$$signal" "$$pid" 2>/dev/null || true; \
+	      [[ $$pid != "$$$$" && $$pid != "$$PPID" ]] || continue; \
+	      kill -0 "$$pid" 2>/dev/null || continue; \
+	      cmd=$$(tr '\0' ' ' <"/proc/$$pid/cmdline" 2>/dev/null || true); \
+	      if [[ "$$cmd" != *"uvicorn"* && "$$cmd" != *"backend.api.main"* && "$$cmd" != *"vite"* && "$$cmd" != *"npm run dev"* ]]; then \
+	        echo "Refusing to signal PID $$pid (TCP port $$port): unrelated process"; \
+	        continue; \
 	      fi; \
+	      echo "Sending SIG$$signal to PID $$pid (TCP port $$port)"; \
+	      kill -s "$$signal" "$$pid" 2>/dev/null || true; \
 	    done; \
 	  }; \
 	  for port in "$$BACKEND_PORT" "$$FRONTEND_PORT"; do \

@@ -16,6 +16,7 @@ from weakref import WeakValueDictionary
 import httpx
 
 from backend.core.config import settings
+from backend.core.http_response_limits import BoundedResponseStream
 
 DNS_TIMEOUT = 3.0
 CONNECT_TIMEOUT = 3.0
@@ -55,8 +56,20 @@ class OutboundResolutionError(RuntimeError):
 class PinnedHttpsTransport(httpx.AsyncBaseTransport):
     """Validate and pin every HTTPX request, including MCP stream requests."""
 
-    def __init__(self, *, allowed_hosts: set[str]):
+    def __init__(
+        self,
+        *,
+        allowed_hosts: set[str],
+        allowed_origin: str | None = None,
+        max_response_bytes: int | None = None,
+    ):
         self.allowed_hosts = allowed_hosts
+        self.allowed_origin = (
+            validate_url(allowed_origin, allowed_hosts=allowed_hosts, require_allowlist=True)
+            if allowed_origin
+            else None
+        )
+        self.max_response_bytes = max_response_bytes
         self.transport = httpx.AsyncHTTPTransport(
             verify=True,
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=0),
@@ -66,10 +79,18 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
         url = validate_url(
             str(request.url), allowed_hosts=self.allowed_hosts, require_allowlist=True
         )
+        if self.allowed_origin and (url.scheme, url.host, url.port) != (
+            self.allowed_origin.scheme,
+            self.allowed_origin.host,
+            self.allowed_origin.port,
+        ):
+            raise UnsafeTargetError("Connection origin does not match authorized server")
         hostname = url.raw_host.decode("ascii")
         addresses = await resolve_public_ips(hostname, url.port or 443)
         headers = httpx.Headers(request.headers)
         headers["Host"] = url.netloc.decode("ascii")
+        if self.max_response_bytes is not None:
+            headers["Accept-Encoding"] = "identity"
         pinned_request = httpx.Request(
             request.method,
             url.copy_with(host=addresses[0]),
@@ -77,7 +98,21 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
             stream=request.stream,
             extensions={**request.extensions, "sni_hostname": hostname},
         )
-        return await self.transport.handle_async_request(pinned_request)
+        response = await self.transport.handle_async_request(pinned_request)
+        if self.max_response_bytes is not None:
+            try:
+                if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                    raise UnsafeTargetError("Compressed protocol responses are prohibited")
+                length = response.headers.get("Content-Length")
+                if length and int(length) > self.max_response_bytes:
+                    raise UnsafeTargetError("External response exceeds byte limit")
+                if not isinstance(response.stream, httpx.AsyncByteStream):
+                    raise UnsafeTargetError("Expected asynchronous response stream")
+                response.stream = BoundedResponseStream(response.stream, self.max_response_bytes)
+            except (ValueError, TypeError):
+                await response.aclose()
+                raise UnsafeTargetError("External response violates resource limits") from None
+        return response
 
     async def aclose(self) -> None:
         await self.transport.aclose()
@@ -87,13 +122,20 @@ def secure_http_client_factory(
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | None = None,
     auth: httpx.Auth | None = None,
+    *,
+    allowed_origin: str | None = None,
+    max_response_bytes: int | None = None,
 ) -> httpx.AsyncClient:
     """Create the restricted HTTPX client used by optional outbound adapters."""
     return httpx.AsyncClient(
         headers=headers,
         timeout=timeout or httpx.Timeout(30, read=300),
         auth=auth,
-        transport=PinnedHttpsTransport(allowed_hosts=set(settings.AI_MCP_ALLOWED_HOSTS)),
+        transport=PinnedHttpsTransport(
+            allowed_hosts=set(settings.AI_MCP_ALLOWED_HOSTS),
+            allowed_origin=allowed_origin,
+            max_response_bytes=max_response_bytes,
+        ),
         trust_env=False,
         follow_redirects=False,
     )

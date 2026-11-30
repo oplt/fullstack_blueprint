@@ -130,7 +130,14 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         requiredBackendEndpoints: ["/api/v1/calendar/items"],
     },
     ai: {
-        ...core({ id: "ai", label: "AI Studio", path: "/ai", icon: "ai", order: 40, translationKey: "sidebar.aiStudio" }),
+        ...core({
+            id: "ai",
+            label: "AI Studio",
+            path: "/ai",
+            icon: "ai",
+            order: 40,
+            translationKey: "sidebar.aiStudio",
+        }),
         backendModule: "ai",
         serverFeature: "ai",
         optionalDependencies: ["recharts"],

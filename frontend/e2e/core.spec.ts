@@ -82,15 +82,16 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
 
     await page.goto("/profile");
-    await expect(page.getByRole("heading", { name: "Profile settings" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
     await page.goto("/ai");
     await expect(page.getByRole("heading", { name: "Feature unavailable" })).toBeVisible();
     await page.goto("/admin/users");
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await page.getByRole("button", { name: "Open navigation menu" }).click();
+    await page.getByRole("button", { name: "Open account menu" }).click();
     const logoutFinished = page.waitForResponse((response) => response.url().endsWith("/auth/logout") && response.ok());
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await logoutFinished;
     await expect(page).toHaveURL(/\/$/);
     await page.goto("/dashboard");

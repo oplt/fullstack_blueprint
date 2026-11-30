@@ -11,6 +11,7 @@ const cssPath = path.join(sourceRoot, "index.css");
 const css = fs.readFileSync(cssPath, "utf8");
 const design = fs.readFileSync(path.join(root, "DESIGN.md"), "utf8");
 const errors = [];
+const warnings = [];
 const files = [];
 const banned =
     /(?:^|\/)(?:@mui\/|@material-ui\/|@emotion\/|styled-components(?:\/|$)|bootstrap(?:\/|$)|@chakra-ui\/|antd(?:\/|$)|muiCompat(?:\.|$)|styleCompat(?:\.|$)|iconsCompat(?:\.|$))/;
@@ -223,6 +224,51 @@ const duplicateRecipeExceptions = new Set([
 }
 const recipeNames = new Set([...css.matchAll(/\.((?:ui-)[\w-]+)(?=[\s.:,[{>+~#)]|$)/g)].map((m) => m[1]));
 const definedVars = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+const allSource = files.map((file) => fs.readFileSync(file, "utf8")).join("\n");
+// Class tokens referenced from JSX are hard to isolate perfectly with regex,
+// so this is deliberately a warning-only heuristic. Third-party runtime class
+// names are excluded because they are library contracts, not application CSS.
+const usedRecipeTokens = new Set();
+for (const match of css.matchAll(/@apply\s+([^;]+)/g))
+    for (const token of match[1].trim().split(/\s+/)) usedRecipeTokens.add(token.split(":").pop());
+for (const match of allSource.matchAll(/[A-Za-z][\w-]*/g)) usedRecipeTokens.add(match[0]);
+const thirdPartySelectorPrefixes = ["recharts-", "rdp-"];
+for (const match of css.matchAll(/\.([A-Za-z_][\w-]*)/g)) {
+    const token = match[1];
+    if (token === "dark" || usedRecipeTokens.has(token)) continue;
+    if (thirdPartySelectorPrefixes.some((prefix) => token.startsWith(prefix))) continue;
+    warnings.push(`DS-W01 potentially unused CSS selector .${token}`);
+}
+// Runtime token usage excludes @theme bridge mappings (consumed by generated
+// utilities) and documented third-party contracts.
+const runtimeTokens = new Map();
+postcss.parse(css, { from: cssPath }).walkDecls((decl) => {
+    if (!decl.prop.startsWith("--")) return;
+    let theme = false;
+    for (let parent = decl.parent; parent; parent = parent.parent)
+        if (parent.type === "atrule" && parent.name === "theme") theme = true;
+    if (theme) return;
+    const row = runtimeTokens.get(decl.prop) ?? { defs: 0, scopes: new Set() };
+    row.defs += 1;
+    row.scopes.add(decl.parent?.selector ?? "");
+    runtimeTokens.set(decl.prop, row);
+});
+const tokenExceptions = new Set([
+    "--normal-bg",
+    "--normal-text",
+    "--normal-border",
+    "--border-radius",
+    "--z-toast",
+    // Documented base layer; portal surfaces intentionally use --z-portal-stack.
+    "--z-popover",
+]);
+for (const [name, row] of runtimeTokens) {
+    if (tokenExceptions.has(name)) continue;
+    const cssOccurrences = [...css.matchAll(new RegExp(`${name}(?![\\w-])`, "g"))].length;
+    const sourceOccurrences = [...allSource.matchAll(new RegExp(`${name}(?![\\w-])`, "g"))].length;
+    if (cssOccurrences - row.defs + sourceOccurrences <= 0)
+        warnings.push(`DS-W02 potentially unused CSS token ${name} (${[...row.scopes].join(", ")})`);
+}
 const animationLegacy =
     /(?:^|:)(?:animate-in|animate-out|fade-in-\d+|fade-out-\d+|zoom-in-\d+|zoom-out-\d+|slide-in-from-[\w-]+|slide-out-to-[\w-]+)$/;
 const paletteUtility =
@@ -469,6 +515,14 @@ for (const absolute of files) {
     visit(sf);
 }
 const unique = [...new Set(errors)];
+const uniqueWarnings = [...new Set(warnings)];
+if (uniqueWarnings.length)
+    console.warn(
+        `Design system warnings (${uniqueWarnings.length}):\n${uniqueWarnings
+            .slice(0, 200)
+            .map((warning) => `- ${warning}`)
+            .join("\n")}${uniqueWarnings.length > 200 ? "\n- …" : ""}`,
+    );
 if (unique.length) {
     console.error(
         `Design system check found ${unique.length} issue(s):\n${unique.map((error) => `- ${error}`).join("\n")}`,
@@ -476,5 +530,5 @@ if (unique.length) {
     process.exitCode = 1;
 } else
     console.log(
-        `Design system check passed: ${files.length} source files, ${checkedColors} palette roles, ${recipeNames.size} CSS formats.`,
+        `Design system check passed: ${files.length} source files, ${checkedColors} palette roles, ${recipeNames.size} CSS formats, ${uniqueWarnings.length} warning(s).`,
     );

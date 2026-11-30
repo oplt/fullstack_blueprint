@@ -25,7 +25,7 @@ export function ObservabilityShortcutCard({
 }: ObservabilityShortcutCardProps) {
     const disabledReason = !allowed ? "Admin only" : !configured || !url ? "Not configured" : null;
     return (
-        <Card className="ui-shortcut-card">
+        <Card className="min-h-0">
             <CardHeader className="flex items-start justify-between gap-ui-xs">
                 <CardTitle as="h3">{title}</CardTitle>
                 {icon}

@@ -4,6 +4,7 @@ import { HelpTooltip } from "../../components/ui/HelpTooltip";
 import { Badge } from "../../components/ui/badge";
 import { KeyValueList } from "../../components/KeyValueList";
 import { SectionCard } from "../../components/Section";
+import { Stack } from "../../components/PageLayout";
 import type { useAgentWorkspace } from "./useAgentWorkspace";
 import { AgentRetrievalSettings } from "./AgentRetrievalSettings";
 import { FormGrid } from "@/components/ui/FormGrid";
@@ -114,7 +115,7 @@ export function AgentConfigurationPanel(props: Props) {
             title="Configure"
             description="Model, tools, prompt, limits, and retrieval — then continue to Run."
         >
-            <div className="stack min-w-0">
+            <Stack className="min-w-0">
                 <Alert variant="information">
                     <AlertDescription>
                         Execution is synchronous today (HTTP 201). The Run tab shows live status until the backend
@@ -218,7 +219,7 @@ export function AgentConfigurationPanel(props: Props) {
                         Continue to Run
                     </Button>
                 </div>
-            </div>
+            </Stack>
         </SectionCard>
     );
 }

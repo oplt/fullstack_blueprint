@@ -13,7 +13,7 @@ import { RecentActivityCard } from "./RecentActivityCard";
 import { useAuth } from "../identity/useAuth";
 import { useNotifications } from "../notifications/useNotifications";
 import { usePlatformMetadata } from "../platform/hooks";
-import { PageHeader, PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import type { Notification } from "../notifications/api";
 
 function unreadCountOf(notifications: Notification[] | undefined): number {
@@ -54,7 +54,7 @@ export default function DashboardPage() {
                 unreadCount={unreadCount}
                 notificationsLoading={notificationsQuery.isLoading}
             />
-            <div className="stack">
+            <Stack>
                 <div className="dashboard-grid">
                     <ProjectSnapshot
                         enabled={projectsEnabled}
@@ -86,7 +86,7 @@ export default function DashboardPage() {
                         onRetry={() => void notificationsQuery.refetch()}
                     />
                 </div>
-            </div>
+            </Stack>
         </PageShell>
     );
 }

@@ -1,3 +1,5 @@
+import { MessagingDiagnostics } from "./MessagingDiagnostics";
+import { AiReadiness } from "./AiReadiness";
 import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, ShieldCheck } from "lucide-react";
 
@@ -14,7 +16,7 @@ import { errorText, safeCode } from "./messagingModel";
 
 function HealthSummary({ userId }: { userId: string }) {
     const health = useQuery({
-        queryKey: queryKeys.messaging.health,
+        queryKey: [...queryKeys.messaging.health, userId],
         queryFn: ({ signal }) => messagingApi.health(signal),
         refetchInterval: 30_000,
     });
@@ -37,9 +39,9 @@ function HealthSummary({ userId }: { userId: string }) {
                 </Badge>
                 <Badge variant="outline">{health.data.installations} installation(s)</Badge>
             </div>
-            {health.data.degraded_reasons.length > 0 && (
+            {(health.data.degraded_reasons ?? []).length > 0 && (
                 <p className="ds-muted-copy">
-                    Degraded: {health.data.degraded_reasons.map(safeCode).join(", ")}
+                    Degraded: {(health.data.degraded_reasons ?? []).map(safeCode).join(", ")}
                 </p>
             )}
             <p className="ds-muted-caption">Scope: {userId.slice(0, 8)}…</p>
@@ -53,7 +55,7 @@ export function MessagingSettings() {
         return <p role="status">Sign in to manage messaging integrations.</p>;
     }
     return (
-        <section aria-label="Messaging integrations" className="grid gap-ui-md">
+        <section key={currentUser.id} aria-label="Messaging integrations" className="grid gap-ui-md">
             <SectionCard
                 title={
                     <span className="flex items-center gap-ui-sm">
@@ -63,6 +65,7 @@ export function MessagingSettings() {
                 description="Link a phone to the workspace assistant, manage provider installations and review activity."
             >
                 <HealthSummary userId={currentUser.id} />
+                <AiReadiness userId={currentUser.id} />
             </SectionCard>
             {isAdmin && (
                 <SectionCard
@@ -73,11 +76,12 @@ export function MessagingSettings() {
                     }
                     description="Provider credentials are encrypted, write-only and scoped to this deployment."
                 >
-                    <MessagingInstallations />
+                    <MessagingInstallations key={currentUser.id} />
+                    <MessagingDiagnostics key={`diagnostics-${currentUser.id}`} userId={currentUser.id} />
                 </SectionCard>
             )}
-            <MessagingChannels userId={currentUser.id} />
-            <MessagingHistory userId={currentUser.id} />
+            <MessagingChannels key={currentUser.id} userId={currentUser.id} />
+            <MessagingHistory key={currentUser.id} userId={currentUser.id} />
         </section>
     );
 }

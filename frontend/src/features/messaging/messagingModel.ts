@@ -16,7 +16,7 @@ export const STATUS_LABELS: Record<JobStatus, string> = {
     cancelled: "Cancelled",
 };
 
-export const PENDING_STATUSES: JobStatus[] = ["pending", "generating", "ready_to_send", "sending"];
+const PENDING_STATUSES: JobStatus[] = ["pending", "generating", "ready_to_send", "sending"];
 
 export function isPending(status: JobStatus): boolean {
     return PENDING_STATUSES.includes(status);

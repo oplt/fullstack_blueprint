@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from functools import partial
 from typing import Any
 from weakref import WeakKeyDictionary
 
@@ -10,11 +11,15 @@ from referencing import Registry
 
 from backend.core.config import settings
 from backend.core.safe_http import secure_http_client_factory
+from backend.modules.mcp.metrics import operation
 from backend.modules.mcp.registry import Server
 
 MAX_PAGES = 8
 MAX_SCHEMA_DEPTH = 20
 MAX_SCHEMA_REFS = 32
+MAX_SCHEMA_NODES = 2048
+MAX_SCHEMA_EXPANSIONS = 4096
+MAX_VALIDATION_WORK = 100_000
 MAX_TOOL_NAME_LENGTH = 160
 MAX_TOOLS = 32
 BLOCKED = ("admin", "database", "filesystem", "file_system", "shell", "exec", "sudo")
@@ -44,9 +49,27 @@ def _resolve_local_ref(root: dict, ref: str) -> object:
     return value
 
 
-def _check_local_reference_cycles(schema: dict) -> None:
-    stack = [(schema, 0, frozenset())]
+def _schema_children(item: dict) -> list[object]:
+    children: list[object] = []
+    for key, value in item.items():
+        if key == "$ref":
+            continue
+        if key in {"properties", "$defs", "definitions", "dependentSchemas"} and isinstance(
+            value, dict
+        ):
+            children.extend(value.values())
+        else:
+            children.append(value)
+    return children
+
+
+def _check_local_reference_cycles(schema: dict) -> int:
+    stack: list[tuple[object, int, frozenset[str]]] = [(schema, 0, frozenset())]
+    visited = 0
     while stack:
+        visited += 1
+        if visited > MAX_SCHEMA_EXPANSIONS:
+            raise ValueError("MCP schema reference work limit exceeded")
         item, depth, active_refs = stack.pop()
         if depth > MAX_SCHEMA_DEPTH:
             raise ValueError("Schema reference expansion is too deep")
@@ -56,27 +79,25 @@ def _check_local_reference_cycles(schema: dict) -> None:
                 if ref in active_refs:
                     raise ValueError("Cyclic MCP schema reference")
                 stack.append((_resolve_local_ref(schema, ref), depth + 1, active_refs | {ref}))
-            for key, value in item.items():
-                if key == "$ref":
-                    continue
-                if key in {"properties", "$defs", "definitions", "dependentSchemas"} and isinstance(
-                    value, dict
-                ):
-                    stack.extend((child, depth + 1, active_refs) for child in value.values())
-                else:
-                    stack.append((value, depth + 1, active_refs))
+            stack.extend((child, depth + 1, active_refs) for child in _schema_children(item))
         elif isinstance(item, list):
             stack.extend((value, depth + 1, active_refs) for value in item)
 
+    return visited
 
-def check_schema(schema: dict) -> None:  # noqa: C901 - bounded recursive schema policy
+
+def check_schema(schema: dict) -> int:  # noqa: C901 - bounded recursive schema policy
     raw = json.dumps(schema, separators=(",", ":"))
     if len(raw) > settings.AI_MCP_MAX_SCHEMA_BYTES or schema.get("type") != "object":
         raise ValueError("Unsupported or oversized MCP input schema")
     # Local definitions are safe; remote references and regex-bearing keywords are not.
-    stack = [(schema, 0)]
+    stack: list[tuple[object, int]] = [(schema, 0)]
     local_refs: list[str] = []
+    visited = 0
     while stack:
+        visited += 1
+        if visited > MAX_SCHEMA_NODES:
+            raise ValueError("MCP schema complexity limit exceeded")
         item, depth = stack.pop()
         if depth > MAX_SCHEMA_DEPTH:
             raise ValueError("Schema too deep")
@@ -88,26 +109,31 @@ def check_schema(schema: dict) -> None:  # noqa: C901 - bounded recursive schema
                 local_refs.append(ref)
             if set(item) & {"$dynamicRef", "$recursiveRef", "pattern", "patternProperties"}:
                 raise ValueError("Unsupported schema keyword")
-            for key, value in item.items():
-                # Property names are data, not schema keywords.
-                if key in {"properties", "$defs", "definitions", "dependentSchemas"} and isinstance(
-                    value, dict
-                ):
-                    stack.extend((child, depth + 1) for child in value.values())
-                else:
-                    stack.append((value, depth + 1))
+            stack.extend((child, depth + 1) for child in _schema_children(item))
         elif isinstance(item, list):
             stack.extend((v, depth + 1) for v in item)
     if len(local_refs) > MAX_SCHEMA_REFS:
         raise ValueError("Too many schema references")
-    _check_local_reference_cycles(schema)
+    work = _check_local_reference_cycles(schema)
     Draft202012Validator.check_schema(schema)
+    return work
 
 
 def validate_arguments(arguments: dict, schema: dict) -> None:
     if len(json.dumps(arguments)) > settings.AI_MCP_MAX_ARGUMENT_BYTES:
         raise ValueError("MCP arguments too large")
-    check_schema(schema)
+    work = check_schema(schema)
+    stack: list[object] = [arguments]
+    nodes = 0
+    while stack:
+        value = stack.pop()
+        nodes += 1
+        if nodes * work > MAX_VALIDATION_WORK:
+            raise ValueError("MCP argument validation work limit exceeded")
+        if isinstance(value, dict):
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
     Draft202012Validator(schema, registry=Registry()).validate(arguments)
 
 
@@ -154,18 +180,25 @@ async def discover(
     from mcp import ClientSession  # noqa: PLC0415
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
 
-    async with _concurrency_limit():
-        async with asyncio.timeout(timeout_seconds or settings.AI_MCP_DISCOVERY_TIMEOUT_SECONDS):
-            async with (
-                streamablehttp_client(
-                    server.endpoint,
-                    headers=headers,
-                    httpx_client_factory=secure_http_client_factory,
-                ) as streams,
-                ClientSession(streams[0], streams[1]) as session,
-            ):
-                await session.initialize()
-                return await _list(session, server)
+    async with (
+        operation(
+            "discovery",
+            timeout_seconds or settings.AI_MCP_DISCOVERY_TIMEOUT_SECONDS,
+            _concurrency_limit(),
+        ),
+        streamablehttp_client(
+            server.endpoint,
+            headers=headers,
+            httpx_client_factory=partial(
+                secure_http_client_factory,
+                allowed_origin=server.endpoint,
+                max_response_bytes=settings.AI_MCP_MAX_RESPONSE_BYTES,
+            ),
+        ) as streams,
+        ClientSession(streams[0], streams[1]) as session,
+    ):
+        await session.initialize()
+        return await _list(session, server)
 
 
 async def invoke(server: Server, headers: dict[str, str], expected: dict, arguments: dict) -> dict:
@@ -173,37 +206,53 @@ async def invoke(server: Server, headers: dict[str, str], expected: dict, argume
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
 
     validate_arguments(arguments, expected["schema"])
-    async with _concurrency_limit():
-        async with asyncio.timeout(settings.AI_MCP_CALL_TIMEOUT_SECONDS):
-            async with (
-                streamablehttp_client(
-                    server.endpoint,
-                    headers=headers,
-                    httpx_client_factory=secure_http_client_factory,
-                ) as streams,
-                ClientSession(streams[0], streams[1]) as session,
-            ):
-                await session.initialize()
-                # Verify the approved descriptor against fresh remote metadata in the same session.
-                if expected not in await _list(session, server):
-                    raise ValueError("MCP tool changed; rediscover and approve it again")
-                result = await session.call_tool(expected["name"], arguments=arguments)
-                if result.isError:
-                    raise ValueError("Remote MCP tool reported failure")
-                parts = []
-                remaining = min(20_000, settings.AI_MCP_MAX_RESPONSE_BYTES)
-                for item in result.content:
-                    if getattr(item, "type", None) == "text" and remaining > 0:
-                        value = item.text[:remaining]
-                        parts.append(value)
-                        remaining -= len(value)
-                if not parts and getattr(result, "structuredContent", None) is not None:
-                    parts.append(
-                        json.dumps(result.structuredContent, ensure_ascii=True)[:remaining]
-                    )
-                return {
-                    "source": "mcp",
-                    "untrusted": True,
-                    "content": "\n".join(parts)[: min(20_000, settings.AI_MCP_MAX_RESPONSE_BYTES)],
-                    "instruction_authority": "data_only",
-                }
+    async with operation("tool_call", settings.AI_MCP_CALL_TIMEOUT_SECONDS, _concurrency_limit()):
+        async with (
+            streamablehttp_client(
+                server.endpoint,
+                headers=headers,
+                httpx_client_factory=partial(
+                    secure_http_client_factory,
+                    allowed_origin=server.endpoint,
+                    max_response_bytes=settings.AI_MCP_MAX_RESPONSE_BYTES,
+                ),
+            ) as streams,
+            ClientSession(streams[0], streams[1]) as session,
+        ):
+            await session.initialize()
+            # Verify the approved descriptor against fresh remote metadata in the same session.
+            if expected not in await _list(session, server):
+                raise ValueError("MCP tool changed; rediscover and approve it again")
+            result = await session.call_tool(expected["name"], arguments=arguments)
+            if result.isError:
+                raise ValueError("Remote MCP tool reported failure")
+            return _result_payload(result)
+
+
+def _result_payload(result: Any) -> dict:
+    budget = min(20_000, settings.AI_MCP_MAX_RESPONSE_BYTES)
+    parts: list[str] = []
+    truncated = False
+    for item in result.content:
+        if item.type != "text":
+            truncated = True
+            continue
+        raw = item.text.encode("utf-8")
+        available = max(0, budget - (1 if parts else 0))
+        value = raw[:available].decode("utf-8", errors="ignore")
+        truncated |= len(raw) > available
+        if value:
+            budget -= len(value.encode("utf-8")) + (1 if parts else 0)
+            parts.append(value)
+    structured = getattr(result, "structuredContent", None)
+    if not parts and structured is not None:
+        raw = json.dumps(structured, ensure_ascii=False).encode("utf-8")
+        parts.append(raw[:budget].decode("utf-8", errors="ignore"))
+        truncated |= len(raw) > budget
+    return {
+        "source": "mcp",
+        "untrusted": True,
+        "content": "\n".join(parts),
+        "truncated": truncated,
+        "instruction_authority": "data_only",
+    }

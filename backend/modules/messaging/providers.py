@@ -7,14 +7,18 @@ only a compatibility adapter for existing deployments.
 
 import hashlib
 import hmac
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Literal
 
 import httpx
 
 from backend.core.config import settings
+
+from .errors import TransportErrorCode
 
 Provider = Literal["telegram", "whatsapp"]
 ReceiptStatus = Literal["accepted", "delivered", "read", "failed"]
@@ -68,7 +72,7 @@ class NormalizedBatch:
     invalid: int = 0
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, repr=False)
 class ProviderCredentials:
     telegram_token: str = ""
     telegram_webhook_secret: str = ""
@@ -96,7 +100,7 @@ class DeliveryError(Exception):
 
     def __init__(
         self,
-        code: str,
+        code: TransportErrorCode,
         *,
         retryable: bool = False,
         uncertain: bool = False,
@@ -333,8 +337,14 @@ def _retry_after(response: httpx.Response) -> int | None:
     try:
         seconds = int(raw)
     except ValueError:
-        return None
-    return max(1, min(seconds, 86_400))
+        try:
+            deadline = parsedate_to_datetime(raw)
+            if deadline.tzinfo is None:
+                return None
+            seconds = math.ceil((deadline - datetime.now(UTC)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return max(1, seconds)
 
 
 def _telegram_error(response: httpx.Response) -> DeliveryError:
@@ -347,7 +357,7 @@ def _telegram_error(response: httpx.Response) -> DeliveryError:
     if retry_after is None and isinstance(parameters, dict):
         retry_value = parameters.get("retry_after")
         if isinstance(retry_value, int) and retry_value > 0:
-            retry_after = min(retry_value, 86_400)
+            retry_after = retry_value
     status = response.status_code
     if status == HTTP_TOO_MANY_REQUESTS:
         return DeliveryError(
@@ -385,9 +395,11 @@ def _telegram_message_id(body: dict) -> str:
         if not body.get("ok"):
             raise DeliveryError("provider_rejected")
         message_id = body["result"]["message_id"]
+        if type(message_id) is not int or message_id <= 0:
+            raise DeliveryError("invalid_provider_response", uncertain=True)
         value = str(message_id)
         if not value or len(value) > MAX_PROVIDER_ID_LENGTH:
-            raise DeliveryError("invalid_provider_response")
+            raise DeliveryError("invalid_provider_response", uncertain=True)
         return value
     except (KeyError, TypeError, AttributeError):
         raise DeliveryError("invalid_provider_response", uncertain=True) from None
@@ -395,9 +407,11 @@ def _telegram_message_id(body: dict) -> str:
 
 def _whatsapp_message_id(body: dict) -> str:
     try:
-        value = str(body["messages"][0]["id"])
+        value = body["messages"][0]["id"]
+        if not isinstance(value, str):
+            raise DeliveryError("invalid_provider_response", uncertain=True)
         if not value or len(value) > MAX_PROVIDER_ID_LENGTH:
-            raise DeliveryError("invalid_provider_response")
+            raise DeliveryError("invalid_provider_response", uncertain=True)
         return value
     except (KeyError, IndexError, TypeError, AttributeError):
         raise DeliveryError("invalid_provider_response", uncertain=True) from None

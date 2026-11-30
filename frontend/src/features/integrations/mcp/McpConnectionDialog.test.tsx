@@ -28,7 +28,9 @@ describe("McpConnectionDialog", () => {
         const user = userEvent.setup();
         const onOpenChange = vi.fn();
         const onCompleted = vi.fn();
-        render(<McpConnectionDialog server={server} open={true} onOpenChange={onOpenChange} onCompleted={onCompleted} />);
+        render(
+            <McpConnectionDialog server={server} open={true} onOpenChange={onOpenChange} onCompleted={onCompleted} />,
+        );
 
         expect(screen.getByRole("dialog")).toBeInTheDocument();
         expect(screen.getByLabelText("Bearer token")).toHaveAttribute("type", "password");

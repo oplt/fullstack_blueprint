@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.core.processing_policy import current_policy, resolve_policy, strictest, use_policy
 from backend.modules.agents.contracts import AgentRunState, ToolApprovalRequest, ToolExecutionResult
 from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
 from backend.modules.agents.tools import build_default_tool_registry
@@ -18,6 +19,8 @@ from backend.modules.ai.models import AiAgentDefinition, AiWorkflowRun
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.schemas import AiAgentDefinitionCreate
 from backend.modules.identity.models import User
+from backend.modules.identity.organizations.policy import resolve_for_organization
+from backend.modules.identity.organizations.repository import OrganizationsRepository
 
 
 class DatabaseToolExecutionLedger:
@@ -119,6 +122,7 @@ class AgentWorkflowService:
         definition_id: str,
         user_message: str,
         idempotency_key: str,
+        organization_id: str | None = None,
     ) -> AiWorkflowRun:
         definition = await self.repo.get_agent_definition_for_user(user.id, definition_id)
         if definition is None:
@@ -137,6 +141,8 @@ class AgentWorkflowService:
                     status=WorkflowStatus.PENDING.value,
                     state_json={
                         "run_id": str(uuid4()),
+                        "organization_id": organization_id,
+                        "processing_policy": current_policy().value,
                         "messages": [{"role": "user", "content": user_message}],
                     },
                     checkpoint_json={},
@@ -257,6 +263,36 @@ class AgentWorkflowService:
         *,
         approved_hashes: frozenset[str] = frozenset(),
     ) -> None:
+        state = workflow.state_json
+        organization_id = state.get("organization_id")
+        if organization_id is not None:
+            membership = await OrganizationsRepository(self.db).get_membership(
+                organization_id, user.id
+            )
+            if membership is None:
+                raise HTTPException(403, "Workflow organization access was revoked")
+        if (
+            any(value.startswith("mcp_") for value in definition.tool_ids_json)
+            and "processing_policy" not in state
+        ):
+            raise HTTPException(409, "Recreate this workflow to bind its processing context")
+        policy = strictest(
+            resolve_policy(requested=state.get("processing_policy")),
+            await resolve_for_organization(self.db, organization_id),
+        )
+        with use_policy(policy):
+            await self._execute_authorized(
+                user, workflow, definition, approved_hashes=approved_hashes
+            )
+
+    async def _execute_authorized(
+        self,
+        user: User,
+        workflow: AiWorkflowRun,
+        definition: AiAgentDefinition,
+        *,
+        approved_hashes: frozenset[str] = frozenset(),
+    ) -> None:
         state = _state_from_json(workflow.state_json)
         provider = AiModelGateway()
         registry = build_default_tool_registry()
@@ -308,7 +344,7 @@ class AgentWorkflowService:
                     "estimated_cost_micros": next_state.estimated_cost_micros,
                     "state_json": state_json,
                     "checkpoint_json": {
-                        "sequence": next_state.step,
+                        "sequence": next_state.checkpoint_sequence,
                         "status": next_state.status,
                     },
                 },
@@ -317,7 +353,7 @@ class AgentWorkflowService:
                 raise RuntimeError("Workflow is no longer active")
             await self.repo.create_workflow_checkpoint(
                 workflow_run_id=workflow.id,
-                sequence=next_state.step,
+                sequence=next_state.checkpoint_sequence,
                 status=next_state.status,
                 state_json=state_json,
             )
@@ -381,6 +417,9 @@ class AgentWorkflowService:
 def _state_to_json(state: AgentRunState) -> dict[str, Any]:
     return {
         "run_id": state.run_id,
+        "organization_id": state.organization_id,
+        "processing_policy": state.processing_policy,
+        "checkpoint_sequence": state.checkpoint_sequence,
         "status": state.status,
         "step": state.step,
         "tool_calls": state.tool_calls,
@@ -391,6 +430,8 @@ def _state_to_json(state: AgentRunState) -> dict[str, Any]:
         "last_error": state.last_error,
         "approval": state.approval.model_dump(mode="json") if state.approval else None,
         "pending_tool_call": state.pending_tool_call,
+        "pending_tool_calls": state.pending_tool_calls,
+        "completed_tool_call_ids": state.completed_tool_call_ids,
         "output_text": state.output_text,
         "output_json": state.output_json,
     }
@@ -399,6 +440,9 @@ def _state_to_json(state: AgentRunState) -> dict[str, Any]:
 def _state_from_json(payload: dict[str, Any]) -> AgentRunState:
     return AgentRunState(
         run_id=payload["run_id"],
+        organization_id=payload.get("organization_id"),
+        processing_policy=payload.get("processing_policy"),
+        checkpoint_sequence=int(payload.get("checkpoint_sequence", payload.get("step", 0))),
         status=payload.get("status", "running"),
         step=int(payload.get("step", 0)),
         tool_calls=int(payload.get("tool_calls", 0)),
@@ -413,6 +457,8 @@ def _state_from_json(payload: dict[str, Any]) -> AgentRunState:
             else None
         ),
         pending_tool_call=payload.get("pending_tool_call"),
+        pending_tool_calls=list(payload.get("pending_tool_calls", [])),
+        completed_tool_call_ids=list(payload.get("completed_tool_call_ids", [])),
         output_text=payload.get("output_text"),
         output_json=payload.get("output_json"),
     )
