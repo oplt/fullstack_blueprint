@@ -19,7 +19,6 @@ test.describe("provisioned user workspace", () => {
     test.skip(!email || !password, "Set E2E_TEST_EMAIL and E2E_TEST_PASSWORD");
 
     for (const [name, path, heading] of [
-        ["integration", "/platform", /integrations/i],
         ["profile", "/profile", /profile/i],
         ["projects", "/projects", /projects/i],
         ["notifications", "/notifications", /notifications/i],

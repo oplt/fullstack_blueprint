@@ -1,45 +1,12 @@
-import { Plug } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { AdministrationTabs } from "@/app/AdministrationTabs";
 import { PageHeader, PageShell } from "@/components/PageLayout";
-import { Button } from "@/components/ui/button";
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from "@/components/ui/dialog";
 import { QueryErrorAlert } from "@/components/ui/QueryBoundary";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { MessagingSettings } from "@/features/messaging";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
-import { ApiKeysSection, BillingSection, FlagsSection, WebhooksSection } from "./PlatformSections";
+import { ApiKeysSection, WebhooksSection } from "./PlatformSections";
 import { usePlatformView, type PlatformModel } from "./usePlatformView";
-
-function WorkspaceSettings({ m }: { m: PlatformModel }) {
-    if (!m.enabled.billing && !m.enabled.flags) return null;
-    return (
-        <Dialog open={m.settingsOpen} onOpenChange={m.setSettingsOpen}>
-            <DialogTrigger
-                render={
-                    <Button type="button" variant="ghost" size="icon" aria-label="Workspace integration settings" />
-                }
-            >
-                <Plug aria-hidden="true" />
-            </DialogTrigger>
-            <DialogContent className="max-w-wide">
-                <DialogHeader>
-                    <DialogTitle>Workspace integration settings</DialogTitle>
-                    <DialogDescription>Manage billing and platform capabilities.</DialogDescription>
-                </DialogHeader>
-                {m.enabled.billing && <BillingSection m={m} />}
-                {m.enabled.flags && <FlagsSection m={m} />}
-            </DialogContent>
-        </Dialog>
-    );
-}
 
 function IntegrationTabs({
     m,
@@ -58,7 +25,7 @@ function IntegrationTabs({
                 className="h-auto w-full justify-start overflow-x-auto rounded-none border-b border-border px-0 pb-2"
             >
                 <TabsTrigger value="connections" className="flex-none px-2">
-                    Connections
+                    MCP
                 </TabsTrigger>
                 <TabsTrigger value="messaging" className="flex-none px-2">
                     Messaging
@@ -130,7 +97,6 @@ export default function IntegrationsPage() {
                     className="flex-row items-start"
                     title="Integrations"
                     description="Connect external services to your AI workspace."
-                    actions={<WorkspaceSettings m={m} />}
                 />
                 <IntegrationTabs
                     m={m}

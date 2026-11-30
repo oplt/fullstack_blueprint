@@ -1,4 +1,4 @@
-import { Bot, FolderKanban, LayoutDashboard, Plug, Settings, ShieldCheck } from "lucide-react";
+import { Bot, FolderKanban, LayoutDashboard, Settings, ShieldCheck } from "lucide-react";
 
 import { ROUTES } from "../routes";
 import type { NavigationGroupId, NavigationItem } from "./types";
@@ -38,16 +38,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         capability: "ai",
         matchPrefixes: [ROUTES.ai],
         order: 40,
-    },
-    {
-        id: "integrations",
-        labelKey: "sidebar.integrations",
-        path: ROUTES.integrations,
-        icon: Plug,
-        group: "workspace",
-        capability: "platform",
-        featureAny: ["messaging", "mcp"],
-        order: 50,
     },
     {
         id: "settings",

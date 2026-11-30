@@ -10,7 +10,6 @@ export const ROUTES = {
     calendar: "/calendar",
     projects: "/projects",
     project: "/projects/:projectId",
-    integrations: "/platform",
     ai: "/ai",
     aiModels: "/ai/models",
     aiKnowledge: "/ai/rag",

@@ -35,7 +35,6 @@ function featureRouteOwner(path: string) {
 describe("route contract", () => {
     it("keeps canonical paths and safely builds project deep links", () => {
         expect(ROUTES.dashboard).toBe("/dashboard");
-        expect(ROUTES.integrations).toBe("/platform");
         expect(ROUTES.adminIntegrations).toBe("/admin/integrations");
         expect(projectPath("project/one")).toBe("/projects/project%2Fone");
         expect(projectPath("  ")).toBe(ROUTES.projects);

@@ -7,6 +7,7 @@ import IntegrationsPage from "./IntegrationsPage";
 import { usePlatformView } from "./usePlatformView";
 
 vi.mock("./usePlatformView", () => ({ usePlatformView: vi.fn() }));
+vi.mock("@/app/AdministrationTabs", () => ({ AdministrationTabs: () => null }));
 vi.mock("./PlatformSections", () => ({
     ApiKeysSection: () => <div>Manage API keys</div>,
     BillingSection: () => <div>Manage billing</div>,
@@ -43,7 +44,7 @@ function mockPlatform(
 
 function renderPage() {
     return render(
-        <MemoryRouter initialEntries={["/platform"]}>
+        <MemoryRouter initialEntries={["/admin/integrations"]}>
             <IntegrationsPage />
         </MemoryRouter>,
     );
@@ -56,7 +57,7 @@ describe("IntegrationsPage", () => {
         mockPlatform(["mcp"]);
         renderPage();
         expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
-        expect(screen.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");
+        expect(screen.getByRole("tab", { name: "MCP" })).toHaveAttribute("aria-selected", "true");
         expect(screen.getAllByRole("tab")).toHaveLength(5);
         expect(screen.getByText("MCP connections panel")).toBeVisible();
     });
@@ -73,16 +74,14 @@ describe("IntegrationsPage", () => {
         expect(screen.getByText("MCP activity")).toBeVisible();
     });
 
-    it("shows Messaging as a first-level tab and keeps billing/flags in settings", async () => {
+    it("shows Messaging as a first-level tab without a workspace settings popup", async () => {
         mockPlatform(["messaging"], { billing: true, apiKeys: false, webhooks: false, flags: true });
         renderPage();
         const user = userEvent.setup();
         await user.click(screen.getByRole("tab", { name: "Messaging" }));
         expect(screen.getByText("Manage messaging bridges")).toBeVisible();
-        await user.click(screen.getByRole("button", { name: "Workspace integration settings" }));
-        expect(screen.getByRole("dialog")).toBeVisible();
-        expect(screen.getByText("Manage billing")).toBeVisible();
-        expect(screen.getByText("Manage feature flags")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Workspace integration settings" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     it("keeps the catalog visible when MCP is disabled and gates API keys", async () => {

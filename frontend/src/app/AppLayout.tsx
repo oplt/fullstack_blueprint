@@ -35,7 +35,6 @@ function ShellPageTitle({ pathname, title }: { pathname: string; title: string }
         matchPath({ path: ROUTES.dashboard, end: true }, pathname) ||
         matchPath({ path: ROUTES.calendar, end: true }, pathname) ||
         matchPath({ path: ROUTES.projects, end: false }, pathname) ||
-        matchPath({ path: ROUTES.integrations, end: true }, pathname) ||
         matchPath({ path: ROUTES.profile, end: true }, pathname) ||
         matchPath({ path: ROUTES.observability, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminUsers, end: true }, pathname) ||

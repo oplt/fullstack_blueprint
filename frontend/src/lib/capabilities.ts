@@ -206,19 +206,8 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             order: 90,
             translationKey: "sidebar.integrations",
         }),
-        navigation: [
-            {
-                id: "platform",
-                capability: "platform",
-                path: "/platform",
-                label: "Platform",
-                translationKey: "sidebar.integrations",
-                icon: "platform",
-                placement: "settings",
-                order: 30,
-            },
-        ],
-        routes: [{ path: "/platform" }, { path: "/admin/integrations" }],
+        navigation: [],
+        routes: [{ path: "/admin/integrations" }],
         requiredBackendEndpoints: ["/api/v1/platform/metadata"],
     },
     admin: {

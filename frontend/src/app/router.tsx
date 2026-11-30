@@ -61,7 +61,6 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
     { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
     { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
-    { path: ROUTES.integrations, capability: "platform", Component: IntegrationsPage },
     { path: ROUTES.observability, capability: "observability", feature: "observability", Component: ObservabilityPage },
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
