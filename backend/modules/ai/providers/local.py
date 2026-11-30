@@ -74,6 +74,9 @@ class LocalHeuristicProvider(BaseAiProvider):
             provider_request_id=request.provider_request_id,
         )
 
+    async def discover_models(self) -> list[str]:
+        return [settings.AI_LOCAL_MODEL_NAME]
+
     async def embed_texts(
         self,
         texts: list[str],

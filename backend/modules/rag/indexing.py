@@ -52,6 +52,10 @@ _PG_MAX_IDENTIFIER_BYTES = 63
 _INDEX_NAME_PREFIX = "ix_rag_chunk_embeddings_hnsw_"
 
 
+def ann_index_name(index_id: str) -> str:
+    return _index_name_for(index_id)
+
+
 def _content_hash(chunk: RagChunk | DocumentChunk) -> str:
     """Return the chunk's content hash, computing it if absent."""
     return chunk.content_hash or hashlib.sha256(chunk.content.encode("utf-8")).hexdigest()
@@ -116,6 +120,7 @@ class EmbeddingIndexService:
             model_version=spec.model_version,
             dimensions=dimensions,
             distance_metric=spec.distance_metric,
+            preprocessing_version=spec.preprocessing_version,
             normalized=spec.normalized,
             chunking_config_json=spec.chunking_config,
             index_version=spec.index_version,
@@ -125,44 +130,89 @@ class EmbeddingIndexService:
         await self.db.flush()
         return row
 
+    async def acquire_lock(self, key: str) -> None:
+        if self.db.bind is not None and self.db.bind.dialect.name == "postgresql":
+            await self.db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": key},
+            )
+
+    @staticmethod
+    def _validate_model_row(row: RagEmbeddingModel, spec: EmbeddingModelSpec) -> None:
+        expected_dimensions = _coerce_dimensions(spec.dimensions, model_key=spec.key)
+        mismatches = {
+            "provider": (row.provider, spec.provider),
+            "model": (row.model, spec.model),
+            "model_version": (row.model_version, spec.model_version),
+            "dimensions": (row.dimensions, expected_dimensions),
+            "distance_metric": (row.distance_metric, spec.distance_metric),
+            "preprocessing_version": (
+                row.preprocessing_version,
+                spec.preprocessing_version,
+            ),
+            "normalized": (row.normalized, spec.normalized),
+            "index_version": (row.index_version, spec.index_version),
+            "chunking_config_json": (row.chunking_config_json, spec.chunking_config),
+        }
+        changed = [name for name, (actual, expected) in mismatches.items() if actual != expected]
+        if changed:
+            raise ValueError(
+                f"embedding model {spec.key!r} violates its immutable contract: "
+                f"{', '.join(changed)}"
+            )
+
     async def get_or_create_model(self, spec: EmbeddingModelSpec) -> RagEmbeddingModel:
+        await self.acquire_lock(f"embedding-model:{spec.key}")
         result = await self.db.execute(
             select(RagEmbeddingModel).where(RagEmbeddingModel.key == spec.key)
         )
         existing = result.scalar_one_or_none()
         if existing is None:
             return await self.register_model(spec)
-        expected_dimensions = _coerce_dimensions(spec.dimensions, model_key=spec.key)
-        if existing.dimensions != expected_dimensions:
-            raise ValueError(
-                f"embedding model {spec.key!r} is registered with "
-                f"{existing.dimensions} dimensions, not {expected_dimensions}"
-            )
-        if existing.distance_metric != spec.distance_metric:
-            raise ValueError(
-                f"embedding model {spec.key!r} is registered with distance metric "
-                f"{existing.distance_metric!r}, not {spec.distance_metric!r}"
-            )
+        self._validate_model_row(existing, spec)
         return existing
 
     async def get_or_create_active_index(
         self, *, key: str, model: RagEmbeddingModel
     ) -> tuple[RagIndexVersion, bool]:
-        """Return the current active generation, creating one when absent."""
+        """Return the current building or active generation without racing."""
+        await self.acquire_lock(f"embedding-index:{key}:{model.id}")
         result = await self.db.execute(
             select(RagIndexVersion)
             .where(
                 RagIndexVersion.key == key,
                 RagIndexVersion.embedding_model_id == model.id,
-                RagIndexVersion.status == IndexLifecycle.ACTIVE.value,
+                RagIndexVersion.status.in_(
+                    (IndexLifecycle.BUILDING.value, IndexLifecycle.ACTIVE.value)
+                ),
             )
-            .order_by(RagIndexVersion.generation.desc())
+            .order_by(
+                (RagIndexVersion.status == IndexLifecycle.ACTIVE.value).desc(),
+                RagIndexVersion.generation.desc(),
+            )
             .limit(1)
         )
         existing = result.scalars().first()
         if existing is not None:
             return existing, False
         return await self.begin_index(key=key, model=model), True
+
+    async def refresh_index_counts(self, index: RagIndexVersion) -> None:
+        from sqlalchemy import func  # noqa: PLC0415 - local import keeps startup light
+
+        result = await self.db.execute(
+            select(
+                func.count(RagChunkEmbedding.id),
+                func.count(func.distinct(RagChunkEmbedding.chunk_id)),
+                func.count(func.distinct(RagChunk.document_id)),
+            )
+            .join(RagChunk, RagChunk.id == RagChunkEmbedding.chunk_id)
+            .where(RagChunkEmbedding.index_version_id == index.id)
+        )
+        chunks, _vectors, documents = result.one()
+        index.vector_count = int(chunks or 0)
+        index.document_count = int(documents or 0)
+        await self.db.flush()
 
     # -- index generation ---------------------------------------------------
 
@@ -307,7 +357,7 @@ class EmbeddingIndexService:
             raise ValueError(f"cannot activate retired index {index.key}#{index.generation}")
         result = await self.db.execute(
             select(RagIndexVersion).where(
-                RagIndexVersion.key == index.key,
+                RagIndexVersion.embedding_model_id == index.embedding_model_id,
                 RagIndexVersion.status == IndexLifecycle.ACTIVE.value,
                 RagIndexVersion.id != index.id,
             )
@@ -333,7 +383,13 @@ class EmbeddingIndexService:
 
     # -- physical index management -----------------------------------------
 
-    async def ensure_ann_index(self, *, index: RagIndexVersion, model: RagEmbeddingModel) -> None:
+    async def ensure_ann_index(
+        self,
+        *,
+        index: RagIndexVersion,
+        model: RagEmbeddingModel,
+        concurrently: bool = False,
+    ) -> None:
         """Create a dimension-specific partial HNSW index for one generation.
 
         pgvector's HNSW indexes require a fixed dimension, so the shared
@@ -375,9 +431,14 @@ class EmbeddingIndexService:
             # and keeps this safe if the regex is ever widened.
             return "'" + value.replace("'", "''") + "'"
 
+        create = (
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS"
+            if concurrently
+            else "CREATE INDEX IF NOT EXISTS"
+        )
         ddl = (
-            f"CREATE INDEX IF NOT EXISTS "
-            f"{quote_ident(_index_name_for(index.id))} "
+            f"{create} "
+            f"{quote_ident(ann_index_name(index.id))} "
             f"ON {quote_ident('rag_chunk_embeddings')} USING hnsw "
             f"(({quote_ident('embedding')}::vector({dimensions})) {operator}) "
             f"WHERE {quote_ident('embedding_model_id')} = "
@@ -387,6 +448,16 @@ class EmbeddingIndexService:
         )
         # DDL identifiers and literals are built from validated registry values
         # through quote_ident/quote_literal; no request input reaches this string.
+        if concurrently:
+            bind = getattr(self.db, "bind", None)
+            connect = getattr(bind, "connect", None)
+            if connect is None:
+                raise RuntimeError("concurrent index creation requires an async engine")
+            async with connect() as connection:
+                autocommit = await connection.execution_options(isolation_level="AUTOCOMMIT")
+                # nosemgrep
+                await autocommit.execute(text(ddl))
+            return
         # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
         await self.db.execute(text(ddl))
 

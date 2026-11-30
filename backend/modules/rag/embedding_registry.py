@@ -26,6 +26,7 @@ class EmbeddingModelSpec(BaseModel):
     model_version: str = Field(default="default", min_length=1, max_length=128)
     dimensions: int = Field(gt=0, le=65_535)
     distance_metric: str = Field(default="cosine", pattern="^(cosine|dot|euclidean)$")
+    preprocessing_version: str = Field(default="unicode-nfc-v1", min_length=1, max_length=64)
     normalized: bool = False
     chunking_config: dict[str, Any] = Field(default_factory=dict)
     index_version: str = Field(min_length=1, max_length=128)
@@ -64,16 +65,16 @@ class EmbeddingModelRegistry:
             payload = json.loads(raw)
             return [EmbeddingModelSpec.model_validate(item) for item in payload]
         provider = settings.RAG_EMBEDDING_PROVIDER.strip() or settings.AI_EMBEDDING_PROVIDER
+        model_version = settings.RAG_EMBEDDING_MODEL_VERSION or "default"
+        preprocessing = settings.RAG_EMBEDDING_PREPROCESSING_VERSION
         return [
             EmbeddingModelSpec(
-                key=(
-                    f"{provider}:{settings.RAG_EMBEDDING_MODEL}:"
-                    f"{settings.RAG_EMBEDDING_MODEL_VERSION or 'default'}"
-                ),
+                key=(f"{provider}:{settings.RAG_EMBEDDING_MODEL}:{model_version}:{preprocessing}"),
                 provider=provider,
                 model=settings.RAG_EMBEDDING_MODEL,
-                model_version=settings.RAG_EMBEDDING_MODEL_VERSION or "default",
+                model_version=model_version,
                 dimensions=settings.RAG_EMBEDDING_DIMENSIONS,
+                preprocessing_version=preprocessing,
                 normalized=False,
                 chunking_config={
                     "chunk_size": settings.RAG_CHUNK_SIZE,
@@ -83,6 +84,38 @@ class EmbeddingModelRegistry:
                 index_version=settings.RAG_INDEX_VERSION,
             )
         ]
+
+    def resolve(  # noqa: PLR0913 - immutable embedding identity is explicit
+        self,
+        *,
+        provider: str,
+        model: str,
+        model_version: str | None,
+        dimensions: int,
+        distance_metric: str = "cosine",
+        preprocessing_version: str = "unicode-nfc-v1",
+        index_version: str | None = None,
+    ) -> EmbeddingModelSpec:
+        """Resolve one exact spec instead of assuming the first registry entry."""
+        matches = [
+            spec
+            for spec in self._specs.values()
+            if spec.provider == provider
+            and spec.model == model
+            and spec.model_version == (model_version or "default")
+            and spec.dimensions == dimensions
+            and spec.distance_metric == distance_metric
+            and spec.preprocessing_version == preprocessing_version
+            and (index_version is None or spec.index_version == index_version)
+        ]
+        if len(matches) != 1:
+            raise RuntimeError(
+                "Configured embedding identity does not match exactly one registry entry: "
+                f"provider={provider!r} model={model!r} "
+                f"version={model_version or 'default'!r} dimensions={dimensions} "
+                f"metric={distance_metric!r} preprocessing={preprocessing_version!r}"
+            )
+        return matches[0]
 
     def all(self) -> tuple[EmbeddingModelSpec, ...]:
         return tuple(self._specs.values())
@@ -138,3 +171,36 @@ class EmbeddingModelRegistry:
 
 def build_embedding_registry() -> EmbeddingModelRegistry:
     return EmbeddingModelRegistry()
+
+
+def resolve_embedding_spec(config=None) -> EmbeddingModelSpec:
+    from backend.modules.rag.config import RagConfig  # noqa: PLC0415 - avoids import cycle
+
+    resolved = config or RagConfig.from_settings()
+    if settings.RAG_EMBEDDING_REGISTRY_JSON.strip():
+        return EmbeddingModelRegistry().resolve(
+            provider=resolved.embedding_provider,
+            model=resolved.embedding_model,
+            model_version=resolved.embedding_model_version,
+            dimensions=resolved.embedding_dimensions,
+            preprocessing_version=resolved.embedding_preprocessing_version,
+            index_version=resolved.index_version,
+        )
+    provider = resolved.embedding_provider
+    model_version = resolved.embedding_model_version or "default"
+    preprocessing = resolved.embedding_preprocessing_version
+    return EmbeddingModelSpec(
+        key=f"{provider}:{resolved.embedding_model}:{model_version}:{preprocessing}",
+        provider=provider,
+        model=resolved.embedding_model,
+        model_version=model_version,
+        dimensions=resolved.embedding_dimensions,
+        preprocessing_version=preprocessing,
+        normalized=False,
+        chunking_config={
+            "chunk_size": resolved.chunk_size,
+            "chunk_overlap": resolved.chunk_overlap,
+            "chunk_policy_version": resolved.chunk_policy_version,
+        },
+        index_version=resolved.index_version,
+    )

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiFetchStream } from "@/lib/api";
 import { readSseFrames } from "./streaming";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
+import { aiCitationSchema } from "./types";
 
 const MAX_PROMPT_LENGTH = 32_000;
 const MAX_HISTORY_MESSAGES = 20;
@@ -14,18 +15,7 @@ const sourcesEvent = envelope.extend({
     retrieval_degraded: z.boolean().optional(),
     no_matches: z.boolean().optional(),
     memory_degraded: z.boolean().optional(),
-    sources: z.array(
-        z.object({
-            id: z.string(),
-            title: z.string(),
-            snippet: z.string().optional(),
-            sourceType: z.string().optional(),
-            documentId: z.string().optional(),
-            recordingId: z.string().optional(),
-            pageNumber: z.number().nullable().optional(),
-            indexRevisionId: z.string().nullable().optional(),
-        }),
-    ),
+    sources: z.array(aiCitationSchema),
 });
 
 /** Real IDs supplied by a persistent speech service; never manufacture IDs from text. */
@@ -175,6 +165,7 @@ export async function streamChat(
                         snippet: source.snippet,
                         sourceType: source.sourceType,
                         documentId: source.documentId,
+                        recordingId: source.recordingId,
                         pageNumber: source.pageNumber ?? undefined,
                         indexRevisionId: source.indexRevisionId ?? undefined,
                     }));

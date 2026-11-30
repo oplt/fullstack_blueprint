@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
@@ -249,7 +250,7 @@ export function ChatComposer({
                         }
                     }}
                 />
-                <div className="ui-ai-chat-actions">
+                <div className="mt-ui-xs flex items-center justify-between gap-ui-xs">
                     <div />
                     <div className="flex items-center gap-ui-xs">
                         {speechEnabled && (
@@ -269,7 +270,6 @@ export function ChatComposer({
                                 type="button"
                                 variant="destructive"
                                 size="icon"
-                                className="ui-ai-chat-stop"
                                 aria-label={t("ai.chat.stop", { defaultValue: "Stop response" })}
                                 onClick={onStop}
                             >
@@ -279,7 +279,6 @@ export function ChatComposer({
                             <Button
                                 type="submit"
                                 size="icon"
-                                className="ui-ai-chat-send"
                                 aria-label={t("ai.chat.send", { defaultValue: "Send message" })}
                                 disabled={!value.trim() || value.length > MAX_PROMPT || pendingTranscript !== null}
                             >
@@ -317,7 +316,11 @@ export function ChatComposer({
             <div hidden={!recording}>
                 <div className="flex items-center justify-between gap-ui-xs">
                     <span className="flex items-center gap-ui-xs text-body-md" role="status">
-                        <span className="ui-ai-chat-record-dot" aria-hidden="true" />
+                        <span
+                            className="ui-ai-status-dot ui-ai-chat-record-dot"
+                            data-tone="recording"
+                            aria-hidden="true"
+                        />
                         {recordHint}
                     </span>
                     <span className="tabular-nums text-body-sm">{duration(voiceElapsedMs)}</span>
@@ -337,7 +340,6 @@ export function ChatComposer({
                         type="button"
                         variant="destructive"
                         size="icon"
-                        className="ui-ai-chat-stop"
                         aria-label={t("speech.stop", { defaultValue: "Stop and transcribe" })}
                         disabled={voiceStatus !== "recording" && voiceStatus !== "paused"}
                         onClick={stopVoice}
@@ -373,12 +375,7 @@ export function ChatComposer({
                     )}
                 </div>
                 <label className="flex items-center justify-center gap-ui-xs text-body-sm text-muted-foreground">
-                    <input
-                        type="checkbox"
-                        checked={saveVoiceAudio}
-                        onChange={(event) => setSaveVoiceAudio(event.target.checked)}
-                        disabled={generating}
-                    />
+                    <Checkbox checked={saveVoiceAudio} onCheckedChange={setSaveVoiceAudio} disabled={generating} />
                     {t("speech.saveAudio", { defaultValue: "Keep original audio" })}
                 </label>
                 <p className="text-center text-body-sm text-muted-foreground">

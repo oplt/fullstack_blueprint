@@ -36,9 +36,8 @@ export function layoutVariantForPath(
 export function layoutContentClass(variant: LayoutVariant): string {
     switch (variant) {
         case "full-width-workspace":
-            return "ui-layout-content ui-layout-content--full";
         case "split-panel-workspace":
-            return "ui-layout-content ui-layout-content--split";
+            return "ui-layout-content ui-layout-content--full";
         case "settings":
             return "ui-layout-content ui-layout-content--settings";
         case "ai-conversation":

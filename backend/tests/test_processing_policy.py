@@ -426,8 +426,16 @@ def test_compatible_provider_external_endpoints_are_remote(
     assert policy.provider_is_remote("openai_compatible") is True
 
 
-def test_compatible_provider_private_ip_is_local(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_compatible_provider_private_ip_requires_explicit_trust(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", "http://192.168.1.10:8000/v1")
+    assert policy.provider_is_remote("openai_compatible") is True
+    monkeypatch.setattr(
+        policy.settings,
+        "AI_TRUSTED_INFERENCE_ENDPOINTS",
+        "192.168.1.10:8000",
+    )
     assert policy.provider_is_remote("openai_compatible") is False
 
 
@@ -441,3 +449,37 @@ def test_local_only_blocks_external_compatible_provider(monkeypatch: pytest.Monk
 def test_link_local_metadata_endpoint_is_remote(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", "http://169.254.169.254/latest")
     assert policy.provider_is_remote("openai_compatible") is True
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://0.0.0.0:11434/v1",
+        "http://[::]:11434/v1",
+        "http://169.254.169.254/latest",
+        "http://user:pass@127.0.0.1:11434/v1",
+        "http://127.0.0.1:99999/v1",
+        "ftp://127.0.0.1/v1",
+        "https://api.example.com/v1",
+    ],
+)
+def test_untrusted_endpoint_forms_are_remote(
+    monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    monkeypatch.setattr(policy.settings, "AI_COMPATIBLE_BASE_URL", base_url)
+    assert policy.endpoint_is_local(base_url) is False
+    assert policy.provider_is_remote("openai_compatible") is True
+
+
+def test_docker_alias_requires_explicit_trust(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        policy.settings, "AI_COMPATIBLE_BASE_URL", "http://host.docker.internal:11434/v1"
+    )
+    monkeypatch.setattr(policy.settings, "AI_TRUSTED_INFERENCE_ENDPOINTS", "")
+    assert policy.provider_is_remote("openai_compatible") is True
+    monkeypatch.setattr(
+        policy.settings,
+        "AI_TRUSTED_INFERENCE_ENDPOINTS",
+        "host.docker.internal:11434",
+    )
+    assert policy.provider_is_remote("openai_compatible") is False

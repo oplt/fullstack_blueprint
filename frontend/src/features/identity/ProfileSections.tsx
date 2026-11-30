@@ -53,7 +53,7 @@ function LocationWebsiteCards({ profile }: { profile: ProfileModel["profileQuery
     return (
         <ResponsiveCardGrid columns={2}>
             {rows.map((row) => (
-                <div key={row.label} className="surface-card ui-feature-surface ui-feature-surface-subtle">
+                <div key={row.label} className="ds-card-base min-w-0 bg-card/80 p-ui-md">
                     <div className="flex flex-row gap-ui-xs">
                         {row.icon}
                         <p>{row.label}</p>
@@ -254,7 +254,7 @@ export function SessionsSection({ m }: { m: ProfileModel }) {
             >
                 <div className="flex gap-ui-sm">
                     {q.data?.map((s, i) => (
-                        <div key={s.id} className="surface-card ui-feature-surface">
+                        <div key={s.id} className="ds-card-base min-w-0 p-ui-md">
                             <div className="flex flex-row justify-between">
                                 <div>
                                     <p>Session {i + 1}</p>

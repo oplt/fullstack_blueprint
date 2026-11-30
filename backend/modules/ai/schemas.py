@@ -21,6 +21,20 @@ class AiProviderDescriptor(BaseModel):
     available: bool = True
 
 
+class AiProviderTestResponse(BaseModel):
+    provider_key: str
+    endpoint: str | None = None
+    reachable: bool
+    models: list[str] = Field(default_factory=list)
+    configured_model_installed: bool = False
+    embedding_model_installed: bool = False
+    embedding_dimensions: int | None = None
+    api_mode: str | None = None
+    latency_ms: int | None = None
+    verified_at: datetime
+    error: str | None = None
+
+
 class AiVariableDefinition(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_]*$")
     description: str | None = None

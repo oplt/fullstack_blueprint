@@ -10,7 +10,7 @@ export function FlagsSection({ flags, model }: { flags: FeatureFlag[]; model: Pl
     return (
         <SectionCard title="Feature flags" description="Create rollout controls and tune existing flags.">
             <div className="flex gap-ui-lg">
-                <div className="surface-card ui-feature-surface">
+                <div className="ds-card-base min-w-0 p-ui-md">
                     <div className="flex gap-ui-sm">
                         <p>Create flag</p>
                         <div className="grid grid-cols-1 gap-ui-sm">
@@ -95,7 +95,7 @@ export function FlagsSection({ flags, model }: { flags: FeatureFlag[]; model: Pl
                         const saving =
                             model.updateFlagMutation.isPending && model.updateFlagMutation.variables?.id === flag.id;
                         return (
-                            <div key={flag.id} className="surface-card ui-feature-surface">
+                            <div key={flag.id} className="ds-card-base min-w-0 p-ui-md">
                                 <div className="flex gap-ui-sm">
                                     <p>{flag.key}</p>
                                     <div className="grid grid-cols-1 gap-ui-sm">

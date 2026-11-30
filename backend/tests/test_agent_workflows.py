@@ -272,3 +272,41 @@ class Phase06McpTests(unittest.TestCase):
             run_id="run-a",
         )
         self.assertNotEqual(first, second)
+
+
+class AgentToolHistoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_assistant_tool_calls_are_preserved_in_history(self) -> None:
+        registry = TypedToolRegistry()
+
+        async def add(payload: AddInput, _context: ToolExecutionContext) -> AddOutput:
+            return AddOutput(total=payload.left + payload.right)
+
+        registry.register(
+            ToolDefinition(identifier="test.add", required_permissions=frozenset({"ai.tool.read"})),
+            input_model=AddInput,
+            output_model=AddOutput,
+            handler=add,
+        )
+        runtime = AgentRuntime(provider=ScriptedProvider(), tools=registry)
+        state, _response = await runtime.run(
+            AgentDefinitionConfig(
+                key="test",
+                name="Test agent",
+                model_name="test-model",
+                tool_ids=["test.add"],
+                max_steps=3,
+            ),
+            run_id="run-history",
+            user_id="u",
+            tenant_id="t",
+            messages=[AiMessage(role=AiMessageRole.USER, content="Calculate")],
+            permissions=frozenset({"ai.tool.read"}),
+        )
+        assistant_messages = [
+            message
+            for message in state.messages
+            if message.get("role") == AiMessageRole.ASSISTANT.value
+        ]
+        self.assertTrue(assistant_messages)
+        self.assertTrue(assistant_messages[0]["tool_calls"])
+        self.assertEqual(assistant_messages[0]["tool_calls"][0]["name"], "test.add")

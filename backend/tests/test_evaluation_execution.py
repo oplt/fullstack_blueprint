@@ -57,6 +57,8 @@ async def test_stream_preserves_provider_completed_output_without_text_deltas() 
     output overwritten by the empty join of accumulated text deltas."""
 
     class CompletedOnlyProvider(LocalHeuristicProvider):
+        key = "openai_compatible"
+
         async def stream_contract(self, request):
             yield AiRunCompletedEvent(
                 run_id=request.metadata["run_id"],
@@ -105,6 +107,7 @@ async def test_stream_preserves_provider_completed_output_without_text_deltas() 
 
     payload = AiStreamRequest(user_prompt="hello")
     with (
+        patch.object(settings, "AI_DEFAULT_PROVIDER", "openai_compatible"),
         patch(
             "backend.modules.ai.stream_routes.AiProviderRegistry.get",
             return_value=CompletedOnlyProvider(),

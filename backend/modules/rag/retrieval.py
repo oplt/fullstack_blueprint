@@ -1054,7 +1054,7 @@ class RetrievalService:
                 if branch.embedding_task is not None:
                     query_embedding = (await branch.embedding_task)[0]
                 else:
-                    query_embedding = (await self.embeddings.embed_texts([branch.query]))[0]
+                    query_embedding = await self.embeddings.embed_query(branch.query)
             if not can_index_embedding(
                 query_embedding,
                 expected_dimensions=self.config.embedding_dimensions,

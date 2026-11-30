@@ -65,23 +65,24 @@ class AiAudioPart(BaseModel):
 AiMessagePart = AiTextPart | AiImagePart | AiAudioPart
 
 
+class AiToolCall(BaseModel):
+    id: str = Field(default_factory=lambda: f"call_{uuid4().hex}")
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 class AiMessage(BaseModel):
     role: AiMessageRole
     content: str | list[AiMessagePart]
     name: str | None = None
     tool_call_id: str | None = None
+    tool_calls: list[AiToolCall] = Field(default_factory=list)
 
 
 class AiToolDefinition(BaseModel):
     name: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9_.-]+$")
     description: str = ""
     parameters: dict[str, Any] = Field(default_factory=dict)
-
-
-class AiToolCall(BaseModel):
-    id: str = Field(default_factory=lambda: f"call_{uuid4().hex}")
-    name: str
-    arguments: dict[str, Any] = Field(default_factory=dict)
 
 
 class AiToolResult(BaseModel):

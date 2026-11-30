@@ -90,15 +90,22 @@ describe("useInlineVoice", () => {
     });
 
     it("keeps recorded audio available when server storage fails", async () => {
-        mocks.transcribe.mockRejectedValue(new ApiError({
-            status: 503, detail: "Recording could not be saved", fieldErrors: {},
-        }));
+        mocks.transcribe.mockRejectedValue(
+            new ApiError({
+                status: 503,
+                detail: "Recording could not be saved",
+                fieldErrors: {},
+            }),
+        );
         mocks.recorderState.status = "recorded";
         mocks.recorderState.audio = new Blob(["audio"]);
 
-        const { result } = renderHook(() => useInlineVoice(vi.fn(), undefined, {
-            persistenceMode: "chat", recoveryScope: "user-1",
-        }));
+        const { result } = renderHook(() =>
+            useInlineVoice(vi.fn(), undefined, {
+                persistenceMode: "chat",
+                recoveryScope: "user-1",
+            }),
+        );
 
         await waitFor(() => expect(result.current.canRetry).toBe(true));
         expect(result.current.error).toContain("Recording could not be saved");
@@ -141,17 +148,28 @@ describe("useInlineVoice", () => {
         mocks.recorderState.audio = blob;
         mocks.recorderState.captureId = "recovery-key";
         mocks.transcribe.mockRejectedValueOnce(apiError(503)).mockResolvedValueOnce({
-            text: "hello", provider: "test", model: "test", recording_id: "rec", transcript_id: "tr",
+            text: "hello",
+            provider: "test",
+            model: "test",
+            recording_id: "rec",
+            transcript_id: "tr",
         });
 
-        const { result } = renderHook(() => useInlineVoice(vi.fn(), undefined, {
-            persistenceMode: "chat", saveAudio: false, recoveryScope: "user-1",
-        }));
+        const { result } = renderHook(() =>
+            useInlineVoice(vi.fn(), undefined, {
+                persistenceMode: "chat",
+                saveAudio: false,
+                recoveryScope: "user-1",
+            }),
+        );
         await waitFor(() => expect(result.current.canRetry).toBe(true));
         await act(async () => result.current.retry());
 
         expect(mocks.transcribe.mock.calls[0]?.[1]).toEqual({
-            mode: "chat", persistAudio: false, persistTranscript: true, idempotencyKey: "recovery-key",
+            mode: "chat",
+            persistAudio: false,
+            persistTranscript: true,
+            idempotencyKey: "recovery-key",
         });
         expect(mocks.transcribe.mock.calls[1]?.[1]).toEqual(mocks.transcribe.mock.calls[0]?.[1]);
     });
@@ -164,11 +182,13 @@ describe("useInlineVoice", () => {
         renderHook(() => useInlineVoice(vi.fn(), undefined, { persistenceMode: mode }));
         await waitFor(() => expect(mocks.transcribe).toHaveBeenCalledTimes(1));
 
-        expect(mocks.transcribe.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
-            mode: mode === "private" ? "dictation" : mode,
-            persistAudio: mode !== "private",
-            persistTranscript: mode !== "private",
-        }));
+        expect(mocks.transcribe.mock.calls[0]?.[1]).toEqual(
+            expect.objectContaining({
+                mode: mode === "private" ? "dictation" : mode,
+                persistAudio: mode !== "private",
+                persistTranscript: mode !== "private",
+            }),
+        );
     });
 
     it("does not insert an empty transcript", async () => {

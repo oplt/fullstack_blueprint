@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const aiCitationSchema = z.object({
+export const aiCitationSchema = z.object({
     id: z.string().min(1),
     title: z.string().min(1),
     url: z.string().optional(),

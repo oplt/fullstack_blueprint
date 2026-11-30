@@ -42,7 +42,7 @@ class RoutingPolicy:
 
 
 def _default_specs() -> tuple[ModelSpec, ...]:
-    return (
+    specs: list[ModelSpec] = [
         ModelSpec(
             "local",
             settings.AI_LOCAL_MODEL_NAME,
@@ -50,60 +50,131 @@ def _default_specs() -> tuple[ModelSpec, ...]:
             frozenset({AiCapability.TEXT, AiCapability.STRUCTURED_OUTPUT, AiCapability.EMBEDDINGS}),
             32_000,
             settings.AI_MAX_OUTPUT_TOKENS,
-        ),
-        ModelSpec(
-            "openai",
-            settings.OPENAI_DEFAULT_MODEL,
-            "OpenAI default",
-            frozenset(
-                {
-                    AiCapability.TEXT,
-                    AiCapability.STRUCTURED_OUTPUT,
-                    AiCapability.STREAMING,
-                    AiCapability.TOOL_CALLING,
-                    AiCapability.EMBEDDINGS,
-                    AiCapability.MULTIMODAL,
-                    AiCapability.REASONING,
-                }
-            ),
-            128_000,
-            settings.AI_MAX_OUTPUT_TOKENS,
-            version="responses",
-        ),
-        ModelSpec(
-            "anthropic",
-            settings.ANTHROPIC_DEFAULT_MODEL,
-            "Anthropic default",
-            frozenset(
-                {
-                    AiCapability.TEXT,
-                    AiCapability.STRUCTURED_OUTPUT,
-                    AiCapability.STREAMING,
-                    AiCapability.TOOL_CALLING,
-                    AiCapability.MULTIMODAL,
-                    AiCapability.REASONING,
-                }
-            ),
-            200_000,
-            settings.AI_MAX_OUTPUT_TOKENS,
-        ),
-        ModelSpec(
-            "openai_compatible",
-            settings.AI_COMPATIBLE_DEFAULT_MODEL,
-            "OpenAI-compatible server",
-            frozenset(
-                {
-                    AiCapability.TEXT,
-                    AiCapability.STRUCTURED_OUTPUT,
-                    AiCapability.STREAMING,
-                    AiCapability.TOOL_CALLING,
-                    AiCapability.MULTIMODAL,
-                }
-            ),
-            32_000,
-            settings.AI_MAX_OUTPUT_TOKENS,
-        ),
-    )
+        )
+    ]
+    if settings.OPENAI_API_KEY.strip():
+        specs.extend(
+            [
+                ModelSpec(
+                    "openai",
+                    settings.OPENAI_DEFAULT_MODEL,
+                    "OpenAI default",
+                    frozenset(
+                        {
+                            AiCapability.TEXT,
+                            AiCapability.STRUCTURED_OUTPUT,
+                            AiCapability.STREAMING,
+                            AiCapability.TOOL_CALLING,
+                            AiCapability.MULTIMODAL,
+                            AiCapability.REASONING,
+                        }
+                    ),
+                    128_000,
+                    settings.AI_MAX_OUTPUT_TOKENS,
+                    version="responses",
+                ),
+                ModelSpec(
+                    "openai",
+                    settings.OPENAI_EMBEDDING_MODEL,
+                    "OpenAI embedding",
+                    frozenset({AiCapability.EMBEDDINGS}),
+                    8_191,
+                    0,
+                ),
+            ]
+        )
+    if settings.ANTHROPIC_API_KEY.strip():
+        specs.append(
+            ModelSpec(
+                "anthropic",
+                settings.ANTHROPIC_DEFAULT_MODEL,
+                "Anthropic default",
+                frozenset(
+                    {
+                        AiCapability.TEXT,
+                        AiCapability.STRUCTURED_OUTPUT,
+                        AiCapability.STREAMING,
+                        AiCapability.TOOL_CALLING,
+                        AiCapability.MULTIMODAL,
+                        AiCapability.REASONING,
+                    }
+                ),
+                200_000,
+                settings.AI_MAX_OUTPUT_TOKENS,
+            )
+        )
+    if settings.AI_COMPATIBLE_BASE_URL.strip():
+        specs.append(
+            ModelSpec(
+                "openai_compatible",
+                settings.AI_COMPATIBLE_DEFAULT_MODEL,
+                "OpenAI-compatible generation",
+                frozenset(
+                    {
+                        AiCapability.TEXT,
+                        AiCapability.STRUCTURED_OUTPUT,
+                        AiCapability.STREAMING,
+                        AiCapability.TOOL_CALLING,
+                        AiCapability.MULTIMODAL,
+                        AiCapability.REASONING,
+                    }
+                ),
+                32_000,
+                settings.AI_MAX_OUTPUT_TOKENS,
+            )
+        )
+        embedding_model = settings.AI_COMPATIBLE_EMBEDDING_MODEL.strip()
+        if embedding_model and embedding_model != settings.AI_COMPATIBLE_DEFAULT_MODEL:
+            specs.append(
+                ModelSpec(
+                    "openai_compatible",
+                    embedding_model,
+                    "OpenAI-compatible embedding",
+                    frozenset({AiCapability.EMBEDDINGS}),
+                    32_768,
+                    0,
+                )
+            )
+
+    rag_provider = (
+        settings.RAG_EMBEDDING_PROVIDER.strip() or settings.AI_EMBEDDING_PROVIDER
+    ).lower()
+    rag_model = settings.RAG_EMBEDDING_MODEL.strip()
+    provider_available = {
+        "local": True,
+        "openai": bool(settings.OPENAI_API_KEY.strip()),
+        "openai_compatible": bool(settings.AI_COMPATIBLE_BASE_URL.strip()),
+        "anthropic": bool(settings.ANTHROPIC_API_KEY.strip()),
+    }
+    existing = {spec.key for spec in specs}
+    if (
+        rag_model
+        and provider_available.get(rag_provider, False)
+        and f"{rag_provider}:{rag_model}" not in existing
+    ):
+        specs.append(
+            ModelSpec(
+                rag_provider,
+                rag_model,
+                "RAG module embedding override",
+                frozenset({AiCapability.EMBEDDINGS}),
+                32_768,
+                0,
+            )
+        )
+    return tuple(specs)
+
+
+def _provider_configured(provider_key: str) -> bool:
+    if provider_key == "local":
+        return True
+    if provider_key == "openai":
+        return bool(settings.OPENAI_API_KEY.strip())
+    if provider_key == "anthropic":
+        return bool(settings.ANTHROPIC_API_KEY.strip())
+    if provider_key == "openai_compatible":
+        return bool(settings.AI_COMPATIBLE_BASE_URL.strip())
+    return True
 
 
 class ModelRegistry:
@@ -128,7 +199,8 @@ class ModelRegistry:
                     input_cost_per_million=int(item.get("input_cost_per_million", 0)),
                     output_cost_per_million=int(item.get("output_cost_per_million", 0)),
                     version=item.get("version"),
-                    available=bool(item.get("available", True)),
+                    available=bool(item.get("available", True))
+                    and _provider_configured(item["provider_key"]),
                     regions=frozenset(item.get("regions", [])),
                     reliability_score=int(item.get("reliability_score", 100)),
                     latency_ms=int(item.get("latency_ms", 0)),

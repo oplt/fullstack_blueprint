@@ -10,7 +10,13 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.config import settings
 from backend.core.pagination import MAX_PAGE_LIMIT
+from backend.core.processing_policy import (
+    current_policy,
+    ensure_embeddings_allowed,
+    ensure_text_allowed,
+)
 from backend.modules.memory import telemetry
 from backend.modules.memory.cache import (
     get_cached_memory_search,
@@ -76,6 +82,30 @@ class MemoryService:
         self.consolidator = MemoryConsolidator()
         self.context_builder = MemoryContextBuilder(self, consolidator=self.consolidator)
 
+    def _enforce_memory_policy(self) -> None:
+        config = getattr(self, "config", None)
+        if config is None or not config.enabled:
+            return
+        policy = current_policy()
+        mem0_mode = getattr(config, "mem0_mode", "hosted")
+        if mem0_mode == "oss":
+            llm_provider = getattr(config, "mem0_oss_llm_provider", "").strip().lower()
+            embedder_provider = getattr(config, "mem0_oss_embedder_provider", "").strip().lower()
+            if llm_provider in {"ollama", "openai_compatible"} or embedder_provider in {
+                "ollama",
+                "openai_compatible",
+            }:
+                base_url = settings.AI_COMPATIBLE_BASE_URL
+            elif llm_provider == "openai" or embedder_provider == "openai":
+                base_url = settings.OPENAI_BASE_URL
+            else:
+                base_url = None
+        else:
+            llm_provider = embedder_provider = "mem0"
+            base_url = getattr(config, "mem0_base_url", "") or None
+        ensure_text_allowed(policy, provider_key=llm_provider, base_url=base_url)
+        ensure_embeddings_allowed(policy, provider_key=embedder_provider, base_url=base_url)
+
     async def remember(
         self,
         *,
@@ -95,6 +125,7 @@ class MemoryService:
         retention_days: int | None = None,
         skip_policy: bool = False,
     ) -> MemoryWriteResult:
+        self._enforce_memory_policy()
         level = MemoryLevel(memory_level)
         mtype = MemoryType(memory_type or MemoryType.FACT.value)
         rejection = self._write_rejection(level, mtype, consent_status)
@@ -276,6 +307,7 @@ class MemoryService:
         self,
         request: MemorySearchRequest,
     ) -> list[MemoryItem]:
+        self._enforce_memory_policy()
         if not self.config.enabled:
             return []
 
@@ -383,6 +415,7 @@ class MemoryService:
         reason: str,
         is_admin: bool = False,
     ) -> None:
+        self._enforce_memory_policy()
         registry = await self._get_mutable_registry(
             user_id=user_id,
             memory_id=memory_id,
@@ -423,6 +456,7 @@ class MemoryService:
         reason: str,
         is_admin: bool = False,
     ) -> MemoryWriteResult:
+        self._enforce_memory_policy()
         registry = await self._get_mutable_registry(
             user_id=user_id,
             memory_id=memory_id,
@@ -468,6 +502,7 @@ class MemoryService:
     async def export_user_memories(
         self, *, user_id: str, agent_id: str = "default"
     ) -> list[MemoryItem]:
+        self._enforce_memory_policy()
         if not self.config.enabled:
             return []
         collected: list[MemoryItem] = []
@@ -496,6 +531,7 @@ class MemoryService:
         limit: int | None = None,
         offset: int = 0,
     ) -> tuple[list[MemoryItem], int]:
+        self._enforce_memory_policy()
         if not self.config.enabled:
             return [], 0
 
@@ -527,6 +563,7 @@ class MemoryService:
         return page, total
 
     async def get_memory(self, *, user_id: str, memory_id: str) -> MemoryItem:
+        self._enforce_memory_policy()
         registry = await self.registry_repo.get_by_external_id(memory_id)
         if not registry or registry.status != "active" or registry.user_id != user_id:
             raise HTTPException(status_code=404, detail="Memory not found")

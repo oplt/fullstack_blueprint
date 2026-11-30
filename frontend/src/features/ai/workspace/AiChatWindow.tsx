@@ -399,7 +399,7 @@ function ChatWorkspace({
 
     return (
         <section id="ai-chat" className="ui-ai-chat" aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}>
-            <header className="ui-ai-chat-header">
+            <header className="flex items-center justify-between gap-ui-sm">
                 <div className="flex items-center gap-ui-sm">
                     <Bot aria-hidden="true" />
                     <h2 className="text-body-lg font-semibold">
@@ -516,7 +516,7 @@ function ChatWorkspace({
                 </div>
             )}
             {messages.length === 0 ? (
-                <p className="ui-ai-chat-greeting">
+                <p className="rounded-lg bg-muted p-ui-sm text-body-lg">
                     {t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}
                 </p>
             ) : (
@@ -571,7 +571,7 @@ function ChatWorkspace({
                 speechLimits={speechLimits}
                 onVoiceStatusChange={setVoiceStatus}
             />
-            <p className="ui-ai-chat-footer">
+            <p className="ds-muted-caption ui-ai-chat-footer">
                 {storageKey
                     ? t("ai.chat.localPersistence", {
                           defaultValue:

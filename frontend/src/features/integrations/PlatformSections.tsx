@@ -51,7 +51,7 @@ export function BillingSection({ m }: { m: PlatformModel }) {
                                 return (
                                     <div
                                         key={plan.id}
-                                        className="surface-card ui-feature-surface"
+                                        className="ds-card-base min-w-0 p-ui-md data-[selected=true]:bg-primary/10"
                                         data-selected={current}
                                     >
                                         <div className="flex gap-ui-sm">
@@ -137,7 +137,7 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                 ) : q.data?.length ? (
                     <div className="flex gap-ui-sm">
                         {q.data.map((key) => (
-                            <div key={key.id} className="surface-card ui-feature-surface">
+                            <div key={key.id} className="ds-card-base min-w-0 p-ui-md">
                                 <div className="flex flex-col sm:flex-row justify-between">
                                     <div>
                                         <p>{key.name}</p>
@@ -229,7 +229,7 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                     ) : q.data?.length ? (
                         <div className="flex gap-ui-sm">
                             {q.data.map((webhook) => (
-                                <div key={webhook.id} className="surface-card ui-feature-surface">
+                                <div key={webhook.id} className="ds-card-base min-w-0 p-ui-md">
                                     <div className="flex gap-ui-sm">
                                         <div className="flex flex-col sm:flex-row justify-between">
                                             <div>
@@ -311,7 +311,7 @@ export function FlagsSection({ m }: { m: PlatformModel }) {
             ) : q.data?.length ? (
                 <ResponsiveCardGrid columns={3}>
                     {q.data.map((flag) => (
-                        <div key={flag.id} className="surface-card ui-feature-surface">
+                        <div key={flag.id} className="ds-card-base min-w-0 p-ui-md">
                             <div className="flex gap-ui-xs">
                                 <div className="flex flex-row justify-between">
                                     <div>

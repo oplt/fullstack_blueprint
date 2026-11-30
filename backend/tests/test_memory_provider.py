@@ -48,7 +48,22 @@ def test_oss_mem0_config_explicitly_sets_local_models_and_vector_store() -> None
     assert resolved["llm"]["provider"] == "ollama"
     assert resolved["llm"]["config"]["model"] == "qwen3.5:4b"
     assert resolved["embedder"]["config"]["model"] == "qwen3-embedding:0.6b"
-    assert resolved["vector_store"] == {
-        "provider": "qdrant",
-        "config": {"host": "localhost", "port": 6333},
-    }
+    assert resolved["vector_store"]["provider"] == "qdrant"
+    assert resolved["vector_store"]["config"]["host"] == "localhost"
+    assert resolved["vector_store"]["config"]["port"] == 6333
+    assert resolved["vector_store"]["config"]["collection_name"]
+    assert resolved["vector_store"]["config"]["embedding_model_dims"] == 1024
+
+
+def test_oss_mem0_config_is_valid_for_installed_mem0() -> None:
+    mem0_config_module = pytest.importorskip("mem0.configs.base")
+    config = replace(
+        MemoryConfig.from_settings(),
+        mem0_oss_llm_model="qwen3.5:4b",
+        mem0_oss_embedder_model="qwen3-embedding:0.6b",
+        mem0_oss_vector_store_config_json='{"host":"localhost","port":6333}',
+    )
+    resolved = mem0_config_module.MemoryConfig(**_oss_mem0_config(config))
+    assert resolved.embedder.config["embedding_dims"] == 1024
+    assert resolved.vector_store.config.collection_name
+    assert resolved.vector_store.config.embedding_model_dims == 1024

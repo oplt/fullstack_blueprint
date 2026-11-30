@@ -32,6 +32,7 @@ class ProjectRefInput(BaseModel):
 
 class ListTasksInput(ProjectRefInput):
     limit: int = Field(default=50, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
 
 
 class TaskRefInput(ProjectRefInput):
@@ -134,14 +135,14 @@ async def list_tasks(payload: ListTasksInput, _context):
     db, _user = await _actor(_context)
     try:
         tasks, total = await ProjectsService(db).list_tasks(
-            _context.user_id, payload.project_id, limit=payload.limit, offset=0
+            _context.user_id, payload.project_id, limit=payload.limit, offset=payload.offset
         )
         items = [_task_dict(task, assignee) for task, assignee in tasks]
         return TaskListOutput(
             tasks=items,
             total=total,
             returned=len(items),
-            truncated=total > len(items),
+            truncated=total > payload.offset + len(items),
         )
     finally:
         await db.close()

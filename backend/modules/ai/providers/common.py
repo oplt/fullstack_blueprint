@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 from collections.abc import AsyncIterator
 from http import HTTPStatus
 from typing import Any
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 
 from backend.core.config import settings
+from backend.core.processing_policy import endpoint_is_local
 from backend.modules.ai.contracts import (
     AiCapability,
     AiProviderRequest,
@@ -31,6 +33,8 @@ def _provider_http_client(base_url: str) -> httpx.AsyncClient:
         client = httpx.AsyncClient(
             timeout=httpx.Timeout(settings.AI_REQUEST_TIMEOUT_SECONDS),
             base_url=base_url,
+            trust_env=not endpoint_is_local(base_url),
+            follow_redirects=False,
         )
         _http_clients[key] = client
     return client
@@ -68,6 +72,13 @@ class BaseAiProvider:
 
     async def embed_texts(self, texts: list[str], model: str | None = None) -> list[list[float]]:
         raise NotImplementedError
+
+    async def discover_models(self) -> list[str]:
+        raise AiProviderError(
+            "Model discovery is not supported by this provider",
+            kind=AiErrorKind.INVALID_REQUEST,
+            provider_key=self.key,
+        )
 
 
 class HttpAiProvider(BaseAiProvider):
@@ -137,6 +148,110 @@ class HttpAiProvider(BaseAiProvider):
             operation=operation,
             timeout_seconds=request.timeout_seconds,
         )
+
+
+def validate_embedding_response(  # noqa: C901, PLR0912 - exhaustive wire validation
+    data: Any,
+    *,
+    expected_count: int,
+    provider_key: str,
+    expected_dimensions: int | None = None,
+) -> list[list[float]]:
+    """Validate, reorder and bound embeddings at the provider boundary."""
+    if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+        raise AiProviderError(
+            "Embedding provider returned an invalid response",
+            kind=AiErrorKind.PROVIDER,
+            provider_key=provider_key,
+            retryable=False,
+        )
+    rows = data["data"]
+    if len(rows) != expected_count:
+        raise AiProviderError(
+            "Embedding provider returned an unexpected item count",
+            kind=AiErrorKind.PROVIDER,
+            provider_key=provider_key,
+            retryable=False,
+        )
+    indexed: dict[int, list[float]] = {}
+    missing_index = False
+    for position, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise AiProviderError(
+                "Embedding provider returned a malformed item",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider_key,
+                retryable=False,
+            )
+        raw_index = row.get("index")
+        if raw_index is None:
+            missing_index = True
+            index = position
+        else:
+            if not isinstance(raw_index, int) or isinstance(raw_index, bool):
+                raise AiProviderError(
+                    "Embedding provider returned an invalid item index",
+                    kind=AiErrorKind.PROVIDER,
+                    provider_key=provider_key,
+                    retryable=False,
+                )
+            index = raw_index
+        if index in indexed or not 0 <= index < expected_count:
+            raise AiProviderError(
+                "Embedding provider returned duplicate or out-of-range indices",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider_key,
+                retryable=False,
+            )
+        vector = row.get("embedding")
+        if not isinstance(vector, list) or not vector:
+            raise AiProviderError(
+                "Embedding provider returned an empty vector",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider_key,
+                retryable=False,
+            )
+        if expected_dimensions is not None and len(vector) != expected_dimensions:
+            raise AiProviderError(
+                "Embedding provider returned an unexpected vector dimension",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider_key,
+                retryable=False,
+            )
+        values: list[float] = []
+        for value in vector:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise AiProviderError(
+                    "Embedding provider returned a non-numeric vector",
+                    kind=AiErrorKind.PROVIDER,
+                    provider_key=provider_key,
+                    retryable=False,
+                )
+            number = float(value)
+            if not math.isfinite(number):
+                raise AiProviderError(
+                    "Embedding provider returned a non-finite vector",
+                    kind=AiErrorKind.PROVIDER,
+                    provider_key=provider_key,
+                    retryable=False,
+                )
+            values.append(number)
+        if not any(values):
+            raise AiProviderError(
+                "Embedding provider returned an all-zero vector",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider_key,
+                retryable=False,
+            )
+        indexed[index] = values
+    if not missing_index and len(indexed) != expected_count:
+        raise AiProviderError(
+            "Embedding provider returned an incomplete index set",
+            kind=AiErrorKind.PROVIDER,
+            provider_key=provider_key,
+            retryable=False,
+        )
+    return [indexed[index] for index in range(expected_count)]
 
 
 def _parse_json_output(text: str, response_format: str) -> dict[str, Any] | None:

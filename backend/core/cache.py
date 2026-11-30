@@ -142,7 +142,7 @@ def cache_key(*parts: str) -> str:
     return ":".join((CACHE_NAMESPACE, *parts))
 
 
-def embedding_cache_key(
+def embedding_cache_key(  # noqa: PLR0913 - complete cache identity
     provider: str,
     model: str,
     text: str,
@@ -150,6 +150,7 @@ def embedding_cache_key(
     dimensions: int | None = None,
     model_version: str | None = None,
     preprocessing_version: str | None = None,
+    role: str = "document",
 ) -> str:
     resolved_dimensions = (
         dimensions if dimensions is not None else settings.RAG_EMBEDDING_DIMENSIONS
@@ -157,7 +158,8 @@ def embedding_cache_key(
     digest = hashlib.sha256(
         (
             f"{provider}\0{model}\0{model_version or ''}\0{resolved_dimensions}\0"
-            f"{preprocessing_version or ''}\0{unicodedata.normalize('NFC', text)}"
+            f"{preprocessing_version or ''}\0{role}\0"
+            f"{unicodedata.normalize('NFC', text)}"
         ).encode()
     ).hexdigest()
     return cache_key("embed", digest)

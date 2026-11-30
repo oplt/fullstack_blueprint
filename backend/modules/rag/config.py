@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import re
 from dataclasses import asdict, dataclass
 
 from sqlalchemy import text
@@ -131,6 +130,7 @@ class RagConfig:
     docling_enabled: bool = False
     embedding_model_version: str | None = None
     embedding_preprocessing_version: str = "unicode-nfc-v1"
+    embedding_query_instruction: str = ""
     rerank_enabled: bool = False
     rerank_heuristic_enabled: bool = False
     rerank_max_depth: int = 40
@@ -276,6 +276,7 @@ class RagConfig:
             embedding_model_version=settings.RAG_EMBEDDING_MODEL_VERSION or None,
             embedding_dimensions=settings.RAG_EMBEDDING_DIMENSIONS,
             embedding_preprocessing_version=settings.RAG_EMBEDDING_PREPROCESSING_VERSION,
+            embedding_query_instruction=settings.RAG_EMBEDDING_QUERY_INSTRUCTION.strip(),
             chunk_size=settings.RAG_CHUNK_SIZE,
             chunk_overlap=settings.RAG_CHUNK_OVERLAP,
             top_k=settings.RAG_TOP_K,
@@ -422,13 +423,16 @@ def _validate_docling_selection(config: RagConfig) -> None:
         )
 
 
-async def validate_rag_index_health(
+async def validate_rag_index_health(  # noqa: C901, PLR0912 - explicit schema contract
     db,
     *,
     config: RagConfig | None = None,
     strict: bool | None = None,
 ) -> None:
-    """Validate the pgvector schema when ANN health is required."""
+    """Validate the versioned pgvector schema, not the obsolete fixed column."""
+    from backend.modules.rag.embedding_registry import resolve_embedding_spec  # noqa: PLC0415
+    from backend.modules.rag.indexing import ann_index_name  # noqa: PLC0415
+
     config = config or RagConfig.from_settings()
     if not config.enabled:
         return
@@ -438,73 +442,218 @@ async def validate_rag_index_health(
     )
     if not enforce_health:
         return
-    schema_result = await db.execute(
-        text(
-            """
-            SELECT
-                EXISTS (
-                    SELECT 1
-                    FROM pg_extension
-                    WHERE extname = 'vector'
-                ) AS vector_extension,
-                (
-                    SELECT format_type(a.atttypid, a.atttypmod)
-                    FROM pg_attribute a
-                    JOIN pg_class c ON c.oid = a.attrelid
-                    JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE n.nspname = current_schema()
-                      AND c.relname = 'rag_chunks'
-                      AND a.attname = 'embedding'
-                      AND NOT a.attisdropped
-                ) AS embedding_type
-            """
+
+    schema = (
+        (
+            await db.execute(
+                text(
+                    """
+                SELECT
+                    (SELECT extversion FROM pg_extension WHERE extname = 'vector')
+                        AS vector_version,
+                    (
+                        SELECT format_type(a.atttypid, a.atttypmod)
+                        FROM pg_attribute a
+                        JOIN pg_class c ON c.oid = a.attrelid
+                        JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE n.nspname = current_schema()
+                          AND c.relname = 'rag_chunk_embeddings'
+                          AND a.attname = 'embedding'
+                          AND NOT a.attisdropped
+                    ) AS embedding_type,
+                    to_regclass('rag_chunk_embeddings') IS NOT NULL AS table_exists
+                """
+                )
+            )
         )
+        .mappings()
+        .one()
     )
-    schema = schema_result.mappings().one()
-    if not schema["vector_extension"]:
+    if not schema["vector_version"]:
         raise RuntimeError(
             "RAG pgvector health check failed: the vector extension is missing. "
             "Install pgvector and run the RAG migrations."
         )
-
-    embedding_type = str(schema["embedding_type"] or "").strip().lower()
-    dimension_match = re.fullmatch(r"vector\((\d+)\)", embedding_type)
-    if dimension_match is None:
+    if not schema["table_exists"] or not str(schema["embedding_type"] or "").startswith("vector"):
         raise RuntimeError(
-            "RAG pgvector health check failed: rag_chunks.embedding column is missing or "
-            "is not a typed vector column."
-        )
-    actual_dimensions = int(dimension_match.group(1))
-    if actual_dimensions != config.expected_vector_dimensions:
-        raise RuntimeError(
-            "RAG pgvector health check failed: rag_chunks.embedding has dimension "
-            f"{actual_dimensions}, expected {config.expected_vector_dimensions}."
+            "RAG pgvector health check failed: rag_chunk_embeddings.embedding is "
+            "missing or is not a pgvector column."
         )
 
-    index_result = await db.execute(
-        text(
-            """
-            SELECT indexdef
-            FROM pg_indexes
-            WHERE schemaname = current_schema()
-              AND tablename = 'rag_chunks'
-            """
+    try:
+        spec = resolve_embedding_spec(config)
+    except RuntimeError as exc:
+        raise RuntimeError(f"RAG embedding identity is invalid: {exc}") from exc
+
+    counts = (
+        (
+            await db.execute(
+                text(
+                    """
+                SELECT
+                    EXISTS (SELECT 1 FROM rag_chunks) AS has_chunks,
+                    EXISTS (SELECT 1 FROM rag_chunk_embeddings) AS has_vectors,
+                    EXISTS (SELECT 1 FROM rag_index_versions) AS has_generations
+                """
+                )
+            )
         )
+        .mappings()
+        .one()
     )
-    index_definitions = [str(indexdef).lower() for indexdef in index_result.scalars().all()]
-    ann_embedding_indexes = [
-        indexdef
-        for indexdef in index_definitions
-        if (" using hnsw " in indexdef or " using ivfflat " in indexdef)
-        and "(embedding" in indexdef
-    ]
-    if not ann_embedding_indexes:
-        raise RuntimeError(
-            "RAG pgvector health check failed: no HNSW or IVFFlat ANN index "
-            "on rag_chunks.embedding was found. Run the RAG migrations."
+
+    model = (
+        (
+            await db.execute(
+                text(
+                    """
+                SELECT id, key, provider, model, model_version, dimensions,
+                       distance_metric, preprocessing_version, index_version,
+                       chunking_config_json, status
+                FROM rag_embedding_models
+                WHERE key = :key
+                """
+                ),
+                {"key": spec.key},
+            )
         )
-    if not any("vector_cosine_ops" in indexdef for indexdef in ann_embedding_indexes):
+        .mappings()
+        .first()
+    )
+    if model is None:
+        if not counts["has_chunks"] and not counts["has_vectors"] and not counts["has_generations"]:
+            # Valid empty installation before the first ingestion.
+            return
         raise RuntimeError(
-            "RAG pgvector health check failed: the ANN index on rag_chunks.embedding "
-            "does not use the required vector_cosine_ops operator class."
+            "RAG pgvector health check failed: documents or vectors exist but the "
+            f"configured embedding model {spec.key!r} is not registered. "
+            "Run the RAG reindex command."
+        )
+
+    expected = {
+        "provider": spec.provider,
+        "model": spec.model,
+        "model_version": spec.model_version,
+        "dimensions": spec.dimensions,
+        "distance_metric": spec.distance_metric,
+        "preprocessing_version": spec.preprocessing_version,
+        "index_version": spec.index_version,
+        "chunking_config_json": spec.chunking_config,
+    }
+    mismatched = [name for name, value in expected.items() if model[name] != value]
+    if mismatched:
+        raise RuntimeError(
+            "RAG pgvector health check failed: registered embedding model "
+            f"{spec.key!r} differs from configuration in: {', '.join(mismatched)}."
+        )
+    if model["dimensions"] != config.expected_vector_dimensions:
+        raise RuntimeError(
+            "RAG pgvector health check failed: embedding model dimensions "
+            f"{model['dimensions']} do not match RAG_EXPECTED_VECTOR_DIMENSIONS="
+            f"{config.expected_vector_dimensions}."
+        )
+
+    generation = (
+        (
+            await db.execute(
+                text(
+                    """
+                SELECT id, status, vector_count, document_count
+                FROM rag_index_versions
+                WHERE embedding_model_id = :model_id
+                  AND status = 'active'
+                ORDER BY switched_at DESC NULLS LAST, created_at DESC
+                LIMIT 1
+                """
+                ),
+                {"model_id": model["id"]},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if generation is None:
+        model_vectors = (
+            await db.execute(
+                text(
+                    "SELECT EXISTS ("
+                    "SELECT 1 FROM rag_chunk_embeddings WHERE embedding_model_id = :model_id"
+                    ")"
+                ),
+                {"model_id": model["id"]},
+            )
+        ).scalar_one()
+        if counts["has_chunks"] or model_vectors:
+            raise RuntimeError(
+                "RAG pgvector health check failed: indexed content exists but the "
+                "configured embedding model has no active index generation. "
+                "Build and activate the generation, or run the RAG reindex command."
+            )
+        return
+
+    index_name = ann_index_name(str(generation["id"]))
+    physical = (
+        (
+            await db.execute(
+                text(
+                    """
+                SELECT i.indisvalid, i.indisready, pg_get_indexdef(i.indexrelid) AS indexdef
+                FROM pg_class c
+                JOIN pg_index i ON i.indexrelid = c.oid
+                WHERE c.relname = :index_name
+                """
+                ),
+                {"index_name": index_name},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if physical is None:
+        raise RuntimeError(
+            "RAG pgvector health check failed: the ANN index for active generation "
+            f"{generation['id']} is missing. Run the background index build."
+        )
+    if not physical["indisvalid"] or not physical["indisready"]:
+        raise RuntimeError(
+            "RAG pgvector health check failed: the ANN index for active generation "
+            f"{generation['id']} is invalid or not ready."
+        )
+    indexdef = str(physical["indexdef"]).lower()
+    operator = {
+        "cosine": "vector_cosine_ops",
+        "dot": "vector_ip_ops",
+        "euclidean": "vector_l2_ops",
+    }.get(spec.distance_metric)
+    if "using hnsw" not in indexdef or (operator and operator not in indexdef):
+        raise RuntimeError(
+            "RAG pgvector health check failed: the active ANN index does not use "
+            f"HNSW with {operator or spec.distance_metric}."
+        )
+
+    dimensions = (
+        (
+            await db.execute(
+                text(
+                    """
+                SELECT DISTINCT vector_dims(embedding) AS dimensions
+                FROM rag_chunk_embeddings
+                WHERE index_version_id = :index_id
+                """
+                ),
+                {"index_id": generation["id"]},
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not dimensions and (counts["has_chunks"] or generation["vector_count"]):
+        raise RuntimeError(
+            "RAG pgvector health check failed: the active generation contains no vectors."
+        )
+    invalid_dimensions = [int(value) for value in dimensions if int(value) != spec.dimensions]
+    if invalid_dimensions:
+        raise RuntimeError(
+            "RAG pgvector health check failed: active generation contains vectors "
+            f"with dimensions {invalid_dimensions}, expected {spec.dimensions}."
         )

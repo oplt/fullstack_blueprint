@@ -9,6 +9,7 @@ class AiRouteRegistrationTest(unittest.TestCase):
         expected = {
             ("GET", "/overview"),
             ("GET", "/providers"),
+            ("POST", "/providers/{provider_key}/test"),
             ("GET", "/prompts"),
             ("POST", "/prompts"),
             ("PATCH", "/prompts/{template_id}"),

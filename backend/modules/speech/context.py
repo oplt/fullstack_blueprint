@@ -50,7 +50,10 @@ async def context_policy(
     if recording_id:
         recording = await repo.get_recording(recording_id, user_id)
         if recording is not None:
-            return recording_policy(recording)
+            return strictest(
+                recording_policy(recording),
+                await resolve_for_organization(db, recording.organization_id),
+            )
     return resolve_policy()
 
 

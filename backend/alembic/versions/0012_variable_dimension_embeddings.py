@@ -17,18 +17,6 @@ def upgrade():
     # Model-specific indexes are created on rag_chunk_embeddings per generation.
     op.execute("DROP INDEX IF EXISTS ix_rag_chunks_embedding_hnsw")
     op.execute("ALTER TABLE rag_chunks ALTER COLUMN embedding TYPE vector USING embedding::vector")
-    # Move the published local RAG prompt off the heuristic placeholder.
-    op.execute(
-        "UPDATE ai_prompt_versions "
-        "SET provider_key = 'openai_compatible', model_name = 'qwen3.5:4b' "
-        "WHERE is_published = true "
-        "AND (provider_key = 'local' "
-        "OR (provider_key = 'openai_compatible' "
-        "AND model_name IN ('local-compatible', 'local-heuristic'))) "
-        "AND prompt_template_id IN ("
-        "SELECT id FROM ai_prompt_templates WHERE key = 'rag-answer'"
-        ")"
-    )
 
 
 def downgrade():

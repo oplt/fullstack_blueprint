@@ -496,6 +496,7 @@
     @apply bg-destructive-soft text-destructive-deep;
 }
 @utility ds-card-base {
+    --card-spacing: var(--card-padding);
     @apply ds-bordered-md bg-card text-body-md text-card-foreground flex min-w-0 flex-col gap-(--card-gap) py-(--card-spacing);
 }
 @utility ds-toolbar {
@@ -647,11 +648,6 @@
         width: 100%;
         min-width: 0;
         gap: var(--layout-gap, var(--spacing-section-gap));
-    }
-    .responsive-card-grid,
-    .form-grid,
-    .workspace-split,
-    .calendar-month-grid {
         grid-template-columns: minmax(0, 1fr);
     }
     .responsive-card-grid {
@@ -708,18 +704,9 @@
     .page-shell__content[data-width="full"] {
         max-width: none;
     }
-    .surface-card {
-        --card-spacing: var(--card-padding);
-        @apply ds-card-base;
-    }
     .dashboard-project,
-    .dashboard-health__item {
-        border: 1px solid var(--border);
-        border-radius: var(--ui-radius-md);
-        background: var(--card);
-    }
-    .surface-card[data-size="lg"] {
-        border-radius: var(--ui-radius-lg);
+    .ui-account-check {
+        @apply ds-bordered-md bg-card;
     }
     /* Canonical Card density (legacy slot retained for incremental upgrades). */
     :is([data-slot="card"], [data-slot="section-card"]) {
@@ -753,22 +740,10 @@
         padding: var(--card-padding);
         cursor: pointer;
     }
-    .dashboard-health {
-        display: flex;
-        flex: 1;
-        gap: var(--card-gap-default);
-    }
-    .dashboard-health__item {
-        flex: 1;
-        padding: var(--card-padding-dense);
-    }
-    .metric-tile,
     .trace-step {
         border-radius: var(--ui-radius-md);
         background: var(--muted);
         padding: var(--card-padding-dense);
-    }
-    .trace-step {
         border-left: 3px solid var(--primary);
     }
     .trace-step--error {
@@ -1070,7 +1045,8 @@
     .ui-dialog-close {
         @apply absolute top-ui-xs right-ui-xs;
     }
-    .ui-dialog-header {
+    .ui-dialog-header,
+    .ui-generated-action {
         @apply flex flex-col gap-ui-xs;
     }
     .ui-dialog-footer {
@@ -1089,41 +1065,37 @@
     .ui-dialog-description {
         @apply ds-muted-copy *:[a]:content-link;
     }
-    .ui-sheet {
-        @apply fixed inset-y-0 z-(--z-portal-stack) flex max-w-full flex-col border-border bg-card shadow-overlay outline-none md:hidden;
-        width: var(--drawer-width);
+    /* Shared drawer base: Sheet is mobile-only, ResponsiveDrawer adapts width. */
+    .ui-sheet,
+    .ui-responsive-drawer {
+        @apply fixed inset-y-0 z-(--z-portal-stack) flex max-w-full flex-col border-border bg-card shadow-overlay outline-none;
         transition: translate var(--motion-slow) var(--motion-easing);
     }
-    .ui-sheet[data-side="left"] {
+    .ui-sheet {
+        @apply md:hidden;
+        width: var(--drawer-width);
+    }
+    .ui-sheet[data-side="left"],
+    .ui-responsive-drawer[data-side="left"] {
         @apply left-0 border-r;
     }
-    .ui-sheet[data-side="right"] {
+    .ui-sheet[data-side="right"],
+    .ui-responsive-drawer[data-side="right"] {
         @apply right-0 border-l;
     }
-    .ui-sheet[data-side="left"]:is([data-starting-style], [data-ending-style]) {
+    .ui-sheet[data-side="left"]:is([data-starting-style], [data-ending-style]),
+    .ui-responsive-drawer[data-side="left"]:is([data-starting-style], [data-ending-style]) {
         translate: -100% 0;
     }
-    .ui-sheet[data-side="right"]:is([data-starting-style], [data-ending-style]) {
+    .ui-sheet[data-side="right"]:is([data-starting-style], [data-ending-style]),
+    .ui-responsive-drawer[data-side="right"]:is([data-starting-style], [data-ending-style]) {
         translate: 100% 0;
     }
     /* Responsive editor drawer: full-width panel on mobile, side panel on desktop. */
     .ui-responsive-drawer {
-        @apply fixed inset-y-0 z-(--z-portal-stack) flex max-w-full flex-col border-border bg-card shadow-overlay outline-none;
         width: 100%;
-        transition: translate var(--motion-slow) var(--motion-easing);
     }
-    .ui-responsive-drawer[data-side="left"] {
-        @apply left-0 border-r;
-    }
-    .ui-responsive-drawer[data-side="right"] {
-        @apply right-0 border-l;
-    }
-    .ui-responsive-drawer[data-side="left"]:is([data-starting-style], [data-ending-style]) {
-        translate: -100% 0;
-    }
-    .ui-responsive-drawer[data-side="right"]:is([data-starting-style], [data-ending-style]) {
-        translate: 100% 0;
-    }
+    .ui-sheet-backdrop,
     .ui-responsive-drawer-backdrop {
         @apply md:hidden;
     }
@@ -1161,8 +1133,12 @@
         @apply min-w-36;
         padding: var(--menu-padding);
     }
+    .ui-dropdown-menu-item,
+    .ui-combobox-item {
+        @apply flex min-w-0 cursor-default items-center rounded-sm text-body-md outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50;
+    }
     .ui-dropdown-menu-item {
-        @apply flex cursor-default items-center rounded-sm px-ui-xs py-1.5 text-body-md outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50;
+        @apply px-ui-xs py-1.5;
     }
     .ui-tooltip {
         @apply inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-foreground px-ui-sm py-1.5 text-body-sm text-background has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-(--z-tooltip) **:data-[slot=kbd]:rounded-sm;
@@ -1275,7 +1251,7 @@
         @apply max-h-[320px] overflow-y-auto p-ui-xxs;
     }
     .ui-combobox-item {
-        @apply flex min-w-0 cursor-default items-center gap-ui-sm rounded-sm px-ui-sm py-2.5 text-body-md outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50;
+        @apply gap-ui-sm px-ui-sm py-2.5;
     }
     .ui-combobox-empty {
         @apply px-ui-md py-ui-lg text-center ds-muted-copy;
@@ -1436,7 +1412,9 @@
         color: var(--chart-tooltip-foreground) !important;
     }
     /* Form composition, read-only tables, navigation, and compact DayPicker geometry. */
-    .ui-field-set {
+    .ui-field-set,
+    .ui-auth-points,
+    .ui-task-content {
         @apply flex flex-col gap-ui-sm;
     }
     .ui-field-legend {
@@ -1710,7 +1688,8 @@
     .ui-run-badge-default {
         @apply px-2.5 py-ui-xxs text-button-md;
     }
-    .ui-run-panel {
+    .ui-run-panel,
+    .ui-generated-report {
         @apply space-y-ui-sm;
     }
     .ui-run-panel[data-dense="true"] {
@@ -1785,17 +1764,15 @@
     }
     .ui-data-table-sort {
         @apply inline-flex cursor-pointer select-none items-center gap-ui-xxs bg-transparent p-0 text-inherit;
+        @apply control-focus;
     }
     .ui-data-table-sort > svg {
         @apply size-(--icon-size-sm);
     }
-    .ui-data-table-sort:focus-visible {
-        outline: var(--focus-ring-width) solid var(--ring);
-        outline-offset: var(--focus-ring-offset);
-    }
     .ui-data-table-resize {
         @apply absolute right-0 top-0 h-full w-1 cursor-col-resize touch-none select-none border-0 bg-transparent p-0 hover:bg-primary;
     }
+    /* Intentional -2px offset keeps the resize handle inside the header edge. */
     .ui-data-table-resize:focus-visible {
         outline: var(--focus-ring-width) solid var(--ring);
         outline-offset: -2px;
@@ -2252,9 +2229,6 @@
     .ui-layout-content--full {
         @apply max-w-none px-ui-sm md:px-ui-md;
     }
-    .ui-layout-content--split {
-        @apply max-w-none px-ui-sm md:px-ui-md;
-    }
     .ui-layout-content--settings {
         @apply max-w-(--container-readable) px-ui-sm md:px-ui-md;
     }
@@ -2422,7 +2396,7 @@
         }
     }
     .ui-account-check {
-        @apply min-w-0 ds-bordered-md bg-card p-(--card-padding-dense);
+        @apply min-w-0 p-(--card-padding-dense);
     }
     .ui-account-check-description {
         @apply mt-ui-xs ds-muted-copy;
@@ -2439,23 +2413,6 @@
     .ui-generated-error {
         @apply rounded-md ds-danger-surface p-ui-sm text-body-md text-destructive-deep;
     }
-    .ui-generated-action {
-        @apply flex flex-col gap-ui-xs;
-    }
-    /* Shared feature surfaces. */
-    .ui-feature-surface {
-        padding: var(--card-padding);
-        min-width: 0;
-    }
-    .ui-feature-surface-dense {
-        padding: var(--card-padding-dense);
-    }
-    .ui-feature-surface-subtle {
-        background: color-mix(in srgb, var(--card) 78%, transparent);
-    }
-    .ui-feature-surface[data-selected="true"] {
-        background: color-mix(in srgb, var(--primary) 10%, transparent);
-    }
     /* Structural hooks retained by shared components. Layout ownership stays with the component. */
     .ui-section-card-header {
         @apply flex shrink-0 flex-col justify-between gap-ui-xs sm:flex-row sm:items-start;
@@ -2470,9 +2427,6 @@
     .ui-page-header-heading {
         @apply flex min-w-0 items-start gap-ui-sm;
     }
-    .ui-sheet-backdrop {
-        @apply md:hidden;
-    }
     .ui-combobox-input-group {
         @apply relative flex w-full items-center;
     }
@@ -2482,7 +2436,9 @@
     .ui-stat-card {
         @apply min-h-full;
     }
-    .ui-stat-card-header {
+    .ui-stat-card-header,
+    .ui-comparison-header,
+    .ui-health-header {
         @apply flex items-start justify-between gap-ui-xs;
     }
     .ui-stat-loading,
@@ -2498,10 +2454,6 @@
     .ui-file-list,
     .ui-generated-checklist {
         @apply space-y-ui-xxs;
-    }
-    .ui-comparison-header,
-    .ui-health-header {
-        @apply flex items-start justify-between gap-ui-xs;
     }
     .ui-empty-content {
         @apply flex flex-col items-center gap-ui-xs;
@@ -2550,15 +2502,8 @@
     .ui-data-table-page-size {
         @apply flex items-center gap-ui-xxs;
     }
-    .ui-auth-points,
-    .ui-task-content {
-        @apply flex flex-col gap-ui-sm;
-    }
     .ui-task-meta {
         @apply flex flex-wrap gap-ui-xs;
-    }
-    .ui-generated-report {
-        @apply space-y-ui-sm;
     }
     .ui-generated-item-heading {
         @apply flex min-w-0 flex-wrap items-center justify-between gap-ui-xs;
@@ -2569,9 +2514,7 @@
     .ui-generated-checklist-item {
         @apply flex items-center gap-ui-xs;
     }
-    .ui-health-content {
-        @apply flex flex-1 flex-col gap-ui-xs;
-    }
+    .ui-health-content,
     .ui-shortcut-content {
         @apply flex flex-1 flex-col gap-ui-xs;
     }
@@ -2622,34 +2565,47 @@
     }
 }
 
-/* AI assistant — canonical chat recipes */
+/* AI assistant — placement and behavior exceptions only. Shared controls and
+   surfaces own the visual treatment. */
 @layer components {
     .ui-ai-assistant-launcher {
         position: fixed;
-        /* absolute recording dot anchors to the fixed launcher */
+        /* status badges anchor to the fixed launcher */
         right: calc(var(--space-md) + env(safe-area-inset-right, 0px));
         left: auto;
         bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
         z-index: var(--z-overlay);
         width: 3.25rem;
         height: 3.25rem;
-        border-radius: 9999px;
         box-shadow: var(--shadow-overlay);
         isolation: isolate;
     }
 
-    .ui-ai-assistant-recording-dot {
+    /* One status-indicator treatment shared by the launcher badge and composer. */
+    .ui-ai-status-dot {
+        border-radius: var(--ui-radius-full);
+    }
+
+    .ui-ai-status-dot[data-tone="recording"] {
+        background: var(--destructive);
+    }
+
+    .ui-ai-status-dot[data-tone="generating"] {
+        background: var(--link);
+        animation: ui-pulse var(--motion-pulse-duration) var(--motion-easing) infinite;
+    }
+
+    .ui-ai-assistant-status-dot {
         position: absolute;
         top: 0.35rem;
         right: 0.35rem;
         width: 0.7rem;
         height: 0.7rem;
-        border-radius: 9999px;
-        background: var(--destructive, #d82323);
         box-shadow: 0 0 0 2px var(--card);
     }
 
     .ui-ai-assistant-panel {
+        @apply floating-surface rounded-xl;
         position: fixed;
         right: calc(var(--space-md) + env(safe-area-inset-right, 0px));
         left: auto;
@@ -2659,10 +2615,6 @@
         width: min(420px, calc(100vw - var(--shell-sidebar-width, var(--sidebar-width)) - 2 * var(--space-md)));
         height: min(600px, calc(100dvh - 7rem));
         overflow: hidden;
-        border: 1px solid var(--border);
-        border-radius: var(--ui-radius-xl);
-        background: var(--card);
-        box-shadow: var(--shadow-overlay);
     }
 
     .ui-ai-assistant-panel[hidden] {
@@ -2672,6 +2624,7 @@
     .ui-ai-assistant-panel[data-presentation="inline"] {
         position: relative;
         inset: auto;
+        z-index: auto;
         width: 100%;
         height: auto;
         max-width: none;
@@ -2706,50 +2659,18 @@
         display: none;
     }
 
-    .ui-ai-assistant-generating-dot {
-        position: absolute;
-        top: 0.35rem;
-        right: 0.35rem;
-        width: 0.7rem;
-        height: 0.7rem;
-        border-radius: 9999px;
-        background: var(--chat-accent, #087d75);
-        box-shadow: 0 0 0 2px var(--card);
-        animation: pulse 1.2s ease-in-out infinite;
-    }
-
-    .ui-ai-assistant-loading {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-sm);
-        padding: var(--space-sm);
-    }
-
-    @keyframes pulse {
-        0%,
-        100% {
-            opacity: 0.45;
-        }
-        50% {
-            opacity: 1;
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .ui-ai-assistant-generating-dot {
-            animation: none;
-        }
-    }
-
-    @media (max-width: 767px) {
+    /* Align with the --navigation-breakpoint / use-mobile boundary (48rem). */
+    @media (width < 48rem) {
         .ui-ai-assistant-launcher {
             right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
             left: auto;
         }
 
         .ui-ai-assistant-panel[data-presentation="floating"] {
-            inset: calc(var(--header-height) + var(--space-xs)) var(--space-xs)
-                calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
+            inset: calc(var(--header-height) + env(safe-area-inset-top, 0px) + var(--space-xs))
+                calc(var(--space-xs) + env(safe-area-inset-right, 0px))
+                calc(var(--space-xs) + env(safe-area-inset-bottom, 0px))
+                calc(var(--space-xs) + env(safe-area-inset-left, 0px));
             width: auto;
             height: auto;
             border-radius: var(--ui-radius-lg);
@@ -2757,58 +2678,17 @@
     }
 
     .ui-ai-chat {
-        --chat-accent: #087d75;
-        --chat-accent-ink: #ffffff;
-        --chat-stop: #d82323;
-        --chat-stop-ink: #ffffff;
-        --chat-surface: var(--card);
-        --chat-message-surface: var(--muted);
-        --chat-border: var(--border);
-        --chat-max-width: 60rem;
-        --chat-waveform-height: 56px;
-        --chat-waveform-width: 28rem;
-
         display: flex;
         flex-direction: column;
         gap: var(--space-md);
 
         width: 100%;
-        max-width: var(--chat-max-width);
+        max-width: var(--container-readable);
         min-width: 0;
+        min-height: 0;
 
         margin: var(--space-md) auto;
         padding: var(--space-md);
-
-        border: 1px solid var(--chat-border);
-        border-radius: var(--ui-radius-xl);
-
-        background: var(--chat-surface);
-        color: var(--card-foreground);
-    }
-
-    [data-theme="dark"] .ui-ai-chat {
-        --chat-surface: #252525;
-        --chat-message-surface: #171717;
-        --chat-border: #454545;
-        --chat-accent: #14958d;
-    }
-
-    .ui-ai-chat-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-sm);
-    }
-
-    .ui-ai-chat-greeting {
-        margin: 0;
-        padding: var(--space-sm);
-
-        border-radius: var(--ui-radius-lg);
-        background: var(--chat-message-surface);
-
-        font-size: var(--type-body-lg-size);
-        line-height: var(--type-body-lg-line);
     }
 
     .ui-ai-chat-history {
@@ -2819,16 +2699,14 @@
     }
 
     .ui-ai-chat-composer {
+        @apply ds-bordered-lg bg-card p-ui-sm;
         min-width: 0;
-        padding: var(--space-sm);
-
-        border: 1px solid var(--chat-border);
-        border-radius: var(--ui-radius-xl);
-        background: var(--chat-surface);
     }
 
     .ui-ai-chat-composer:focus-within {
-        border-color: var(--chat-accent);
+        border-color: var(--ring);
+        outline: var(--focus-ring-width) solid color-mix(in srgb, var(--ring) 45%, transparent);
+        outline-offset: var(--focus-ring-offset);
     }
 
     .ui-ai-chat-composer [hidden] {
@@ -2836,26 +2714,11 @@
     }
 
     .ui-ai-chat .ui-ai-chat-input {
-        display: block;
-        width: 100%;
-
-        min-height: var(--control-height);
-        max-height: 12rem;
-
-        padding: var(--space-xxs) 0;
-        margin: 0;
-
-        border: 0;
-        outline: 0;
-        box-shadow: none;
-        background: transparent;
+        @apply m-0 block w-full min-h-(--control-height) max-h-48 border-0 bg-transparent p-0 text-body-lg shadow-none outline-hidden;
 
         resize: none;
         field-sizing: content;
         overflow-y: auto;
-
-        font-size: var(--type-body-lg-size);
-        line-height: var(--type-body-lg-line);
     }
 
     .ui-ai-chat .ui-ai-chat-input:focus-visible {
@@ -2863,61 +2726,16 @@
         box-shadow: none;
     }
 
-    .ui-ai-chat-actions {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-xs);
-        margin-top: var(--space-xs);
-    }
-
-    .ui-ai-chat .ui-ai-chat-send,
-    .ui-ai-chat .ui-ai-chat-stop {
-        border-radius: var(--ui-radius-full);
-        border-color: transparent;
-        --button-icon-size: var(--icon-size-lg);
-    }
-
-    .ui-ai-chat .ui-ai-chat-send {
-        background: var(--chat-accent);
-        color: var(--chat-accent-ink);
-    }
-
-    .ui-ai-chat .ui-ai-chat-send:not(:disabled):hover {
-        background: color-mix(in srgb, var(--chat-accent), black 12%);
-    }
-
-    .ui-ai-chat .ui-ai-chat-send:disabled,
-    .ui-ai-chat .ui-ai-chat-send[data-disabled] {
-        background: var(--chat-accent);
-        color: var(--chat-accent-ink);
-        opacity: 0.6;
-    }
-
-    .ui-ai-chat .ui-ai-chat-stop {
-        background: var(--chat-stop);
-        color: var(--chat-stop-ink);
-    }
-
     .ui-ai-chat-record-dot {
-        width: var(--space-xs);
-        height: var(--space-xs);
-        border-radius: var(--ui-radius-full);
-        background: var(--chat-stop);
+        @apply size-ui-xs;
     }
 
     .ui-ai-chat-waveform {
         width: 100%;
-        max-width: var(--chat-waveform-width);
-        min-height: var(--chat-waveform-height);
+        max-width: 28rem;
+        min-height: 56px;
 
         margin: var(--space-sm) auto;
-        color: var(--chat-accent);
-    }
-
-    .ui-ai-chat-footer {
-        color: var(--muted-foreground);
-        font-size: var(--type-body-sm-size);
-        line-height: var(--type-body-sm-line);
+        color: var(--link);
     }
 }

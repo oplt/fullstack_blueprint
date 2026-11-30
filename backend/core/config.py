@@ -227,19 +227,8 @@ class Settings(BaseSettings):
     AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS: float = Field(default=30.0, ge=0)
     AI_STREAM_HEARTBEAT_SECONDS: float = Field(default=15.0, gt=0)
     AI_MAX_TOOL_CALLS: int = Field(default=8, ge=0, le=64)
-    AI_OPENAI_API_MODE: str = "responses"
-    AI_MODEL_REGISTRY_JSON: str = (
-        '[{"provider_key":"local","model_id":"local-heuristic",'
-        '"label":"Local heuristic","capabilities":["text","structured_output",'
-        '"streaming","embeddings"],"context_window":32000,"max_output_tokens":1024},'
-        '{"provider_key":"openai_compatible","model_id":"qwen3.5:4b",'
-        '"label":"Qwen 3.5 4B (Ollama)",'
-        '"capabilities":["text","structured_output","streaming","tool_calling","reasoning"],'
-        '"context_window":8192,"max_output_tokens":2048},'
-        '{"provider_key":"openai_compatible","model_id":"qwen3-embedding:0.6b",'
-        '"label":"Qwen Embedding (Ollama)","capabilities":["embeddings"],'
-        '"context_window":32768,"max_output_tokens":0}]'
-    )
+    AI_OPENAI_API_MODE: Literal["responses", "chat_completions"] = "responses"
+    AI_MODEL_REGISTRY_JSON: str = ""
     AI_DEFAULT_REGION: str = ""
     AI_ALLOWED_REGIONS: Annotated[list[str], NoDecode] = Field(default_factory=list)
     AI_TENANT_MAX_COST_MICROS: int | None = Field(default=None, ge=0)
@@ -256,7 +245,12 @@ class Settings(BaseSettings):
     AI_COMPATIBLE_BASE_URL: str = ""
     AI_COMPATIBLE_API_KEY: str = ""
     AI_COMPATIBLE_DEFAULT_MODEL: str = "local-compatible"
-    AI_COMPATIBLE_API_MODE: str = "chat_completions"
+    AI_COMPATIBLE_EMBEDDING_MODEL: str = ""
+    AI_COMPATIBLE_API_MODE: Literal["responses", "chat_completions"] = "chat_completions"
+    AI_COMPATIBLE_REASONING_MODE: Literal["auto", "off", "low", "medium", "high"] = "auto"
+    AI_TRUSTED_INFERENCE_ENDPOINTS: str = ""
+    AI_ALLOW_UNREGISTERED_MODELS: bool = False
+    AI_DISCOVERY_CACHE_SECONDS: float = 30.0
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_DEFAULT_MODEL: str = "gpt-4.1-mini"
@@ -357,6 +351,8 @@ class Settings(BaseSettings):
     MEM0_OSS_EMBEDDER_MODEL: str = ""
     MEM0_OSS_VECTOR_STORE_PROVIDER: str = "qdrant"
     MEM0_OSS_VECTOR_STORE_CONFIG_JSON: str = ""
+    MEM0_OSS_COLLECTION_NAME: str = "blueprint_memory"
+    MEM0_OSS_EMBEDDING_DIMENSIONS: int = 0
     MEMORY_ENABLED: bool = False
     MEMORY_WRITE_ENABLED: bool = True
     MEMORY_AUDIT_ENABLED: bool = True
@@ -375,6 +371,7 @@ class Settings(BaseSettings):
     RAG_EMBEDDING_MODEL_VERSION: str = ""
     RAG_EMBEDDING_DIMENSIONS: int = 1536
     RAG_EMBEDDING_PREPROCESSING_VERSION: str = "unicode-nfc-v1"
+    RAG_EMBEDDING_QUERY_INSTRUCTION: str = ""
     RAG_EMBEDDING_REGISTRY_JSON: str = ""
     RAG_EMBEDDING_INDEX_LIFECYCLE: str = "database"
     RAG_CHUNK_SIZE: int = 1000

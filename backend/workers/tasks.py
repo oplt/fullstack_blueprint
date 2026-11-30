@@ -2,6 +2,7 @@ from backend.modules.ai.jobs import run_evaluation_sync
 from backend.modules.memory.jobs import extract_turn_memories_sync
 from backend.modules.notifications.jobs import send_email_sync
 from backend.modules.rag.jobs import (
+    build_embedding_index_sync,
     cleanup_document_sync,
     index_document_sync,
     recover_deleted_document_cleanup_sync,
@@ -46,6 +47,17 @@ def send_email_task(
 )
 def index_rag_document_task(*, document_id: str, user_id: str, job_id: str | None = None) -> None:
     index_document_sync(document_id=document_id, user_id=user_id, job_id=job_id)
+
+
+@celery_app.task(
+    name="backend.workers.tasks.build_rag_embedding_index_task",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_jitter=True,
+    max_retries=5,
+)
+def build_rag_embedding_index_task(*, index_version_id: str) -> None:
+    build_embedding_index_sync(index_version_id=index_version_id)
 
 
 @celery_app.task(

@@ -98,6 +98,36 @@ describe("ChatComposer transcript review", () => {
         expect(onChange).toHaveBeenLastCalledWith("hi a long transcript");
         expect(screen.queryByLabelText("Edit transcription")).not.toBeInTheDocument();
     });
+
+    it("uses shared button recipes for send and stop actions", async () => {
+        const { rerender } = render(
+            <ChatComposer
+                value="hello"
+                onChange={vi.fn()}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+                generating={false}
+                speechEnabled={false}
+            />,
+        );
+        const send = screen.getByRole("button", { name: "Send message" });
+        expect(send).toHaveClass("ui-button-variant-default");
+        expect(send).not.toHaveClass("ui-ai-chat-send");
+
+        rerender(
+            <ChatComposer
+                value=""
+                onChange={vi.fn()}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+                generating
+                speechEnabled={false}
+            />,
+        );
+        const stop = screen.getByRole("button", { name: "Stop response" });
+        expect(stop).toHaveClass("ui-button-variant-destructive");
+        expect(stop).not.toHaveClass("ui-ai-chat-stop");
+    });
 });
 
 describe("ChatComposer recording recovery", () => {

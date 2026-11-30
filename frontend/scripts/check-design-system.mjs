@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import postcss from "postcss";
 import ts from "typescript";
 
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -173,6 +174,50 @@ const md = css.match(/--breakpoint-md:\s*([^;]+);/)?.[1].trim();
 const hook = fs.readFileSync(path.join(sourceRoot, "lib/use-mobile.ts"), "utf8");
 if (md !== light.get("--navigation-breakpoint") || !hook.includes(`FALLBACK_BREAKPOINT = "${md}"`))
     errors.push("DS-016 mobile breakpoint, CSS md and JS fallback must agree");
+
+// DS-017: Reject duplicated static declaration recipes. This catches copied
+// component recipes and feature-specific aliases while ignoring conditional
+// (media/container/supports/keyframes) and stateful selectors whose identical
+// declarations are intentional. Documented exceptions can be added here.
+const duplicateRecipeExceptions = new Set([
+    // "selector-list-a||selector-list-b"
+]);
+{
+    const plainRecipeSelector =
+        /^\.(?:ui-|surface-|dashboard-|trace-|metric-|workspace-|page-|responsive-|form-|calendar-|stack$|inline$|ds-)[\w-]+$/;
+    const conditionalAtRules = new Set(["media", "container", "supports", "keyframes"]);
+    const insideConditional = (node) => {
+        for (let parent = node.parent; parent; parent = parent.parent)
+            if (parent.type === "atrule" && conditionalAtRules.has(parent.name)) return true;
+        return false;
+    };
+    const recipes = new Map();
+    postcss.parse(css, { from: cssPath }).walkRules((rule) => {
+        const selectors = rule.selectors.map((selector) => selector.trim());
+        if (!selectors.length || !selectors.every((selector) => plainRecipeSelector.test(selector))) return;
+        if (insideConditional(rule)) return;
+        const parts = [];
+        rule.each((node) => {
+            if (node.type === "decl") parts.push(`${node.prop}:${node.value.replace(/\s+/g, " ").trim()}`);
+            else if (node.type === "atrule" && node.name === "apply")
+                parts.push(`@apply ${node.params.replace(/\s+/g, " ").trim()}`);
+        });
+        if (!parts.length) return;
+        const body = parts.join(";");
+        const entry = recipes.get(body) ?? [];
+        entry.push({ selectors, line: rule.source?.start?.line ?? 0 });
+        recipes.set(body, entry);
+    });
+    for (const entries of recipes.values()) {
+        const distinct = entries.filter((entry) => !duplicateRecipeExceptions.has(entry.selectors.join("||")));
+        if (distinct.length < 2) continue;
+        errors.push(
+            `DS-017 duplicate declaration block shared by ${distinct
+                .map((entry) => `${entry.selectors.join(", ")} (line ${entry.line})`)
+                .join(" and ")}; consolidate into one shared recipe`,
+        );
+    }
+}
 const recipeNames = new Set([...css.matchAll(/\.((?:ui-)[\w-]+)(?=[\s.:,[{>+~#)]|$)/g)].map((m) => m[1]));
 const definedVars = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
 const animationLegacy =

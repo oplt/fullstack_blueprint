@@ -66,7 +66,7 @@ export function PromptLibraryPanel({ m }: { m: AiStudioModel }) {
                 {promptTemplates.length > 0 ? (
                     <div className="flex gap-ui-sm">
                         {promptTemplates.map((template) => (
-                            <div key={template.id} className="surface-card ui-feature-surface">
+                            <div key={template.id} className="ds-card-base min-w-0 p-ui-md">
                                 <div className="flex gap-ui-xs">
                                     <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
                                         <div>

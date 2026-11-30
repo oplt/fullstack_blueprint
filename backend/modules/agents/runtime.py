@@ -114,6 +114,7 @@ class AgentRuntime:
             tenant_id=tenant_id,
             run_id=run_id,
             workflow_id=run_id,
+            provider_key=definition.provider_key,
             permissions=permissions,
             is_admin=is_admin,
             approved_action_hashes=approved_action_hashes,
@@ -201,6 +202,9 @@ class AgentRuntime:
                         {
                             "role": AiMessageRole.ASSISTANT.value,
                             "content": response.output_text,
+                            "tool_calls": [
+                                call.model_dump(mode="json") for call in response.tool_calls
+                            ],
                         }
                     )
                     state.output_text = response.output_text

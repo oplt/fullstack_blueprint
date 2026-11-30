@@ -31,6 +31,18 @@ services:
     ports:
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
       - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    profiles: ["memory"]
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   minio:
     build:
       context: .
@@ -136,3 +148,4 @@ volumes:
   postgres_data:
   redis_data:
   object_data:
+  qdrant_data:

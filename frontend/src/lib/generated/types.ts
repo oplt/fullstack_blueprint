@@ -99,6 +99,9 @@ export type ApiPaths = {
   "/api/v1/ai/providers": {
     get: {"operationId":"list_providers_api_v1_ai_providers_get","tags":["ai"]};
   };
+  "/api/v1/ai/providers/{provider_key}/test": {
+    post: {"operationId":"test_provider_connection_api_v1_ai_providers__provider_key__test_post","tags":["ai"]};
+  };
   "/api/v1/ai/retrieve": {
     post: {"operationId":"retrieve_chunks_api_v1_ai_retrieve_post","tags":["ai"]};
   };
@@ -822,6 +825,20 @@ export type AiProviderDescriptor = {
     "label": string;
     "supports_embeddings": boolean;
     "supports_generation": boolean;
+  };
+
+export type AiProviderTestResponse = {
+    "api_mode"?: string | null;
+    "configured_model_installed"?: boolean;
+    "embedding_dimensions"?: number | null;
+    "embedding_model_installed"?: boolean;
+    "endpoint"?: string | null;
+    "error"?: string | null;
+    "latency_ms"?: number | null;
+    "models"?: Array<string>;
+    "provider_key": string;
+    "reachable": boolean;
+    "verified_at": string;
   };
 
 export type AiRetrieveRequest = {

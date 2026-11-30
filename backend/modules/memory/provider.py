@@ -332,10 +332,21 @@ def _local_ollama_base_url() -> str:
     return base or "http://127.0.0.1:11434"
 
 
-def _provider_config(
-    *, provider: str, model: str, base_url: str, api_key: str = ""
-) -> dict[str, Any]:
+def _provider_base_url(provider: str) -> str:
+    if provider == "ollama":
+        return _local_ollama_base_url()
+    if provider == "openai_compatible":
+        return settings.AI_COMPATIBLE_BASE_URL.strip().rstrip("/")
+    if provider == "openai":
+        return settings.OPENAI_BASE_URL.strip().rstrip("/")
+    if provider == "anthropic":
+        return settings.ANTHROPIC_BASE_URL.strip().rstrip("/")
+    return ""
+
+
+def _provider_config(*, provider: str, model: str, api_key: str = "") -> dict[str, Any]:
     config: dict[str, Any] = {"model": model}
+    base_url = _provider_base_url(provider)
     if provider == "ollama":
         config["ollama_base_url"] = base_url
     elif provider in {"openai", "openai_compatible"}:
@@ -348,28 +359,33 @@ def _provider_config(
 def _oss_mem0_config(config: MemoryConfig) -> dict[str, Any]:
     llm_provider = config.mem0_oss_llm_provider.strip().lower() or "ollama"
     embedder_provider = config.mem0_oss_embedder_provider.strip().lower() or "ollama"
-    ollama_base_url = _local_ollama_base_url()
     vector_store_config = json.loads(config.mem0_oss_vector_store_config_json or "{}")
     if not isinstance(vector_store_config, dict):
         raise RuntimeError("MEM0_OSS_VECTOR_STORE_CONFIG_JSON must be a JSON object")
+    vector_store_config = {
+        **vector_store_config,
+        "collection_name": config.mem0_oss_collection_name,
+        "embedding_model_dims": config.mem0_oss_embedding_dimensions,
+    }
     return {
         "llm": {
             "provider": llm_provider,
             "config": _provider_config(
                 provider=llm_provider,
                 model=config.mem0_oss_llm_model.strip() or settings.AI_COMPATIBLE_DEFAULT_MODEL,
-                base_url=ollama_base_url,
                 api_key=settings.AI_COMPATIBLE_API_KEY,
             ),
         },
         "embedder": {
             "provider": embedder_provider,
-            "config": _provider_config(
-                provider=embedder_provider,
-                model=config.mem0_oss_embedder_model.strip() or settings.RAG_EMBEDDING_MODEL,
-                base_url=ollama_base_url,
-                api_key=settings.AI_COMPATIBLE_API_KEY,
-            ),
+            "config": {
+                **_provider_config(
+                    provider=embedder_provider,
+                    model=config.mem0_oss_embedder_model.strip() or settings.RAG_EMBEDDING_MODEL,
+                    api_key=settings.AI_COMPATIBLE_API_KEY,
+                ),
+                "embedding_dims": config.mem0_oss_embedding_dimensions,
+            },
         },
         "vector_store": {
             "provider": config.mem0_oss_vector_store_provider.strip().lower() or "qdrant",

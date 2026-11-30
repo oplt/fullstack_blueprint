@@ -144,6 +144,7 @@ class RagEmbeddingModel(Base):
     model_version: Mapped[str] = mapped_column(String(128), default="default")
     dimensions: Mapped[int] = mapped_column(Integer)
     distance_metric: Mapped[str] = mapped_column(String(32), default="cosine")
+    preprocessing_version: Mapped[str] = mapped_column(String(64), default="unicode-nfc-v1")
     normalized: Mapped[bool] = mapped_column(Boolean, default=False)
     chunking_config_json: Mapped[dict] = mapped_column(JSON, default=dict)
     index_version: Mapped[str] = mapped_column(String(128))
@@ -160,6 +161,13 @@ class RagIndexVersion(Base):
     __tablename__ = "rag_index_versions"
     __table_args__ = (
         UniqueConstraint("key", "generation", name="uq_rag_index_version_generation"),
+        Index(
+            "uq_rag_index_versions_active_model",
+            "embedding_model_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))

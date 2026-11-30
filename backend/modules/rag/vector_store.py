@@ -9,6 +9,7 @@ from backend.core.db.vector_search import MAX_JSON_FALLBACK_ROWS, VectorSearchUn
 from backend.modules.rag import telemetry as metrics
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.domain import RetrievedChunk
+from backend.modules.rag.embedding_registry import resolve_embedding_spec
 from backend.modules.rag.filters import RetrievalMetadataFilter
 from backend.modules.rag.repository import RagRepository
 from backend.modules.rag.scope import RetrievalScope, document_ids_is_empty_allow_list
@@ -35,17 +36,6 @@ def _parse_scope(filters: dict | None) -> tuple[list[str] | None, bool]:
     return list(raw), owner_scoped
 
 
-def _merge_dense(
-    primary: list[RetrievedChunk], secondary: list[RetrievedChunk], *, top_k: int
-) -> list[RetrievedChunk]:
-    by_chunk: dict[str, RetrievedChunk] = {}
-    for chunk in [*primary, *secondary]:
-        existing = by_chunk.get(chunk.chunk_id)
-        if existing is None or chunk.score > existing.score:
-            by_chunk[chunk.chunk_id] = chunk
-    return sorted(by_chunk.values(), key=lambda chunk: chunk.score, reverse=True)[:top_k]
-
-
 class PgVectorAdapter:
     """
     Postgres pgvector-backed vector store.
@@ -60,6 +50,10 @@ class PgVectorAdapter:
         self.repo = RagRepository(db)
         self.search_repo = RagSearchRepository(db)
         self.config = config or RagConfig.from_settings()
+        try:
+            self.embedding_spec = resolve_embedding_spec(self.config)
+        except (AttributeError, RuntimeError):
+            self.embedding_spec = resolve_embedding_spec()
 
     async def similarity_search(
         self,
@@ -100,60 +94,41 @@ class PgVectorAdapter:
             query_embedding=query_embedding,
             top_k=top_k,
             score_threshold=self.config.score_threshold,
+            embedding_spec=self.embedding_spec,
             iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
         )
-        if versioned is None:
-            indexed = await self.search_repo.similarity_search_indexed(
-                scope=scope,
-                query_embedding=query_embedding,
-                top_k=top_k,
-                score_threshold=self.config.score_threshold,
-                iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
-            )
-        else:
-            try:
-                legacy = await self.search_repo.similarity_search_indexed(
-                    scope=scope,
-                    query_embedding=query_embedding,
-                    top_k=top_k,
-                    score_threshold=self.config.score_threshold,
-                    iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
-                )
-            except VectorSearchUnavailable:
-                legacy = []
-            indexed = _merge_dense(versioned, legacy or [], top_k=top_k)
-        if indexed is None:
-            if settings.is_production:
-                raise VectorSearchUnavailable("pgvector_required_for_production")
-            logger.debug(
-                "Using JSON embedding fallback for query "
-                "(pgvector unavailable or dimension mismatch)"
-            )
-            metrics.rag_json_fallback_total.inc()
-            return await self.search_repo.similarity_search_json_fallback(
-                scope=scope,
-                query_embedding=query_embedding,
-                top_k=top_k,
-                score_threshold=self.config.score_threshold,
-                exact_max_rows=self._json_fallback_max_rows(),
-            )
+        if versioned is not None:
+            # The active generation is authoritative. Never mix vector spaces
+            # or fall back to legacy vectors while it is active.
+            return versioned
 
+        # Migration-only path: the fixed column is searched only when document
+        # revision provenance proves it uses this exact embedding contract.
+        indexed = await self.search_repo.similarity_search_indexed(
+            scope=scope,
+            query_embedding=query_embedding,
+            top_k=top_k,
+            score_threshold=self.config.score_threshold,
+            embedding_spec=self.embedding_spec,
+            iterative_scan=getattr(self.config, "pgvector_iterative_scan", False),
+        )
         if indexed:
             return indexed
-
+        if indexed is None and settings.is_production:
+            raise VectorSearchUnavailable("pgvector_required_for_production")
         if settings.is_production:
-            fallback = []
-        else:
-            logger.debug("Indexed search returned no matches; trying JSON embedding fallback")
-            metrics.rag_json_fallback_total.inc()
-            fallback = await self.search_repo.similarity_search_json_fallback(
-                scope=scope,
-                query_embedding=query_embedding,
-                top_k=top_k,
-                score_threshold=self.config.score_threshold,
-                exact_max_rows=self._json_fallback_max_rows(),
-            )
-        return fallback
+            return []
+
+        logger.debug("Using bounded JSON fallback for compatible legacy vectors")
+        metrics.rag_json_fallback_total.inc()
+        return await self.search_repo.similarity_search_json_fallback(
+            scope=scope,
+            query_embedding=query_embedding,
+            top_k=top_k,
+            score_threshold=self.config.score_threshold,
+            exact_max_rows=self._json_fallback_max_rows(),
+            embedding_spec=self.embedding_spec,
+        )
 
     def _json_fallback_max_rows(self) -> int:
         configured = int(

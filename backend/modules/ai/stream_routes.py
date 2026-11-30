@@ -19,6 +19,7 @@ from backend.core.processing_policy import (
 )
 from backend.modules.ai.assistant import needs_tools, run_read_tool_turn
 from backend.modules.ai.contracts import (
+    AiHeartbeatEvent,
     AiMessage,
     AiMessageRole,
     AiProviderRequest,
@@ -135,7 +136,9 @@ async def stream_ai_run(
                 transcript_id=transcript_id,
             ),
         )
-    if not allows_cloud_text(policy) and provider_is_remote(provider.key):
+    if not allows_cloud_text(policy) and provider_is_remote(
+        provider.key, base_url=getattr(provider, "base_url", None)
+    ):
         raise HTTPException(
             status_code=409,
             detail="This context requires local AI processing",
@@ -150,6 +153,16 @@ async def stream_ai_run(
         )
     grounded_answer = None
     validated_sources: list[dict] = []
+    if payload.retrieval_mode == "required" and context is not None:
+        if context.retrieval_degraded:
+            raise HTTPException(
+                status_code=503,
+                detail="Document retrieval is temporarily unavailable",
+            )
+        if not context.chunks:
+            grounded_answer = (
+                "The available documents do not provide enough evidence to answer this question."
+            )
     if context is not None and context.chunks:
         try:
             with use_policy(policy):
@@ -182,12 +195,10 @@ async def stream_ai_run(
             validated_sources = _citation_sources(answer.citations)
         except Exception as exc:
             logger.exception("Grounded answer generation failed")
-            if payload.retrieval_mode == "required":
-                raise HTTPException(
-                    status_code=503,
-                    detail="Document retrieval is temporarily unavailable",
-                ) from exc
-            context = None
+            raise HTTPException(
+                status_code=503,
+                detail="Grounded answer generation is temporarily unavailable",
+            ) from exc
     system_prompt = payload.system_prompt
     if grounded_answer is None and context and context.system_context:
         system_prompt = f"{system_prompt.rstrip()}\n\n{context.system_context}"
@@ -323,41 +334,21 @@ async def stream_ai_run(
             ],
             AiMessage(role=AiMessageRole.USER, content=payload.user_prompt),
         ]
-        try:
-            state = await run_read_tool_turn(
-                gateway=gateway,
+        return StreamingResponse(
+            _generate_agent_stream(
+                service,
+                run,
+                request,
+                gateway,
+                conversation_id=conversation.id,
+                sources=sources,
+                sources_event=sources_event,
                 system_prompt=system_prompt,
                 messages=assistant_messages,
                 model=selected_model,
                 provider_key=provider.key,
-                run_id=run.id,
                 user=current_user,
                 policy=policy,
-            )
-        except AiProviderError as exc:
-            await service.complete_run(
-                run,
-                output_text="",
-                input_tokens=0,
-                output_tokens=0,
-                provider_request_id=None,
-                status="failed",
-                error_message="Assistant tool execution failed",
-            )
-            raise HTTPException(status_code=502, detail="Assistant tool execution failed") from exc
-        return StreamingResponse(
-            _generate_agent_result(
-                service,
-                run,
-                request,
-                conversation_id=conversation.id,
-                output_text=state.output_text or "",
-                sources=sources,
-                sources_event=sources_event,
-                input_tokens=state.input_tokens,
-                output_tokens=state.output_tokens,
-                provider_key=provider.key,
-                model=selected_model,
             ),
             media_type="text/event-stream",
             headers={
@@ -552,22 +543,13 @@ async def _project_context(db: AsyncSession, user: User, page: AiPageContext | N
     service = ProjectsService(db)
     try:
         project = await service.get_project(user.id, page.project_id)
-        tasks, _total = await service.list_tasks(user.id, page.project_id, limit=50, offset=0)
     except Exception:
         return None
-    lines = [f"Project: {project.name}", f"Description: {project.description or 'none'}"]
-    if not tasks:
-        lines.append("Tasks: none")
-    else:
-        lines.append("Tasks:")
-        for task, assignee in tasks:
-            lines.append(
-                f"- {task.title} | status={task.status}"
-                f" | priority={task.priority}"
-                f" | due={task.due_date or 'none'}"
-                f" | assignee={assignee.full_name if assignee else 'none'}"
-            )
-    return "\n".join(lines)[:8000]
+    return (
+        f"Project: {project.name}\nProject ID: {project.id}\n"
+        "Use the project and task tools to retrieve current details. "
+        "Task counts must use the returned total; a page is not the complete task list."
+    )
 
 
 def _bounded_history(
@@ -607,6 +589,115 @@ async def _cancel_stream(service, run, output_text):
         if not cleanup.done():
             cleanup.cancel()
         await asyncio.gather(cleanup, return_exceptions=True)
+
+
+async def _generate_agent_stream(
+    service,
+    run,
+    request,
+    gateway,
+    *,
+    conversation_id: str,
+    sources: list[dict],
+    sources_event,
+    system_prompt: str,
+    messages: list[AiMessage],
+    model: str,
+    provider_key: str,
+    user: User,
+    policy,
+) -> AsyncIterator[str]:
+    """Stream agent progress instead of blocking before the response starts."""
+    sequence = 0
+    if sources_event is not None:
+        yield sse_encode(sources_event)
+        sequence = sources_event.sequence + 1
+    yield sse_encode(
+        AiRunStartedEvent(
+            run_id=run.id,
+            sequence=sequence,
+            provider_key=provider_key,
+            model=model,
+        )
+    )
+    sequence += 1
+    task = asyncio.create_task(
+        run_read_tool_turn(
+            gateway=gateway,
+            system_prompt=system_prompt,
+            messages=messages,
+            model=model,
+            provider_key=provider_key,
+            run_id=run.id,
+            user=user,
+            policy=policy,
+        )
+    )
+    try:
+        while not task.done():
+            if await request.is_disconnected():
+                task.cancel()
+                raise asyncio.CancelledError
+            done, _ = await asyncio.wait({task}, timeout=settings.AI_STREAM_HEARTBEAT_SECONDS)
+            if not done:
+                yield sse_encode(AiHeartbeatEvent(run_id=run.id, sequence=sequence))
+                sequence += 1
+        state = task.result()
+        output_text = state.output_text or ""
+        if output_text:
+            yield sse_encode(AiTextDeltaEvent(run_id=run.id, sequence=sequence, delta=output_text))
+            sequence += 1
+        await service.complete_run(
+            run,
+            output_text=output_text,
+            input_tokens=state.input_tokens,
+            output_tokens=state.output_tokens,
+            provider_request_id=run.provider_request_id,
+            conversation_id=conversation_id,
+            sources=sources,
+        )
+        yield sse_encode(
+            AiRunCompletedEvent(
+                run_id=run.id,
+                sequence=sequence,
+                response=AiProviderResponse(
+                    provider_key=provider_key,
+                    model=model,
+                    output_text=output_text,
+                    usage=AiUsage(
+                        input_tokens=state.input_tokens,
+                        output_tokens=state.output_tokens,
+                    ),
+                ),
+            )
+        )
+    except asyncio.CancelledError:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await _cancel_stream(service, run, "")
+        raise
+    except Exception:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await service.complete_run(
+            run,
+            output_text="",
+            input_tokens=run.input_tokens,
+            output_tokens=run.output_tokens,
+            provider_request_id=run.provider_request_id,
+            status="failed",
+            error_message="Assistant tool execution failed",
+        )
+        yield sse_encode(
+            AiRunFailedEvent(
+                run_id=run.id,
+                sequence=sequence,
+                error_type="provider",
+                message="Assistant tool execution failed",
+            )
+        )
 
 
 async def _generate_agent_result(

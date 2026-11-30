@@ -5,8 +5,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.modules.ai.contracts import AiProviderRequest, AiProviderResponse, AiUsage
+from backend.modules.ai.contracts import (
+    AiCapability,
+    AiProviderRequest,
+    AiProviderResponse,
+    AiUsage,
+)
 from backend.modules.ai.models import AiRun
+from backend.modules.ai.routing import ModelRegistry, ModelSpec
 from backend.modules.ai.runs import AiRunService
 from backend.modules.identity.models import User
 from backend.modules.rag.generation import RagAnswerRunService
@@ -179,6 +185,7 @@ class AiRunProviderContractTest(unittest.IsolatedAsyncioTestCase):
         service.repo = MagicMock()
         service.repo.create_usage_record = AsyncMock()
         provider = MagicMock()
+        provider.key = "local"
         provider.generate_contract = AsyncMock(
             return_value=AiProviderResponse(
                 provider_key="local",
@@ -190,6 +197,18 @@ class AiRunProviderContractTest(unittest.IsolatedAsyncioTestCase):
         )
         service.providers = MagicMock()
         service.providers.get.return_value = provider
+        service.models = ModelRegistry(
+            (
+                ModelSpec(
+                    "local",
+                    "model-v1",
+                    "Test local model",
+                    frozenset({AiCapability.TEXT}),
+                    1_000_000,
+                    1_000_000,
+                ),
+            )
+        )
         run = cast(
             AiRun,
             SimpleNamespace(

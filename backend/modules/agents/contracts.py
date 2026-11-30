@@ -58,6 +58,7 @@ class ToolExecutionContext(BaseModel):
     user_id: str
     tenant_id: str
     run_id: str
+    provider_key: str | None = None
     workflow_id: str | None = None
     permissions: frozenset[str] = frozenset()
     is_admin: bool = False

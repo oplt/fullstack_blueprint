@@ -12,7 +12,7 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
     return (
         <SectionCard title="Subscription plans" description="Create new commercial tiers and tune existing plans.">
             <div className="flex gap-ui-lg">
-                <div className="surface-card ui-feature-surface">
+                <div className="ds-card-base min-w-0 p-ui-md">
                     <div className="flex gap-ui-sm">
                         <p>Create plan</p>
                         <FormGrid columns="4">
@@ -82,7 +82,7 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                         const saving =
                             model.updatePlanMutation.isPending && model.updatePlanMutation.variables?.id === plan.id;
                         return (
-                            <div key={plan.id} className="surface-card ui-feature-surface">
+                            <div key={plan.id} className="ds-card-base min-w-0 p-ui-md">
                                 <div className="flex gap-ui-sm">
                                     <div className="flex flex-row gap-ui-xs items-center">
                                         <p>{plan.code}</p>

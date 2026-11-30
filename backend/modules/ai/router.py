@@ -3,17 +3,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.modules.admin.dependencies import get_admin_user
 from backend.modules.ai.audio_compat import router as audio_compat_router
 from backend.modules.ai.document_routes import router as document_router
 from backend.modules.ai.evaluation_routes import router as evaluation_router
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.overview import AiOverviewService
 from backend.modules.ai.prompt_routes import router as prompt_router
+from backend.modules.ai.providers import AiProviderRegistry
 from backend.modules.ai.review_routes import router as review_router
 from backend.modules.ai.run_routes import router as run_router
 from backend.modules.ai.schemas import (
     AiModuleOverviewResponse,
     AiProviderDescriptor,
+    AiProviderTestResponse,
     _dataset_to_response,
     _document_to_response,
     _prompt_template_to_response,
@@ -47,6 +50,14 @@ async def get_overview(
 @router.get("/providers", response_model=list[AiProviderDescriptor])
 async def list_providers():
     return AiModelGateway.list_provider_descriptors()
+
+
+@router.post("/providers/{provider_key}/test", response_model=AiProviderTestResponse)
+async def test_provider_connection(
+    provider_key: str,
+    _admin: User = Depends(get_admin_user),
+):
+    return await AiProviderRegistry().test_connection(provider_key)
 
 
 router.include_router(prompt_router)

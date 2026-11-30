@@ -38,12 +38,14 @@ from backend.core.db.vector_search import pgvector_is_available as check_pgvecto
 from backend.core.vectors import is_valid_embedding, vector_literal
 from backend.modules.projects.models import ProjectMember
 from backend.modules.rag.domain import RetrievedChunk
+from backend.modules.rag.embedding_registry import EmbeddingModelSpec
 from backend.modules.rag.filters import RetrievalMetadataFilter
 from backend.modules.rag.lexical_languages import POSTGRES_TEXT_SEARCH_CONFIGS
 from backend.modules.rag.models import (
     RagChunk,
     RagChunkEmbedding,
     RagDocument,
+    RagDocumentRevision,
     RagEmbeddingModel,
     RagIndexVersion,
 )
@@ -95,6 +97,23 @@ async def _enable_iterative_scan(db: AsyncSession) -> None:
     if match is None or tuple(map(int, match.groups())) < (0, 8):
         raise VectorSearchUnavailable("iterative_scan_requires_pgvector_0_8")
     await db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+
+
+def _embedding_provenance_filters(
+    spec: EmbeddingModelSpec, model_id: str | None
+) -> ColumnElement[bool]:
+    """Accept legacy vectors only when revision provenance proves compatibility."""
+    fields = and_(
+        RagDocumentRevision.embedding_provider == spec.provider,
+        RagDocumentRevision.embedding_model == spec.model,
+        RagDocumentRevision.embedding_model_version == spec.model_version,
+        RagDocumentRevision.embedding_dimensions == spec.dimensions,
+        RagDocumentRevision.embedding_preprocessing_version == spec.preprocessing_version,
+        RagDocumentRevision.index_version == spec.index_version,
+    )
+    if model_id is None:
+        return fields
+    return or_(RagDocumentRevision.embedding_model_id == model_id, fields)
 
 
 class RagSearchRepository:
@@ -166,7 +185,21 @@ class RagSearchRepository:
             )
         return filters
 
-    async def similarity_search_indexed(
+    async def _embedding_model_id(self, spec: EmbeddingModelSpec) -> str | None:
+        return await self.db.scalar(
+            select(RagEmbeddingModel.id).where(
+                RagEmbeddingModel.key == spec.key,
+                RagEmbeddingModel.provider == spec.provider,
+                RagEmbeddingModel.model == spec.model,
+                RagEmbeddingModel.model_version == spec.model_version,
+                RagEmbeddingModel.dimensions == spec.dimensions,
+                RagEmbeddingModel.distance_metric == spec.distance_metric,
+                RagEmbeddingModel.preprocessing_version == spec.preprocessing_version,
+                RagEmbeddingModel.index_version == spec.index_version,
+            )
+        )
+
+    async def similarity_search_indexed(  # noqa: PLR0913 - explicit scope/vector contract
         self,
         *,
         scope: RetrievalScope,
@@ -174,6 +207,8 @@ class RagSearchRepository:
         top_k: int,
         score_threshold: float,
         iterative_scan: bool = False,
+        embedding_spec: EmbeddingModelSpec | None = None,
+        embedding_model_id: str | None = None,
     ) -> list[RetrievedChunk] | None:
         if not is_valid_embedding(query_embedding) or not any(query_embedding):
             raise InvalidQueryEmbedding("invalid_query_embedding")
@@ -196,6 +231,8 @@ class RagSearchRepository:
         # expression from its vector operand; keep the threshold a float bind.
         distance = cast(RagChunk.embedding.op("<=>")(query_vector), Float)
         score = 1 - distance
+        if embedding_spec is not None and embedding_model_id is None:
+            embedding_model_id = await self._embedding_model_id(embedding_spec)
         statement = (
             select(
                 RagChunk.id.label("chunk_id"),
@@ -217,6 +254,10 @@ class RagSearchRepository:
             .order_by(distance)
             .limit(bindparam("top_k"))
         )
+        if embedding_spec is not None:
+            statement = statement.join(
+                RagDocumentRevision, RagDocumentRevision.id == RagChunk.revision_id
+            ).where(_embedding_provenance_filters(embedding_spec, embedding_model_id))
         try:
             if iterative_scan:
                 await _enable_iterative_scan(self.db)
@@ -251,9 +292,10 @@ class RagSearchRepository:
         query_embedding: list[float],
         top_k: int,
         score_threshold: float,
+        embedding_spec: EmbeddingModelSpec,
         iterative_scan: bool = False,
     ) -> list[RetrievedChunk] | None:
-        """Search the active model/index generation when one is registered.
+        """Search the active generation for one exact embedding identity.
 
         Returns ``None`` when no active generation matches the query vector
         dimension, allowing callers to use the legacy fixed column. Callers
@@ -264,12 +306,14 @@ class RagSearchRepository:
         filters = self._retrieval_scope_filters(scope)
         if filters is None:
             return []
-        if not embedding_is_indexable(query_embedding, expected_dimensions=len(query_embedding)):
-            raise InvalidQueryEmbedding("embedding_dimension_mismatch")
+        if len(query_embedding) != embedding_spec.dimensions or not embedding_is_indexable(
+            query_embedding, expected_dimensions=embedding_spec.dimensions
+        ):
+            return None
         if not await check_pgvector_is_available(self.db):
             return None
 
-        dimensions = len(query_embedding)
+        dimensions = embedding_spec.dimensions
         try:
             generation = (
                 await self.db.execute(
@@ -284,8 +328,15 @@ class RagSearchRepository:
                     )
                     .where(
                         RagIndexVersion.status == "active",
-                        RagEmbeddingModel.dimensions == dimensions,
-                        RagEmbeddingModel.distance_metric == "cosine",
+                        RagEmbeddingModel.key == embedding_spec.key,
+                        RagEmbeddingModel.provider == embedding_spec.provider,
+                        RagEmbeddingModel.model == embedding_spec.model,
+                        RagEmbeddingModel.model_version == embedding_spec.model_version,
+                        RagEmbeddingModel.dimensions == embedding_spec.dimensions,
+                        RagEmbeddingModel.distance_metric == embedding_spec.distance_metric,
+                        RagEmbeddingModel.preprocessing_version
+                        == embedding_spec.preprocessing_version,
+                        RagEmbeddingModel.index_version == embedding_spec.index_version,
                     )
                     .order_by(
                         RagIndexVersion.switched_at.desc().nullslast(),
@@ -353,7 +404,7 @@ class RagSearchRepository:
             )
         return retrieved
 
-    async def similarity_search_json_fallback(
+    async def similarity_search_json_fallback(  # noqa: C901 - bounded fallback guards
         self,
         *,
         scope: RetrievalScope,
@@ -361,10 +412,15 @@ class RagSearchRepository:
         top_k: int,
         score_threshold: float,
         exact_max_rows: int | None = None,
+        embedding_spec: EmbeddingModelSpec | None = None,
     ) -> list[RetrievedChunk]:
         if not is_valid_embedding(query_embedding) or not any(query_embedding):
             raise InvalidQueryEmbedding("invalid_query_embedding")
-        if not embedding_is_indexable(query_embedding):
+        expected_dimensions = embedding_spec.dimensions if embedding_spec is not None else None
+        if expected_dimensions is not None:
+            if len(query_embedding) != expected_dimensions:
+                raise InvalidQueryEmbedding("embedding_dimension_mismatch")
+        elif not embedding_is_indexable(query_embedding):
             raise InvalidQueryEmbedding("embedding_dimension_mismatch")
         filters = self._retrieval_scope_filters(scope)
         if filters is None:
@@ -393,6 +449,11 @@ class RagSearchRepository:
             .order_by(RagChunk.document_id, RagChunk.chunk_index, RagChunk.id)
             .limit(max_rows + 1)
         )
+        if embedding_spec is not None:
+            model_id = await self._embedding_model_id(embedding_spec)
+            statement = statement.join(
+                RagDocumentRevision, RagDocumentRevision.id == RagChunk.revision_id
+            ).where(_embedding_provenance_filters(embedding_spec, model_id))
         try:
             result = await self.db.execute(statement)
         except SQLAlchemyError as exc:

@@ -80,7 +80,7 @@ export function RetrievalDocumentsPanel({ m }: { m: AiStudioModel }) {
                 {documents.length > 0 ? (
                     <div className="flex gap-ui-xs">
                         {documents.map((document) => (
-                            <div key={document.id} className="surface-card ui-feature-surface ui-feature-surface-dense">
+                            <div key={document.id} className="ds-card-base min-w-0 p-ui-xs">
                                 <p>{document.title}</p>
                                 <span className="text-muted-foreground">
                                     {document.chunk_count} chunks • {document.content_type} •{" "}

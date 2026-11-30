@@ -165,6 +165,7 @@ async def embed_texts_with_cache(
     dimensions: int | None = None,
     model_version: str | None = None,
     preprocessing_version: str | None = None,
+    role: str = "document",
     ttl_seconds: int | None = None,
 ) -> list[list[float]]:
     """Embed texts with batched Redis cache lookup/write and bounded provider calls.
@@ -194,6 +195,7 @@ async def embed_texts_with_cache(
             dimensions=dimensions,
             model_version=model_version,
             preprocessing_version=preprocessing_version,
+            role=role,
         )
         cacheable.append((index, text, cache_key))
 

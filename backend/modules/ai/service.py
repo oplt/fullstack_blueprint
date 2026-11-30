@@ -28,6 +28,14 @@ class AiBaseService:
     def providers(self, value):
         self.gateway = AiModelGateway(providers=value, models=self.gateway.models)
 
+    @property
+    def models(self):
+        return self.gateway.models
+
+    @models.setter
+    def models(self, value):
+        self.gateway = AiModelGateway(providers=self.gateway.providers, models=value)
+
 
 class PydanticAiOrchestrator:
     """Run a typed result through Pydantic AI without leaking its types."""

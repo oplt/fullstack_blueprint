@@ -15,11 +15,23 @@ from backend.modules.ai.contracts import (
     AiRunStartedEvent,
     AiTaskType,
     AiTextDeltaEvent,
+    AiToolCall,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError, classify_http_status
-from backend.modules.ai.providers import LocalHeuristicProvider
-from backend.modules.ai.providers.openai import OpenAICompatibleProvider, OpenAIProvider
-from backend.modules.ai.routing import ModelRegistry, ModelSpec, RoutingPolicy, estimate_cost_micros
+from backend.modules.ai.providers import AiProviderRegistry, LocalHeuristicProvider
+from backend.modules.ai.providers.common import validate_embedding_response
+from backend.modules.ai.providers.openai import (
+    OpenAICompatibleProvider,
+    OpenAIProvider,
+    _openai_messages,
+    _openai_responses_input,
+)
+from backend.modules.ai.routing import (
+    ModelRegistry,
+    ModelSpec,
+    RoutingPolicy,
+    estimate_cost_micros,
+)
 from backend.modules.ai.streaming import AiStreamingService, sse_encode
 from backend.modules.rag.prompts import _default_model_name
 
@@ -265,3 +277,155 @@ def test_compatible_api_mode_is_independent(monkeypatch) -> None:
 def test_rag_prompt_default_model_for_compatible_provider(monkeypatch) -> None:
     monkeypatch.setattr(settings, "AI_COMPATIBLE_DEFAULT_MODEL", "qwen3.5:4b")
     assert _default_model_name("openai_compatible") == "qwen3.5:4b"
+
+
+def _ollama_request() -> AiProviderRequest:
+    return AiProviderRequest(
+        model="qwen3.5:4b",
+        messages=[AiMessage(role=AiMessageRole.USER, content="Hi")],
+        metadata={"run_id": "run-1"},
+    )
+
+
+def _collect_chat(lines: list[str]):
+    async def run():
+        provider = OpenAICompatibleProvider()
+        provider.api_key = "ollama"
+        provider.api_mode = "chat_completions"
+        provider._client = lambda: _FakeStreamClient(lines)
+        return [event async for event in provider.stream_contract(_ollama_request())]
+
+    return asyncio.run(run())
+
+
+def test_chat_stream_unexpected_eof_fails() -> None:
+    with pytest.raises(AiProviderError):
+        _collect_chat(['data: {"choices":[{"delta":{"content":"partial"}}]}'])
+
+
+def test_chat_stream_empty_stream_fails() -> None:
+    with pytest.raises(AiProviderError):
+        _collect_chat(["data: [DONE]"])
+
+
+def test_chat_stream_provider_error_event_fails() -> None:
+    with pytest.raises(AiProviderError):
+        _collect_chat(['data: {"error":{"message":"boom"}}'])
+
+
+def test_chat_stream_marks_output_length_truncation() -> None:
+    events = _collect_chat(
+        [
+            'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}',
+            "data: [DONE]",
+        ]
+    )
+    assert events[-1].type == "run.completed"
+    assert events[-1].response.finish_reason == "length"
+    assert events[-1].response.raw_metadata["truncated"] is True
+
+
+def test_responses_stream_requires_completed_event() -> None:
+    async def run(lines):
+        provider = OpenAIProvider()
+        provider.api_key = "test"
+        provider.api_mode = "responses"
+        provider._client = lambda: _FakeStreamClient(lines)
+        return [event async for event in provider.stream_contract(_ollama_request())]
+
+    with pytest.raises(AiProviderError):
+        asyncio.run(run(['data: {"type":"response.output_text.delta","delta":"partial"}']))
+    events = asyncio.run(
+        run(
+            [
+                'data: {"type":"response.output_text.delta","delta":"full"}',
+                'data: {"type":"response.completed","response":{"id":"resp-1",'
+                '"output_text":"full answer","usage":{"input_tokens":3,"output_tokens":4}}}',
+            ]
+        )
+    )
+    assert [event.type for event in events] == ["run.started", "text.delta", "run.completed"]
+    assert events[-1].response.output_text == "full answer"
+
+
+def test_model_registry_defaults_follow_runtime_configuration(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_MODEL_REGISTRY_JSON", "")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_BASE_URL", "")
+    assert [spec.key for spec in ModelRegistry().all()] == [f"local:{settings.AI_LOCAL_MODEL_NAME}"]
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-test")
+    keys = {spec.key for spec in ModelRegistry().all()}
+    assert f"openai:{settings.OPENAI_DEFAULT_MODEL}" in keys
+    assert f"openai:{settings.OPENAI_EMBEDDING_MODEL}" in keys
+
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "anthropic-test")
+    keys = {spec.key for spec in ModelRegistry().all()}
+    assert f"anthropic:{settings.ANTHROPIC_DEFAULT_MODEL}" in keys
+
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_DEFAULT_MODEL", "custom-gen")
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_EMBEDDING_MODEL", "custom-embed")
+    keys = {spec.key for spec in ModelRegistry().all()}
+    assert "openai_compatible:custom-gen" in keys
+    assert "openai_compatible:custom-embed" in keys
+
+
+def test_invalid_model_registry_configuration_fails_closed(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_MODEL_REGISTRY_JSON", "not-json")
+    with pytest.raises(AiProviderError):
+        ModelRegistry()
+
+
+def test_openai_wire_format_preserves_tool_call_history() -> None:
+    request = AiProviderRequest(
+        model="qwen3.5:4b",
+        messages=[
+            AiMessage(
+                role=AiMessageRole.ASSISTANT,
+                content="",
+                tool_calls=[AiToolCall(id="call-1", name="projects.list", arguments={"x": 1})],
+            ),
+            AiMessage(
+                role=AiMessageRole.TOOL,
+                content='{"ok":true}',
+                tool_call_id="call-1",
+            ),
+        ],
+    )
+    chat = _openai_messages(request)
+    assert chat[0]["tool_calls"][0]["id"] == "call-1"
+    assert chat[0]["tool_calls"][0]["function"]["arguments"] == '{"x": 1}'
+    assert chat[1]["tool_call_id"] == "call-1"
+    responses = _openai_responses_input(request)
+    assert any(item.get("type") == "function_call" for item in responses)
+    assert any(item.get("type") == "function_call_output" for item in responses)
+
+
+def test_embedding_response_validation_reorders_by_index_and_rejects_duplicates() -> None:
+    vectors = validate_embedding_response(
+        {"data": [{"index": 1, "embedding": [0.2, 0.3]}, {"index": 0, "embedding": [0.1, 0.2]}]},
+        expected_count=2,
+        provider_key="test",
+        expected_dimensions=2,
+    )
+    assert vectors == [[0.1, 0.2], [0.2, 0.3]]
+    with pytest.raises(AiProviderError):
+        validate_embedding_response(
+            {"data": [{"index": 0, "embedding": [0.1]}, {"index": 0, "embedding": [0.2]}]},
+            expected_count=2,
+            provider_key="test",
+        )
+
+
+@pytest.mark.asyncio
+async def test_provider_connection_discovery_caches_local_result() -> None:
+    registry = AiProviderRegistry()
+    result = await registry.test_connection("local")
+    assert result["reachable"] is True
+    assert result["configured_model_installed"] is True
+    assert settings.AI_LOCAL_MODEL_NAME in result["models"]
+    assert result["latency_ms"] is not None

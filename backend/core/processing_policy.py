@@ -38,7 +38,7 @@ _STRICTNESS = {
 }
 _STT_LOCAL_ENGINES = frozenset({"faster_whisper"})
 _LOCAL_AI_PROVIDERS = frozenset({"local", "local_model", "deterministic", "heuristic"})
-_LOCAL_HOSTNAMES = frozenset({"localhost", "host.docker.internal", "host.containers.internal"})
+_MAX_TCP_PORT = 65_535
 _current: ContextVar[ProcessingPolicy | None] = ContextVar("processing_policy", default=None)
 
 
@@ -109,34 +109,80 @@ def _provider_endpoint(provider_key: str) -> str:
     return ""
 
 
-def _hostname_is_local(hostname: str) -> bool:
+def _endpoint_identity(  # noqa: PLR0911 - invalid forms fail closed
+    base_url: str,
+) -> tuple[str, int, str] | None:
+    raw = (base_url or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    if port is not None and not 1 <= port <= _MAX_TCP_PORT:
+        return None
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if not host:
+        return None
+    default_port = 443 if parsed.scheme == "https" else 80
+    return host, port or default_port, parsed.scheme
+
+
+def _trusted_identities() -> set[str]:
+    trusted: set[str] = set()
+    for item in settings.AI_TRUSTED_INFERENCE_ENDPOINTS.split(","):
+        token = item.strip().lower().rstrip("/")
+        if not token:
+            continue
+        parsed = _endpoint_identity(token if "://" in token else f"http://{token}")
+        if parsed is not None:
+            host, port, _ = parsed
+            trusted.add(f"{host}:{port}")
+            trusted.add(host)
+        else:
+            trusted.add(token)
+    return trusted
+
+
+def _hostname_is_local(hostname: str, port: int | None = None) -> bool:
     host = hostname.strip().lower().rstrip(".")
     if not host:
         return False
-    if host in _LOCAL_HOSTNAMES or host.endswith(".localhost"):
-        return True
+    identity = f"{host}:{port}" if port is not None else host
+    trusted = _trusted_identities()
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
+        # Non-literal hostnames (for example container aliases) require an
+        # operator-provided explicit trust entry.
+        return host in trusted or identity in trusted
+    if address.is_unspecified or address.is_link_local:
+        # Reject 0.0.0.0, ::, 169.254.0.0/16 and cloud metadata endpoints.
         return False
-    if address.is_link_local:
-        # Includes cloud metadata endpoints such as 169.254.169.254.
-        return False
-    return bool(address.is_loopback or address.is_private or address.is_unspecified)
+    if address.is_loopback:
+        return True
+    if address.is_private:
+        return host in trusted or identity in trusted
+    return False
 
 
 def endpoint_is_local(base_url: str | None) -> bool:
-    """Return True only for a trusted server-configured local endpoint."""
-    raw = (base_url or "").strip()
-    if not raw:
+    """Return True only for trusted server-configured local inference endpoints.
+
+    local_only therefore guarantees data is not sent over an untrusted
+    transport. It does not guarantee that the trusted inference server itself
+    will not forward prompts to another service.
+    """
+    identity = _endpoint_identity(base_url or "")
+    if identity is None:
         return False
-    try:
-        parsed = urlsplit(raw)
-    except ValueError:
-        return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    return _hostname_is_local(parsed.hostname)
+    host, port, _scheme = identity
+    return _hostname_is_local(host, port)
 
 
 def provider_is_remote(
@@ -182,15 +228,27 @@ def ensure_audio_allowed(policy: ProcessingPolicy, *, remote: bool | None = None
         raise PolicyViolation("remote audio transcription", effective)
 
 
-def ensure_text_allowed(policy: ProcessingPolicy, *, provider_key: str | None) -> None:
+def ensure_text_allowed(
+    policy: ProcessingPolicy,
+    *,
+    provider_key: str | None,
+    base_url: str | None = None,
+) -> None:
     effective = resolve_policy(requested=policy)
-    if provider_is_remote(provider_key) and not allows_cloud_text(effective):
+    if provider_is_remote(provider_key, base_url=base_url) and not allows_cloud_text(effective):
         raise PolicyViolation("remote text generation", effective)
 
 
-def ensure_embeddings_allowed(policy: ProcessingPolicy, *, provider_key: str | None) -> None:
+def ensure_embeddings_allowed(
+    policy: ProcessingPolicy,
+    *,
+    provider_key: str | None,
+    base_url: str | None = None,
+) -> None:
     effective = resolve_policy(requested=policy)
-    if provider_is_remote(provider_key) and not allows_cloud_embeddings(effective):
+    if provider_is_remote(provider_key, base_url=base_url) and not allows_cloud_embeddings(
+        effective
+    ):
         raise PolicyViolation("remote embedding generation", effective)
 
 

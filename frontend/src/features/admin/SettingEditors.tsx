@@ -15,7 +15,7 @@ export function ConfigEntryEditor({
     onChange: (value: string) => void;
 }) {
     return (
-        <div className="surface-card ui-feature-surface ui-feature-surface-subtle">
+        <div className="ds-card-base min-w-0 bg-card/80 p-ui-md">
             <div className="flex gap-ui-sm">
                 <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
                     <div>
@@ -63,7 +63,7 @@ export function DatabaseSettingEditor({
     isDeleting,
 }: DatabaseEditorProps) {
     return (
-        <div className="surface-card ui-feature-surface">
+        <div className="ds-card-base min-w-0 p-ui-md">
             <div className="flex gap-ui-sm">
                 <div className="flex flex-row gap-ui-sm justify-between">
                     <div>

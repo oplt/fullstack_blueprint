@@ -85,7 +85,7 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                         {activePack.description}
                     </div>
                 )}
-                <div className="surface-card ui-feature-surface">
+                <div className="ds-card-base min-w-0 p-ui-md">
                     <div className="flex flex-row gap-ui-sm justify-between">
                         <div>
                             <p>MFA authentication</p>
@@ -104,7 +104,7 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                     <p className="mb-ui-xs.5">Module access</p>
                     <ResponsiveCardGrid columns={2}>
                         {source.module_catalog.map((item) => (
-                            <div key={item.key} className="surface-card ui-feature-surface">
+                            <div key={item.key} className="ds-card-base min-w-0 p-ui-md">
                                 <div className="flex flex-row gap-ui-sm justify-between">
                                     <div>
                                         <p>{item.label}</p>

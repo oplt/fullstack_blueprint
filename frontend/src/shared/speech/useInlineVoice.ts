@@ -154,7 +154,12 @@ export function useInlineVoice(
             running.current = true;
             const token = ++generation.current;
             if (source.current?.blob !== blob) {
-                source.current = { blob, id: captureId ?? crypto.randomUUID(), createdAt: new Date().toISOString(), durationMs };
+                source.current = {
+                    blob,
+                    id: captureId ?? crypto.randomUUID(),
+                    createdAt: new Date().toISOString(),
+                    durationMs,
+                };
             }
             const recording = source.current;
             const persistence = optionsRef.current?.persistence;
@@ -166,7 +171,8 @@ export function useInlineVoice(
                 const mode = optionsRef.current?.persistenceMode ?? "chat";
                 response = await transcribe(blob, {
                     mode: mode === "private" ? "dictation" : mode,
-                    persistAudio: mode === "private" ? false : mode === "chat" ? (optionsRef.current?.saveAudio ?? false) : true,
+                    persistAudio:
+                        mode === "private" ? false : mode === "chat" ? (optionsRef.current?.saveAudio ?? false) : true,
                     persistTranscript: mode !== "private",
                     idempotencyKey: recording.id,
                 });
@@ -181,16 +187,18 @@ export function useInlineVoice(
             } catch (error) {
                 if (token !== generation.current || isAbortError(error)) return;
                 const timedOut = error instanceof Error && error.name === "TranscriptionTimeoutError";
-                const storageFailed = error instanceof ApiError && error.status === 503
-                    && error.message === "Recording could not be saved";
+                const storageFailed =
+                    error instanceof ApiError &&
+                    error.status === 503 &&
+                    error.message === "Recording could not be saved";
                 setTranscribeError(
                     storageFailed
                         ? translate("speech.errors.storageUnavailable", {
-                            defaultValue: "Recording could not be saved. Audio is still available here for retry.",
-                        })
+                              defaultValue: "Recording could not be saved. Audio is still available here for retry.",
+                          })
                         : timedOut
-                        ? translate("speech.errors.timeout", { defaultValue: "Transcription timed out." })
-                        : transcriptionErrorMessage(error, translate),
+                          ? translate("speech.errors.timeout", { defaultValue: "Transcription timed out." })
+                          : transcriptionErrorMessage(error, translate),
                 );
                 setCanRetry(isRetryableTranscriptionError(error));
                 return;

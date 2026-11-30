@@ -29,10 +29,10 @@ from backend.modules.rag.domain import (
     IngestionStage,
     ParsedDocument,
 )
-from backend.modules.rag.embedding_registry import EmbeddingModelRegistry
 from backend.modules.rag.embeddings import EmbeddingService
 from backend.modules.rag.indexing import EmbeddingIndexService
 from backend.modules.rag.jobs import enqueue_rag_event
+from backend.modules.rag.models import RagEmbeddingModel
 from backend.modules.rag.parsing import DocumentParserService
 from backend.modules.rag.policies import RagPolicyService
 from backend.modules.rag.repository import RagRepository
@@ -506,28 +506,35 @@ class DocumentIngestionService:
             for chunk, vector in zip(batch, vectors, strict=True):
                 chunk.embedding = vector
 
-    async def _store_versioned_embeddings(self, chunks: list[DocumentChunk]) -> None:
-        """Mirror embeddings into the variable-dimension model-specific index."""
-        if not chunks:
-            return
+    async def _prepare_embedding_model(self) -> RagEmbeddingModel | None:
         bind = getattr(self.db, "bind", None)
         if getattr(getattr(bind, "dialect", None), "name", None) != "postgresql":
-            return
-        try:
-            # A savepoint keeps an optional-index failure from aborting the
-            # ingestion transaction; the legacy column remains authoritative.
-            async with self.db.begin_nested():
-                spec = EmbeddingModelRegistry().active
-                service = EmbeddingIndexService(self.db)
-                model = await service.get_or_create_model(spec)
-                index, created = await service.get_or_create_active_index(key=spec.key, model=model)
-                if created:
-                    await service.ensure_ann_index(index=index, model=model)
-                await service.store_embedded_chunks(index, model, chunks)
-                if created:
-                    await service.activate(index)
-        except Exception:
-            logger.warning("Versioned embedding index update failed", exc_info=True)
+            return None
+        return await EmbeddingIndexService(self.db).get_or_create_model(self.embeddings.spec)
+
+    async def _store_versioned_embeddings(
+        self,
+        chunks: list[DocumentChunk],
+        *,
+        model: RagEmbeddingModel,
+        document_id: str,
+    ) -> None:
+        """Persist authoritative versioned vectors before the ingestion transaction commits."""
+        service = EmbeddingIndexService(self.db)
+        index, _created = await service.get_or_create_active_index(
+            key=self.embeddings.spec.key,
+            model=model,
+        )
+        await service.store_embedded_chunks(index, model, chunks)
+        await service.refresh_index_counts(index)
+        if index.status != "active":
+            await enqueue_rag_event(
+                self.db,
+                operation="index_build",
+                document_id=document_id,
+                index_version_id=index.id,
+                embedding_model_id=model.id,
+            )
 
     async def _invalidate_cache(self, *, user_id: str, project_id: str | None) -> None:
         # Post-commit work cannot change the durable ingestion outcome.
@@ -703,6 +710,7 @@ class DocumentIngestionService:
             if attempt is None:
                 raise IngestionAttemptLost()
             document, job = attempt
+            embedding_model = await self._prepare_embedding_model()
             index_revision = await self.repo.create_document_revision(
                 document,
                 revision_id=revision_id,
@@ -717,6 +725,7 @@ class DocumentIngestionService:
                 embedding_preprocessing_version=getattr(
                     self.config, "embedding_preprocessing_version", None
                 ),
+                embedding_model_id=embedding_model.id if embedding_model is not None else None,
             )
             chunk_rows = await self.repo.replace_chunks(
                 document,
@@ -740,7 +749,12 @@ class DocumentIngestionService:
                 expected_embedding_dimensions=dimensions,
             )
             chunk_ids = [row.id for row in chunk_rows]
-            await self._store_versioned_embeddings(retrieval_chunks)
+            if embedding_model is not None:
+                await self._store_versioned_embeddings(
+                    retrieval_chunks,
+                    model=embedding_model,
+                    document_id=document.id,
+                )
             await self.repo.activate_document_revision(document, index_revision)
             await self.repo.update_document_status(document, DocumentStatus.INDEXED)
             metadata = json.loads(document.metadata_json or "{}")

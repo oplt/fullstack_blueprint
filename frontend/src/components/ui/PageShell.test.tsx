@@ -15,7 +15,7 @@ describe("PageShell width and app layout gutters", () => {
     it("maps layout variants to distinct content geometry", () => {
         expect(layoutContentClass("saas-dashboard")).toBe("ui-layout-content");
         expect(layoutContentClass("settings")).toBe("ui-layout-content ui-layout-content--settings");
-        expect(layoutContentClass("split-panel-workspace")).toBe("ui-layout-content ui-layout-content--split");
+        expect(layoutContentClass("split-panel-workspace")).toBe("ui-layout-content ui-layout-content--full");
         expect(layoutContentClass("full-width-workspace")).toBe("ui-layout-content ui-layout-content--full");
         expect(layoutContentClass("ai-conversation")).toBe("ui-layout-content ui-layout-content--conversation");
     });

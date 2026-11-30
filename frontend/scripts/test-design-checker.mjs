@@ -97,7 +97,10 @@ try {
         fs.readFileSync(cssPath, "utf8").replace("--background: #fafafa;", "--background: #ffffff;"),
     );
     assert.match((await run()).stderr, /DS-016/);
-    console.log("Design checker regression fixtures passed (valid case + 22 rejection cases).");
+    fs.copyFileSync(path.join(source, "src/index.css"), cssPath);
+    fs.appendFileSync(cssPath, "\n.ui-fixture-duplicate { @apply flex flex-col gap-ui-sm; }\n");
+    assert.match((await run()).stderr, /DS-017/);
+    console.log("Design checker regression fixtures passed (valid case + 23 rejection cases).");
 } finally {
     fs.rmSync(temp, { recursive: true, force: true });
 }

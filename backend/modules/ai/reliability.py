@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from time import monotonic
 from typing import TypeVar
@@ -156,3 +157,27 @@ def redact_text(value: str, *, max_chars: int = 2000) -> str:
     if len(value) <= max_chars:
         return value
     return f"{value[:max_chars]}…"
+
+
+@asynccontextmanager
+async def provider_stream_guard(*, provider_key: str, model: str) -> AsyncIterator[None]:
+    """Apply shared concurrency and circuit-breaker limits to streaming calls.
+
+    Streaming is never retried automatically because text may already have
+    reached the client.
+    """
+    breaker_key = f"{provider_key}:{model}"
+    _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
+    await _concurrency.acquire()
+    try:
+        yield
+    except asyncio.CancelledError:
+        _breakers.record_failure(breaker_key)
+        raise
+    except Exception:
+        _breakers.record_failure(breaker_key)
+        raise
+    else:
+        _breakers.record_success(breaker_key)
+    finally:
+        _concurrency.release()

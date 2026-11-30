@@ -11,7 +11,7 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
     return (
         <SectionCard title="Email templates" description="Create and update reusable transactional email templates.">
             <div className="flex gap-ui-lg">
-                <div className="surface-card ui-feature-surface">
+                <div className="ds-card-base min-w-0 p-ui-md">
                     <div className="flex gap-ui-sm">
                         <p>Create template</p>
                         <FormGrid columns="2">
@@ -82,7 +82,7 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
                             model.updateTemplateMutation.isPending &&
                             model.updateTemplateMutation.variables?.id === item.id;
                         return (
-                            <div key={item.id} className="surface-card ui-feature-surface">
+                            <div key={item.id} className="ds-card-base min-w-0 p-ui-md">
                                 <div className="flex gap-ui-sm">
                                     <p>{item.key}</p>
                                     <FormField

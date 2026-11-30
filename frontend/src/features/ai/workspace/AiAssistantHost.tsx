@@ -102,9 +102,12 @@ export function AiAssistantHost() {
                 }}
             >
                 <MessageSquareMore aria-hidden="true" />
-                {recordingActive && <span className="ui-ai-assistant-recording-dot" aria-hidden="true" />}
-                {!recordingActive && activity.generating && (
-                    <span className="ui-ai-assistant-generating-dot" aria-hidden="true" />
+                {(recordingActive || activity.generating) && (
+                    <span
+                        className="ui-ai-status-dot ui-ai-assistant-status-dot"
+                        data-tone={recordingActive ? "recording" : "generating"}
+                        aria-hidden="true"
+                    />
                 )}
             </Button>
             <div
@@ -116,7 +119,7 @@ export function AiAssistantHost() {
                 {activated && (
                     <Suspense
                         fallback={
-                            <div className="ui-ai-assistant-loading" role="status">
+                            <div className="flex flex-col gap-ui-sm p-ui-sm" role="status">
                                 <Skeleton className="h-8 w-2/3" />
                                 <Skeleton className="h-40 w-full" />
                                 <Skeleton className="h-12 w-full" />

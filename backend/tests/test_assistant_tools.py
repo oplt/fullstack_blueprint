@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from backend.core.processing_policy import ProcessingPolicy
+from backend.core.processing_policy import PolicyViolation, ProcessingPolicy
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
     ToolApprovalRequired,
     ToolExecutionContext,
+    ToolExecutionDenied,
     ToolSideEffect,
 )
 from backend.modules.agents.tools import build_default_tool_registry
@@ -22,6 +24,7 @@ from backend.modules.ai.contracts import (
     AiToolCall,
 )
 from backend.modules.projects.tools import UpdateTaskInput
+from backend.modules.speech import tools as speech_tools
 
 
 def test_project_and_speech_tools_are_registered() -> None:
@@ -75,6 +78,63 @@ def test_task_update_preserves_omitted_fields() -> None:
     assert "description" not in changes
     assert "due_date" not in changes
     assert "assignee_id" not in changes
+
+
+@pytest.mark.asyncio
+async def test_private_transcript_tool_blocks_cloud_provider(monkeypatch) -> None:
+    db = SimpleNamespace(close=AsyncMock())
+    repo = SimpleNamespace(
+        get_transcript_for_user=AsyncMock(
+            return_value=SimpleNamespace(
+                id="transcript",
+                recording_id="recording",
+                text="private text",
+            )
+        ),
+        get_recording=AsyncMock(
+            return_value=SimpleNamespace(
+                retention="private",
+                metadata_json={},
+            )
+        ),
+        list_segments=AsyncMock(),
+    )
+    monkeypatch.setattr(speech_tools, "_speech_repo", AsyncMock(return_value=(db, lambda _: repo)))
+    monkeypatch.setattr(
+        "backend.modules.identity.organizations.policy.resolve_for_organization",
+        AsyncMock(return_value=ProcessingPolicy.CLOUD_ALLOWED),
+    )
+    context = ToolExecutionContext(
+        user_id="user",
+        tenant_id="user",
+        run_id="run",
+        provider_key="openai",
+    )
+
+    with pytest.raises(PolicyViolation):
+        await speech_tools.get_transcript(
+            speech_tools.TranscriptInput(transcript_id="transcript"), context
+        )
+
+    repo.list_segments.assert_not_awaited()
+    db.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_speech_tool_revalidates_organization_membership(monkeypatch) -> None:
+    db = SimpleNamespace(close=AsyncMock())
+    repo = SimpleNamespace(list_recordings=AsyncMock())
+    monkeypatch.setattr(speech_tools, "_speech_repo", AsyncMock(return_value=(db, lambda _: repo)))
+    monkeypatch.setattr(
+        "backend.modules.identity.organizations.repository.OrganizationsRepository.get_membership",
+        AsyncMock(return_value=None),
+    )
+    context = ToolExecutionContext(user_id="user", tenant_id="other", run_id="run")
+    with pytest.raises(ToolExecutionDenied, match="Organization access denied"):
+        await speech_tools.list_recordings(
+            speech_tools.ListRecordingsInput(organization_id="organization"), context
+        )
+    repo.list_recordings.assert_not_awaited()
 
 
 @pytest.mark.asyncio

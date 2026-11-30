@@ -12,6 +12,7 @@ from backend.modules.ai.contracts import (
     AiAudioPart,
     AiCapability,
     AiImagePart,
+    AiMessageRole,
     AiProviderRequest,
     AiProviderResponse,
     AiRunCompletedEvent,
@@ -27,7 +28,9 @@ from backend.modules.ai.providers.common import (
     HttpAiProvider,
     _enforce_tool_call_limit,
     _parse_json_output,
+    validate_embedding_response,
 )
+from backend.modules.ai.reliability import provider_stream_guard
 
 _RAG_STRUCTURED_CONTRACT_MARKER = "NON-OVERRIDABLE OUTPUT CONTRACT"
 _RAG_STRUCTURED_RESPONSE_SCHEMA = {
@@ -92,8 +95,61 @@ def _openai_messages(request: AiProviderRequest) -> list[dict[str, Any]]:
             item["name"] = message.name
         if message.tool_call_id:
             item["tool_call_id"] = message.tool_call_id
+        if message.tool_calls:
+            item["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {
+                        "name": call.name,
+                        "arguments": json.dumps(call.arguments),
+                    },
+                }
+                for call in message.tool_calls
+            ]
         messages.append(item)
     return messages
+
+
+def _openai_responses_input(request: AiProviderRequest) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for message in request.messages:
+        if message.role == AiMessageRole.TOOL:
+            items.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": message.tool_call_id or "",
+                    "output": message.content
+                    if isinstance(message.content, str)
+                    else json.dumps(message.content),
+                }
+            )
+            continue
+        if message.role == AiMessageRole.ASSISTANT and message.tool_calls:
+            if message.content:
+                items.append(
+                    {
+                        "role": "assistant",
+                        "content": _openai_responses_content(message.content),
+                    }
+                )
+            items.extend(
+                {
+                    "type": "function_call",
+                    "call_id": call.id,
+                    "name": call.name,
+                    "arguments": json.dumps(call.arguments),
+                }
+                for call in message.tool_calls
+            )
+            continue
+        items.append(
+            {
+                "role": message.role.value,
+                "content": _openai_responses_content(message.content),
+            }
+        )
+    return items
 
 
 def _raise_for_stream_error(response: Any, provider_key: str) -> None:
@@ -148,6 +204,7 @@ class OpenAIProvider(HttpAiProvider):
     )
 
     api_mode = "responses"
+    embedding_model = settings.OPENAI_EMBEDDING_MODEL
 
     def __init__(self) -> None:
         super().__init__(
@@ -184,6 +241,14 @@ class OpenAIProvider(HttpAiProvider):
                 provider_key=self.key,
             )
             usage = data.get("usage", {})
+            finish_reason = data.get("choices", [{}])[0].get("finish_reason")
+            if not output_text and not tool_calls:
+                raise AiProviderError(
+                    "Provider returned no final answer content",
+                    kind=AiErrorKind.PROVIDER,
+                    provider_key=self.key,
+                    retryable=False,
+                )
             return AiProviderResponse(
                 provider_key=self.key,
                 model=request.model,
@@ -195,16 +260,10 @@ class OpenAIProvider(HttpAiProvider):
                     output_tokens=int(usage.get("completion_tokens", 0)),
                 ),
                 provider_request_id=data.get("id"),
-                finish_reason=data.get("choices", [{}])[0].get("finish_reason"),
+                finish_reason=finish_reason,
             )
 
-        input_items = [
-            {
-                "role": message.role.value,
-                "content": _openai_responses_content(message.content),
-            }
-            for message in request.messages
-        ]
+        input_items = _openai_responses_input(request)
         payload = {
             "model": request.model,
             "instructions": request.system_prompt,
@@ -239,6 +298,13 @@ class OpenAIProvider(HttpAiProvider):
             provider_key=self.key,
         )
         usage = data.get("usage", {})
+        if not output_text and not tool_calls:
+            raise AiProviderError(
+                "Provider returned no final answer content",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=self.key,
+                retryable=False,
+            )
         return AiProviderResponse(
             provider_key=self.key,
             model=request.model,
@@ -255,12 +321,37 @@ class OpenAIProvider(HttpAiProvider):
             provider_request_id=data.get("id"),
         )
 
+    async def discover_models(self) -> list[str]:
+        response = await self._client().get("/models", headers=self._headers())
+        if response.status_code >= HTTPStatus.BAD_REQUEST:
+            kind, retryable = classify_http_status(response.status_code)
+            raise AiProviderError(
+                "Model discovery failed",
+                kind=kind,
+                provider_key=self.key,
+                status_code=response.status_code,
+                retryable=retryable,
+            )
+        payload = response.json()
+        return sorted(str(item.get("id")) for item in payload.get("data", []) if item.get("id"))
+
     async def embed_texts(self, texts: list[str], model: str | None = None) -> list[list[float]]:
-        request = AiProviderRequest(model=model or settings.OPENAI_EMBEDDING_MODEL, messages=[])
+        selected_model = (model or self.embedding_model).strip()
+        if not selected_model:
+            raise AiProviderError(
+                f"{self.key} embedding model is not configured",
+                kind=AiErrorKind.CONFIGURATION,
+                provider_key=self.key,
+            )
+        request = AiProviderRequest(model=selected_model, messages=[])
         data = await self._post_json(
             "/embeddings", request, {"model": request.model, "input": texts}
         )
-        return [item["embedding"] for item in data.get("data", [])]
+        return validate_embedding_response(
+            data,
+            expected_count=len(texts),
+            provider_key=self.key,
+        )
 
     @staticmethod
     def _response_output_text(payload: dict[str, Any]) -> str:
@@ -274,7 +365,21 @@ class OpenAIProvider(HttpAiProvider):
             if content.get("type") in {"output_text", "text"}
         )
 
-    async def stream_contract(  # noqa: C901, PLR0912, PLR0915 - SSE event state machine
+    @staticmethod
+    def _stream_error(data: dict[str, Any], *, provider_key: str) -> AiProviderError:
+        error = data.get("error")
+        if isinstance(error, dict):
+            detail = error.get("message") or error.get("type") or "provider error"
+        else:
+            detail = str(error or data.get("message") or "provider error")
+        return AiProviderError(
+            f"Provider stream failed: {detail}",
+            kind=AiErrorKind.PROVIDER,
+            provider_key=provider_key,
+            retryable=False,
+        )
+
+    async def stream_contract(  # noqa: C901, PLR0912, PLR0915 - explicit SSE state machine
         self, request: AiProviderRequest
     ) -> AsyncIterator[AiStreamEvent]:
         if not self.api_key:
@@ -303,14 +408,14 @@ class OpenAIProvider(HttpAiProvider):
                 payload["tools"] = [
                     {"type": "function", "function": tool.model_dump()} for tool in request.tools
                 ]
+            reasoning_mode = settings.AI_COMPATIBLE_REASONING_MODE.strip().lower()
+            if reasoning_mode in {"low", "medium", "high"}:
+                payload["reasoning_effort"] = reasoning_mode
         else:
             payload = {
                 "model": request.model,
                 "instructions": request.system_prompt,
-                "input": [
-                    {"role": m.role.value, "content": _openai_responses_content(m.content)}
-                    for m in request.messages
-                ],
+                "input": _openai_responses_input(request),
                 "temperature": request.temperature,
                 "max_output_tokens": request.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
                 "stream": True,
@@ -318,36 +423,70 @@ class OpenAIProvider(HttpAiProvider):
 
         sequence = 1
         output_parts: list[str] = []
+        reasoning_parts: list[str] = []
         input_tokens = 0
         output_tokens = 0
         cached_input_tokens = 0
         finish_reason: str | None = None
         provider_request_id = request.provider_request_id
+        terminal_received = False
+        done_marker = False
+        valid_chunks = 0
+        tool_call_seen = False
 
-        async with self._client().stream(
-            "POST", path, headers=self._headers(), json=payload
-        ) as response:
+        async with (
+            provider_stream_guard(provider_key=self.key, model=request.model),
+            self._client().stream("POST", path, headers=self._headers(), json=payload) as response,
+        ):
             _raise_for_stream_error(response, self.key)
             async for line in response.aiter_lines():
                 if not line.startswith("data:"):
                     continue
                 raw = line[5:].strip()
+                if not raw:
+                    continue
                 if raw == "[DONE]":
+                    done_marker = True
                     break
                 try:
                     data = json.loads(raw)
-                except json.JSONDecodeError:
-                    continue
-
+                except json.JSONDecodeError as exc:
+                    raise AiProviderError(
+                        "Provider stream returned malformed JSON",
+                        kind=AiErrorKind.PROVIDER,
+                        provider_key=self.key,
+                        retryable=False,
+                    ) from exc
+                if not isinstance(data, dict):
+                    raise AiProviderError(
+                        "Provider stream returned a non-object event",
+                        kind=AiErrorKind.PROVIDER,
+                        provider_key=self.key,
+                        retryable=False,
+                    )
+                event_type = str(data.get("type") or "")
+                if event_type == "error" or data.get("error"):
+                    raise self._stream_error(data, provider_key=self.key)
                 if chat_mode:
-                    choice = (data.get("choices") or [{}])[0]
-                    delta = (choice.get("delta") or {}).get("content")
-                    if delta:
-                        output_parts.append(str(delta))
-                        yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=str(delta))
-                        sequence += 1
-                    if choice.get("finish_reason"):
-                        finish_reason = str(choice["finish_reason"])
+                    valid_chunks += 1
+                    choices = data.get("choices") or []
+                    if choices:
+                        choice = choices[0] or {}
+                        delta_obj = choice.get("delta") or {}
+                        reasoning = delta_obj.get("reasoning_content") or delta_obj.get("reasoning")
+                        if reasoning:
+                            reasoning_parts.append(str(reasoning))
+                        delta = delta_obj.get("content")
+                        if delta:
+                            output_parts.append(str(delta))
+                            yield AiTextDeltaEvent(
+                                run_id=run_id, sequence=sequence, delta=str(delta)
+                            )
+                            sequence += 1
+                        if delta_obj.get("tool_calls"):
+                            tool_call_seen = True
+                        if choice.get("finish_reason"):
+                            finish_reason = str(choice["finish_reason"])
                     usage = data.get("usage") or {}
                     if usage:
                         input_tokens = int(usage.get("prompt_tokens", input_tokens) or 0)
@@ -359,20 +498,30 @@ class OpenAIProvider(HttpAiProvider):
                             or 0
                         )
                     else:
-                        # Ollama reports token counts directly on the final chunk.
                         input_tokens = int(data.get("prompt_eval_count", input_tokens) or 0)
                         output_tokens = int(data.get("eval_count", output_tokens) or 0)
                     provider_request_id = data.get("id") or provider_request_id
                     continue
 
-                delta = data.get("delta")
-                if delta is None:
-                    delta = (data.get("choices") or [{}])[0].get("delta", {}).get("content")
-                if delta:
-                    output_parts.append(str(delta))
-                    yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=str(delta))
-                    sequence += 1
-                if data.get("type") in {"response.completed", "response.done"}:
+                if event_type in {"response.output_text.delta", "response.text.delta"}:
+                    delta = data.get("delta")
+                    if delta:
+                        valid_chunks += 1
+                        output_parts.append(str(delta))
+                        yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=str(delta))
+                        sequence += 1
+                    continue
+                if event_type in {
+                    "response.reasoning_summary_text.delta",
+                    "response.reasoning_text.delta",
+                }:
+                    delta = data.get("delta")
+                    if delta:
+                        reasoning_parts.append(str(delta))
+                    continue
+                if event_type in {"response.failed", "response.incomplete"}:
+                    raise self._stream_error(data.get("response", data), provider_key=self.key)
+                if event_type in {"response.completed", "response.done"}:
                     response_payload = data.get("response", data)
                     usage = response_payload.get("usage") or {}
                     input_tokens = int(usage.get("input_tokens", 0) or 0)
@@ -381,23 +530,52 @@ class OpenAIProvider(HttpAiProvider):
                         (usage.get("input_tokens_details") or {}).get("cached_tokens", 0) or 0
                     )
                     provider_request_id = response_payload.get("id") or provider_request_id
-                    output_parts = [
-                        self._response_output_text(response_payload) or "".join(output_parts)
-                    ]
+                    completed_text = self._response_output_text(response_payload)
+                    if completed_text:
+                        output_parts = [completed_text]
                     finish_reason = (
                         response_payload.get("status")
                         or response_payload.get("finish_reason")
                         or finish_reason
                     )
+                    terminal_received = True
                     break
+                if event_type in {"response.output_text.done", "response.output_item.done"}:
+                    valid_chunks += 1
+                    continue
 
+        if chat_mode and (
+            finish_reason in {"stop", "length", "content_filter", "tool_calls", "function_call"}
+            or (done_marker and valid_chunks)
+        ):
+            terminal_received = True
+        if not terminal_received:
+            raise AiProviderError(
+                "Provider stream ended before a valid terminal event",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=self.key,
+                retryable=False,
+            )
+        output_text = "".join(output_parts)
+        if not output_text and not tool_call_seen and finish_reason != "tool_calls":
+            reason = "reasoning-only response" if reasoning_parts else "empty response"
+            raise AiProviderError(
+                f"Provider returned a {reason} without final content",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=self.key,
+                retryable=False,
+            )
+        output_json = (
+            _parse_json_output(output_text, request.response_format) if output_text else None
+        )
         yield AiRunCompletedEvent(
             run_id=run_id,
             sequence=sequence,
             response=AiProviderResponse(
                 provider_key=self.key,
                 model=request.model,
-                output_text="".join(output_parts),
+                output_text=output_text,
+                output_json=output_json,
                 usage=AiUsage(
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
@@ -405,6 +583,10 @@ class OpenAIProvider(HttpAiProvider):
                 ),
                 provider_request_id=provider_request_id,
                 finish_reason=finish_reason,
+                raw_metadata={
+                    "truncated": finish_reason == "length",
+                    "reasoning_emitted": bool(reasoning_parts),
+                },
             ),
         )
 
@@ -420,3 +602,4 @@ class OpenAICompatibleProvider(OpenAIProvider):
             key=self.key,
         )
         self.api_mode = settings.AI_COMPATIBLE_API_MODE.strip().lower() or "chat_completions"
+        self.embedding_model = settings.AI_COMPATIBLE_EMBEDDING_MODEL.strip()

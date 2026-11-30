@@ -58,18 +58,20 @@ class AiModelGateway:
     ) -> tuple[BaseAiProvider, ModelSpec | None, str]:
         if provider_key or model:
             provider = self.providers.get(provider_key)
-            selected_model = (
-                model
-                or self.models.route(
+            try:
+                spec = self.models.route(
                     task,
                     policy=policy,
                     requested_provider=provider.key,
-                ).model_id
-            )
-            spec = self._registered_spec(provider.key, selected_model)
-            if spec is not None:
-                self._require_capability(spec, task)
-            return provider, spec, selected_model
+                    requested_model=model,
+                )
+            except AiProviderError:
+                if not (
+                    settings.AI_ALLOW_UNREGISTERED_MODELS and not settings.is_production and model
+                ):
+                    raise
+                return provider, None, model
+            return provider, spec, spec.model_id
 
         spec = self.models.route(
             task,
@@ -99,7 +101,11 @@ class AiModelGateway:
             provider_key=request.metadata.get("provider_key"),
             model=request.model,
         )
-        ensure_text_allowed(current_policy(), provider_key=provider.key)
+        ensure_text_allowed(
+            current_policy(),
+            provider_key=provider.key,
+            base_url=getattr(provider, "base_url", None),
+        )
         self._check_cancellation(request)
         normalized = request.model_copy(update={"model": model})
         response = await provider.generate_contract(normalized)
@@ -123,7 +129,11 @@ class AiModelGateway:
                 provider_key=request.metadata.get("provider_key"),
                 model=request.model,
             )
-            ensure_text_allowed(current_policy(), provider_key=provider.key)
+            ensure_text_allowed(
+                current_policy(),
+                provider_key=provider.key,
+                base_url=getattr(provider, "base_url", None),
+            )
             self._check_cancellation(request)
             normalized = request.model_copy(update={"model": model})
             async with aclosing(AiStreamingService().stream(provider, normalized)) as upstream:  # pyright: ignore[reportArgumentType]
@@ -140,17 +150,41 @@ class AiModelGateway:
         provider_key: str,
         model: str | None = None,
     ) -> list[list[float]]:
-        ensure_embeddings_allowed(current_policy(), provider_key=provider_key)
         provider = self.providers.get(provider_key)
-        return await provider.embed_texts(texts, model=model)
-
-    def _registered_spec(self, provider_key: str, model: str) -> ModelSpec | None:
+        ensure_embeddings_allowed(
+            current_policy(),
+            provider_key=provider.key,
+            base_url=getattr(provider, "base_url", None),
+        )
         try:
-            return self.models.get(provider_key, model)
-        except AiProviderError as exc:
-            if exc.kind == AiErrorKind.INVALID_REQUEST:
-                return None
-            raise
+            spec = self.models.route(
+                AiTaskType.EMBEDDING,
+                requested_provider=provider.key,
+                requested_model=model,
+            )
+        except AiProviderError:
+            if not (settings.AI_ALLOW_UNREGISTERED_MODELS and not settings.is_production and model):
+                raise
+            selected_model = model
+            expected_dimensions = None
+        else:
+            selected_model = spec.model_id
+            expected_dimensions = (
+                settings.RAG_EMBEDDING_DIMENSIONS
+                if provider.key == settings.RAG_EMBEDDING_PROVIDER
+                and selected_model == settings.RAG_EMBEDDING_MODEL
+                else None
+            )
+        vectors = await provider.embed_texts(texts, model=selected_model)
+        if expected_dimensions is not None and any(
+            len(vector) != expected_dimensions for vector in vectors
+        ):
+            raise AiProviderError(
+                "Embedding provider returned an unexpected vector dimension",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider.key,
+            )
+        return vectors
 
     @staticmethod
     def _require_capability(spec: ModelSpec, task: AiTaskType) -> None:

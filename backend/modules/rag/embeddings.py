@@ -8,6 +8,7 @@ from backend.modules.rag import telemetry as metrics
 from backend.modules.rag.concurrency import resource_budget
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.embedding_cache import embed_texts_with_cache
+from backend.modules.rag.embedding_registry import resolve_embedding_spec
 from backend.modules.rag.telemetry import traced
 
 logger = logging.getLogger(__name__)
@@ -34,24 +35,32 @@ class LangChainEmbeddingAdapter:
 class EmbeddingService:
     def __init__(self, config: RagConfig | None = None):
         self.config = config or RagConfig.from_settings()
+        self.spec = resolve_embedding_spec(self.config)
         self._adapter = LangChainEmbeddingAdapter(self.config)
 
+    async def embed_query(self, text: str) -> list[float]:
+        instruction = self.config.embedding_query_instruction
+        rendered = f"Instruct: {instruction}\nQuery: {text}" if instruction else text
+        vectors = await self.embed_texts([rendered], role="query")
+        return vectors[0]
+
     @traced("rag.embedding")
-    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+    async def embed_texts(self, texts: list[str], *, role: str = "document") -> list[list[float]]:
         if not texts:
             return []
 
         started = perf_counter()
         vectors = await embed_texts_with_cache(
-            provider=self.config.embedding_provider,
-            model=self.config.embedding_model,
+            provider=self.spec.provider,
+            model=self.spec.model,
             texts=texts,
             embed_fn=self._adapter.embed_texts,
-            dimensions=getattr(self.config, "embedding_dimensions", None),
-            model_version=getattr(self.config, "embedding_model_version", None),
-            preprocessing_version=getattr(self.config, "embedding_preprocessing_version", None),
+            dimensions=self.spec.dimensions,
+            model_version=self.spec.model_version,
+            preprocessing_version=self.spec.preprocessing_version,
+            role=role,
         )
-        expected = getattr(self.config, "embedding_dimensions", None)
+        expected = self.spec.dimensions
         invalid = (
             [index for index, vector in enumerate(vectors) if len(vector) != expected]
             if isinstance(expected, int)

@@ -146,6 +146,35 @@ class RagRepository:
             limit=DEFAULT_PAGE_LIMIT,
         )
 
+    async def list_documents_needing_embedding_reindex(
+        self,
+        *,
+        embedding_model_id: str,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[RagDocument]:
+        """Return indexed documents whose active revision lacks this model."""
+        statement = (
+            select(RagDocument)
+            .join(
+                RagDocumentRevision,
+                RagDocumentRevision.id == RagDocument.current_revision_id,
+            )
+            .where(
+                RagDocument.deleted_at.is_(None),
+                RagDocument.status == DocumentStatus.INDEXED.value,
+                or_(
+                    RagDocumentRevision.embedding_model_id.is_(None),
+                    RagDocumentRevision.embedding_model_id != embedding_model_id,
+                ),
+            )
+            .order_by(RagDocument.created_at.asc())
+            .limit(max(1, limit))
+            .offset(max(0, offset))
+        )
+        result = await self.db.execute(statement)
+        return list(result.scalars().all())
+
     async def list_documents_for_user(
         self,
         user_id: str,
