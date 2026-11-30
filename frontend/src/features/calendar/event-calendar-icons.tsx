@@ -12,5 +12,5 @@ export function EventCalendarNextIcon() {
 const hoverIconClassName = "text-muted-foreground group-hover:text-foreground group-focus-visible:text-foreground";
 
 export function EventCalendarCloseIcon() {
-    return <XIcon className={cn("size-(--icon-size-lg)", hoverIconClassName)} />;
+    return <XIcon className={cn("size-5", hoverIconClassName)} />;
 }

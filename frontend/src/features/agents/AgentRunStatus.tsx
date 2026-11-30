@@ -58,7 +58,7 @@ export function AgentRunStatus({ runMutation, selectedRun, userMessage, elapsedM
     const pending = runMutation.isPending;
     return (
         <SectionCard title="Run" description="Current task, step, progress, elapsed time, and status.">
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 <RunStatusPanel
                     title="Agent run"
                     status={statusOf(runMutation, selectedRun)}
@@ -84,7 +84,7 @@ export function AgentRunStatus({ runMutation, selectedRun, userMessage, elapsedM
                     ]}
                 />
 
-                <div className="flex flex-col sm:flex-row gap-ui-xs">
+                <div className="flex flex-col sm:flex-row gap-2">
                     <DisabledWithReason reason={agentRunDisabledReason(message, pending)}>
                         <Button
                             variant="default"

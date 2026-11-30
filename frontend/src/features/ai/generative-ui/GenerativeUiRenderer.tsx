@@ -57,19 +57,19 @@ function safeUrl(value?: string): string | undefined {
 function ActionFeedbackMessage({ feedback }: { feedback: ActionFeedback }) {
     if (feedback.status === "success")
         return (
-            <p role="status" className="text-body-md text-success">
+            <p role="status" className="text-sm/5 text-success">
                 Action completed.
             </p>
         );
     if (feedback.status === "failed")
         return (
-            <p role="alert" className="text-body-md text-destructive-deep">
+            <p role="alert" className="text-sm/5 text-destructive-deep">
                 {feedback.reason ?? "Action failed."}
             </p>
         );
     if (feedback.status === "denied")
         return (
-            <p role="status" className="text-body-md text-muted-foreground">
+            <p role="status" className="text-sm/5 text-muted-foreground">
                 {feedback.reason ?? "Action was not allowed."}
             </p>
         );
@@ -91,7 +91,7 @@ function ActionButton({
     if (!action || !onAction) return null;
     const pending = feedback.status === "pending";
     return (
-        <div className="ui-generated-action">
+        <div className="flex flex-col gap-2">
             <Button
                 type="button"
                 disabled={pending}
@@ -145,7 +145,7 @@ function GeneratedForm({
         <Card size="sm">
             <CardContent>
                 <form
-                    className="space-y-ui-xs"
+                    className="space-y-2"
                     onSubmit={(event) => {
                         event.preventDefault();
                         if (component.submitAction)
@@ -155,9 +155,9 @@ function GeneratedForm({
                             );
                     }}
                 >
-                    <h3 className="text-display-sm">{component.title}</h3>
+                    <h3 className="text-base/6 font-semibold">{component.title}</h3>
                     {component.fields.map((field) => (
-                        <label key={field.id} className="ui-generated-field">
+                        <label key={field.id} className="block space-y-1 text-sm/5 tracking-[-0.28px] font-medium">
                             <span>
                                 {field.label}
                                 {field.required ? " *" : ""}
@@ -198,8 +198,8 @@ function GeneratedForm({
 function GeneratedDataTable({ component }: { component: Extract<GenerativeComponent, { type: "data_table" }> }) {
     const title = component.title ?? "Data table";
     return (
-        <section aria-label={title} className="space-y-ui-xs">
-            {component.title ? <h3 className="text-display-sm">{component.title}</h3> : null}
+        <section aria-label={title} className="space-y-2">
+            {component.title ? <h3 className="text-base/6 font-semibold">{component.title}</h3> : null}
             <ReadOnlyTable
                 ariaLabel={title}
                 columns={component.columns}
@@ -222,21 +222,21 @@ function renderText({ component, onAction, context }: RendererProps): ReactNode 
     switch (component.type) {
         case "text":
             return (
-                <div className="space-y-ui-xs">
+                <div className="space-y-2">
                     <p>{component.text}</p>
                     {descendants}
                 </div>
             );
         case "markdown":
             return (
-                <div className="space-y-ui-xs">
+                <div className="space-y-2">
                     <MarkdownRenderer content={component.markdown} />
                     {descendants}
                 </div>
             );
         case "metric":
             return (
-                <section className="space-y-ui-xs">
+                <section className="space-y-2">
                     <StatCard
                         label={component.label}
                         value={component.value}
@@ -279,15 +279,15 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
     switch (component.type) {
         case "checklist":
             return (
-                <section aria-label={component.title ?? "Checklist"} className="space-y-ui-xs">
-                    <h3 className="text-display-sm">{component.title}</h3>
-                    <ul className="space-y-ui-xxs">
+                <section aria-label={component.title ?? "Checklist"} className="space-y-2">
+                    <h3 className="text-base/6 font-semibold">{component.title}</h3>
+                    <ul className="space-y-1">
                         {component.items.map((item) => (
-                            <li key={item.id} className="ui-generated-checklist-item">
+                            <li key={item.id} className="flex items-center gap-2">
                                 {item.completed ? (
-                                    <CheckCircle2 className="ui-generated-check-done" aria-hidden="true" />
+                                    <CheckCircle2 className="size-4 shrink-0 text-success-deep" aria-hidden="true" />
                                 ) : (
-                                    <Circle className="ui-generated-check-pending" aria-hidden="true" />
+                                    <Circle className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                                 )}
                                 <span className={item.completed ? "line-through text-muted-foreground" : undefined}>
                                     {item.label}
@@ -299,19 +299,21 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
             );
         case "task_list":
             return (
-                <section aria-label={component.title ?? "Task list"} className="space-y-ui-xs">
-                    <h3 className="text-display-sm">{component.title}</h3>
-                    <ul className="space-y-ui-xs">
+                <section aria-label={component.title ?? "Task list"} className="space-y-2">
+                    <h3 className="text-base/6 font-semibold">{component.title}</h3>
+                    <ul className="space-y-2">
                         {component.tasks.map((task) => (
                             <li key={task.id}>
                                 <Card size="sm">
                                     <CardContent>
-                                        <div className="ui-generated-item-heading">
-                                            <span className="text-label-sm">{task.title}</span>
+                                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                                            <span className="text-sm/5 tracking-[-0.28px] font-medium">
+                                                {task.title}
+                                            </span>
                                             <Badge variant="outline">{task.status}</Badge>
                                         </div>
                                         {task.description ? (
-                                            <p className="text-body-md text-muted-foreground">{task.description}</p>
+                                            <p className="text-sm/5 text-muted-foreground">{task.description}</p>
                                         ) : null}
                                     </CardContent>
                                 </Card>
@@ -322,12 +324,12 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
             );
         case "structured_report":
             return (
-                <article className="ui-generated-report">
-                    <h2 className="text-display-md">{component.title}</h2>
+                <article className="space-y-3">
+                    <h2 className="text-xl/7 tracking-[-0.4px] font-semibold">{component.title}</h2>
                     {component.summary ? <MarkdownRenderer content={component.summary} /> : null}
                     {component.sections.map((section) => (
-                        <section key={section.id} className="space-y-ui-xs">
-                            <h3 className="text-display-sm">{section.title}</h3>
+                        <section key={section.id} className="space-y-2">
+                            <h3 className="text-base/6 font-semibold">{section.title}</h3>
                             {section.body ? <MarkdownRenderer content={section.body} /> : null}
                             <ChildComponents
                                 children={section.components}
@@ -347,13 +349,13 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
         case "workflow_status":
             return (
                 <Card as="section" size="sm" aria-live="polite">
-                    <CardContent className="ui-generated-workflow">
-                        <Workflow className="size-(--icon-size-md)" aria-hidden="true" />
+                    <CardContent className="flex items-start gap-2">
+                        <Workflow className="size-4" aria-hidden="true" />
                         <div>
-                            <h3 className="text-display-sm">{component.title}</h3>
-                            <p className="text-body-md">{component.status}</p>
+                            <h3 className="text-base/6 font-semibold">{component.title}</h3>
+                            <p className="text-sm/5">{component.status}</p>
                             {component.detail ? (
-                                <p className="text-body-md text-muted-foreground">{component.detail}</p>
+                                <p className="text-sm/5 text-muted-foreground">{component.detail}</p>
                             ) : null}
                         </div>
                     </CardContent>
@@ -374,7 +376,7 @@ function GeneratedApproval({
 }) {
     const { feedback, run } = useGenerativeAction(onAction);
     return (
-        <div className="space-y-ui-xs">
+        <div className="space-y-2">
             <HumanApprovalRequest
                 title={component.title}
                 description={component.description}
@@ -402,10 +404,10 @@ function renderAction({ component, onAction, context }: RendererProps): ReactNod
                 url,
             };
             return (
-                <section className="space-y-ui-xs">
+                <section className="space-y-2">
                     <ArtifactPreview artifact={artifact} />
                     {component.url && !url ? (
-                        <p role="alert" className="text-body-md text-destructive-deep">
+                        <p role="alert" className="text-sm/5 text-destructive-deep">
                             Unsafe file URL was blocked.
                         </p>
                     ) : null}
@@ -426,9 +428,9 @@ function renderAction({ component, onAction, context }: RendererProps): ReactNod
             };
             return (
                 <Card as="section" size="sm">
-                    <CardContent className="space-y-ui-xs">
-                        <div className="ui-generated-item-heading">
-                            <h3 className="text-display-sm">{component.title}</h3>
+                    <CardContent className="space-y-2">
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-base/6 font-semibold">{component.title}</h3>
                             {component.downloadAction ? (
                                 <ActionButton
                                     action={component.downloadAction}
@@ -457,12 +459,15 @@ export function GenerativeUiRenderer({ payload, onAction, context = {}, classNam
     const result = validateGenerativePayload(payload);
     if (!result.success)
         return (
-            <div role="alert" className="ui-generated-error">
+            <div
+                role="alert"
+                className="rounded-md border border-destructive/30 bg-destructive-soft p-3 text-sm/5 text-destructive-deep"
+            >
                 This generated content could not be displayed safely.
             </div>
         );
     return (
-        <div className={className ?? "ui-generated-report"}>
+        <div className={className ?? "space-y-3"}>
             {result.data.components.map((component) => (
                 <section key={component.id} data-renderer={GENERATIVE_COMPONENT_REGISTRY[component.type]}>
                     <ComponentRenderer component={component} onAction={onAction} context={context} />

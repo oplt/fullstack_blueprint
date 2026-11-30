@@ -34,7 +34,7 @@ export default function ObservabilityPage() {
                 </Button>
             </PageToolbar>
             {model.linksQuery.isError && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Observability links are unavailable. Health checks can still render when the status endpoint
                     responds.
                 </div>

@@ -21,7 +21,7 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
 
     function renderLoading() {
         return (
-            <div className="flex gap-ui-sm" aria-busy="true">
+            <div className="flex gap-3" aria-busy="true">
                 <div className="h-40 min-w-60 flex-1 animate-pulse rounded-md bg-muted" />
                 <div className="h-40 min-w-60 flex-1 animate-pulse rounded-md bg-muted" />
             </div>
@@ -46,8 +46,8 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
 
     function renderBoard() {
         return (
-            <div className="overflow-x-auto overscroll-x-contain pb-ui-xs">
-                <div className="grid min-w-[1280px] grid-cols-[repeat(5,minmax(240px,1fr))] gap-ui-sm">
+            <div className="overflow-x-auto overscroll-x-contain pb-2">
+                <div className="grid min-w-[1280px] grid-cols-[repeat(5,minmax(240px,1fr))] gap-3">
                     {TASK_STATUS_OPTIONS.map((option) => {
                         const tasks = m.orderedTasks.filter((task) => task.status === option.value);
                         return (
@@ -58,13 +58,13 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
                                     event.preventDefault();
                                     m.drop(option.value);
                                 }}
-                                className="min-h-60 rounded-md border border-border bg-card p-ui-sm"
+                                className="min-h-60 rounded-md border border-border bg-card p-3"
                             >
-                                <div className="mb-ui-sm">
+                                <div className="mb-3">
                                     <p className="font-medium">{option.label}</p>
                                 </div>
-                                <hr className="mb-ui-sm border-border" />
-                                <div className="flex flex-col gap-ui-xs">
+                                <hr className="mb-3 border-border" />
+                                <div className="flex flex-col gap-2">
                                     {tasks.length ? (
                                         tasks.map((task) => (
                                             <TaskBoardCard
@@ -79,7 +79,7 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
                                             />
                                         ))
                                     ) : (
-                                        <div className="rounded-md border border-dashed border-border p-ui-md text-center text-body-md text-muted-foreground">
+                                        <div className="rounded-md border border-dashed border-border p-4 text-center text-sm/5 text-muted-foreground">
                                             Drop tasks here
                                         </div>
                                     )}
@@ -108,7 +108,7 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
                 onValueChange={(value) => {
                     if (value === "board" || value === "list") m.setTaskView(value);
                 }}
-                className="min-w-0 gap-ui-sm"
+                className="min-w-0 gap-3"
             >
                 <TabsList aria-label="Task view">
                     <TabsTrigger value="board">Board</TabsTrigger>
@@ -121,7 +121,7 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
                     ) : empty ? (
                         renderEmpty()
                     ) : (
-                        <div className="flex flex-col gap-ui-sm">
+                        <div className="flex flex-col gap-3">
                             {m.orderedTasks.map((task) => (
                                 <TaskListCard
                                     key={task.id}

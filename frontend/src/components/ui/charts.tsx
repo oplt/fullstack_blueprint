@@ -50,9 +50,9 @@ function ChartTable({
         ...series.map((item) => ({ key: item.dataKey, label: item.label ?? item.dataKey })),
     ];
     return (
-        <details className="ui-chart-table">
-            <summary className="ui-chart-table-summary">View data table</summary>
-            <div className="mt-ui-xs">
+        <details className="mt-3 rounded-md border border-border p-2 text-xs/4">
+            <summary className="cursor-pointer font-medium">View data table</summary>
+            <div className="mt-2">
                 <ReadOnlyTable
                     ariaLabel={label}
                     columns={columns}
@@ -80,7 +80,7 @@ function ChartFrame({
             <CardHeader>
                 <CardTitle as="h3">{title}</CardTitle>
                 {description ? (
-                    <p id={descriptionId} className="ds-muted-copy">
+                    <p id={descriptionId} className="text-sm text-muted-foreground">
                         {description}
                     </p>
                 ) : null}
@@ -91,7 +91,7 @@ function ChartFrame({
                         role="group"
                         aria-label={title}
                         aria-describedby={description ? descriptionId : undefined}
-                        className="ui-chart-plot"
+                        className="ui-chart-plot w-full min-w-0"
                         style={height === undefined ? undefined : { height }}
                     >
                         <ResponsiveContainer width="100%" height="100%">
@@ -99,7 +99,10 @@ function ChartFrame({
                         </ResponsiveContainer>
                     </div>
                 ) : (
-                    <p className="grid min-h-(--chart-height) place-items-center ds-muted-copy" role="status">
+                    <p
+                        className="grid min-h-(--chart-height) place-items-center text-sm text-muted-foreground"
+                        role="status"
+                    >
                         No chart data available.
                     </p>
                 )}

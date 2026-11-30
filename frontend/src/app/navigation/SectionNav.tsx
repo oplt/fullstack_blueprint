@@ -12,8 +12,8 @@ export function SectionNav({ section }: { section: SectionId }) {
     const activeTab = getActiveSectionTab(location.pathname, tabs, location.search) ?? tabs[0];
     const labelKey = section === "settings" ? "navigation.settingsNavigation" : "navigation.administrationNavigation";
     return (
-        <nav aria-label={t(labelKey)} className="mb-ui-md w-full min-w-0 overflow-x-auto border-b border-border">
-            <div className="flex w-fit items-center gap-ui-xxs">
+        <nav aria-label={t(labelKey)} className="mb-4 w-full min-w-0 overflow-x-auto border-b border-border">
+            <div className="flex w-fit items-center gap-1">
                 {tabs.map((item) => {
                     const active = item.id === activeTab.id;
                     return (
@@ -21,7 +21,7 @@ export function SectionNav({ section }: { section: SectionId }) {
                             key={item.path}
                             to={`${item.path}${item.search ?? ""}`}
                             aria-current={active ? "page" : undefined}
-                            className={`shrink-0 border-b-2 px-ui-sm py-ui-xs text-body-md font-medium transition-colors ${active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+                            className={`shrink-0 border-b-2 px-3 py-2 text-sm/5 font-medium transition-colors ${active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
                         >
                             {item.label}
                         </Link>

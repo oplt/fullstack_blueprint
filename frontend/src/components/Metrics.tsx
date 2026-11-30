@@ -24,22 +24,27 @@ export function StatCard({
 }: StatCardProps) {
     return (
         <Card size={dense ? "sm" : "default"} className="min-h-full">
-            <CardHeader className="flex items-start justify-between gap-ui-xs">
-                <span className="ds-muted-copy">{label}</span>
-                <span data-tone={color} className="ui-stat-icon">
+            <CardHeader className="flex items-start justify-between gap-2">
+                <span className="text-sm text-muted-foreground">{label}</span>
+                <span
+                    data-tone={color}
+                    className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary"
+                >
                     {icon}
                 </span>
             </CardHeader>
             <CardContent>
                 {loading ? (
-                    <div className="space-y-ui-xs">
-                        <Skeleton className="ui-stat-value-skeleton" />
-                        <Skeleton className="ui-stat-description-skeleton" />
+                    <div className="space-y-2">
+                        <Skeleton className="h-8 w-28" />
+                        <Skeleton className="h-4 w-3/4" />
                     </div>
                 ) : (
-                    <div className="space-y-ui-xxs">
-                        <div className="ui-stat-value">{value}</div>
-                        {description ? <p className="ds-muted-copy">{description}</p> : null}
+                    <div className="space-y-1">
+                        <div className="truncate text-2xl/8 tracking-[-0.48px] font-semibold [font-variant-numeric:tabular-nums]">
+                            {value}
+                        </div>
+                        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
                     </div>
                 )}
             </CardContent>
@@ -58,7 +63,7 @@ export function StatCardSkeletonGrid({ count = 4 }: { count?: number }) {
     return (
         <MetricGrid columns={columns}>
             {Array.from({ length: count }).map((_, index) => (
-                <Skeleton key={index} className="ui-stat-card-skeleton" />
+                <Skeleton key={index} className="w-full" />
             ))}
         </MetricGrid>
     );

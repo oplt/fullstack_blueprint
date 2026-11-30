@@ -78,32 +78,31 @@ export function McpConnectionDialog({
                         {server.description || "Connect a personal account to the administrator-curated MCP service."}
                     </DialogDescription>
                 </DialogHeader>
-                <form onSubmit={submit} className="flex flex-col gap-ui-md">
-                    <div className="rounded-md border border-border bg-muted/30 p-ui-sm text-body-sm">
+                <form onSubmit={submit} className="flex flex-col gap-4">
+                    <div className="rounded-md border border-border bg-muted/30 p-3 text-xs/4">
                         <p className="font-medium">Personal, read-only access</p>
-                        <p className="mt-ui-2xs text-muted-foreground">
+                        <p className="mt-1 text-muted-foreground">
                             Only administrator-approved read-only tools can be used. Credentials are sent to{" "}
                             {server.host} and are never shown again.
                         </p>
                     </div>
                     {server.setup_url && (
                         <a
-                            className="inline-flex items-center gap-ui-2xs text-body-sm underline underline-offset-4"
+                            className="inline-flex items-center gap-1 text-xs/4 underline underline-offset-4"
                             href={server.setup_url}
                             target="_blank"
                             rel="noreferrer"
                         >
-                            View setup documentation{" "}
-                            <ExternalLink aria-hidden="true" className="size-(--icon-size-compact)" />
+                            View setup documentation <ExternalLink aria-hidden="true" className="size-3.5" />
                         </a>
                     )}
                     {isBearer ? (
-                        <div className="flex flex-col gap-ui-xs">
+                        <div className="flex flex-col gap-2">
                             <Label htmlFor="mcp-bearer-token">Bearer token</Label>
                             <div className="relative">
                                 <KeyRound
                                     aria-hidden="true"
-                                    className="pointer-events-none absolute left-ui-sm top-1/2 size-(--icon-size-md) -translate-y-1/2 text-muted-foreground"
+                                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                                 />
                                 <Input
                                     id="mcp-bearer-token"
@@ -120,28 +119,28 @@ export function McpConnectionDialog({
                                     type="button"
                                     variant="ghost"
                                     size="icon-sm"
-                                    className="absolute right-ui-xs top-1/2 -translate-y-1/2 text-muted-foreground"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground"
                                     aria-label={showToken ? "Hide bearer token" : "Show bearer token"}
                                     onClick={() => setShowToken((visible) => !visible)}
                                 >
                                     {showToken ? (
-                                        <EyeOff aria-hidden="true" className="size-(--icon-size-md)" />
+                                        <EyeOff aria-hidden="true" className="size-4" />
                                     ) : (
-                                        <Eye aria-hidden="true" className="size-(--icon-size-md)" />
+                                        <Eye aria-hidden="true" className="size-4" />
                                     )}
                                 </Button>
                             </div>
-                            <p id="mcp-bearer-help" className="text-body-sm text-muted-foreground">
+                            <p id="mcp-bearer-help" className="text-xs/4 text-muted-foreground">
                                 Use a dedicated least-privilege token. Do not use your account password.
                             </p>
                         </div>
                     ) : (
-                        <p className="text-body-sm text-muted-foreground">
+                        <p className="text-xs/4 text-muted-foreground">
                             This service does not require a credential. The server handshake will verify access.
                         </p>
                     )}
                     {error && (
-                        <p role="alert" className="text-body-sm text-destructive">
+                        <p role="alert" className="text-xs/4 text-destructive">
                             {error}
                         </p>
                     )}

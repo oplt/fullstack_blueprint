@@ -37,12 +37,12 @@ export function layoutContentClass(variant: LayoutVariant): string {
     switch (variant) {
         case "full-width-workspace":
         case "split-panel-workspace":
-            return "ui-layout-content ui-layout-content--full";
+            return "w-full min-w-0 max-w-none px-3 py-3 sm:px-6 sm:py-4";
         case "settings":
-            return "ui-layout-content ui-layout-content--settings";
+            return "w-full min-w-0 max-w-readable px-3 py-3 sm:px-6 sm:py-4";
         case "ai-conversation":
-            return "ui-layout-content ui-layout-content--conversation";
+            return "flex h-full min-h-0 flex-col px-0";
         default:
-            return "ui-layout-content";
+            return "w-full min-w-0 px-3 py-3 sm:px-6 sm:py-4";
     }
 }

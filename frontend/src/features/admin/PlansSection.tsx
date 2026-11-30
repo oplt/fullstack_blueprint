@@ -11,9 +11,9 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
     const create = model.newPlan;
     return (
         <SectionCard title="Subscription plans" description="Create new commercial tiers and tune existing plans.">
-            <div className="flex gap-ui-lg">
-                <div className="ds-card-base min-w-0 p-ui-md">
-                    <div className="flex gap-ui-sm">
+            <div className="flex gap-6">
+                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
+                    <div className="flex gap-3">
                         <p>Create plan</p>
                         <FormGrid columns="4">
                             <FormField
@@ -76,15 +76,18 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                         </Button>
                     </div>
                 </div>
-                <div className="flex gap-ui-sm">
+                <div className="flex gap-3">
                     {plans.map((plan) => {
                         const d = model.planDrafts[plan.id];
                         const saving =
                             model.updatePlanMutation.isPending && model.updatePlanMutation.variables?.id === plan.id;
                         return (
-                            <div key={plan.id} className="ds-card-base min-w-0 p-ui-md">
-                                <div className="flex gap-ui-sm">
-                                    <div className="flex flex-row gap-ui-xs items-center">
+                            <div
+                                key={plan.id}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            >
+                                <div className="flex gap-3">
+                                    <div className="flex flex-row gap-2 items-center">
                                         <p>{plan.code}</p>
                                         {plan.is_default && <Badge variant="secondary">Default</Badge>}
                                     </div>
@@ -140,7 +143,7 @@ export function PlansSection({ plans, model }: { plans: SubscriptionPlan[]; mode
                                             }))
                                         }
                                     />
-                                    <div className="flex flex-col sm:flex-row gap-ui-xs">
+                                    <div className="flex flex-col sm:flex-row gap-2">
                                         <Switch
                                             aria-label={`Activate plan ${plan.code}`}
                                             checked={d.is_active}

@@ -12,13 +12,16 @@ export function TruncatedCell({
     emptyLabel = "—",
     component: Component = "span",
 }: TruncatedCellProps) {
-    if (children == null || children === "") return <Component className="ds-muted-copy">{emptyLabel}</Component>;
+    if (children == null || children === "")
+        return <Component className="text-sm text-muted-foreground">{emptyLabel}</Component>;
     const full = String(children);
-    if (full.length <= maxChars) return <Component className="ui-truncated-cell">{full}</Component>;
+    if (full.length <= maxChars) return <Component className="block max-w-full truncate text-sm/5">{full}</Component>;
     const preview = full.slice(0, Math.max(1, maxChars - 1)) + "…";
     return (
         <Tooltip>
-            <TooltipTrigger render={<Component className="ui-truncated-cell cursor-help" />}>{preview}</TooltipTrigger>
+            <TooltipTrigger render={<Component className="block max-w-full truncate text-sm/5 cursor-help" />}>
+                {preview}
+            </TooltipTrigger>
             <TooltipContent>{full}</TooltipContent>
         </Tooltip>
     );

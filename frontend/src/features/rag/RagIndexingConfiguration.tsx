@@ -29,7 +29,7 @@ export function RagIndexingConfiguration({ workspace, document }: Props) {
                 </Button>
             }
         >
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 <MetricGrid columns={4}>
                     <MetricTile label="Document status" value={selectedDocument.status} helpTermId="indexing_state" />
                     <MetricTile
@@ -76,7 +76,7 @@ export function RagIndexingConfiguration({ workspace, document }: Props) {
                         }))}
                     />
                 ) : (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Embedding model,{" "}
                         <HelpTooltip termId="chunk_size" variant="label">
                             chunk size

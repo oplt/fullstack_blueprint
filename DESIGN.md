@@ -84,7 +84,7 @@ These, blended together, form the hero's multi-stop mesh.
 
 Support `light`, `dark` and `system` preferences. System mode resolves to the current operating-system preference and updates when it changes. The light palette is the default CSS root; the dark palette is activated by the existing `data-theme="dark"` and `.dark` root markers, which must remain synchronized. Component styles use the same semantic tokens in both modes rather than introducing local dark palettes. The browser color scheme, overlays, portals, toasts, charts, and pre-paint initialization must follow the resolved mode.
 
-The following table specifies target CSS token values. Aliases such as `var(--content-muted)` and `var(--link)` are intentional. Most values preserve the existing `index.css` palette; accessible control borders, readable muted text and the dark information foreground are explicit corrections for subsequent implementation. `--sidebar-ring` follows `--ring`.
+The following table specifies target CSS token values. The palette intentionally collapses the former `--ink`, `--body-strong`, `--body`, `--content-muted`, `--mute` and `--faint` aliases into `--foreground` and `--muted-foreground`; consumers must use those canonical semantic roles. Accessible control borders, readable muted text and the dark information foreground are explicit corrections. `--sidebar-ring` follows `--ring`.
 
 | CSS token | Light | Dark | Role |
 | --- | --- | --- | --- |
@@ -99,18 +99,12 @@ The following table specifies target CSS token values. Aliases such as `var(--co
 | `--secondary` | `#f2f2f2` | `#1a1a1a` | Secondary action |
 | `--secondary-foreground` | `#171717` | `#ededed` | Secondary action text |
 | `--muted` | `#f2f2f2` | `#1a1a1a` | Subtle surface |
-| `--muted-foreground` | `var(--content-muted)` | `var(--content-muted)` | Readable secondary text |
+| `--muted-foreground` | `#6b6b6b` | `#a1a1a1` | Readable secondary text |
 | `--accent` | `#f2f2f2` | `#1a1a1a` | Neutral hover/selection surface |
 | `--accent-foreground` | `#171717` | `#ededed` | Accent surface text |
 | `--border` | `#ebebeb` | `#333333` | Decorative hairline |
 | `--input` | `#767676` | `#737373` | Essential control boundary |
 | `--ring` | `#0070f3` | `#0070f3` | Focus indication |
-| `--ink` | `var(--foreground)` | `var(--foreground)` | High-emphasis text |
-| `--body-strong` | `#333333` | `#d4d4d4` | Strong body copy |
-| `--body` | `#4d4d4d` | `#a1a1a1` | Secondary body copy |
-| `--content-muted` | `#6b6b6b` | `#a1a1a1` | Readable muted text |
-| `--mute` | `#8f8f8f` | `#a1a1a1` | Low-emphasis decoration |
-| `--faint` | `#a1a1a1` | `#737373` | Inactive/decorative content |
 | `--link` | `#0070f3` | `#4d9aff` | Accent blue |
 | `--link-text` | `#0066e0` | `#83b7ff` | Readable link text |
 | `--link-pressed` | `#0761d1` | `#3985e6` | Link pressed/hover |
@@ -118,13 +112,15 @@ The following table specifies target CSS token values. Aliases such as `var(--co
 | `--destructive` | `#ee0000` | `#ee0000` | Error accent |
 | `--destructive-foreground` | `#ffffff` | `#000000` | Filled error text |
 | `--destructive-deep` | `#c50000` | `#ff6666` | Readable error text |
-| `--success` | `var(--link)` | `var(--link)` | Success accent |
+| `--success` | `#0070f3` | `#4d9aff` | Success accent |
 | `--success-foreground` | `#ffffff` | `#000000` | Filled success text |
-| `--success-deep` | `var(--link-pressed)` | `var(--link-pressed)` | Readable success text |
+| `--success-deep` | `#0761d1` | `#3985e6` | Readable success text |
 | `--warning` | `#f5a623` | `#f5a623` | Caution accent |
 | `--warning-foreground` | `#171717` | `#171717` | Filled caution text |
 | `--warning-deep` | `#8a4f00` | `#ffc266` | Readable caution text |
-| `--information` | `var(--link-pressed)` | `var(--link-pressed)` | Information accent |
+| `--information` | `#0761d1` | `#3985e6` | Information accent |
+| `--information-text` | `#0066e0` | `#83b7ff` | Readable information text |
+| `--information-soft` | `#d3e5ff` | `#16365e` | Subtle information surface |
 | `--information-foreground` | `#ffffff` | `#000000` | Filled information text |
 | `--sidebar` | `#ffffff` | `#0a0a0a` | Navigation surface |
 | `--sidebar-foreground` | `#171717` | `#ededed` | Navigation text |
@@ -134,7 +130,7 @@ The following table specifies target CSS token values. Aliases such as `var(--co
 | `--sidebar-accent-foreground` | `#171717` | `#ededed` | Active navigation text |
 | `--sidebar-border` | `#ebebeb` | `#333333` | Navigation divider |
 
-Keep semantic aliases coherent: `--surface-soft` follows `--muted`, `--surface-card` follows `--card`, `--hairline` follows `--border`, and `--hairline-soft` follows `--muted` in both themes. The documentation names `{colors.canvas}`, `{colors.canvas-elevated}`, `{colors.on-primary}`, `{colors.error}`, `{colors.error-deep}`, and `{colors.link-deep}` map to `--background`, `--card`, `--primary-foreground`, `--destructive`, `--destructive-deep`, and `--link-pressed` respectively; these are not additional independent palettes.
+The former `--surface-soft`, `--surface-card`, `--hairline` and `--hairline-soft` aliases are retired in favor of `--muted`, `--card`, `--border` and `--muted`. The documentation names `{colors.canvas}`, `{colors.canvas-elevated}`, `{colors.on-primary}`, `{colors.error}`, `{colors.error-deep}`, and `{colors.link-deep}` map to `--background`, `--card`, `--primary-foreground`, `--destructive`, `--destructive-deep`, and `--link-pressed` respectively; these are not additional independent palettes.
 
 Semantic soft surfaces are derived with `color-mix(in srgb, …)` from the matching semantic color: success and destructive use 10% accent over white in light mode; warning uses 14%; all three use 16% accent over black in dark mode. Pair them with the corresponding `-deep` text token and verify contrast on the actual mixed surface. Do not independently hardcode soft colors inside badges or alerts. For information, use an approved link-soft surface with readable link text or the filled information pair.
 

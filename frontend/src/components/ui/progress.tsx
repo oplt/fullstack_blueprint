@@ -6,9 +6,13 @@ function Progress({
     ...props
 }: Omit<ProgressPrimitive.Root.Props, "value"> & { value?: number | null }) {
     return (
-        <ProgressPrimitive.Root value={value ?? null} className={cn("ui-progress", className)} {...props}>
+        <ProgressPrimitive.Root
+            value={value ?? null}
+            className={cn("relative h-2 w-full overflow-hidden rounded-full bg-muted", className)}
+            {...props}
+        >
             <ProgressPrimitive.Track className="size-full">
-                <ProgressPrimitive.Indicator className="ui-progress-indicator" />
+                <ProgressPrimitive.Indicator className="h-full bg-primary transition-[width,transform] duration-(--motion-normal) ease-ui" />
             </ProgressPrimitive.Track>
         </ProgressPrimitive.Root>
     );

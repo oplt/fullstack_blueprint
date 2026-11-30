@@ -28,7 +28,7 @@ export default function MemoryView() {
     return (
         <PageShell width="wide">
             <PageHeader title="Memory" description="Search, inspect, and manage retained workspace context." />
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 <MemoryFiltersPanel workspace={workspace} />
                 <MemoryListPanel workspace={workspace} />
 
@@ -58,8 +58,8 @@ export default function MemoryView() {
             <div>
                 <div>Forget memory?</div>
                 <div>
-                    <div className="mt-ui-xs flex gap-ui-md">
-                        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div className="mt-2 flex gap-4">
+                        <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                             This permanently removes the memory item and records an audit entry. It is separate from
                             search/list browsing.
                         </div>

@@ -8,7 +8,7 @@ type JsonBlockProps = { data: unknown; showCopy?: boolean; maxHeight?: number };
 export function JsonBlock({ data, showCopy = true, maxHeight }: JsonBlockProps) {
     const text = stringifyPretty(data);
     return (
-        <div className="space-y-ui-xs">
+        <div className="space-y-2">
             {showCopy ? (
                 <Button
                     variant="outline"
@@ -26,7 +26,10 @@ export function JsonBlock({ data, showCopy = true, maxHeight }: JsonBlockProps) 
                     Copy JSON
                 </Button>
             ) : null}
-            <pre className="ui-json-code" style={maxHeight === undefined ? undefined : { maxHeight }}>
+            <pre
+                className="m-0 overflow-auto rounded-lg border border-border bg-muted/30 p-4 font-mono text-sm/5 text-foreground"
+                style={maxHeight === undefined ? undefined : { maxHeight }}
+            >
                 {text}
             </pre>
         </div>

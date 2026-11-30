@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/formatters";
 import { TASK_STATUS_OPTIONS } from "./projectTaskModel";
 function Meta({ task }: { task: ProjectTask }) {
     return (
-        <div className="flex flex-wrap gap-ui-xs">
+        <div className="flex flex-wrap gap-2">
             <Badge variant="outline">
                 {TASK_STATUS_OPTIONS.find((option) => option.value === task.status)?.label ?? task.status}
             </Badge>
@@ -49,11 +49,11 @@ export function TaskBoardCard({ task, selected, isDragging, onSelect, onDragStar
                 onDropBefore();
             }}
         >
-            <CardContent className="flex flex-col gap-ui-sm">
-                <div className="flex items-center justify-between gap-ui-xs">
+            <CardContent className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
                     <Button
                         variant="link"
-                        className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-label-sm"
+                        className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-sm/5 tracking-[-0.28px] font-medium"
                         onClick={(event) => {
                             event.stopPropagation();
                             onSelect();
@@ -62,9 +62,9 @@ export function TaskBoardCard({ task, selected, isDragging, onSelect, onDragStar
                     >
                         {task.title}
                     </Button>
-                    <GripVertical aria-hidden="true" className="size-(--icon-size-md) text-muted-foreground" />
+                    <GripVertical aria-hidden="true" className="size-4 text-muted-foreground" />
                 </div>
-                <p className="text-body-md text-muted-foreground">{task.description || "No task notes yet."}</p>
+                <p className="text-sm/5 text-muted-foreground">{task.description || "No task notes yet."}</p>
                 <Meta task={task} />
                 <FormField
                     as="select"
@@ -106,12 +106,12 @@ export function TaskListCard({
             data-selected={selected}
             onClick={onSelect}
         >
-            <CardContent className="flex flex-col gap-ui-sm">
-                <div className="flex flex-col justify-between gap-ui-xs md:flex-row">
+            <CardContent className="flex flex-col gap-3">
+                <div className="flex flex-col justify-between gap-2 md:flex-row">
                     <div>
                         <Button
                             variant="link"
-                            className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-label-sm"
+                            className="h-auto min-h-(--control-height) min-w-0 justify-start whitespace-normal px-0 text-left text-sm/5 tracking-[-0.28px] font-medium"
                             onClick={(event) => {
                                 event.stopPropagation();
                                 onSelect();
@@ -120,11 +120,9 @@ export function TaskListCard({
                         >
                             {task.title}
                         </Button>
-                        <p className="text-body-md text-muted-foreground">{task.description || "No task notes yet."}</p>
+                        <p className="text-sm/5 text-muted-foreground">{task.description || "No task notes yet."}</p>
                     </div>
-                    <span className="text-body-sm text-muted-foreground">
-                        Updated {formatDateTime(task.updated_at)}
-                    </span>
+                    <span className="text-xs/4 text-muted-foreground">Updated {formatDateTime(task.updated_at)}</span>
                 </div>
                 <Meta task={task} />
             </CardContent>

@@ -23,14 +23,14 @@ function HealthSummary({ userId }: { userId: string }) {
     if (health.isPending) return <p role="status">Checking messaging readiness…</p>;
     if (health.isError) {
         return (
-            <p role="alert" className="ds-muted-copy">
+            <p role="alert" className="text-sm text-muted-foreground">
                 Messaging readiness could not be loaded: {errorText(health.error)}
             </p>
         );
     }
     return (
-        <div className="grid gap-ui-sm">
-            <div className="flex flex-wrap items-center gap-ui-xs">
+        <div className="grid gap-3">
+            <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={health.data.enabled ? "success" : "outline"}>
                     {health.data.enabled ? "Enabled" : "Disabled"}
                 </Badge>
@@ -40,11 +40,11 @@ function HealthSummary({ userId }: { userId: string }) {
                 <Badge variant="outline">{health.data.installations} installation(s)</Badge>
             </div>
             {(health.data.degraded_reasons ?? []).length > 0 && (
-                <p className="ds-muted-copy">
+                <p className="text-sm text-muted-foreground">
                     Degraded: {(health.data.degraded_reasons ?? []).map(safeCode).join(", ")}
                 </p>
             )}
-            <p className="ds-muted-caption">Scope: {userId.slice(0, 8)}…</p>
+            <p className="text-xs text-muted-foreground">Scope: {userId.slice(0, 8)}…</p>
         </div>
     );
 }
@@ -55,10 +55,10 @@ export function MessagingSettings() {
         return <p role="status">Sign in to manage messaging integrations.</p>;
     }
     return (
-        <section key={currentUser.id} aria-label="Messaging integrations" className="grid gap-ui-md">
+        <section key={currentUser.id} aria-label="Messaging integrations" className="grid gap-4">
             <SectionCard
                 title={
-                    <span className="flex items-center gap-ui-sm">
+                    <span className="flex items-center gap-3">
                         <MessageCircle /> Messaging bridges
                     </span>
                 }
@@ -70,7 +70,7 @@ export function MessagingSettings() {
             {isAdmin && (
                 <SectionCard
                     title={
-                        <span className="flex items-center gap-ui-sm">
+                        <span className="flex items-center gap-3">
                             <ShieldCheck /> Administration
                         </span>
                     }

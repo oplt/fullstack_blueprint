@@ -47,7 +47,7 @@ function ShellPageTitle({ pathname, title }: { pathname: string; title: string }
         matchPath({ path: ROUTES.project }, pathname)
     )
         return null;
-    return <h1 className="ui-app-title">{title}</h1>;
+    return <h1 className="truncate text-base/6 font-semibold">{title}</h1>;
 }
 function OptionalNotificationMenu({ enabled }: { enabled: boolean }) {
     return enabled ? <NotificationMenu /> : null;
@@ -125,13 +125,16 @@ export function AppLayout() {
     };
     return (
         <AiAssistantProvider>
-            <div className="ui-app-shell" data-collapsed={collapsed}>
+            <div
+                className="min-h-screen bg-background text-foreground [--shell-sidebar-width:var(--sidebar-width)] data-[collapsed=true]:[--shell-sidebar-width:var(--sidebar-collapsed-width)]"
+                data-collapsed={collapsed}
+            >
                 <SkipToContentLink />
-                <aside className="ui-app-sidebar">
+                <aside className="fixed inset-y-0 left-0 z-(--z-sidebar) hidden w-(--shell-sidebar-width) flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-(--motion-normal) ease-ui md:flex">
                     <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
                 </aside>
-                <div className="ui-app-workspace">
-                    <header className="ui-app-header">
+                <div className="min-w-0 transition-[padding-inline-start] duration-(--motion-normal) ease-ui md:ps-(--shell-sidebar-width)">
+                    <header className="sticky top-0 z-(--z-sticky) flex min-h-(--header-height) min-w-0 flex-wrap items-center gap-1 border-b border-border bg-background/90 px-2 py-1 backdrop-blur sm:gap-3 sm:px-6">
                         {isMobile && <MobileNavigation {...sidebarProps} />}
                         <Button
                             variant="ghost"
@@ -143,7 +146,10 @@ export function AppLayout() {
                             {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
                         </Button>
                         <div className="min-w-0 flex-1">
-                            <nav aria-label={t("navigation.breadcrumb")} className="ui-app-breadcrumb">
+                            <nav
+                                aria-label={t("navigation.breadcrumb")}
+                                className="hidden items-center gap-1 truncate text-xs text-muted-foreground sm:flex"
+                            >
                                 <Link to={ROUTES.dashboard} className="hover:text-foreground">
                                     {t("navigation.workspace")}
                                 </Link>

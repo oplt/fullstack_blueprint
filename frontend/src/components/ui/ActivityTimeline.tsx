@@ -8,10 +8,10 @@ export type ActivityItem = {
 };
 export function ActivityTimeline({ items }: { items: ActivityItem[] }) {
     return (
-        <ol aria-label="Activity timeline" className="space-y-ui-md">
+        <ol aria-label="Activity timeline" className="space-y-4">
             {items.map((item) => (
-                <li key={item.id} className="ui-activity-item">
-                    <span className="ui-activity-icon" data-status={item.status}>
+                <li key={item.id} className="relative flex gap-3">
+                    <span className="mt-0.5 text-muted-foreground" data-status={item.status}>
                         <span className="sr-only">
                             {item.status === "complete" ? "Complete" : item.status === "active" ? "Active" : "Pending"}
                         </span>
@@ -24,9 +24,11 @@ export function ActivityTimeline({ items }: { items: ActivityItem[] }) {
                         )}
                     </span>
                     <div className="min-w-0">
-                        <p className="text-label-sm">{item.title}</p>
-                        {item.description ? <p className="ds-muted-copy">{item.description}</p> : null}
-                        {item.timestamp ? <time className="ds-muted-caption">{item.timestamp}</time> : null}
+                        <p className="text-sm/5 tracking-[-0.28px] font-medium">{item.title}</p>
+                        {item.description ? <p className="text-sm text-muted-foreground">{item.description}</p> : null}
+                        {item.timestamp ? (
+                            <time className="text-xs text-muted-foreground">{item.timestamp}</time>
+                        ) : null}
                     </div>
                 </li>
             ))}

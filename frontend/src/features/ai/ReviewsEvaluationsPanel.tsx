@@ -10,9 +10,9 @@ export function ReviewsEvaluationsPanel({ m }: { m: AiStudioModel }) {
             title="Reviews and evaluations"
             description="Route sensitive outputs through human approval and keep reusable benchmark datasets for prompt regression testing."
         >
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 <ReviewQueueSection model={m} />
-                <div className="flex gap-ui-sm">
+                <div className="flex gap-3">
                     <EvaluationDatasetBuilder model={m} />
                     <EvaluationResults model={m} />
                 </div>

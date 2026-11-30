@@ -26,7 +26,7 @@ export function AgentRetrievalSettings({
     toggleDocument,
 }: Props) {
     return (
-        <section className="grid gap-ui-sm">
+        <section className="grid gap-3">
             <h3>Limits & retrieval</h3>
             <FormGrid columns="2">
                 <FormField
@@ -55,7 +55,7 @@ export function AgentRetrievalSettings({
                     {(documentsQuery.data?.items ?? []).length === 0 ? (
                         <p className="text-muted-foreground">No RAG documents for this filter.</p>
                     ) : (
-                        <div className="flex flex-wrap gap-ui-xs">
+                        <div className="flex flex-wrap gap-2">
                             {(documentsQuery.data?.items ?? []).map((document) => {
                                 const selected = selectedDocumentIds.includes(document.id);
                                 return (
@@ -66,7 +66,7 @@ export function AgentRetrievalSettings({
                                         size="category"
                                         aria-pressed={selected}
                                         onClick={() => toggleDocument(document.id)}
-                                        className="h-auto min-h-8 px-ui-xs py-1 text-body-sm"
+                                        className="h-auto min-h-8 px-2 py-1 text-xs/4"
                                     >
                                         {document.original_filename || document.filename}
                                     </Button>

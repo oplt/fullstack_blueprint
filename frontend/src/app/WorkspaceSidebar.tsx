@@ -46,8 +46,8 @@ function AccountIdentity() {
     const name = currentUser?.full_name ?? currentUser?.email ?? t("status.profile");
     return (
         <span className="min-w-0 flex-1 text-left">
-            <span className="block truncate text-body-md">{name}</span>
-            <span className="block truncate ds-muted-caption">
+            <span className="block truncate text-sm/5">{name}</span>
+            <span className="block truncate text-xs text-muted-foreground">
                 {isAdmin ? t("sidebar.administrator") : t("sidebar.member")}
             </span>
         </span>
@@ -57,28 +57,30 @@ function AccountIdentity() {
 function SidebarAccount({ collapsed, signOut, close }: Pick<SidebarProps, "collapsed" | "signOut" | "close">) {
     const { t } = useTranslation();
     return (
-        <div className="ui-sidebar-account">
+        <div className="border-t border-sidebar-border p-3">
             <DropdownMenu>
                 <DropdownMenuTrigger
                     render={
                         <Button
                             variant="ghost"
                             type="button"
-                            className="ui-sidebar-account-trigger"
+                            className="flex w-full items-center gap-3 rounded-sm p-2 text-left hover:bg-sidebar-accent"
                             aria-label={t("navigation.openAccountMenu")}
                         />
                     }
                 >
                     <AccountAvatar />
                     {!collapsed && <AccountIdentity />}
-                    {!collapsed && <ChevronsUpDown aria-hidden="true" className="ui-sidebar-account-chevron" />}
+                    {!collapsed && (
+                        <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                    )}
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top" className="ui-sidebar-account-menu">
+                <DropdownMenuContent align="start" side="top" className="w-(--sidebar-width)">
                     <DropdownMenuItem render={<Link to={ROUTES.profile} onClick={close} />}>
                         {t("sidebar.profile")}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={signOut} className="gap-ui-xs">
-                        <LogOut aria-hidden="true" className="size-(--icon-size-compact)" />
+                    <DropdownMenuItem onClick={signOut} className="gap-2">
+                        <LogOut aria-hidden="true" className="size-3.5" />
                         {t("actions.signOut")}
                     </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -104,7 +106,7 @@ function SidebarLeaf({
             aria-label={item.label}
             title={collapsed ? item.label : undefined}
             aria-current={item.active ? "page" : undefined}
-            className="ui-sidebar-link"
+            className="flex items-center gap-3 rounded-sm px-3 py-2 text-sm/5 text-sidebar-foreground hover:bg-sidebar-accent min-h-11"
         >
             <Icon aria-hidden="true" />
             {!collapsed && <span className="min-w-0 truncate">{item.label}</span>}
@@ -133,7 +135,7 @@ function SidebarParent({
                 aria-label={item.label}
                 title={item.label}
                 aria-current={item.active ? "page" : undefined}
-                className="ui-sidebar-link"
+                className="flex items-center gap-3 rounded-sm px-3 py-2 text-sm/5 text-sidebar-foreground hover:bg-sidebar-accent min-h-11"
             >
                 <Icon aria-hidden="true" />
             </Link>
@@ -142,11 +144,11 @@ function SidebarParent({
 
     const panelId = `sidebar-panel-${item.id}`;
     return (
-        <div className="ui-sidebar-parent-group">
+        <div className="space-y-1">
             <Button
                 variant="ghost"
                 type="button"
-                className="ui-sidebar-parent"
+                className="w-full justify-start gap-3 px-3 py-2 text-sm/5 text-sidebar-foreground hover:bg-sidebar-accent min-h-11"
                 aria-expanded={open}
                 aria-controls={panelId}
                 onClick={() => setExpanded(!open)}
@@ -154,13 +156,13 @@ function SidebarParent({
                 <Icon aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
                 {open ? (
-                    <ChevronDown aria-hidden="true" className="ui-sidebar-chevron" />
+                    <ChevronDown aria-hidden="true" className="ms-auto size-3.5 shrink-0" />
                 ) : (
-                    <ChevronRight aria-hidden="true" className="ui-sidebar-chevron" />
+                    <ChevronRight aria-hidden="true" className="ms-auto size-3.5 shrink-0" />
                 )}
             </Button>
             {open && item.children && (
-                <div id={panelId} className="ui-sidebar-subnav">
+                <div id={panelId} className="ms-4 space-y-1 border-s border-sidebar-border ps-2">
                     {item.children.map((child) => (
                         <SidebarLeaf key={child.id} item={child} collapsed={false} close={close} />
                     ))}
@@ -183,8 +185,10 @@ function SidebarGroup({
 }) {
     if (!items.length) return null;
     return (
-        <div className="ui-sidebar-group">
-            <p className={collapsed ? "sr-only" : "ui-sidebar-group-label"}>{label}</p>
+        <div className="space-y-1">
+            <p className={collapsed ? "sr-only" : "px-3 pb-2 text-xs/4 font-medium uppercase text-muted-foreground"}>
+                {label}
+            </p>
             {items.map((item) =>
                 item.children?.length ? (
                     <SidebarParent key={item.id} item={item} collapsed={collapsed} close={close} />
@@ -202,11 +206,19 @@ export function WorkspaceSidebar(props: SidebarProps) {
     const { collapsed, name, close } = props;
     return (
         <>
-            <div className="px-ui-md">
-                <div className="ui-sidebar-head">
-                    <Link to={ROUTES.dashboard} aria-label={name} className="ui-sidebar-brand">
+            <div className="px-4">
+                <div className="flex h-(--header-height) items-center justify-between">
+                    <Link
+                        to={ROUTES.dashboard}
+                        aria-label={name}
+                        className="flex min-w-0 items-center gap-2 truncate text-sm/5 tracking-[-0.28px] font-medium"
+                    >
                         {branding.logo && (
-                            <img src={branding.logo} alt={branding.logoAlt ?? name} className="ui-sidebar-logo" />
+                            <img
+                                src={branding.logo}
+                                alt={branding.logoAlt ?? name}
+                                className="size-7 shrink-0 rounded-sm object-contain"
+                            />
                         )}
                         {collapsed ? name.slice(0, 1) : name}
                     </Link>
@@ -222,7 +234,7 @@ export function WorkspaceSidebar(props: SidebarProps) {
                     </Button>
                 </div>
             </div>
-            <nav aria-label={t("navigation.main")} className="ui-sidebar-nav">
+            <nav aria-label={t("navigation.main")} className="flex-1 min-h-0 overflow-y-auto space-y-1 px-2">
                 <SidebarGroup
                     label={t("sidebar.workspace")}
                     items={props.workspace}

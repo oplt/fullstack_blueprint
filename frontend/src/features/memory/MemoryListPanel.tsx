@@ -45,15 +45,15 @@ export function MemoryListPanel({ workspace }: Props) {
                         />
                     ) : (
                         <div className="min-w-0 max-w-full overflow-x-auto">
-                            <table className="w-full text-body-md">
+                            <table className="w-full text-sm/5">
                                 <thead>
                                     <tr className="border-b border-border">
-                                        <td className="p-ui-xs align-top">Content</td>
-                                        <td className="p-ui-xs align-top">Level</td>
-                                        <td className="p-ui-xs align-top">Privacy</td>
-                                        <td className="p-ui-xs align-top">Confidence</td>
-                                        <td className="p-ui-xs align-top">Updated</td>
-                                        <td align="right" className="p-ui-xs align-top">
+                                        <td className="p-2 align-top">Content</td>
+                                        <td className="p-2 align-top">Level</td>
+                                        <td className="p-2 align-top">Privacy</td>
+                                        <td className="p-2 align-top">Confidence</td>
+                                        <td className="p-2 align-top">Updated</td>
+                                        <td align="right" className="p-2 align-top">
                                             Actions
                                         </td>
                                     </tr>
@@ -65,18 +65,18 @@ export function MemoryListPanel({ workspace }: Props) {
                                             onClick={() => setSelectedId(item.id)}
                                             className="cursor-pointer border-b border-border"
                                         >
-                                            <td className="ui-table-long-text p-ui-xs align-top">
+                                            <td className="max-w-[20rem] truncate p-2 align-top">
                                                 <p>{item.content}</p>
                                             </td>
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">
                                                 <Badge variant="secondary">{item.metadata.memory_level}</Badge>
                                             </td>
-                                            <td className="p-ui-xs align-top">{item.metadata.privacy}</td>
-                                            <td className="p-ui-xs align-top">{item.metadata.confidence.toFixed(2)}</td>
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">{item.metadata.privacy}</td>
+                                            <td className="p-2 align-top">{item.metadata.confidence.toFixed(2)}</td>
+                                            <td className="p-2 align-top">
                                                 {item.updated_at ? new Date(item.updated_at).toLocaleString() : "—"}
                                             </td>
-                                            <td align="right" className="p-ui-xs align-top">
+                                            <td align="right" className="p-2 align-top">
                                                 <Button
                                                     variant="destructive"
                                                     onClick={(e: any) => {

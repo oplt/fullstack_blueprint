@@ -94,7 +94,7 @@ export default function AgentView() {
                     { value: "output", label: "Output" },
                 ]}
                 ariaLabel="Agent workflow"
-                className="mt-ui-md"
+                className="mt-4"
             >
                 <TabsPanel value="configure">
                     <AgentConfigurationPanel

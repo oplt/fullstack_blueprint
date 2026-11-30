@@ -51,15 +51,15 @@ export function EvaluationResults({ model }: Props) {
                 />
             )}
             {selectedDatasetId && datasetCasesLoading ? (
-                <div className="flex flex-col gap-ui-xs">
+                <div className="flex flex-col gap-2">
                     {Array.from({ length: 2 }, (_, index) => (
                         <Skeleton key={index} className="h-24 w-full" />
                     ))}
                 </div>
             ) : selectedDatasetCases.length > 0 ? (
-                <div className="flex flex-col gap-ui-xs">
+                <div className="flex flex-col gap-2">
                     {selectedDatasetCases.map((item) => (
-                        <div key={item.id} className="rounded-md border border-border p-ui-sm">
+                        <div key={item.id} className="rounded-md border border-border p-3">
                             {recordToKeyValueItems(item.input_variables).length ? (
                                 <KeyValueList dense items={recordToKeyValueItems(item.input_variables)} />
                             ) : (
@@ -88,19 +88,19 @@ export function EvaluationResults({ model }: Props) {
                 />
             )}
             {evaluationRunsLoading ? (
-                <div className="flex flex-col gap-ui-xs">
+                <div className="flex flex-col gap-2">
                     {Array.from({ length: 2 }, (_, index) => (
                         <Skeleton key={index} className="h-16 w-full" />
                     ))}
                 </div>
             ) : evaluationRuns.length > 0 ? (
-                <div className="flex flex-col gap-ui-xs">
+                <div className="flex flex-col gap-2">
                     {evaluationRuns.map((run) => (
                         <div
                             key={run.id}
-                            className="flex items-center justify-between gap-ui-sm rounded-lg border border-border p-ui-sm text-body-md"
+                            className="flex items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm/5"
                         >
-                            <span className="text-body-md text-muted-foreground">{formatDateTime(run.created_at)}</span>
+                            <span className="text-sm/5 text-muted-foreground">{formatDateTime(run.created_at)}</span>
                             <span className="min-w-0 flex-1">{evaluationRunSummary(run)}</span>
                             <RunStatusBadge status={run.status} />
                         </div>

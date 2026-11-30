@@ -107,7 +107,7 @@ export default function IntegrationsPage() {
             />
             {hasPlatformModules && <PlatformMetrics m={m} />}
             {hasPlatformModules && visible.length === 0 && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     The active module pack does not expose any end-user platform modules right now.
                 </div>
             )}

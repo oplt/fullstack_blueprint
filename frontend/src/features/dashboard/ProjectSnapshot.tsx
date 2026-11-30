@@ -62,7 +62,7 @@ export function ProjectSnapshot({
                         <Link
                             key={project.id}
                             to={projectPath(project.id)}
-                            className="ds-bordered-md cursor-pointer bg-card p-(--card-padding) control-focus"
+                            className="rounded-md border border-border cursor-pointer bg-card p-3 control-focus"
                         >
                             <p>{project.name}</p>
                             <p className="mt-1 text-muted-foreground">
@@ -73,7 +73,7 @@ export function ProjectSnapshot({
                     ))}
                     {projects && projects.length > 6 && (
                         <Link
-                            className="text-body-md text-primary underline-offset-4 hover:underline"
+                            className="text-sm/5 text-primary underline-offset-4 hover:underline"
                             to={ROUTES.projects}
                         >
                             View all

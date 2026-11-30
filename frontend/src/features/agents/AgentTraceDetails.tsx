@@ -29,27 +29,27 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
             title="Trace"
             description="Structured steps (plan, tool calls, results, errors) — not a raw log dump."
         >
-            <div className="flex gap-ui-sm">
-                <div className="flex flex-row gap-ui-xs flex-wrap">
+            <div className="flex gap-3">
+                <div className="flex flex-row gap-2 flex-wrap">
                     <Badge variant="secondary">run {selectedRun.id}</Badge>
                     <RunStatusBadge status={selectedRun.status} />
                     <HelpTooltip termId="agent_trace" />
                 </div>
 
                 {(selectedRun.retrieval_degraded || selectedRun.memory_degraded || selectedRun.error_message) && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {selectedRun.error_message ??
                             selectedRun.degradation_reason ??
                             (selectedRun.retrieval_degraded ? "Retrieval degraded" : "Memory degraded")}
                     </div>
                 )}
 
-                <div className="flex gap-ui-xs">
+                <div className="flex gap-2">
                     {traceSteps.map((step) => (
                         <div
                             key={step.id}
                             className={cn(
-                                "rounded-md border-s-[3px] bg-muted p-(--card-padding-dense)",
+                                "rounded-md border-s-[3px] bg-muted p-2",
                                 step.status === "error"
                                     ? "border-destructive"
                                     : step.status === "warn"
@@ -57,9 +57,9 @@ export function AgentTraceDetails({ run: selectedRun, traceSteps }: Props) {
                                       : "border-primary",
                             )}
                         >
-                            <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
+                            <div className="flex flex-col sm:flex-row gap-2 justify-between">
                                 <p>{step.title}</p>
-                                <div className="flex flex-row items-center gap-ui-xxs.5">
+                                <div className="flex flex-row items-center gap-1.5">
                                     <Badge variant="outline">{TRACE_CATEGORY_LABELS[step.category]}</Badge>
                                     {step.durationMs != null ? (
                                         <span className="text-muted-foreground">{formatElapsed(step.durationMs)}</span>

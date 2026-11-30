@@ -93,13 +93,13 @@ function RunMessages({ run }: { run: RagRetrieveResponse }) {
 function RankingDiagnostics({ title, run }: { title: string; run: RagRetrieveResponse }) {
     const rows = diagnosticRows(run);
     return (
-        <section aria-label={title} className="grid gap-ui-xs border-t border-border py-ui-sm">
+        <section aria-label={title} className="grid gap-2 border-t border-border py-3">
             <h3 className="font-semibold">{title}</h3>
             <RunMessages run={run} />
             <p className="text-muted-foreground">
                 {run.chunks.length} ranked · cache {run.diagnostics?.cache ?? "unavailable"}
             </p>
-            <dl className="grid grid-cols-2 gap-ui-xs text-body-md">
+            <dl className="grid grid-cols-2 gap-2 text-sm/5">
                 {rows.map(([label, value]) => (
                     <span className="contents" key={label}>
                         <dt>{label}</dt>
@@ -163,8 +163,8 @@ function ComparisonRow({ rowKey, match }: { rowKey: string; match: Match }) {
     const snippet = chunk.content.slice(0, 280);
     return (
         <tr key={rowKey} className="border-b border-border align-top">
-            <td className="max-w-prose p-ui-xs">
-                <div className="grid gap-ui-xs">
+            <td className="max-w-prose p-2">
+                <div className="grid gap-2">
                     <p className="font-medium">
                         {chunk.filename}
                         {chunk.page_number != null && ` · page ${chunk.page_number}`}
@@ -174,10 +174,10 @@ function ComparisonRow({ rowKey, match }: { rowKey: string; match: Match }) {
                     <CitationPreview citation={{ ...chunk, snippet }} />
                 </div>
             </td>
-            <td className="whitespace-nowrap p-ui-xs">
+            <td className="whitespace-nowrap p-2">
                 <Rank hit={match.baseline} />
             </td>
-            <td className="whitespace-nowrap p-ui-xs">
+            <td className="whitespace-nowrap p-2">
                 <Rank hit={match.candidate} />
             </td>
         </tr>
@@ -187,22 +187,22 @@ function ComparisonRow({ rowKey, match }: { rowKey: string; match: Match }) {
 function ComparisonTable({ result, matches }: { result: RagCompareResponse; matches: Map<string, Match> }) {
     return (
         <div className="overflow-x-auto">
-            <table className="w-full text-body-md">
-                <caption className="pb-ui-xs text-left text-muted-foreground">
+            <table className="w-full text-sm/5">
+                <caption className="pb-2 text-left text-muted-foreground">
                     Retrieved excerpts. Each score applies to its own ranking method.
                 </caption>
                 <thead>
                     <tr className="border-b border-border">
-                        <th scope="col" className="p-ui-xs text-left">
+                        <th scope="col" className="p-2 text-left">
                             Source
                         </th>
-                        <th scope="col" className="p-ui-xs text-left">
+                        <th scope="col" className="p-2 text-left">
                             Baseline{" "}
                             <span className="block font-normal">
                                 {scoreLabels[result.baseline.diagnostics?.score_kind ?? "none"]}
                             </span>
                         </th>
-                        <th scope="col" className="p-ui-xs text-left">
+                        <th scope="col" className="p-2 text-left">
                             Draft{" "}
                             <span className="block font-normal">
                                 {scoreLabels[result.candidate.diagnostics?.score_kind ?? "none"]}
@@ -223,13 +223,13 @@ function ComparisonTable({ result, matches }: { result: RagCompareResponse; matc
 export function RetrievalComparisonResults({ result }: { result: RagCompareResponse }) {
     const matches = alignResults(result);
     return (
-        <div className="grid min-w-0 gap-ui-md">
+        <div className="grid min-w-0 gap-4">
             <p role="status">
                 {result.document_count
                     ? `Compared ${result.document_count} indexed document(s).`
                     : "No indexed documents in this scope. Index a document or choose another scope."}
             </p>
-            <div className="grid gap-ui-md sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
                 <RankingDiagnostics title="Baseline" run={result.baseline} />
                 <RankingDiagnostics title="Draft" run={result.candidate} />
             </div>

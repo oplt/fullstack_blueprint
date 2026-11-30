@@ -12,7 +12,7 @@ import type { ProfileModel } from "./useProfileView";
 import { MfaQrCode } from "./MfaQrCode";
 function AvatarActions({ m, profile }: { m: ProfileModel; profile: ProfileModel["profileQuery"]["data"] }) {
     return (
-        <div className="flex flex-col sm:flex-row gap-ui-sm">
+        <div className="flex flex-col sm:flex-row gap-3">
             <Button variant="default" disabled={m.uploadAvatarMutation.isPending} render={<label />} type="button">
                 <Upload />
                 {m.uploadAvatarMutation.isPending ? "Uploading..." : "Upload avatar"}
@@ -53,8 +53,11 @@ function LocationWebsiteCards({ profile }: { profile: ProfileModel["profileQuery
     return (
         <ResponsiveCardGrid columns={2}>
             {rows.map((row) => (
-                <div key={row.label} className="ds-card-base min-w-0 bg-card/80 p-ui-md">
-                    <div className="flex flex-row gap-ui-xs">
+                <div
+                    key={row.label}
+                    className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 bg-card/80 p-4"
+                >
+                    <div className="flex flex-row gap-2">
                         {row.icon}
                         <p>{row.label}</p>
                     </div>
@@ -76,9 +79,9 @@ export function ProfileSummary({ m }: { m: ProfileModel }) {
     const profile = m.profileQuery.data;
     return (
         <SectionCard>
-            <div className="flex gap-ui-lg">
-                <div className="flex flex-col sm:flex-row gap-ui-lg items-start sm:items-center">
-                    <Avatar className="h-[88px] w-[88px] text-page-title">
+            <div className="flex gap-6">
+                <div className="flex flex-col sm:flex-row gap-6 items-start sm:items-center">
+                    <Avatar className="h-[88px] w-[88px] text-2xl/8 tracking-[-0.48px] font-semibold">
                         <AvatarImage src={profile?.avatar_url ?? undefined} alt="" />
                         <AvatarFallback>{getInitials(user?.full_name, user?.email)}</AvatarFallback>
                     </Avatar>
@@ -98,7 +101,7 @@ export function AccountSection({ m }: { m: ProfileModel }) {
     const f = m.accountForm;
     return (
         <SectionCard title="Account info" description="Update how your name appears across the product.">
-            <form onSubmit={f.handleSubmit((v) => m.accountMutation.mutate(v))} className="flex flex-col gap-ui-md">
+            <form onSubmit={f.handleSubmit((v) => m.accountMutation.mutate(v))} className="flex flex-col gap-4">
                 <FormField
                     label="Full name"
                     {...f.register("full_name")}
@@ -106,12 +109,12 @@ export function AccountSection({ m }: { m: ProfileModel }) {
                     description={f.formState.errors.full_name?.message}
                 />
                 {m.accountMutation.isSuccess && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Account details updated.
                     </div>
                 )}
                 {m.accountMutation.isError && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {getQueryErrorMessage(m.accountMutation.error, "Failed to update account info.")}
                     </div>
                 )}
@@ -130,8 +133,8 @@ export function MfaSection({ m }: { m: ProfileModel }) {
             title="Multi-factor authentication"
             description="Use a TOTP authenticator app to protect high-privilege access and sensitive account actions."
         >
-            <div className="flex gap-ui-md">
-                <div className="flex flex-row gap-ui-xs">
+            <div className="flex gap-4">
+                <div className="flex flex-row gap-2">
                     <LockKeyhole />
                     <p>
                         {user?.mfa_enabled
@@ -150,14 +153,14 @@ export function MfaSection({ m }: { m: ProfileModel }) {
                             Start MFA setup
                         </Button>
                         {setup && (
-                            <div className="flex gap-ui-sm">
-                                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                            <div className="flex gap-3">
+                                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                                     Scan QR code, then confirm with a 6-digit code.
                                 </div>
                                 <MfaQrCode provisioningUri={setup.provisioning_uri} />
                                 <span>Secret: {setup.secret}</span>
                                 <form
-                                    className="flex flex-col gap-ui-md"
+                                    className="flex flex-col gap-4"
                                     onSubmit={m.mfaVerifyForm.handleSubmit((v) => m.verifyMfaMutation.mutate(v))}
                                 >
                                     <FormField
@@ -174,7 +177,7 @@ export function MfaSection({ m }: { m: ProfileModel }) {
                 ) : (
                     <form
                         onSubmit={m.mfaDisableForm.handleSubmit((v) => m.disableMfaMutation.mutate(v))}
-                        className="flex flex-col gap-ui-md"
+                        className="flex flex-col gap-4"
                     >
                         <FormField
                             label="Authenticator code"
@@ -203,7 +206,7 @@ export function PublicProfileSection({ m }: { m: ProfileModel }) {
                         website: v.website || null,
                     }),
                 )}
-                className="flex flex-col gap-ui-md"
+                className="flex flex-col gap-4"
             >
                 {(["bio", "location", "website"] as const).map((name) => (
                     <FormField
@@ -217,12 +220,12 @@ export function PublicProfileSection({ m }: { m: ProfileModel }) {
                     />
                 ))}
                 {m.profileMutation.isSuccess && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Public profile updated.
                     </div>
                 )}
                 {m.profileMutation.isError && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {getQueryErrorMessage(m.profileMutation.error, "Failed to update public profile.")}
                     </div>
                 )}
@@ -252,9 +255,12 @@ export function SessionsSection({ m }: { m: ProfileModel }) {
                     />
                 }
             >
-                <div className="flex gap-ui-sm">
+                <div className="flex gap-3">
                     {q.data?.map((s, i) => (
-                        <div key={s.id} className="ds-card-base min-w-0 p-ui-md">
+                        <div
+                            key={s.id}
+                            className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                        >
                             <div className="flex flex-row justify-between">
                                 <div>
                                     <p>Session {i + 1}</p>
@@ -284,7 +290,7 @@ export function PasswordSection({ m }: { m: ProfileModel }) {
                 onSubmit={f.handleSubmit((v) =>
                     m.passwordMutation.mutate({ current_password: v.current_password, new_password: v.new_password }),
                 )}
-                className="flex flex-col gap-ui-md"
+                className="flex flex-col gap-4"
             >
                 {(["current_password", "new_password", "confirm_password"] as const).map((name) => (
                     <FormField
@@ -297,12 +303,12 @@ export function PasswordSection({ m }: { m: ProfileModel }) {
                     />
                 ))}
                 {m.passwordMutation.isSuccess && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Password updated.
                     </div>
                 )}
                 {m.passwordMutation.isError && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {getQueryErrorMessage(m.passwordMutation.error, "Failed to update password.")}
                     </div>
                 )}

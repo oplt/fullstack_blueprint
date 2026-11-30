@@ -34,8 +34,8 @@ export function BillingSection({ m }: { m: PlatformModel }) {
                     ))}
                 </ResponsiveCardGrid>
             ) : (
-                <div className="flex gap-ui-md">
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div className="flex gap-4">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Current plan: {subscription?.plan.name ?? "No plan selected"}
                     </div>
                     {!plans?.length ? (
@@ -51,10 +51,10 @@ export function BillingSection({ m }: { m: PlatformModel }) {
                                 return (
                                     <div
                                         key={plan.id}
-                                        className="ds-card-base min-w-0 p-ui-md data-[selected=true]:bg-primary/10"
+                                        className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4 data-[selected=true]:bg-primary/10"
                                         data-selected={current}
                                     >
-                                        <div className="flex gap-ui-sm">
+                                        <div className="flex gap-3">
                                             <div className="flex flex-col xl:flex-row justify-between">
                                                 <div>
                                                     <h6>{plan.name}</h6>
@@ -64,7 +64,7 @@ export function BillingSection({ m }: { m: PlatformModel }) {
                                                     {formatCurrency(plan.price_cents)}/{plan.interval}
                                                 </p>
                                             </div>
-                                            <div className="flex flex-row gap-ui-xs flex-wrap">
+                                            <div className="flex flex-row gap-2 flex-wrap">
                                                 {plan.features.map((feature) => (
                                                     <Badge key={feature} variant="outline">
                                                         {feature}
@@ -95,7 +95,7 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
     const q = m.apiKeysQuery;
     return (
         <SectionCard title="API keys" description="Create and revoke developer credentials with cleaner visibility.">
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 {q.isError && (
                     <QueryErrorAlert
                         error={q.error}
@@ -104,12 +104,12 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                     />
                 )}
                 {m.revealedKey && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
-                        New key: <span className="font-mono text-code">{m.revealedKey}</span>. Copy it now. It will not
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
+                        New key: <span className="font-mono text-sm/5">{m.revealedKey}</span>. Copy it now. It will not
                         be shown again.
                     </div>
                 )}
-                <div className="flex flex-col md:flex-row gap-ui-sm">
+                <div className="flex flex-col md:flex-row gap-3">
                     <FormField
                         label="Key name"
                         value={m.apiKeyName}
@@ -135,9 +135,12 @@ export function ApiKeysSection({ m }: { m: PlatformModel }) {
                 {q.isLoading ? (
                     <Skeleton className="h-23" />
                 ) : q.data?.length ? (
-                    <div className="flex gap-ui-sm">
+                    <div className="flex gap-3">
                         {q.data.map((key) => (
-                            <div key={key.id} className="ds-card-base min-w-0 p-ui-md">
+                            <div
+                                key={key.id}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            >
                                 <div className="flex flex-col sm:flex-row justify-between">
                                     <div>
                                         <p>{key.name}</p>
@@ -175,7 +178,7 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
     const d = m.webhookDraft;
     return (
         <SectionCard title="Webhooks" description="Configure delivery endpoints for outbound platform events.">
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 {q.isError && (
                     <QueryErrorAlert
                         error={q.error}
@@ -184,16 +187,16 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                     />
                 )}
                 {m.revealedWebhookSecret && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         New webhook signing secret: <strong>{m.revealedWebhookSecret}</strong>
                     </div>
                 )}
                 {m.lastWebhookResult && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {m.lastWebhookResult}
                     </div>
                 )}
-                <div className="grid grid-cols-1 gap-ui-md">
+                <div className="grid grid-cols-1 gap-4">
                     <FormGrid columns="4">
                         <FormField
                             label="Target URL"
@@ -227,10 +230,13 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                     {q.isLoading ? (
                         <Skeleton className="h-37" />
                     ) : q.data?.length ? (
-                        <div className="flex gap-ui-sm">
+                        <div className="flex gap-3">
                             {q.data.map((webhook) => (
-                                <div key={webhook.id} className="ds-card-base min-w-0 p-ui-md">
-                                    <div className="flex gap-ui-sm">
+                                <div
+                                    key={webhook.id}
+                                    className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                                >
+                                    <div className="flex gap-3">
                                         <div className="flex flex-col sm:flex-row justify-between">
                                             <div>
                                                 <p>{webhook.target_url}</p>
@@ -248,7 +254,7 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                                                 }
                                             />
                                         </div>
-                                        <div className="flex flex-row gap-ui-xs">
+                                        <div className="flex flex-row gap-2">
                                             {webhook.events.map((event) => (
                                                 <Badge key={event} variant="outline">
                                                     {event}
@@ -260,7 +266,7 @@ export function WebhooksSection({ m }: { m: PlatformModel }) {
                                                 ? `Last tested ${formatDateTime(webhook.last_tested_at)}`
                                                 : "Not tested yet"}
                                         </span>
-                                        <div className="flex flex-row gap-ui-xs">
+                                        <div className="flex flex-row gap-2">
                                             <Button
                                                 onClick={() => m.testWebhookMutation.mutate(webhook.id)}
                                                 type="button"
@@ -311,8 +317,11 @@ export function FlagsSection({ m }: { m: PlatformModel }) {
             ) : q.data?.length ? (
                 <ResponsiveCardGrid columns={3}>
                     {q.data.map((flag) => (
-                        <div key={flag.id} className="ds-card-base min-w-0 p-ui-md">
-                            <div className="flex gap-ui-xs">
+                        <div
+                            key={flag.id}
+                            className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                        >
+                            <div className="flex gap-2">
                                 <div className="flex flex-row justify-between">
                                     <div>
                                         <p>{flag.name}</p>

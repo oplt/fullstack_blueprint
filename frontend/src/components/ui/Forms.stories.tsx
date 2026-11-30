@@ -18,15 +18,15 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Fields: Story = {
     render: () => (
-        <div className="grid w-full max-w-lg gap-ui-md">
-            <label className="grid gap-ui-xxs">
+        <div className="grid w-full max-w-lg gap-4">
+            <label className="grid gap-1">
                 <span>Email</span>
                 <Input type="email" placeholder="name@example.com" aria-describedby="email-help" />
-                <span id="email-help" className="text-body-sm text-muted-foreground">
+                <span id="email-help" className="text-xs/4 text-muted-foreground">
                     We never share your email.
                 </span>
             </label>
-            <label className="grid gap-ui-xxs">
+            <label className="grid gap-1">
                 <span>Message</span>
                 <Textarea placeholder="Write a message" />
             </label>

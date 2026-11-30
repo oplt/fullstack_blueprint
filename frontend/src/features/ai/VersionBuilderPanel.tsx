@@ -30,7 +30,7 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
             title="Version builder"
             description="Attach deployable versions to a prompt template with model selection, rollout state, and provider pricing."
         >
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 <FormField
                     as="select"
                     label="Selected template"
@@ -100,7 +100,7 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
                         }))
                     }
                 />
-                <div className="flex flex-col sm:flex-row gap-ui-sm">
+                <div className="flex flex-col sm:flex-row gap-3">
                     <FormField
                         as="select"
                         label="Response format"
@@ -126,7 +126,7 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
                         }
                     />
                 </div>
-                <div className="flex flex-col sm:flex-row gap-ui-sm">
+                <div className="flex flex-col sm:flex-row gap-3">
                     <FormField
                         label="Rollout %"
                         value={versionForm.rollout_percentage}
@@ -148,7 +148,7 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
                         }
                     />
                 </div>
-                <div className="flex flex-col sm:flex-row gap-ui-sm">
+                <div className="flex flex-col sm:flex-row gap-3">
                     <FormField
                         label="Input cost / million"
                         value={versionForm.input_cost_per_million}
@@ -213,21 +213,21 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
                     />
                 )}
                 {selectedTemplateId && versionsLoading ? (
-                    <div className="flex gap-ui-sm">
+                    <div className="flex gap-3">
                         {Array.from({ length: 2 }).map((_: any, index: any) => (
                             <div key={index} className="animate-pulse rounded-md bg-muted" />
                         ))}
                     </div>
                 ) : selectedTemplateVersions.length > 0 ? (
-                    <div className="flex gap-ui-sm">
+                    <div className="flex gap-3">
                         {selectedTemplateVersions.map((version) => (
-                            <div key={version.id} className="rounded-lg border border-border p-ui-md">
-                                <div className="flex gap-ui-xs">
-                                    <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
+                            <div key={version.id} className="rounded-lg border border-border p-4">
+                                <div className="flex gap-2">
+                                    <div className="flex flex-col sm:flex-row gap-2 justify-between">
                                         <p>
                                             v{version.version_number} • {version.provider_key}/{version.model_name}
                                         </p>
-                                        <div className="flex flex-row gap-ui-xs flex-wrap">
+                                        <div className="flex flex-row gap-2 flex-wrap">
                                             {version.is_published && <Badge variant="success">published</Badge>}
 
                                             <Badge variant="outline">{version.rollout_percentage}% rollout</Badge>
@@ -236,7 +236,7 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
                                     <p className="text-muted-foreground">
                                         {version.user_prompt_template.slice(0, 180)}
                                     </p>
-                                    <div className="flex flex-col sm:flex-row gap-ui-xs">
+                                    <div className="flex flex-col sm:flex-row gap-2">
                                         <Button
                                             variant="outline"
                                             onClick={() =>

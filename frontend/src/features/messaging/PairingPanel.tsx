@@ -76,9 +76,9 @@ export function PairingPanel({
     const current = status.data;
     const readyToConfirm = current?.status === "pending_confirmation" && !expired;
     return (
-        <div className="grid gap-ui-sm">
+        <div className="grid gap-3">
             {!pair && recovery.data?.status === "pending_confirmation" && (
-                <div className="grid gap-ui-xs">
+                <div className="grid gap-2">
                     <p>
                         Confirm pending phone link: {recovery.data.remote_name} {recovery.data.remote_address_hint}
                     </p>
@@ -98,7 +98,7 @@ export function PairingPanel({
                 </div>
             )}
             {!pair && (channel.installations?.length ?? 0) > 0 && (
-                <label className="grid gap-ui-xs">
+                <label className="grid gap-2">
                     Provider account
                     <NativeSelect
                         aria-label="Provider account"
@@ -126,8 +126,8 @@ export function PairingPanel({
                     <Link2 /> Generate pairing command
                 </Button>
             ) : (
-                <div className="grid gap-ui-sm">
-                    <p className="ds-muted-copy">
+                <div className="grid gap-3">
+                    <p className="text-sm text-muted-foreground">
                         Send this exact command to {PROVIDER_LABELS[channel.provider]} at {pair.destination}. It expires
                         at {new Date(pair.expires_at).toLocaleTimeString()}. Keep it private.
                     </p>
@@ -135,7 +135,7 @@ export function PairingPanel({
                         <p role="status">Pairing expired. Generate a new command.</p>
                     ) : (
                         <>
-                            <p className="break-all font-mono text-body-md">{pair.command}</p>
+                            <p className="break-all font-mono text-sm/5">{pair.command}</p>
                             <p role="timer">
                                 Expires in {Math.max(0, Math.ceil((Date.parse(pair.expires_at) - clock) / 1000))}{" "}
                                 seconds
@@ -155,13 +155,13 @@ export function PairingPanel({
                     {expired && <Button onClick={() => onPair(null)}>Generate a new pairing command</Button>}
                     {copyError && <p role="alert">{copyError}</p>}
                     {current && (
-                        <p role="status" className="ds-muted-copy">
+                        <p role="status" className="text-sm text-muted-foreground">
                             Pairing status: {current.status}
                             {current.remote_address_hint ? ` · ${current.remote_address_hint}` : ""}
                         </p>
                     )}
                     {readyToConfirm && (
-                        <div className="grid gap-ui-sm">
+                        <div className="grid gap-3">
                             <p>
                                 Confirm linking this remote account: {current?.remote_name ?? "unknown"}{" "}
                                 {current?.remote_address_hint ?? ""}

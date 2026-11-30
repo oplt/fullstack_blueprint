@@ -104,7 +104,11 @@ export function AiAssistantHost() {
                 <MessageSquareMore aria-hidden="true" />
                 {(recordingActive || activity.generating) && (
                     <span
-                        className="ui-ai-status-dot ui-ai-assistant-status-dot"
+                        className={
+                            recordingActive
+                                ? "absolute size-2 rounded-full bg-destructive"
+                                : "absolute size-2 rounded-full bg-link animate-pulse"
+                        }
                         data-tone={recordingActive ? "recording" : "generating"}
                         aria-hidden="true"
                     />
@@ -119,7 +123,7 @@ export function AiAssistantHost() {
                 {activated && (
                     <Suspense
                         fallback={
-                            <div className="flex flex-col gap-ui-sm p-ui-sm" role="status">
+                            <div className="flex flex-col gap-3 p-3" role="status">
                                 <Skeleton className="h-8 w-2/3" />
                                 <Skeleton className="h-40 w-full" />
                                 <Skeleton className="h-12 w-full" />

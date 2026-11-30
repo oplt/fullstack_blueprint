@@ -18,7 +18,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Gallery: Story = {
     render: () => (
-        <main className="page-gutters">
+        <main className="px-3 py-3 sm:px-6 sm:py-4">
             <PageShell>
                 <PageHeader
                     title="Layout primitives"
@@ -56,7 +56,7 @@ export const Gallery: Story = {
                                 <option>Private</option>
                             </FormField>
                         </FormGrid>
-                        <ActionBar className="mt-ui-md">
+                        <ActionBar className="mt-4">
                             <Button type="button" variant="ghost">
                                 Cancel
                             </Button>

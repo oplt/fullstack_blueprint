@@ -21,8 +21,8 @@ export function EventCalendarToolbar({ className, controller, availableViews, ad
     const buttons = controller.getButtonState();
 
     return (
-        <div className={cn("flex items-center justify-between flex-wrap gap-ui-sm", className)}>
-            <div className="flex items-center shrink-0 gap-ui-sm">
+        <div className={cn("flex items-center justify-between flex-wrap gap-3", className)}>
+            <div className="flex items-center shrink-0 gap-3">
                 {addButton && (
                     <Button onClick={addButton.click} aria-label={addButton.hint}>
                         {addButton.text}
@@ -51,7 +51,7 @@ export function EventCalendarToolbar({ className, controller, availableViews, ad
                         <EventCalendarNextIcon />
                     </Button>
                 </div>
-                <div className="text-display-md">{controller.view?.title}</div>
+                <div className="text-xl/7 tracking-[-0.4px] font-semibold">{controller.view?.title}</div>
             </div>
             {availableViews.length > 1 && (
                 <Tabs value={controller.view?.type ?? availableViews[0]}>

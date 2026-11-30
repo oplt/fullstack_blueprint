@@ -21,9 +21,9 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Gallery: Story = {
     render: () => (
-        <main className="page-gutters" data-testid="design-gallery">
+        <main className="px-3 py-3 sm:px-6 sm:py-4" data-testid="design-gallery">
             <PageShell>
-                <h1 className="text-page-title">Design validation</h1>
+                <h1 className="text-2xl/8 tracking-[-0.48px] font-semibold">Design validation</h1>
                 <ResponsiveCardGrid columns={4}>
                     <Card size="sm" data-testid="dense-card">
                         <CardHeader>
@@ -46,7 +46,7 @@ export const Gallery: Story = {
                             <FormField as="select" label="Mode">
                                 <option>Default</option>
                             </FormField>
-                            <div className="flex flex-wrap gap-ui-xs">
+                            <div className="flex flex-wrap gap-2">
                                 <Button type="button">Continue</Button>
                                 <Button type="button" variant="outline">
                                     Cancel
@@ -78,8 +78,8 @@ export const Gallery: Story = {
 };
 export const NestedOverlay: Story = {
     render: () => (
-        <main className="page-gutters">
-            <h1 className="text-page-title">Overlay validation</h1>
+        <main className="px-3 py-3 sm:px-6 sm:py-4">
+            <h1 className="text-2xl/8 tracking-[-0.48px] font-semibold">Overlay validation</h1>
             <Dialog>
                 <DialogTrigger render={<Button type="button" />}>Open dialog</DialogTrigger>
                 <DialogContent>

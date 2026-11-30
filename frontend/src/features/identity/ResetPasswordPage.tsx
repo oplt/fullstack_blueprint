@@ -47,8 +47,8 @@ function ResetPasswordForm({
 }: ResetFormProps) {
     if (done) {
         return (
-            <div className="flex flex-col gap-ui-md">
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+            <div className="flex flex-col gap-4">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Password reset successfully.
                 </div>
                 <Button variant="default" render={<RouterLink to="/" />} type="button">
@@ -58,14 +58,14 @@ function ResetPasswordForm({
         );
     }
     return (
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-ui-md">
+        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
             {serverError && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {serverError}
                 </div>
             )}
             {!token && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     No reset token found. Please use the link from your email.
                 </div>
             )}
@@ -137,11 +137,11 @@ export default function ResetPasswordPage() {
                 />
             }
         >
-            <div className="flex flex-col gap-ui-lg">
+            <div className="flex flex-col gap-6">
                 <div>
                     <span className="text-primary">Reset password</span>
                     <h1 className="mt-1">Choose a new password</h1>
-                    <span className="mt-ui-xs text-muted-foreground">
+                    <span className="mt-2 text-muted-foreground">
                         Use a secure password that you have not used elsewhere.
                     </span>
                 </div>

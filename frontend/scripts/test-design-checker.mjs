@@ -58,6 +58,12 @@ try {
     const clean = await run();
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
     assert.match(clean.stderr, /DS-W0[12]/);
+    fs.writeFileSync(
+        entry,
+        'export const Example = () => <div className="grid gap-3 p-4 text-sm/5 text-muted-foreground sm:gap-6"/>;',
+    );
+    const native = await run();
+    assert.equal(native.status, 0, native.stdout + native.stderr);
     await reject('export const Example = () => <div className="bg-red-500"/>;', /DS-005/);
     await reject('export const Example = () => <div className="data-open:animate-in"/>;', /DS-015/);
     await reject('export const Example = () => <div className="ui-no-such-format"/>;', /DS-014/);
@@ -66,10 +72,6 @@ try {
     await reject('import { Plus } from "lucide-react"; export const Example = () => <Plus size={16}/>;', /DS-012/);
     await reject('export const Example = () => <div className="bg-white"/>;', /DS-005/);
     await reject('export const Example = () => <div className="text-black"/>;', /DS-005/);
-    await reject('export const Example = () => <div className="gap-3"/>;', /DS-006/);
-    await reject('export const Example = () => <div className="mt-4"/>;', /DS-006/);
-    await reject('export const Example = () => <div className="text-sm"/>;', /DS-006/);
-    await reject('export const Example = () => <div className="p-5"/>;', /DS-006/);
     await reject('export const Example = () => <input type="checkbox"/>;', /DS-011/);
     await reject('export const Example = () => <input type="radio"/>;', /DS-011/);
     await reject('export const Example = () => <input type={"checkbox"}/>;', /DS-011/);
@@ -99,7 +101,10 @@ try {
     );
     assert.match((await run()).stderr, /DS-016/);
     fs.copyFileSync(path.join(source, "src/index.css"), cssPath);
-    fs.appendFileSync(cssPath, "\n.ui-fixture-duplicate { @apply flex flex-col gap-ui-sm; }\n");
+    fs.appendFileSync(
+        cssPath,
+        "\n.ui-fixture-duplicate { @apply flex flex-col gap-3; }\n.ui-fixture-duplicate-two { @apply flex flex-col gap-3; }\n",
+    );
     assert.match((await run()).stderr, /DS-017/);
 
     const migratedCss = fs.readFileSync(cssPath, "utf8");

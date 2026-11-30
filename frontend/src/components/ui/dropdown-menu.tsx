@@ -21,11 +21,14 @@ function DropdownMenuContent({
                 alignOffset={alignOffset}
                 side={side}
                 sideOffset={sideOffset}
-                className="ui-floating-positioner"
+                className="isolate z-(--z-portal-stack)"
             >
                 <MenuPrimitive.Popup
                     data-slot="dropdown-menu-content"
-                    className={cn("ui-floating ui-dropdown-menu", className)}
+                    className={cn(
+                        "ui-floating overlay-surface rounded-md origin-(--transform-origin) text-sm/5 outline-hidden min-w-36",
+                        className,
+                    )}
                     {...props}
                 />
             </MenuPrimitive.Positioner>
@@ -36,7 +39,10 @@ function DropdownMenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
     return (
         <MenuPrimitive.Item
             data-slot="dropdown-menu-item"
-            className={cn("ui-dropdown-menu-item", className)}
+            className={cn(
+                "flex min-w-0 cursor-default items-center rounded-sm text-sm/5 outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 px-2 py-1.5",
+                className,
+            )}
             {...props}
         />
     );

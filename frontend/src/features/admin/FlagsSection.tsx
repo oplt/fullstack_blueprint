@@ -9,11 +9,11 @@ export function FlagsSection({ flags, model }: { flags: FeatureFlag[]; model: Pl
     const n = model.newFlag;
     return (
         <SectionCard title="Feature flags" description="Create rollout controls and tune existing flags.">
-            <div className="flex gap-ui-lg">
-                <div className="ds-card-base min-w-0 p-ui-md">
-                    <div className="flex gap-ui-sm">
+            <div className="flex gap-6">
+                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
+                    <div className="flex gap-3">
                         <p>Create flag</p>
-                        <div className="grid grid-cols-1 gap-ui-sm">
+                        <div className="grid grid-cols-1 gap-3">
                             <FormField
                                 label="Key"
                                 value={n.key}
@@ -89,16 +89,19 @@ export function FlagsSection({ flags, model }: { flags: FeatureFlag[]; model: Pl
                         </Button>
                     </div>
                 </div>
-                <div className="flex gap-ui-sm">
+                <div className="flex gap-3">
                     {flags.map((flag) => {
                         const d = model.flagDrafts[flag.id];
                         const saving =
                             model.updateFlagMutation.isPending && model.updateFlagMutation.variables?.id === flag.id;
                         return (
-                            <div key={flag.id} className="ds-card-base min-w-0 p-ui-md">
-                                <div className="flex gap-ui-sm">
+                            <div
+                                key={flag.id}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            >
+                                <div className="flex gap-3">
                                     <p>{flag.key}</p>
-                                    <div className="grid grid-cols-1 gap-ui-sm">
+                                    <div className="grid grid-cols-1 gap-3">
                                         <FormField
                                             label="Name"
                                             value={d.name}

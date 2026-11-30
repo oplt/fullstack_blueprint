@@ -10,9 +10,9 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
     const n = model.newTemplate;
     return (
         <SectionCard title="Email templates" description="Create and update reusable transactional email templates.">
-            <div className="flex gap-ui-lg">
-                <div className="ds-card-base min-w-0 p-ui-md">
-                    <div className="flex gap-ui-sm">
+            <div className="flex gap-6">
+                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
+                    <div className="flex gap-3">
                         <p>Create template</p>
                         <FormGrid columns="2">
                             <FormField
@@ -75,15 +75,18 @@ export function TemplatesSection({ templates, model }: { templates: EmailTemplat
                         </Button>
                     </div>
                 </div>
-                <div className="flex gap-ui-sm">
+                <div className="flex gap-3">
                     {templates.map((item) => {
                         const d = model.templateDrafts[item.id];
                         const saving =
                             model.updateTemplateMutation.isPending &&
                             model.updateTemplateMutation.variables?.id === item.id;
                         return (
-                            <div key={item.id} className="ds-card-base min-w-0 p-ui-md">
-                                <div className="flex gap-ui-sm">
+                            <div
+                                key={item.id}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            >
+                                <div className="flex gap-3">
                                     <p>{item.key}</p>
                                     <FormField
                                         label="Name"

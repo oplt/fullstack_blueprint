@@ -14,7 +14,7 @@ export function RagEvaluationPanel({ workspace }: Props) {
             title="Evaluation"
             description="Grounded ask with citation coverage and retrieval-relevance signals for this response."
         >
-            <div className="flex gap-ui-sm">
+            <div className="flex gap-3">
                 <FormField
                     label="Question"
                     value={workspace.askQuery}

@@ -11,7 +11,7 @@ export function RagEvaluationAnswer({ workspace }: Props) {
     if (workspace.askMutation.isPending) return <p role="status">Checking citations…</p>;
     if (!workspace.askResult || !workspace.askEval) return null;
     return (
-        <div className="flex gap-ui-sm">
+        <div className="flex gap-3">
             <MetricGrid columns={4}>
                 <MetricTile
                     label="Retrieved chunks"
@@ -37,7 +37,7 @@ export function RagEvaluationAnswer({ workspace }: Props) {
             </MetricGrid>
 
             {workspace.askEval.groundingNotes.map((note) => (
-                <div key={note} role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div key={note} role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {note}
                 </div>
             ))}
@@ -49,7 +49,7 @@ export function RagEvaluationAnswer({ workspace }: Props) {
                 <p role="status">Citations checked against source text.</p>
             )}
             {workspace.askResult.claims?.length ? (
-                <ul className="grid gap-ui-xs">
+                <ul className="grid gap-2">
                     {workspace.askResult.claims.map((claim, index) => (
                         <li key={`${index}:${claim.text}`} className="whitespace-pre-wrap">
                             {claim.text}{" "}

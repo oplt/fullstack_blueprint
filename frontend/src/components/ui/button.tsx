@@ -3,41 +3,49 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
-const buttonVariants = cva("group/button ui-button", {
-    variants: {
-        variant: {
-            default: "ui-button-variant-default",
-            outline: "ui-button-variant-outline",
-            secondary: "ui-button-variant-secondary",
-            ghost: "ui-button-variant-ghost",
-            "nav-ghost": "ui-button-variant-nav-ghost",
-            marketing: "ui-button-variant-marketing",
-            "marketing-secondary": "ui-button-variant-marketing-secondary",
-            category: "ui-button-variant-category",
-            destructive: "ui-button-variant-destructive",
-            link: "ui-button-variant-link",
+const buttonVariants = cva(
+    "group/button inline-flex shrink-0 items-center justify-center border bg-clip-padding whitespace-nowrap transition-colors duration-(--motion-fast) ease-ui select-none active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 text-sm/5 font-medium rounded-sm control-focus",
+    {
+        variants: {
+            variant: {
+                default: "bg-primary text-primary-foreground hover:bg-primary/80",
+                outline:
+                    "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground border-input bg-card",
+                secondary:
+                    "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+                ghost: "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
+                "nav-ghost": "border-input bg-card text-foreground hover:bg-muted hover:text-foreground",
+                marketing:
+                    "bg-primary text-primary-foreground hover:bg-primary/80 rounded-full text-base/5 font-medium",
+                "marketing-secondary":
+                    "rounded-full border-input bg-card text-foreground text-base/5 font-medium hover:bg-muted",
+                category:
+                    "min-h-11 rounded-full-category border-input bg-card text-left text-sm/5 font-medium whitespace-normal hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground",
+                destructive: "status-error hover:bg-destructive/20 dark:hover:bg-destructive/30",
+                link: "content-link underline-offset-4",
+            },
+            size: {
+                default: "h-(--control-height) gap-1.5 px-3.5",
+                nav: "h-(--control-height) gap-1.5 px-1.5",
+                category: "min-h-11 gap-1.5 px-4 text-sm/5 font-medium",
+                xs: "h-(--control-height-compact) min-h-(--control-height-compact) gap-1 rounded-sm has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 px-2 text-xs/4 font-medium",
+                sm: "h-(--control-height-compact) min-h-(--control-height-compact) gap-1 rounded-sm has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 px-2.5 text-sm/5 font-medium",
+                lg: "h-(--control-height) gap-1.5 px-3.5",
+                icon: "size-11 rounded-full p-0",
+                "icon-xs": "size-8 rounded-full p-0",
+                "icon-sm": "size-8 rounded-full p-0",
+            },
         },
-        size: {
-            default: "ui-button-size-default",
-            nav: "ui-button-size-nav",
-            category: "ui-button-size-category",
-            xs: "ui-button-size-xs",
-            sm: "ui-button-size-sm",
-            lg: "ui-button-size-lg",
-            icon: "ui-button-size-icon",
-            "icon-xs": "ui-button-size-icon-xs",
-            "icon-sm": "ui-button-size-icon-sm",
+        compoundVariants: [
+            { variant: "nav-ghost", size: "default", class: "px-1.5" },
+            { variant: "category", size: "default", class: "px-4" },
+        ],
+        defaultVariants: {
+            variant: "default",
+            size: "default",
         },
     },
-    compoundVariants: [
-        { variant: "nav-ghost", size: "default", class: "px-(--button-nav-padding-x)" },
-        { variant: "category", size: "default", class: "px-(--button-category-padding-x)" },
-    ],
-    defaultVariants: {
-        variant: "default",
-        size: "default",
-    },
-});
+);
 
 function Button({
     className,
@@ -46,7 +54,13 @@ function Button({
     ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
     return (
-        <ButtonPrimitive data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />
+        <ButtonPrimitive
+            data-slot="button"
+            data-variant={variant}
+            data-size={size}
+            className={cn(buttonVariants({ variant, size }), className)}
+            {...props}
+        />
     );
 }
 

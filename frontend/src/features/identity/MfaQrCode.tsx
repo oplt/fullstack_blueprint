@@ -38,14 +38,14 @@ export function MfaQrCode({ provisioningUri }: { provisioningUri: string }) {
     }, [provisioningUri]);
 
     return (
-        <div className="ui-mfa-qr-frame">
+        <div className="flex shrink-0 items-center justify-center rounded-lg border border-border p-4 bg-qr-scan-background">
             {currentResult?.status === "success" ? (
                 <img
                     src={currentResult.dataUrl}
                     alt="Scan this QR code with your authenticator app"
                     width={QR_CODE_SIZE}
                     height={QR_CODE_SIZE}
-                    className="ui-mfa-qr-image"
+                    className="block"
                 />
             ) : currentResult?.status === "error" ? (
                 <ErrorState
@@ -55,7 +55,7 @@ export function MfaQrCode({ provisioningUri }: { provisioningUri: string }) {
                 />
             ) : (
                 <div role="status" aria-label="Generating QR code">
-                    <Skeleton className="ui-mfa-qr-image" />
+                    <Skeleton className="block" />
                 </div>
             )}
         </div>

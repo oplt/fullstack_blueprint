@@ -34,24 +34,30 @@ function statusVariant(status: JobStatus) {
 
 function MessageRow({ message, channel, userId }: { message: Message; channel?: Channel; userId: string }) {
     return (
-        <article className="grid gap-ui-xxs border-b border-border pb-ui-sm">
-            <div className="flex flex-wrap items-center gap-ui-xs">
+        <article className="grid gap-1 border-b border-border pb-3">
+            <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{PROVIDER_LABELS[message.provider]}</Badge>
                 <Badge variant={statusVariant(message.status)}>{STATUS_LABELS[message.status]}</Badge>
-                <span className="ds-muted-caption">
+                <span className="text-xs text-muted-foreground">
                     {message.direction} · {new Date(message.created_at).toLocaleString()}
                 </span>
             </div>
-            <p className="whitespace-pre-wrap break-words text-body-md">{message.text}</p>
-            {message.reply && <p className="whitespace-pre-wrap break-words ds-muted-copy">AI: {message.reply}</p>}
+            <p className="whitespace-pre-wrap break-words text-sm/5">{message.text}</p>
+            {message.reply && (
+                <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">AI: {message.reply}</p>
+            )}
             {message.delivery_status && (
-                <p className="ds-muted-caption">Delivery: {safeCode(message.delivery_status)}</p>
+                <p className="text-xs text-muted-foreground">Delivery: {safeCode(message.delivery_status)}</p>
             )}
             {message.provider_accepted_at && (
-                <p className="ds-muted-caption">Accepted: {new Date(message.provider_accepted_at).toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">
+                    Accepted: {new Date(message.provider_accepted_at).toLocaleString()}
+                </p>
             )}
             {message.delivered_at && (
-                <p className="ds-muted-caption">Delivered: {new Date(message.delivered_at).toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">
+                    Delivered: {new Date(message.delivered_at).toLocaleString()}
+                </p>
             )}
             {message.status === "uncertain" && (
                 <p role="status">
@@ -59,7 +65,7 @@ function MessageRow({ message, channel, userId }: { message: Message; channel?: 
                 </p>
             )}
             {message.status === "uncertain" && <ResendMessage message={message} channel={channel} userId={userId} />}
-            {message.error && <p className="ds-muted-caption">Error: {safeCode(message.error)}</p>}
+            {message.error && <p className="text-xs text-muted-foreground">Error: {safeCode(message.error)}</p>}
         </article>
     );
 }
@@ -108,7 +114,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
             title="Recent activity"
             description="Accepted means the provider accepted the message; it does not guarantee device delivery or read receipts."
         >
-            <div className="mb-ui-sm flex flex-wrap items-end gap-ui-sm">
+            <div className="mb-3 flex flex-wrap items-end gap-3">
                 <FormField
                     as="select"
                     label="Provider"
@@ -133,7 +139,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
                     ))}
                 </FormField>
             </div>
-            <div className="flex flex-wrap gap-ui-sm">
+            <div className="flex flex-wrap gap-3">
                 <FormField
                     as="select"
                     label="Direction"
@@ -175,7 +181,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
             </div>
             {head.isPending && <p role="status">Loading activity…</p>}
             {(head.isError || query.isError) && (
-                <div role="alert" className="grid gap-ui-sm">
+                <div role="alert" className="grid gap-3">
                     <p>{errorText(head.error || query.error)}</p>
                     <Button variant="outline" onClick={() => void head.refetch()}>
                         Retry
@@ -189,7 +195,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
                     description="Link a phone and send a message, or wait for an inbound message."
                 />
             )}
-            <div className="grid gap-ui-sm">
+            <div className="grid gap-3">
                 {items.map((message) => (
                     <MessageRow
                         key={message.id}
@@ -202,7 +208,7 @@ export function MessagingHistory({ userId }: { userId: string }) {
             {hasOlder && (
                 <Button
                     variant="outline"
-                    className="mt-ui-sm"
+                    className="mt-3"
                     disabled={query.isFetchingNextPage}
                     onClick={() => void query.fetchNextPage()}
                 >

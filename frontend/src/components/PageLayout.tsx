@@ -19,10 +19,26 @@ type PageShellProps = {
     className?: string;
 };
 
+const shellWidthClass: Record<PageWidth, string> = {
+    compact: "max-w-compact",
+    readable: "max-w-readable",
+    default: "max-w-default",
+    wide: "max-w-wide",
+    full: "max-w-none",
+};
+
 export function PageShell({ children, width = "default", dense = false, className }: PageShellProps) {
     return (
-        <div className={cn("page-shell", dense && "page-shell--dense", className)}>
-            <div className="page-shell__content" data-width={width}>
+        <div className={cn("relative w-full", className)}>
+            <div
+                className={cn(
+                    "@container/page-content mx-auto flex w-full min-w-0 flex-col",
+                    dense ? "gap-2" : "gap-3",
+                    shellWidthClass[width],
+                )}
+                data-width={width}
+                data-slot="page-content"
+            >
                 {children}
             </div>
         </div>
@@ -46,14 +62,14 @@ type PageHeaderProps = {
 function HeaderActions({ primaryAction, secondaryActions, actions, overflowItems = [] }: PageHeaderProps) {
     if (!primaryAction && !secondaryActions && !actions && !overflowItems.length) return null;
     return (
-        <div className="ui-page-header-actions">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 justify-start sm:justify-end">
             {secondaryActions}
             {actions}
             {primaryAction}
             {overflowItems.length > 0 && (
                 <DropdownMenu>
                     <DropdownMenuTrigger render={<Button variant="ghost" aria-label="More actions" />}>
-                        <MoreVertical className="size-(--icon-size-md)" />
+                        <MoreVertical className="size-4" />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                         {overflowItems.map((item) => (
@@ -78,13 +94,23 @@ function HeaderActions({ primaryAction, secondaryActions, actions, overflowItems
 export function PageHeader(props: PageHeaderProps) {
     const { title, description, status, icon, dense, className } = props;
     return (
-        <header className={cn("ui-page-header", className)}>
-            <div className="ui-page-header-heading">
-                {icon && <span className="ui-page-header-icon">{icon}</span>}
+        <header
+            className={cn("mb-1 flex min-w-0 flex-col justify-between gap-2 sm:flex-row sm:items-start", className)}
+        >
+            <div className="flex min-w-0 items-start gap-3">
+                {icon && <span className="mt-1 flex shrink-0 text-primary">{icon}</span>}
                 <div className="min-w-0">
-                    <h1 className={dense ? "text-display-md" : "text-page-title"}>{title}</h1>
-                    {description && <p className="ui-page-header-description">{description}</p>}
-                    {status && <div className="mt-ui-xs">{status}</div>}
+                    <h1
+                        className={
+                            dense
+                                ? "text-xl/7 tracking-[-0.4px] font-semibold"
+                                : "text-2xl/8 tracking-[-0.48px] font-semibold"
+                        }
+                    >
+                        {title}
+                    </h1>
+                    {description && <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>}
+                    {status && <div className="mt-2">{status}</div>}
                 </div>
             </div>
             <HeaderActions {...props} />
@@ -95,12 +121,12 @@ export function PageHeader(props: PageHeaderProps) {
 type LayoutGap = "xxs" | "xs" | "sm" | "md" | "lg" | "xl";
 
 const verticalGap: Record<LayoutGap, string> = {
-    xxs: "gap-ui-xxs",
-    xs: "gap-ui-xs",
-    sm: "gap-ui-sm",
-    md: "gap-ui-md",
-    lg: "gap-ui-lg",
-    xl: "gap-ui-xl",
+    xxs: "gap-1",
+    xs: "gap-2",
+    sm: "gap-3",
+    md: "gap-4",
+    lg: "gap-6",
+    xl: "gap-8",
 };
 
 const horizontalGap: Record<LayoutGap, string> = verticalGap;
@@ -175,7 +201,7 @@ type ActionBarProps = {
 /** Standard save/cancel/delete/submit placement. */
 export function ActionBar({ children, align = "end", className }: ActionBarProps) {
     return (
-        <div className={cn("flex min-w-0 flex-wrap items-center gap-ui-sm", inlineJustify[align], className)}>
+        <div className={cn("flex min-w-0 flex-wrap items-center gap-3", inlineJustify[align], className)}>
             {children}
         </div>
     );
@@ -190,7 +216,11 @@ type PageToolbarProps = {
 /** Shared action/filter row for page-level controls. */
 export function PageToolbar({ children, className, ...props }: PageToolbarProps) {
     return (
-        <div className={cn("ui-page-toolbar", className)} {...props}>
+        <div
+            data-slot="page-toolbar"
+            className={cn("flex flex-wrap items-center gap-2 min-w-0 justify-end", className)}
+            {...props}
+        >
             {children}
         </div>
     );
@@ -221,15 +251,19 @@ export function PageTabs<T extends string = string>({
                 const nextTab = tabs.find((tab) => tab.value === nextValue);
                 if (nextTab && !nextTab.disabled) onChange(nextTab.value);
             }}
-            className={cn("ui-page-tabs", className)}
+            className={cn("mb-1 w-full min-w-0", className)}
         >
-            <TabsList variant="line" aria-label={ariaLabel} className="ui-page-tabs-list">
+            <TabsList
+                variant="line"
+                aria-label={ariaLabel}
+                className="max-w-full overflow-x-auto border-b border-border"
+            >
                 {tabs.map((tab) => (
                     <TabsTrigger
                         key={tab.value}
                         value={tab.value}
                         disabled={tab.disabled}
-                        className="ui-page-tabs-trigger"
+                        className="shrink-0 px-3 py-2"
                     >
                         {tab.label}
                     </TabsTrigger>

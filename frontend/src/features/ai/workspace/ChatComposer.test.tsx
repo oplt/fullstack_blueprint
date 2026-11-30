@@ -111,7 +111,7 @@ describe("ChatComposer transcript review", () => {
             />,
         );
         const send = screen.getByRole("button", { name: "Send message" });
-        expect(send).toHaveClass("ui-button-variant-default");
+        expect(send).toHaveAttribute("data-variant", "default");
         expect(send).not.toHaveClass("ui-ai-chat-send");
 
         rerender(
@@ -125,7 +125,7 @@ describe("ChatComposer transcript review", () => {
             />,
         );
         const stop = screen.getByRole("button", { name: "Stop response" });
-        expect(stop).toHaveClass("ui-button-variant-destructive");
+        expect(stop).toHaveAttribute("data-variant", "destructive");
         expect(stop).not.toHaveClass("ui-ai-chat-stop");
     });
 });

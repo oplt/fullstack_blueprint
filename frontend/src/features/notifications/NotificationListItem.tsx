@@ -15,7 +15,7 @@ function MarkReadAction({
     if (notification.is_read || !onMarkRead) return null;
     return (
         <Button
-            className="mt-ui-sm"
+            className="mt-3"
             variant="outline"
             disabled={isMarkingRead}
             onClick={() => onMarkRead(notification.id)}
@@ -45,30 +45,26 @@ export function NotificationListItem({
         <article
             role="article"
             aria-label={label.trim()}
-            className={
-                compact ? "rounded-lg px-ui-md py-ui-sm" : "rounded-xl border border-border bg-card px-ui-md py-ui-md"
-            }
+            className={compact ? "rounded-lg px-4 py-3" : "rounded-xl border border-border bg-card px-4 py-4"}
         >
-            <div className="flex flex-col justify-between gap-ui-sm sm:flex-row">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row">
                 <div>
-                    <div className="mb-1 flex flex-wrap items-center gap-ui-xs">
-                        <h3 className="text-body-md font-semibold">{notification.title}</h3>
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm/5 font-semibold">{notification.title}</h3>
                         {!compact ? (
-                            <span className="rounded-full border border-border px-ui-xs py-0.5 text-body-sm">
+                            <span className="rounded-full border border-border px-2 py-0.5 text-xs/4">
                                 {humanizeKey(notification.type)}
                             </span>
                         ) : null}
                         {!notification.is_read ? (
-                            <span className="rounded-full bg-primary px-ui-xs py-0.5 text-body-sm text-primary-foreground">
+                            <span className="rounded-full bg-primary px-2 py-0.5 text-xs/4 text-primary-foreground">
                                 New
                             </span>
                         ) : null}
                     </div>
-                    {notification.body ? (
-                        <p className="text-body-md text-muted-foreground">{notification.body}</p>
-                    ) : null}
+                    {notification.body ? <p className="text-sm/5 text-muted-foreground">{notification.body}</p> : null}
                 </div>
-                <time className="whitespace-nowrap text-body-sm text-muted-foreground">
+                <time className="whitespace-nowrap text-xs/4 text-muted-foreground">
                     {formatDateTime(notification.created_at)}
                 </time>
             </div>

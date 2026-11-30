@@ -36,9 +36,9 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                 </Button>
             }
         >
-            <div className="flex gap-ui-lg">
+            <div className="flex gap-6">
                 {model.saveConfigMutation.isError && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {getQueryErrorMessage(model.saveConfigMutation.error, "Failed to save platform config.")}
                     </div>
                 )}
@@ -81,12 +81,12 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                     ))}
                 </FormField>
                 {activePack && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {activePack.description}
                     </div>
                 )}
-                <div className="ds-card-base min-w-0 p-ui-md">
-                    <div className="flex flex-row gap-ui-sm justify-between">
+                <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
+                    <div className="flex flex-row gap-3 justify-between">
                         <div>
                             <p>MFA authentication</p>
                             <p className="text-muted-foreground">
@@ -101,11 +101,14 @@ export function CloneConfigSection({ source, model }: { source: PlatformConfig; 
                     </div>
                 </div>
                 <div>
-                    <p className="mb-ui-xs.5">Module access</p>
+                    <p className="mb-2.5">Module access</p>
                     <ResponsiveCardGrid columns={2}>
                         {source.module_catalog.map((item) => (
-                            <div key={item.key} className="ds-card-base min-w-0 p-ui-md">
-                                <div className="flex flex-row gap-ui-sm justify-between">
+                            <div
+                                key={item.key}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            >
+                                <div className="flex flex-row gap-3 justify-between">
                                     <div>
                                         <p>{item.label}</p>
                                         <p className="text-muted-foreground">{item.description}</p>

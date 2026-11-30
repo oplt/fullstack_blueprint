@@ -15,14 +15,14 @@ function AuthModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode)
         <div
             role="group"
             aria-label="Authentication mode"
-            className="grid w-full grid-cols-2 gap-ui-xxs rounded-lg bg-muted p-1"
+            className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-1"
         >
             <Button
                 type="button"
                 variant={isSignIn ? "default" : "ghost"}
                 aria-pressed={isSignIn}
                 onClick={() => onChange("signIn")}
-                className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-ui-xs"
+                className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-2"
             >
                 Sign in
             </Button>
@@ -31,7 +31,7 @@ function AuthModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode)
                 variant={!isSignIn ? "default" : "ghost"}
                 aria-pressed={!isSignIn}
                 onClick={() => onChange("signUp")}
-                className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-ui-xs"
+                className="h-auto min-h-(--control-height) min-w-0 whitespace-normal px-2"
             >
                 Create account
             </Button>
@@ -69,15 +69,15 @@ export default function AuthHomePage() {
                 />
             }
         >
-            <div className="flex w-full min-w-0 flex-col gap-ui-lg">
-                <header className="flex flex-col gap-ui-xs">
-                    <p className="text-body-md font-medium text-muted-foreground">{appName}</p>
+            <div className="flex w-full min-w-0 flex-col gap-6">
+                <header className="flex flex-col gap-2">
+                    <p className="text-sm/5 font-medium text-muted-foreground">{appName}</p>
 
-                    <h2 className="text-page-title font-semibold sm:text-display-lg">
+                    <h2 className="text-2xl/8 tracking-[-0.48px] font-semibold font-semibold sm:text-[2rem]/10 tracking-[-1.28px] font-semibold">
                         {isSignIn ? "Welcome back" : "Create your account"}
                     </h2>
 
-                    <p className="text-body-md leading-relaxed text-muted-foreground">
+                    <p className="text-sm/5 leading-relaxed text-muted-foreground">
                         {isSignIn
                             ? `Sign in to manage your ${domainName} and account activity.`
                             : `Create an account to manage your ${domainName}.`}
@@ -89,7 +89,7 @@ export default function AuthHomePage() {
                 {successMsg && (
                     <div
                         role="status"
-                        className="rounded-lg border border-success/30 bg-success-soft p-ui-sm text-body-md text-success-deep"
+                        className="rounded-lg border border-success/30 bg-success-soft p-3 text-sm/5 text-success-deep"
                     >
                         {successMsg}
                     </div>
@@ -108,8 +108,8 @@ export default function AuthHomePage() {
                     )}
                 </div>
 
-                <footer className="border-t border-border pt-ui-md">
-                    <p className="text-center text-body-sm leading-relaxed text-muted-foreground">
+                <footer className="border-t border-border pt-4">
+                    <p className="text-center text-xs/4 leading-relaxed text-muted-foreground">
                         By continuing, you are entering a cleaner product experience with improved navigation,
                         readability, and trust cues.
                     </p>

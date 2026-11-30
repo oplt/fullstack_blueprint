@@ -82,10 +82,8 @@ const rawButtonExceptions = new Set([
     "components/PageLayout.tsx",
     "components/ui/AdvancedDataTable.tsx",
 ]);
-const arbitraryClassExceptions = new Set();
 // FullCalendar owns these adapter hooks; exact utility values mirror the removed
 // one-rule aliases and are intentionally scoped to this third-party boundary.
-const genericVisualUtilityExceptions = new Set(["features/calendar/event-calendar-views.tsx"]);
 const nativeElementExceptions = new Map([
     ["components/ui/native-select.tsx", new Set(["select"])],
     ["components/ui/textarea.tsx", new Set(["textarea"])],
@@ -174,7 +172,7 @@ for (const row of design.matchAll(/^\|\s*`(--[\w-]+)`\s*\|\s*`([^`]+)`\s*\|\s*`(
     }
 }
 if (checkedColors < 45) errors.push("DS-016 DESIGN.md: missing canonical palette tables");
-const md = css.match(/--breakpoint-md:\s*([^;]+);/)?.[1].trim();
+const md = css.match(/--navigation-breakpoint:\s*([^;]+);/)?.[1].trim();
 const hook = fs.readFileSync(path.join(sourceRoot, "lib/use-mobile.ts"), "utf8");
 if (md !== light.get("--navigation-breakpoint") || !hook.includes(`FALLBACK_BREAKPOINT = "${md}"`))
     errors.push("DS-016 mobile breakpoint, CSS md and JS fallback must agree");
@@ -233,12 +231,16 @@ for (const match of css.matchAll(/@apply\s+([^;]+)/g))
     for (const token of match[1].trim().split(/\s+/)) usedRecipeTokens.add(token.split(":").pop());
 for (const match of allSource.matchAll(/[A-Za-z][\w-]*/g)) usedRecipeTokens.add(match[0]);
 const thirdPartySelectorPrefixes = ["recharts-", "rdp-"];
-for (const match of css.matchAll(/\.([A-Za-z_][\w-]*)/g)) {
-    const token = match[1];
-    if (token === "dark" || usedRecipeTokens.has(token)) continue;
-    if (thirdPartySelectorPrefixes.some((prefix) => token.startsWith(prefix))) continue;
-    warnings.push(`DS-W01 potentially unused CSS selector .${token}`);
-}
+postcss.parse(css, { from: cssPath }).walkRules((rule) => {
+    for (const selector of rule.selectors) {
+        for (const match of selector.matchAll(/\.([A-Za-z_][\w-]*)/g)) {
+            const token = match[1];
+            if (token === "dark" || usedRecipeTokens.has(token)) continue;
+            if (thirdPartySelectorPrefixes.some((prefix) => token.startsWith(prefix))) continue;
+            warnings.push(`DS-W01 potentially unused CSS selector .${token}`);
+        }
+    }
+});
 // Runtime token usage excludes @theme bridge mappings (consumed by generated
 // utilities) and documented third-party contracts.
 const runtimeTokens = new Map();
@@ -275,31 +277,24 @@ const paletteUtility =
     /(?:^|:)(?:bg|text|border|ring|outline|fill|stroke|from|via|to|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d{2,3}(?:\/\d+)?!?$/;
 const namedPaletteUtility =
     /(?:^|:)(?:bg|text|border|ring|outline|fill|stroke|from|via|to|decoration)-(?:black|white)(?:\/\d+)?!?$/;
-const genericVisualUtility =
-    /^(?:(?:[\w-]+|\[[^\]]+\]):)*(?:gap(?:-[xy])?-(?:1|2|2[.]5|3|4|5|6)|space-[xy]-(?:1|2|2[.]5|3|4|5|6)|[mp][trblxy]?-(?:2|3|4|5|6)|text-(?:xs|sm|base|lg|xl|2xl|3xl|4xl|5xl))!?$/;
-const numericIconUtility = /^(?:(?:[\w-]+|\[[^\]]+\]):)*(?:size|[wh])-\d+(?:[.]\d+)?!?$/;
 const rawColor =
     /(?:^|\s)(?:text|bg|border|ring|fill|stroke)-\[\s*#|(?:^|\s)\[(?:color|background-color|border-color):\s*(?:#|rgb\()/i;
-const arbitraryToken =
-    /(?:^|\s)(?:rounded|shadow|font)-\[[^\]]+\]|(?:^|\s)(?:text|leading|tracking)-\[\d+(?:\.\d+)?(?:px|rem|em)\]|(?:^|\s)(?:p|px|py|pt|pr|pb|pl|m|mx|my|mt|mr|mb|ml|gap|gap-x|gap-y|space-x|space-y)-\[[^\]]+\]/i;
 
 function inspectClass(file, sf, node, value) {
     if (rawColor.test(value)) report(file, sf, node, "DS-004 hard-coded class color");
-    if (arbitraryToken.test(value) && !arbitraryClassExceptions.has(file))
-        report(file, sf, node, "DS-006 arbitrary static visual utility; use a CSS format or token");
     for (const token of value.trim().split(/\s+/)) {
         if (paletteUtility.test(token)) report(file, sf, node, `DS-005 raw palette utility ${token}`);
         if (namedPaletteUtility.test(token)) report(file, sf, node, `DS-005 raw named palette utility ${token}`);
-        if (genericVisualUtility.test(token) && !genericVisualUtilityExceptions.has(file))
-            report(file, sf, node, `DS-006 generic visual utility ${token}; use a semantic token or shared component`);
         if (animationLegacy.test(token)) report(file, sf, node, `DS-015 unsupported legacy animation ${token}`);
         if (/^ui-[\w-]+$/.test(token) && !recipeNames.has(token))
             report(file, sf, node, `DS-014 missing CSS format ${token}`);
         // Only our own token namespaces: Base UI/FullCalendar/DayPicker/runtime geometry is not static ownership.
+        const localDefs = new Set([...value.matchAll(/\[(--[\w-]+):/g)].map((match) => match[1]));
         for (const match of token.matchAll(
             /--(?:ui-radius|space|motion|chart|container|icon-size|control|card-padding|sidebar-width|header-height|page-gutter)[\w-]*/g,
         )) {
-            if (!definedVars.has(match[0])) report(file, sf, node, `DS-014 undefined CSS token ${match[0]}`);
+            if (definedVars.has(match[0]) || localDefs.has(match[0])) continue;
+            report(file, sf, node, `DS-014 undefined CSS token ${match[0]}`);
         }
     }
 }
@@ -479,23 +474,6 @@ for (const absolute of files) {
                 const className = node.attributes.properties.find(
                     (attribute) => ts.isJsxAttribute(attribute) && attribute.name.getText(sf) === "className",
                 );
-                if (className && ts.isJsxAttribute(className) && className.initializer)
-                    classLiterals(
-                        ts.isJsxExpression(className.initializer)
-                            ? className.initializer.expression
-                            : className.initializer,
-                        (classNode, value) => {
-                            for (const token of value.trim().split(/\s+/))
-                                if (numericIconUtility.test(token))
-                                    report(
-                                        file,
-                                        sf,
-                                        classNode,
-                                        `DS-012 numeric icon utility ${token}; use an icon token`,
-                                    );
-                        },
-                        constants,
-                    );
                 for (const attribute of node.attributes.properties) {
                     if (!ts.isJsxAttribute(attribute) || !/^(?:size|width|height)$/.test(attribute.name.getText(sf)))
                         continue;

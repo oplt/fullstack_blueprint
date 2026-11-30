@@ -18,12 +18,12 @@ function AccountCheck({
     inactiveDescription: string;
 }) {
     return (
-        <div className="ds-bordered-md min-w-0 bg-card p-(--card-padding-dense)">
-            <div className="flex items-start justify-between gap-ui-xs">
-                <p className="text-label-sm">{label}</p>
+        <div className="rounded-md border border-border min-w-0 bg-card p-2">
+            <div className="flex items-start justify-between gap-2">
+                <p className="text-sm/5 tracking-[-0.28px] font-medium">{label}</p>
                 <Badge variant={active ? "success" : "warning"}>{active ? activeValue : inactiveValue}</Badge>
             </div>
-            <p className="mt-ui-xs ds-muted-copy">{active ? activeDescription : inactiveDescription}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{active ? activeDescription : inactiveDescription}</p>
         </div>
     );
 }
@@ -35,7 +35,7 @@ export function AccountHealthCard({ user }: Props) {
             compact
             contentClassName="flex flex-col"
         >
-            <div className="ui-account-health">
+            <div className="grid min-w-0 grid-cols-1 gap-2">
                 <AccountCheck
                     label="Email verification"
                     active={user?.is_verified ?? false}

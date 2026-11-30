@@ -76,12 +76,12 @@ export function FileUploader({
         onFilesChange(result.files);
     };
     return (
-        <div className="space-y-ui-xs">
+        <div className="space-y-2">
             <Button
                 type="button"
                 variant="outline"
                 disabled={disabled}
-                className="ui-file-dropzone"
+                className="h-auto min-h-32 w-full flex-col gap-2 rounded-lg border-dashed bg-muted/20 p-6 text-center whitespace-normal hover:bg-muted/40"
                 onClick={() => inputRef.current?.click()}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
@@ -89,9 +89,11 @@ export function FileUploader({
                     addFiles(event.dataTransfer.files);
                 }}
             >
-                <Upload className="ui-file-dropzone-icon" aria-hidden="true" />
-                <span className="text-label-sm">Choose {multiple ? "files" : "a file"} or drag them here</span>
-                <span className="ds-muted-caption">
+                <Upload className="size-5 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm/5 tracking-[-0.28px] font-medium">
+                    Choose {multiple ? "files" : "a file"} or drag them here
+                </span>
+                <span className="text-xs text-muted-foreground">
                     {accept ?? "Any supported file"} · up to {sizeLabel}
                 </span>
             </Button>
@@ -108,14 +110,17 @@ export function FileUploader({
                 }}
             />
             {error ? (
-                <p role="alert" className="ui-field-error">
+                <p role="alert" className="text-sm/5 text-destructive-deep">
                     {error}
                 </p>
             ) : null}
             {files.length ? (
-                <ul className="space-y-ui-xxs" aria-label="Selected files">
+                <ul className="space-y-1" aria-label="Selected files">
                     {files.map((file, index) => (
-                        <li key={`${file.name}-${file.lastModified}-${index}`} className="ui-file-list-item">
+                        <li
+                            key={`${file.name}-${file.lastModified}-${index}`}
+                            className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm/5"
+                        >
                             <span className="min-w-0 truncate">{file.name}</span>
                             <Button
                                 type="button"
@@ -152,11 +157,11 @@ export function FilePreview({ file, className }: { file: File; className?: strin
     );
     if (file.type.startsWith("image/")) {
         return state.url ? (
-            <img src={state.url} alt={file.name} className={className ?? "ui-file-preview-image"} />
+            <img src={state.url} alt={file.name} className={className ?? "max-h-48 rounded-lg object-contain"} />
         ) : null;
     }
     return (
-        <div className={className ?? "ui-file-preview"}>
+        <div className={className ?? "rounded-lg border border-border p-3 text-sm/5"}>
             {file.name} · {Math.ceil(file.size / 1024)} KB
         </div>
     );

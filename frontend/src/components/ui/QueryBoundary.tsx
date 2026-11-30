@@ -43,10 +43,10 @@ function QueryLoading({ loadingFallback, variant }: Pick<QueryBoundaryProps, "lo
             {loadingFallback}
         </div>
     ) : variant === "page" ? (
-        <LoadingState label="Loading" className="ui-query-page-loading" />
+        <LoadingState label="Loading" className="flex min-h-[40vh] items-center justify-center" />
     ) : (
         <div role="status" aria-busy="true" aria-live="polite">
-            <Skeleton className="ui-stat-card-skeleton" />
+            <Skeleton className="w-full" />
         </div>
     );
 }
@@ -77,7 +77,10 @@ export function QueryBoundary({
         return emptyFallback ? (
             <>{emptyFallback}</>
         ) : (
-            <div role="status" className="ui-query-empty">
+            <div
+                role="status"
+                className="rounded-lg border border-information/30 bg-link-soft p-4 text-sm/5 text-link-text"
+            >
                 Nothing to show yet. Check filters or complete the previous step, then retry.
             </div>
         );

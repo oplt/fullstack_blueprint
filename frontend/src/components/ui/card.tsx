@@ -12,7 +12,10 @@ function Card({ className, as = "div", size = "default", variant = "default", ..
         "data-slot": "card",
         "data-size": size,
         "data-variant": variant,
-        className: cn("group/card ui-card", className),
+        className: cn(
+            "ui-card group/card rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=lg]:rounded-lg *:[img:first-child]:rounded-t-md *:[img:last-child]:rounded-b-md group-data-[size=lg]/card:*:[img:first-child]:rounded-t-lg group-data-[size=lg]/card:*:[img:last-child]:rounded-b-lg",
+            className,
+        ),
         ...props,
     });
 }
@@ -21,7 +24,10 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     return (
         <div
             data-slot="card-header"
-            className={cn("group/card-header @container/card-header ui-card-header", className)}
+            className={cn(
+                "group/card-header @container/card-header grid auto-rows-min items-start gap-1 px-3 has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-3",
+                className,
+            )}
             {...props}
         />
     );
@@ -34,23 +40,44 @@ function CardTitle({
 }: React.ComponentProps<"div"> & {
     as?: "div" | "h2" | "h3" | "h4" | "h5" | "h6";
 }) {
-    return <Component data-slot="card-title" className={cn("ui-card-title", className)} {...props} />;
+    return (
+        <Component
+            data-slot="card-title"
+            className={cn(
+                "text-xl/7 tracking-[-0.4px] font-semibold group-data-[size=sm]/card:text-xs/4 group-data-[size=sm]/card:font-medium",
+                className,
+            )}
+            {...props}
+        />
+    );
 }
 
 export function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="card-description" className={cn("ds-muted-copy", className)} {...props} />;
+    return <div data-slot="card-description" className={cn("text-sm text-muted-foreground", className)} {...props} />;
 }
 
 export function CardAction({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="card-action" className={cn("ui-card-action", className)} {...props} />;
+    return (
+        <div
+            data-slot="card-action"
+            className={cn("col-start-2 row-span-2 row-start-1 self-start justify-self-end", className)}
+            {...props}
+        />
+    );
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="card-content" className={cn("px-(--card-spacing)", className)} {...props} />;
+    return <div data-slot="card-content" className={cn("px-3", className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="card-footer" className={cn("ui-card-footer", className)} {...props} />;
+    return (
+        <div
+            data-slot="card-footer"
+            className={cn("flex items-center border-t border-border p-3", className)}
+            {...props}
+        />
+    );
 }
 
 export { Card, CardHeader, CardTitle, CardContent };

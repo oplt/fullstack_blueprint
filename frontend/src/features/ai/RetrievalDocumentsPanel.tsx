@@ -21,7 +21,7 @@ export function RetrievalDocumentsPanel({ m }: { m: AiStudioModel }) {
             title="Retrieval documents"
             description="Ingest source files or direct text, chunk them, and use them as retrieval context in prompt runs."
         >
-            <div className="flex gap-ui-md">
+            <div className="flex gap-4">
                 <FormField
                     label="Document title"
                     value={textDocumentForm.title}
@@ -78,9 +78,12 @@ export function RetrievalDocumentsPanel({ m }: { m: AiStudioModel }) {
                     onChange={(event: any) => setUploadDescription(event.target.value)}
                 />
                 {documents.length > 0 ? (
-                    <div className="flex gap-ui-xs">
+                    <div className="flex gap-2">
                         {documents.map((document) => (
-                            <div key={document.id} className="ds-card-base min-w-0 p-ui-xs">
+                            <div
+                                key={document.id}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-2"
+                            >
                                 <p>{document.title}</p>
                                 <span className="text-muted-foreground">
                                     {document.chunk_count} chunks • {document.content_type} •{" "}

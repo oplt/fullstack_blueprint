@@ -28,7 +28,7 @@ describe("Responsive layout primitives", () => {
             </MetricGrid>,
         );
         const grid = container.firstElementChild as HTMLElement;
-        expect(grid).toHaveClass("responsive-card-grid");
+        expect(grid).toHaveClass("grid");
     });
 
     it("keeps FormGrid fields fluid without fixed min widths", () => {
@@ -41,7 +41,7 @@ describe("Responsive layout primitives", () => {
             </FormGrid>,
         );
         const grid = container.firstElementChild as HTMLElement;
-        expect(grid).toHaveClass("form-grid");
+        expect(grid).toHaveClass("grid");
         expect(grid).toHaveAttribute("data-columns", "4");
     });
 

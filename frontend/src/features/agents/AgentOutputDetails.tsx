@@ -16,8 +16,8 @@ type Props = { run: AgentRun; setTab: (tab: "configure" | "run" | "trace" | "sou
 export function AgentOutputDetails({ run: selectedRun, setTab }: Props) {
     return (
         <SectionCard title="Output" description="Final generated artifact — separate from Trace.">
-            <div className="flex gap-ui-sm">
-                <div className="flex flex-row gap-ui-xs flex-wrap">
+            <div className="flex gap-3">
+                <div className="flex flex-row gap-2 flex-wrap">
                     <RunStatusBadge status={selectedRun.status} />
                     <Badge variant="outline">
                         {selectedRun.provider_key}/{selectedRun.model_name}
@@ -30,7 +30,7 @@ export function AgentOutputDetails({ run: selectedRun, setTab }: Props) {
                     </Button>
                 </div>
 
-                <p className="whitespace-pre-wrap wrap-break-word text-body-md">
+                <p className="whitespace-pre-wrap wrap-break-word text-sm/5">
                     {selectedRun.output_text?.trim()
                         ? selectedRun.output_text
                         : selectedRun.output_json
@@ -39,7 +39,7 @@ export function AgentOutputDetails({ run: selectedRun, setTab }: Props) {
                 </p>
 
                 {selectedRun.output_json ? (
-                    <div className="flex gap-ui-xs">
+                    <div className="flex gap-2">
                         {recordToKeyValueItems(selectedRun.output_json).length ? (
                             <KeyValueList dense items={recordToKeyValueItems(selectedRun.output_json)} />
                         ) : null}

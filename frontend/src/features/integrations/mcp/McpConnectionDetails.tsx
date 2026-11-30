@@ -77,35 +77,35 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
 
     const approvedCount = approvedIds.length;
     return (
-        <article className="flex flex-col gap-ui-md rounded-lg border border-border bg-card p-ui-md">
-            <div className="flex flex-wrap items-start justify-between gap-ui-sm">
+        <article className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-ui-xs">
+                    <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-heading-md">{server?.display_name ?? connection.server_name}</h3>
                         <Badge variant={state.variant}>{state.label}</Badge>
                     </div>
-                    <p className="mt-ui-2xs text-body-sm text-muted-foreground">
+                    <p className="mt-1 text-xs/4 text-muted-foreground">
                         {approvedCount} of {connection.tools.length} discovered tools approved ·{" "}
                         {connection.server_name}
                     </p>
                 </div>
-                <span className="text-body-sm text-muted-foreground">
+                <span className="text-xs/4 text-muted-foreground">
                     {connection.last_checked_at
                         ? `Checked ${new Date(connection.last_checked_at).toLocaleString()}`
                         : "Not checked"}
                 </span>
             </div>
             {!connection.available && (
-                <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-ui-sm text-body-sm">
+                <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs/4">
                     The administrator changed this server. Reconnect before using it.
                 </p>
             )}
             {connection.error_code && (
-                <p role="alert" className="text-body-sm text-destructive">
+                <p role="alert" className="text-xs/4 text-destructive">
                     Last check: {connection.error_code.replaceAll("_", " ")}.
                 </p>
             )}
-            <div className="flex flex-wrap gap-ui-xs">
+            <div className="flex flex-wrap gap-2">
                 <Button
                     type="button"
                     variant="outline"
@@ -150,12 +150,12 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                 </p>
             )}
             {error && (
-                <p role="alert" className="text-body-sm text-destructive">
+                <p role="alert" className="text-xs/4 text-destructive">
                     {error}
                 </p>
             )}
             {conflict && (
-                <div role="alert" className="grid gap-ui-xs">
+                <div role="alert" className="grid gap-2">
                     <p>Review your draft against the latest catalog before saving approvals.</p>
                     <Button variant="outline" onClick={() => setDraftState(null)}>
                         Use server approvals
@@ -173,13 +173,13 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                     </Button>
                 </div>
             )}
-            <section aria-labelledby={`mcp-tools-${connection.id}`} className="flex flex-col gap-ui-sm">
-                <div className="flex flex-wrap items-center justify-between gap-ui-xs">
+            <section aria-labelledby={`mcp-tools-${connection.id}`} className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h4 id={`mcp-tools-${connection.id}`} className="text-heading-sm">
                             Review tools
                         </h4>
-                        <p className="text-body-sm text-muted-foreground">
+                        <p className="text-xs/4 text-muted-foreground">
                             Only checked tools may be used in AI requests.
                         </p>
                     </div>
@@ -195,13 +195,13 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                     )}
                 </div>
                 {connection.tools.length === 0 ? (
-                    <p className="text-body-sm text-muted-foreground">
+                    <p className="text-xs/4 text-muted-foreground">
                         No administrator-approved tools are available yet. Refresh after the server is configured.
                     </p>
                 ) : (
                     connection.tools.map((tool) => (
-                        <div key={tool.id} className="rounded-md border border-border/70 p-ui-sm">
-                            <label className="flex items-start gap-ui-sm">
+                        <div key={tool.id} className="rounded-md border border-border/70 p-3">
+                            <label className="flex items-start gap-3">
                                 <Checkbox
                                     checked={draft.includes(tool.id)}
                                     disabled={action.isPending || !connection.available}
@@ -210,7 +210,7 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                                 />
                                 <span className="min-w-0">
                                     <span className="block font-medium">{tool.name}</span>
-                                    <span className="block break-words text-body-sm text-muted-foreground">
+                                    <span className="block break-words text-xs/4 text-muted-foreground">
                                         {tool.description || "No description provided."}
                                     </span>
                                 </span>
@@ -238,7 +238,7 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                         This removes the encrypted credentials and all tool approvals from this account. It does not
                         change the administrator catalog.
                     </AlertDialogDescription>
-                    <div className="flex justify-end gap-ui-xs">
+                    <div className="flex justify-end gap-2">
                         <AlertDialogClose render={<Button type="button" variant="outline" />}>Cancel</AlertDialogClose>
                         <AlertDialogClose
                             render={

@@ -30,9 +30,9 @@ export function MemoryDetail({ item, isLoading, isError, error, onRetry, onForge
                 {!item ? (
                     <p className="text-muted-foreground">Select a memory to inspect.</p>
                 ) : (
-                    <div className="flex gap-ui-sm">
+                    <div className="flex gap-3">
                         <p>{item.content}</p>
-                        <div className="flex flex-wrap gap-ui-xs">
+                        <div className="flex flex-wrap gap-2">
                             <Badge variant="secondary">{item.metadata.memory_level}</Badge>
 
                             <Badge variant="outline">{item.metadata.memory_type}</Badge>
@@ -69,7 +69,7 @@ export function MemoryDetail({ item, isLoading, isError, error, onRetry, onForge
                             </span>
                         </div>
                         {item.score != null ? (
-                            <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                            <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                                 Search score: {item.score.toFixed(3)}
                             </div>
                         ) : null}

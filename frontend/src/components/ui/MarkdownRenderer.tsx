@@ -22,7 +22,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         const token = match[0];
         if (token.startsWith("`")) {
             nodes.push(
-                <code key={`${keyPrefix}-${key++}`} className="ui-markdown-inline-code">
+                <code key={`${keyPrefix}-${key++}`} className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs/4">
                     {token.slice(1, -1)}
                 </code>,
             );
@@ -54,7 +54,12 @@ function renderMarkdownBlock(block: string, key: number): ReactNode {
     if (heading) {
         const level = heading[1].length;
         const content = heading[2];
-        const className = level === 1 ? "text-display-lg" : level === 2 ? "text-display-md" : "text-display-sm";
+        const className =
+            level === 1
+                ? "text-[2rem]/10 tracking-[-1.28px] font-semibold"
+                : level === 2
+                  ? "text-xl/7 tracking-[-0.4px] font-semibold"
+                  : "text-base/6 font-semibold";
         const Tag = `h${Math.min(level, 6)}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
         return (
             <Tag key={key} className={className}>
@@ -64,7 +69,10 @@ function renderMarkdownBlock(block: string, key: number): ReactNode {
     }
     if (block.startsWith("```")) {
         return (
-            <pre key={key} className="ui-markdown-code text-code">
+            <pre
+                key={key}
+                className="overflow-auto rounded-md border border-border bg-card p-4 font-mono text-foreground text-sm/5"
+            >
                 {block.replace(/^```\w*\n?/, "").replace(/```$/, "")}
             </pre>
         );
@@ -76,7 +84,7 @@ function renderMarkdownBlock(block: string, key: number): ReactNode {
         const items = lines.map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ""));
         const ListTag = isOrdered ? "ol" : "ul";
         return (
-            <ListTag key={key} className="ui-markdown-list">
+            <ListTag key={key} className="list-disc space-y-1 pl-4">
                 {items.map((item, index) => (
                     <li key={index}>{renderInline(item, `${key}-${index}`)}</li>
                 ))}
@@ -86,7 +94,7 @@ function renderMarkdownBlock(block: string, key: number): ReactNode {
     if (lines.every((line) => line.startsWith("> "))) {
         const text = lines.map((line) => line.slice(2)).join(" ");
         return (
-            <blockquote key={key} className="ui-markdown-quote">
+            <blockquote key={key} className="border-l-2 border-border pl-3 text-muted-foreground">
                 {renderInline(text, `${key}-q`)}
             </blockquote>
         );
@@ -131,7 +139,7 @@ export function MarkdownRenderer({ content, className }: { content: string; clas
         return result;
     }, [content]);
     return (
-        <div className={className ?? "ui-markdown"}>
+        <div className={className ?? "space-y-3 text-sm/5"}>
             {blocks.map((block, index) => renderMarkdownBlock(block, index))}
         </div>
     );

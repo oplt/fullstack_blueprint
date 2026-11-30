@@ -6,7 +6,7 @@ export function RagMetricTile({ label, value, helpTermId, description }: RagMetr
         <Card size="sm" variant="subtle" className="h-full">
             <CardContent>
                 <dl>
-                    <dt className="ds-muted-caption">
+                    <dt className="text-xs text-muted-foreground">
                         {helpTermId ? (
                             <HelpTooltip termId={helpTermId} variant="label">
                                 {label}
@@ -15,9 +15,9 @@ export function RagMetricTile({ label, value, helpTermId, description }: RagMetr
                             label
                         )}
                     </dt>
-                    <dd className="ui-metric-value">{value}</dd>
+                    <dd className="tabular-nums break-words">{value}</dd>
                 </dl>
-                {description && <p className="ds-muted-caption">{description}</p>}
+                {description && <p className="text-xs text-muted-foreground">{description}</p>}
             </CardContent>
         </Card>
     );

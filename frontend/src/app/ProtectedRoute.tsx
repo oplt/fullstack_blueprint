@@ -28,7 +28,7 @@ export function ProtectedRoute({
 }: Props) {
     if (authStatus === "unavailable")
         return (
-            <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-ui-md p-ui-lg">
+            <div role="alert" className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">
                 <p>Authentication service is unavailable.</p>
                 <Button type="button" onClick={() => void retryAuth?.()}>
                     Retry

@@ -21,7 +21,7 @@ export function AdvancedSettings({
     const id = useId();
     const [expanded, setExpanded] = useState(defaultExpanded);
     return (
-        <section className={cn("ui-advanced-settings", className)}>
+        <section className={cn("rounded-lg border border-border bg-transparent", className)}>
             <Button
                 variant="ghost"
                 type="button"
@@ -30,18 +30,22 @@ export function AdvancedSettings({
                 aria-expanded={expanded}
                 disabled={disabled}
                 onClick={() => setExpanded((value) => !value)}
-                className="ui-advanced-settings-trigger"
+                className="min-h-12 w-full justify-start px-3 text-left text-sm/5 tracking-[-0.28px] font-medium"
             >
                 <span>{title}</span>
-                {description ? <span className="ds-muted-copy">{description}</span> : null}
-                <ChevronDown className="ui-advanced-settings-chevron" data-expanded={expanded} aria-hidden="true" />
+                {description ? <span className="text-sm text-muted-foreground">{description}</span> : null}
+                <ChevronDown
+                    className="ml-auto size-4 transition-transform duration-(--motion-fast) ease-ui"
+                    data-expanded={expanded}
+                    aria-hidden="true"
+                />
             </Button>
             <div
                 id={`${id}-content`}
                 role="region"
                 aria-labelledby={`${id}-header`}
                 hidden={!expanded}
-                className="ui-advanced-settings-content"
+                className="px-3 pb-2"
             >
                 {children}
             </div>

@@ -65,7 +65,7 @@ function HelpPopup({
             aria-label={heading ? `About ${heading}` : "About this term"}
             type="button"
         >
-            <Icon aria-hidden="true" className="size-(--icon-size-compact)" />
+            <Icon aria-hidden="true" className="size-3.5" />
         </Button>
     );
     if (!details && !forcePopover) return <ShortHelp trigger={trigger}>{summary}</ShortHelp>;
@@ -84,7 +84,7 @@ export function HelpTooltip({ children, ...props }: HelpTooltipProps) {
     const control = <HelpControl {...props} />;
     if (props.variant === "label")
         return (
-            <span className="ui-help-label">
+            <span className="inline-flex max-w-full items-center gap-1">
                 <span className="min-w-0">{children}</span>
                 {control}
             </span>

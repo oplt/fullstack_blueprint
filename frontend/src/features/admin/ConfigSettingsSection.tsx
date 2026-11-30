@@ -33,21 +33,21 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                 </Button>
             }
         >
-            <div className="flex gap-ui-md">
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+            <div className="flex gap-4">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {configData.notice}
                 </div>
                 {model.configMutation.isSuccess && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Config saved. Restart the backend if a startup-bound value changed.
                     </div>
                 )}
                 {model.configMutation.isError && (
-                    <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                    <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         {getQueryErrorMessage(model.configMutation.error, "Failed to save config.")}
                     </div>
                 )}
-                <div className="flex flex-wrap gap-ui-xs">
+                <div className="flex flex-wrap gap-2">
                     <Badge variant="outline">{group.items.length} variables in this group</Badge>
 
                     <Badge variant={model.changedConfigCount > 0 ? "warning" : "outline"}>
@@ -56,7 +56,7 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                             : "No unsaved config changes"}
                     </Badge>
                 </div>
-                <div className="grid grid-cols-1 items-start gap-ui-sm">
+                <div className="grid grid-cols-1 items-start gap-3">
                     {group.items.map((item) => (
                         <ConfigEntryEditor
                             key={item.key}

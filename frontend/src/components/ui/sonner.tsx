@@ -4,11 +4,11 @@ const Toaster = ({ ...props }: ToasterProps) => (
     <Sonner
         className="toaster group"
         icons={{
-            success: <CircleCheckIcon className="ui-toast-icon" />,
-            info: <InfoIcon className="ui-toast-icon" />,
-            warning: <TriangleAlertIcon className="ui-toast-icon" />,
-            error: <OctagonXIcon className="ui-toast-icon" />,
-            loading: <Loader2Icon className="ui-spinner" />,
+            success: <CircleCheckIcon className="size-4" />,
+            info: <InfoIcon className="size-4" />,
+            warning: <TriangleAlertIcon className="size-4" />,
+            error: <OctagonXIcon className="size-4" />,
+            loading: <Loader2Icon className="size-4 animate-spin" />,
         }}
         toastOptions={{ classNames: { toast: "cn-toast" } }}
         {...props}

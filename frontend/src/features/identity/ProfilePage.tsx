@@ -33,7 +33,7 @@ export default function ProfilePage() {
         return (
             <PageShell width="wide">
                 <SettingsTabs />
-                <div className="flex gap-ui-md">
+                <div className="flex gap-4">
                     {m.userQuery.isError && (
                         <QueryErrorAlert
                             error={m.userQuery.error}
@@ -65,15 +65,15 @@ export default function ProfilePage() {
             {showNotifications ? (
                 <NotificationsContent />
             ) : (
-                <div className="grid gap-ui-sm">
-                    <div className="grid grid-cols-1 items-start gap-ui-md">
+                <div className="grid gap-3">
+                    <div className="grid grid-cols-1 items-start gap-4">
                         <ProfileSummary m={m} />
                         <AccountSection m={m} />
                         <MfaSection m={m} />
                     </div>
-                    <div className="grid grid-cols-1 gap-ui-md">
+                    <div className="grid grid-cols-1 gap-4">
                         <PublicProfileSection m={m} />
-                        <div className="flex gap-ui-md">
+                        <div className="flex gap-4">
                             <SessionsSection m={m} />
                             <PasswordSection m={m} />
                         </div>

@@ -22,7 +22,7 @@ export function AgentRunHistory({ history, runsQuery, selectedRunId, setSelected
             title="Run history"
             description="Persisted runs for your account. Select one to inspect Trace, Sources, and Output."
         >
-            <div className="flex gap-ui-sm">
+            <div className="flex gap-3">
                 <Button
                     variant="ghost"
                     onClick={() => void runsQuery.refetch()}
@@ -45,15 +45,15 @@ export function AgentRunHistory({ history, runsQuery, selectedRunId, setSelected
                         />
                     ) : (
                         <div className="min-w-0 max-w-full overflow-x-auto">
-                            <table className="w-full text-body-md">
+                            <table className="w-full text-sm/5">
                                 <thead>
                                     <tr className="border-b border-border">
-                                        <td className="p-ui-xs align-top">Run</td>
-                                        <td className="p-ui-xs align-top">Status</td>
-                                        <td className="p-ui-xs align-top">Model</td>
-                                        <td className="p-ui-xs align-top">Duration</td>
-                                        <td className="p-ui-xs align-top">When</td>
-                                        <td align="right" className="p-ui-xs align-top">
+                                        <td className="p-2 align-top">Run</td>
+                                        <td className="p-2 align-top">Status</td>
+                                        <td className="p-2 align-top">Model</td>
+                                        <td className="p-2 align-top">Duration</td>
+                                        <td className="p-2 align-top">When</td>
+                                        <td align="right" className="p-2 align-top">
                                             Open
                                         </td>
                                     </tr>
@@ -61,22 +61,22 @@ export function AgentRunHistory({ history, runsQuery, selectedRunId, setSelected
                                 <tbody>
                                     {history.map((run) => (
                                         <tr key={run.id} className="border-b border-border">
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">
                                                 {run.id.slice(0, 8)}…{run.agent_id ? ` · ${run.agent_id}` : ""}
                                             </td>
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">
                                                 <RunStatusBadge status={run.status} />
                                             </td>
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">
                                                 {run.provider_key}/{run.model_name}
                                             </td>
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">
                                                 {run.latency_ms != null ? formatElapsed(run.latency_ms) : "—"}
                                             </td>
-                                            <td className="p-ui-xs align-top">
+                                            <td className="p-2 align-top">
                                                 {new Date(run.created_at).toLocaleString()}
                                             </td>
-                                            <td align="right" className="p-ui-xs align-top">
+                                            <td align="right" className="p-2 align-top">
                                                 <Button
                                                     variant={selectedRunId === run.id ? "default" : "outline"}
                                                     onClick={() => {

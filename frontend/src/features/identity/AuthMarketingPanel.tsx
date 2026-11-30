@@ -17,21 +17,23 @@ export function AuthMarketingPanel({
     points = [],
 }: AuthMarketingPanelProps) {
     return (
-        <div className="ui-auth-marketing">
-            <div className="flex w-full min-w-0 flex-col gap-ui-xl">
-                <header className="flex w-full min-w-0 flex-col gap-ui-md">
-                    <p className="font-mono text-mono-eyebrow uppercase text-muted-foreground">{eyebrow}</p>
-                    <h1 className="ui-auth-heading w-full text-display-lg xl:text-display-xl">{title}</h1>
-                    <p className="ui-auth-description w-full text-body-lg text-muted-foreground">{description}</p>
+        <div className="flex h-full w-full min-w-0 flex-col justify-between">
+            <div className="flex w-full min-w-0 flex-col gap-8">
+                <header className="flex w-full min-w-0 flex-col gap-4">
+                    <p className="font-mono text-xs/4 font-medium uppercase text-muted-foreground">{eyebrow}</p>
+                    <h1 className="max-w-xl w-full text-[2rem]/10 tracking-[-1.28px] font-semibold xl:text-5xl/none xl:tracking-[-2.4px]">
+                        {title}
+                    </h1>
+                    <p className="max-w-[560px] w-full text-base/6 text-muted-foreground">{description}</p>
                 </header>
                 {highlights.length > 0 && (
-                    <div className="grid w-full grid-cols-1 gap-ui-md xl:grid-cols-3">
+                    <div className="grid w-full grid-cols-1 gap-4 xl:grid-cols-3">
                         {highlights.map((item) => (
                             <Card key={item.label} size="sm" className="min-w-0 bg-background/60">
                                 <CardContent>
                                     <dl>
-                                        <dt className="ds-muted-caption">{item.label}</dt>
-                                        <dd className="ui-metric-value mt-ui-xxs">{item.value}</dd>
+                                        <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                                        <dd className="tabular-nums break-words mt-1">{item.value}</dd>
                                     </dl>
                                 </CardContent>
                             </Card>
@@ -39,18 +41,18 @@ export function AuthMarketingPanel({
                     </div>
                 )}
                 {points.length > 0 && (
-                    <ul className="ui-auth-points">
+                    <ul className="mb-1.5 text-sm/5 tracking-[-0.28px] font-medium">
                         {points.map((point) => (
-                            <li key={point} className="ui-auth-point">
-                                <span aria-hidden="true" className="ui-auth-point-marker" />
+                            <li key={point} className="flex items-start gap-3 text-sm text-muted-foreground">
+                                <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />
                                 <span>{point}</span>
                             </li>
                         ))}
                     </ul>
                 )}
             </div>
-            <footer className="ui-auth-footer">
-                <p className="text-label-sm">{appName}</p>
+            <footer className="w-full border-t border-border pt-6">
+                <p className="text-sm/5 tracking-[-0.28px] font-medium">{appName}</p>
             </footer>
         </div>
     );

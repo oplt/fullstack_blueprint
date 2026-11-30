@@ -59,9 +59,9 @@ const MANAGED_ROUTES: ManagedRoute[] = [
 
 function PageLoader() {
     return (
-        <div className="flex flex-col gap-ui-lg p-ui-md md:p-ui-lg">
+        <div className="flex flex-col gap-6 p-4 md:p-6">
             <Skeleton className="h-[170px] w-full rounded-lg" />
-            <div className="flex flex-col gap-ui-md md:flex-row">
+            <div className="flex flex-col gap-4 md:flex-row">
                 <Skeleton className="h-[168px] min-w-0 flex-1 rounded-lg" />
                 <Skeleton className="h-[168px] min-w-0 flex-1 rounded-lg" />
                 <Skeleton className="h-[168px] min-w-0 flex-1 rounded-lg" />
@@ -77,7 +77,7 @@ function SuspensePage({ children }: { children: React.ReactNode }) {
 
 function NotFoundPage() {
     return (
-        <div className="flex gap-ui-md items-center p-8">
+        <div className="flex gap-4 items-center p-8">
             <h1>Page not found</h1>
             <Button render={<Link to={ROUTES.home} />} type="button">
                 Back to home
@@ -88,7 +88,7 @@ function NotFoundPage() {
 
 function UnavailablePage({ message }: { message: string }) {
     return (
-        <div className="flex gap-ui-md items-center p-8" role="status">
+        <div className="flex gap-4 items-center p-8" role="status">
             <div className="min-w-0">
                 <h1>Feature unavailable</h1>
                 <p className="text-muted-foreground">{message}</p>
@@ -114,7 +114,7 @@ function CapabilityPage({
     if (isPending) return <PageLoader />;
     if (isError) {
         return (
-            <div className="flex gap-ui-md items-center p-8">
+            <div className="flex gap-4 items-center p-8">
                 <span role="alert">Could not load application settings.</span>
                 <Button onClick={() => void refetch()} type="button">
                     Retry

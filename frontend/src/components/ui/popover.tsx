@@ -23,11 +23,14 @@ function PopoverContent({
                 alignOffset={alignOffset}
                 side={side}
                 sideOffset={sideOffset}
-                className="ui-floating-positioner"
+                className="isolate z-(--z-portal-stack)"
             >
                 <PopoverPrimitive.Popup
                     data-slot="popover-content"
-                    className={cn("ui-floating ui-popover", className)}
+                    className={cn(
+                        "ui-floating overlay-surface rounded-md origin-(--transform-origin) text-sm/5 outline-hidden flex flex-col gap-3",
+                        className,
+                    )}
                     {...props}
                 />
             </PopoverPrimitive.Positioner>
@@ -35,7 +38,7 @@ function PopoverContent({
     );
 }
 export function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="popover-header" className={cn("ui-popover-header", className)} {...props} />;
+    return <div data-slot="popover-header" className={cn("flex flex-col gap-0.5 text-sm/5", className)} {...props} />;
 }
 export function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
     return <PopoverPrimitive.Title data-slot="popover-title" className={cn("font-medium", className)} {...props} />;

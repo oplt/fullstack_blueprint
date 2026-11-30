@@ -27,7 +27,7 @@ export function CalendarMenu() {
                         />
                     }
                 >
-                    <CalendarDays aria-hidden="true" className="size-(--icon-size-lg)" />
+                    <CalendarDays aria-hidden="true" className="size-5" />
                 </TooltipTrigger>
                 <TooltipContent>{t("navigation.calendar")}</TooltipContent>
             </Tooltip>
@@ -45,30 +45,30 @@ export function NotificationMenu() {
                 render={<Button variant="ghost" size="icon-sm" aria-label={t("navigation.openNotificationCenter")} />}
             >
                 <NotificationNavBadge unreadCount={unread}>
-                    <Bell className="size-(--icon-size-lg)" />
+                    <Bell className="size-5" />
                 </NotificationNavBadge>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 p-ui-md">
+            <PopoverContent align="end" className="w-80 p-4">
                 <div className="flex items-center justify-between">
                     <h2 className="font-semibold">{t("navigation.notifications")}</h2>
-                    <span className="text-body-sm text-muted-foreground">{t("status.unread", { count: unread })}</span>
+                    <span className="text-xs/4 text-muted-foreground">{t("status.unread", { count: unread })}</span>
                 </div>
                 {isLoading ? (
-                    <p role="status" className="py-ui-md text-body-md text-muted-foreground">
+                    <p role="status" className="py-4 text-sm/5 text-muted-foreground">
                         {t("status.loadingNotifications")}
                     </p>
                 ) : isError ? (
-                    <p role="status" className="py-ui-md text-body-md text-muted-foreground">
+                    <p role="status" className="py-4 text-sm/5 text-muted-foreground">
                         {t("status.notificationLoadFailed")}
                     </p>
                 ) : (
-                    <p className="py-ui-md text-body-md text-muted-foreground">
+                    <p className="py-4 text-sm/5 text-muted-foreground">
                         {t(notifications?.length ? "status.reviewNotifications" : "status.allCaughtUp")}
                     </p>
                 )}
                 <Link
                     to={`${ROUTES.profile}?tab=notifications`}
-                    className="text-body-md font-medium text-primary hover:underline"
+                    className="text-sm/5 font-medium text-primary hover:underline"
                 >
                     {t("navigation.openNotificationCenter")}
                 </Link>

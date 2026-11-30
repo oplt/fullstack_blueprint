@@ -19,7 +19,7 @@ function ItemBadges({ item }: { item: CalendarItem }) {
     ].filter((value): value is string => Boolean(value));
 
     return (
-        <div className="flex flex-wrap gap-ui-xxs.5">
+        <div className="flex flex-wrap gap-1.5">
             {badges.map((badge) => (
                 <Badge key={badge} variant="outline">
                     {badge}
@@ -43,13 +43,13 @@ export function DayItems({
     }
 
     return (
-        <div className="grid gap-ui-xs">
+        <div className="grid gap-2">
             {items.map((item) => (
                 <article
                     key={item.id}
-                    className={`grid gap-ui-xs rounded-xl border border-border p-ui-sm ${item.type === "task" ? "bg-success-soft" : "bg-card"}`}
+                    className={`grid gap-2 rounded-xl border border-border p-3 ${item.type === "task" ? "bg-success-soft" : "bg-card"}`}
                 >
-                    <div className="flex items-center gap-ui-xs">
+                    <div className="flex items-center gap-2">
                         <ItemIcon type={item.type} />
                         <h3>{item.title}</h3>
                     </div>

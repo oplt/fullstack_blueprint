@@ -18,14 +18,14 @@ export function KeyValueList({
     showHelp = true,
     className,
 }: KeyValueListProps) {
-    if (!items.length) return <p className={cn("ds-muted-copy", className)}>{emptyLabel}</p>;
+    if (!items.length) return <p className={cn("text-sm text-muted-foreground", className)}>{emptyLabel}</p>;
     return (
-        <dl data-dense={dense} className={cn("ui-key-value-list", className)}>
+        <dl data-dense={dense} className={cn("m-0 grid min-w-0 grid-cols-1 gap-x-3 gap-y-1", className)}>
             {items.map((item) => {
                 const termId = item.helpTermId ?? (showHelp ? helpTermIdForKey(item.key) : null);
                 return (
                     <div key={item.key} className="contents">
-                        <dt className="ui-key-value-label">
+                        <dt className="border-b border-border py-1 text-sm text-muted-foreground sm:pr-2">
                             {termId ? (
                                 <HelpTooltip termId={termId} variant="label">
                                     {item.label}
@@ -34,9 +34,13 @@ export function KeyValueList({
                                 item.label
                             )}
                         </dt>
-                        <dd className="ui-key-value-content">
-                            <div className="ui-key-value-value">{item.value}</div>
-                            {item.description ? <div className="ds-muted-caption">{item.description}</div> : null}
+                        <dd className="border-b border-border py-1 m-0 min-w-0">
+                            <div className="break-words text-sm/5 tracking-[-0.28px] font-medium tabular-nums">
+                                {item.value}
+                            </div>
+                            {item.description ? (
+                                <div className="text-xs text-muted-foreground">{item.description}</div>
+                            ) : null}
                         </dd>
                     </div>
                 );

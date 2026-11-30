@@ -9,7 +9,7 @@ type ReadOnlyTableProps<Row> = {
 };
 export function ReadOnlyTable<Row>({ ariaLabel, columns, rows, renderCell }: ReadOnlyTableProps<Row>) {
     return (
-        <div className="ui-readonly-table">
+        <div className="overflow-x-auto rounded-md border border-border">
             <Table aria-label={ariaLabel}>
                 <TableHeader className="bg-muted/60">
                     <TableRow>
@@ -22,7 +22,7 @@ export function ReadOnlyTable<Row>({ ariaLabel, columns, rows, renderCell }: Rea
                 </TableHeader>
                 <TableBody>
                     {rows.map((row, index) => (
-                        <TableRow key={index} className="ui-readonly-table-row">
+                        <TableRow key={index} className="border-t border-border">
                             {columns.map((column) => (
                                 <TableCell key={column.key}>{renderCell(row, column)}</TableCell>
                             ))}

@@ -9,15 +9,15 @@ describe("card sizing and heading semantics", () => {
         const { rerender } = render(<Card data-testid="card" />);
         expect(screen.getByTestId("card")).toHaveAttribute("data-size", "default");
         expect(screen.getByTestId("card")).toHaveAttribute("data-slot", "card");
-        expect(screen.getByTestId("card")).toHaveClass("ui-card");
+        expect(screen.getByTestId("card")).toHaveClass("bg-card");
 
         rerender(<Card data-testid="card" size="lg" />);
         expect(screen.getByTestId("card")).toHaveAttribute("data-size", "lg");
-        expect(screen.getByTestId("card")).toHaveClass("ui-card");
+        expect(screen.getByTestId("card")).toHaveClass("bg-card");
 
         rerender(<Card data-testid="card" size="sm" />);
         expect(screen.getByTestId("card")).toHaveAttribute("data-size", "sm");
-        expect(screen.getByTestId("card")).toHaveClass("ui-card");
+        expect(screen.getByTestId("card")).toHaveClass("bg-card");
         expect(screen.getByTestId("card").className).not.toContain("--spacing(");
     });
 
@@ -31,7 +31,7 @@ describe("card sizing and heading semantics", () => {
         const standard = screen.getByRole("heading", { level: 2, name: "Standard" }).closest("section");
         expect(standard).toHaveAttribute("data-slot", "card");
         expect(standard).toHaveAttribute("data-size", "default");
-        expect(standard).toHaveClass("ui-card", "min-h-0");
+        expect(standard).toHaveClass("min-h-0");
 
         rerender(
             <SectionCard title="Pricing" titleAs="h3" size="lg">

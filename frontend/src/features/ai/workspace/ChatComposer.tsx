@@ -238,11 +238,11 @@ export function ChatComposer({
     })();
 
     return (
-        <form className="ui-ai-chat-composer min-w-0 ds-bordered-lg bg-card p-ui-sm" onSubmit={submit}>
+        <form className="ui-ai-chat-composer min-w-0 rounded-lg border border-border bg-card p-3" onSubmit={submit}>
             <div hidden={recording}>
                 {mcpSources.length > 0 && (
-                    <div className="mb-ui-sm flex flex-col gap-ui-xs rounded-md border border-border bg-muted/20 p-ui-sm">
-                        <label htmlFor="ai-mcp-source" className="text-body-sm font-medium">
+                    <div className="mb-3 flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
+                        <label htmlFor="ai-mcp-source" className="text-xs/4 font-medium">
                             External source
                         </label>
                         <NativeSelect
@@ -259,7 +259,7 @@ export function ChatComposer({
                             ))}
                         </NativeSelect>
                         {mcpConnectionId && (
-                            <p className="text-body-sm text-warning-foreground" role="status">
+                            <p className="text-xs/4 text-warning-foreground" role="status">
                                 External data will be sent to the selected service for this turn. RAG and page context
                                 are disabled.
                             </p>
@@ -268,7 +268,7 @@ export function ChatComposer({
                 )}
                 <Textarea
                     ref={inputRef}
-                    className="m-0 block w-full min-h-(--control-height) max-h-48 resize-none overflow-y-auto border-0 bg-transparent p-0 text-body-lg shadow-none outline-hidden field-sizing-content focus-visible:outline-none focus-visible:shadow-none"
+                    className="m-0 block w-full min-h-(--control-height) max-h-48 resize-none overflow-y-auto border-0 bg-transparent p-0 text-base/6 shadow-none outline-hidden field-sizing-content focus-visible:outline-none focus-visible:shadow-none"
                     aria-label={t("ai.chat.inputLabel", { defaultValue: "AI message" })}
                     placeholder={t("ai.chat.inputPlaceholder", { defaultValue: "Ask anything or start speaking..." })}
                     rows={1}
@@ -283,9 +283,9 @@ export function ChatComposer({
                         }
                     }}
                 />
-                <div className="mt-ui-xs flex items-center justify-between gap-ui-xs">
+                <div className="mt-2 flex items-center justify-between gap-2">
                     <div />
-                    <div className="flex items-center gap-ui-xs">
+                    <div className="flex items-center gap-2">
                         {speechEnabled && (
                             <Button
                                 type="button"
@@ -322,15 +322,15 @@ export function ChatComposer({
                 </div>
                 {/* Review is now a fallback, not a mandatory step for dictation. */}
                 {pendingTranscript !== null && (
-                    <div className="mt-ui-xs grid gap-ui-xs rounded-lg border border-border bg-muted/20 p-ui-xs">
+                    <div className="mt-2 grid gap-2 rounded-lg border border-border bg-muted/20 p-2">
                         <Textarea
-                            className="text-body-sm"
+                            className="text-xs/4"
                             aria-label={t("speech.editTranscript", { defaultValue: "Edit transcription" })}
                             value={pendingTranscript}
                             onChange={(event) => setPendingTranscript(event.currentTarget.value)}
                             rows={3}
                         />
-                        <div className="flex items-center justify-end gap-ui-xs">
+                        <div className="flex items-center justify-end gap-2">
                             <Button type="button" variant="ghost" onClick={discardTranscript}>
                                 {t("speech.discardTranscript", { defaultValue: "Discard transcript" })}
                             </Button>
@@ -347,15 +347,15 @@ export function ChatComposer({
             </div>
             {/* Keep the waveform target mounted; the Record plugin owns its canvas. */}
             <div hidden={!recording}>
-                <div className="flex items-center justify-between gap-ui-xs">
-                    <span className="flex items-center gap-ui-xs text-body-md" role="status">
-                        <span className="ui-ai-status-dot size-ui-xs" data-tone="recording" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm/5" role="status">
+                        <span className="rounded-full size-2" data-tone="recording" aria-hidden="true" />
                         {recordHint}
                     </span>
-                    <span className="tabular-nums text-body-sm">{duration(voiceElapsedMs)}</span>
+                    <span className="tabular-nums text-xs/4">{duration(voiceElapsedMs)}</span>
                 </div>
-                <div ref={waveformRef} className="ui-ai-chat-waveform" aria-hidden="true" />
-                <div className="flex items-center justify-center gap-ui-md">
+                <div ref={waveformRef} className="w-full min-h-14 m-3 text-link" aria-hidden="true" />
+                <div className="flex items-center justify-center gap-4">
                     <Button
                         type="button"
                         variant="ghost"
@@ -403,37 +403,37 @@ export function ChatComposer({
                         </Button>
                     )}
                 </div>
-                <label className="flex items-center justify-center gap-ui-xs text-body-sm text-muted-foreground">
+                <label className="flex items-center justify-center gap-2 text-xs/4 text-muted-foreground">
                     <Checkbox checked={saveVoiceAudio} onCheckedChange={setSaveVoiceAudio} disabled={generating} />
                     {t("speech.saveAudio", { defaultValue: "Keep original audio" })}
                 </label>
-                <p className="text-center text-body-sm text-muted-foreground">
+                <p className="text-center text-xs/4 text-muted-foreground">
                     {t("speech.hint", {
                         defaultValue: "Audio is sent to the configured transcription provider when stopped.",
                     })}
                 </p>
             </div>
             {voiceError && (
-                <p role="alert" className="text-body-sm text-destructive-deep">
+                <p role="alert" className="text-xs/4 text-destructive-deep">
                     {voiceError}
                 </p>
             )}
             {recoveryError && (
-                <p role="alert" className="text-body-sm text-destructive-deep">
+                <p role="alert" className="text-xs/4 text-destructive-deep">
                     {recoveryError}
                 </p>
             )}
             {recoveries.length > 0 && (
-                <div role="status" className="flex flex-col gap-ui-xs rounded-ui-md border p-ui-sm">
-                    <span className="text-body-sm text-muted-foreground">
+                <div role="status" className="flex flex-col gap-2 rounded-4 border p-3">
+                    <span className="text-xs/4 text-muted-foreground">
                         {t("speech.recoveries", { defaultValue: "Recoverable recordings" })}
                     </span>
                     {recoveries.map((item) => (
-                        <div key={item.id} className="flex items-center justify-between gap-ui-sm">
-                            <span className="text-body-sm">
+                        <div key={item.id} className="flex items-center justify-between gap-3">
+                            <span className="text-xs/4">
                                 {new Date(item.createdAt).toLocaleString()} · {duration(item.elapsedMs)}
                             </span>
-                            <span className="flex gap-ui-xs">
+                            <span className="flex gap-2">
                                 <Button
                                     type="button"
                                     size="sm"
@@ -456,7 +456,7 @@ export function ChatComposer({
                 </div>
             )}
             {voiceNotice && (
-                <p role="status" className="text-body-sm text-muted-foreground">
+                <p role="status" className="text-xs/4 text-muted-foreground">
                     {voiceNotice}
                 </p>
             )}

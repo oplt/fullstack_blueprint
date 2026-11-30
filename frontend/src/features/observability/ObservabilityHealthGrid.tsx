@@ -21,37 +21,37 @@ import { HealthStatusCard } from "./HealthStatusCard";
 import type { ObservabilityViewModel } from "./useObservabilityView";
 
 const HEALTH_CARDS: Array<{ key: HealthKey; title: string; icon: ReactNode }> = [
-    { key: "api", title: "API Status", icon: <Server aria-hidden="true" className="size-(--icon-size-md)" /> },
+    { key: "api", title: "API Status", icon: <Server aria-hidden="true" className="size-4" /> },
     {
         key: "frontend",
         title: "Frontend Status",
-        icon: <Globe2 aria-hidden="true" className="size-(--icon-size-md)" />,
+        icon: <Globe2 aria-hidden="true" className="size-4" />,
     },
-    { key: "database", title: "Database", icon: <HardDrive aria-hidden="true" className="size-(--icon-size-md)" /> },
-    { key: "cache", title: "Cache / Redis", icon: <RotateCw aria-hidden="true" className="size-(--icon-size-md)" /> },
-    { key: "workers", title: "Worker Queue", icon: <History aria-hidden="true" className="size-(--icon-size-md)" /> },
+    { key: "database", title: "Database", icon: <HardDrive aria-hidden="true" className="size-4" /> },
+    { key: "cache", title: "Cache / Redis", icon: <RotateCw aria-hidden="true" className="size-4" /> },
+    { key: "workers", title: "Worker Queue", icon: <History aria-hidden="true" className="size-4" /> },
     {
         key: "backgroundJobs",
         title: "Background Jobs",
-        icon: <Clock3 aria-hidden="true" className="size-(--icon-size-md)" />,
+        icon: <Clock3 aria-hidden="true" className="size-4" />,
     },
-    { key: "errorRate", title: "Error Rate", icon: <Bug aria-hidden="true" className="size-(--icon-size-md)" /> },
+    { key: "errorRate", title: "Error Rate", icon: <Bug aria-hidden="true" className="size-4" /> },
     {
         key: "requestLatency",
         title: "Request Latency",
-        icon: <Gauge aria-hidden="true" className="size-(--icon-size-md)" />,
+        icon: <Gauge aria-hidden="true" className="size-4" />,
     },
     {
         key: "prometheus",
         title: "Prometheus",
-        icon: <HardDrive aria-hidden="true" className="size-(--icon-size-md)" />,
+        icon: <HardDrive aria-hidden="true" className="size-4" />,
     },
     {
         key: "grafana",
         title: "Grafana",
-        icon: <ChartNoAxesCombined aria-hidden="true" className="size-(--icon-size-md)" />,
+        icon: <ChartNoAxesCombined aria-hidden="true" className="size-4" />,
     },
-    { key: "tempo", title: "Tempo", icon: <Activity aria-hidden="true" className="size-(--icon-size-md)" /> },
+    { key: "tempo", title: "Tempo", icon: <Activity aria-hidden="true" className="size-4" /> },
 ];
 
 type Props = Pick<ObservabilityViewModel, "healthItems" | "statusQuery">;
@@ -65,7 +65,7 @@ export function ObservabilityHealthGrid({ healthItems, statusQuery }: Props) {
             {statusQuery.isLoading ? (
                 <ResponsiveCardGrid columns={4}>
                     {Array.from({ length: 8 }).map((_, index) => (
-                        <Skeleton key={index} className="ui-stat-card-skeleton" />
+                        <Skeleton key={index} className="w-full" />
                     ))}
                 </ResponsiveCardGrid>
             ) : statusQuery.isError ? (

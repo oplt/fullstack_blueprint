@@ -51,9 +51,9 @@ function PasswordToggle({
             className="absolute right-1 top-1/2 size-8 -translate-y-1/2 text-muted-foreground hover:text-foreground"
         >
             {showPassword ? (
-                <EyeOff className="size-(--icon-size-md)" aria-hidden="true" />
+                <EyeOff className="size-4" aria-hidden="true" />
             ) : (
-                <Eye className="size-(--icon-size-md)" aria-hidden="true" />
+                <Eye className="size-4" aria-hidden="true" />
             )}
         </Button>
     );
@@ -63,7 +63,7 @@ function FieldDescription({ id, description, error }: { id: string; description:
     return (
         <p
             id={id}
-            className={cn("text-body-sm leading-relaxed", error ? "text-destructive-deep" : "text-muted-foreground")}
+            className={cn("text-xs/4 leading-relaxed", error ? "text-destructive-deep" : "text-muted-foreground")}
         >
             {description}
         </p>
@@ -84,7 +84,7 @@ function PasswordField(props: PasswordFieldProps) {
         undefined;
 
     return (
-        <div className="flex w-full min-w-0 flex-col gap-ui-xs">
+        <div className="flex w-full min-w-0 flex-col gap-2">
             {label && <Label htmlFor={controlId}>{label}</Label>}
 
             <div className="relative w-full min-w-0">
@@ -141,7 +141,7 @@ function AuthError({ message }: { message: string }) {
     return (
         <div
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive-soft p-ui-sm text-body-md leading-relaxed text-destructive-deep"
+            className="rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm/5 leading-relaxed text-destructive-deep"
         >
             {message}
         </div>
@@ -156,7 +156,7 @@ function AuthSuccess({ message }: { message: string }) {
     return (
         <div
             role="status"
-            className="rounded-lg border border-success/30 bg-success-soft p-ui-sm text-body-md leading-relaxed text-success-deep"
+            className="rounded-lg border border-success/30 bg-success-soft p-3 text-sm/5 leading-relaxed text-success-deep"
         >
             {message}
         </div>
@@ -186,12 +186,12 @@ function ForgotPasswordPanel({
         <section
             id={forgotPanelId}
             aria-label="Password recovery"
-            className="flex w-full min-w-0 flex-col gap-ui-md rounded-lg border border-border bg-muted/30 p-ui-md"
+            className="flex w-full min-w-0 flex-col gap-4 rounded-lg border border-border bg-muted/30 p-4"
         >
-            <div className="flex flex-col gap-ui-xxs">
-                <h3 className="text-body-lg font-semibold">Reset your password</h3>
+            <div className="flex flex-col gap-1">
+                <h3 className="text-base/6 font-semibold">Reset your password</h3>
 
-                <p className="text-body-md leading-relaxed text-muted-foreground">
+                <p className="text-sm/5 leading-relaxed text-muted-foreground">
                     Enter your email address and we will send a reset link if an account exists.
                 </p>
             </div>
@@ -202,12 +202,7 @@ function ForgotPasswordPanel({
 
             <AuthError message={forgotError} />
 
-            <form
-                onSubmit={onSubmit}
-                className="flex w-full flex-col gap-ui-md"
-                aria-busy={isSubmittingForgot}
-                noValidate
-            >
+            <form onSubmit={onSubmit} className="flex w-full flex-col gap-4" aria-busy={isSubmittingForgot} noValidate>
                 <FormField
                     label="Email"
                     type="email"
@@ -220,9 +215,7 @@ function ForgotPasswordPanel({
                 />
 
                 <Button type="submit" variant="outline" disabled={isSubmittingForgot} className="w-full">
-                    {isSubmittingForgot && (
-                        <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />
-                    )}
+                    {isSubmittingForgot && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
 
                     {isSubmittingForgot ? "Sending..." : "Send reset link"}
                 </Button>
@@ -309,12 +302,12 @@ export function SignInForm() {
     }
 
     return (
-        <div className="flex w-full min-w-0 flex-col gap-ui-md">
+        <div className="flex w-full min-w-0 flex-col gap-4">
             <AuthError message={serverError} />
 
             <form
                 onSubmit={handleSubmit(onSubmit)}
-                className="flex w-full min-w-0 flex-col gap-ui-md"
+                className="flex w-full min-w-0 flex-col gap-4"
                 aria-busy={isSubmitting}
                 noValidate
             >
@@ -346,8 +339,8 @@ export function SignInForm() {
                     description={errors.mfa_code?.message || "Required for accounts with MFA enabled."}
                 />
 
-                <Button type="submit" variant="default" disabled={isSubmitting} className="mt-ui-xs w-full">
-                    {isSubmitting && <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />}
+                <Button type="submit" variant="default" disabled={isSubmitting} className="mt-2 w-full">
+                    {isSubmitting && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
 
                     {isSubmitting ? "Signing in..." : "Sign in"}
                 </Button>
@@ -360,7 +353,7 @@ export function SignInForm() {
                 onClick={toggleForgotPassword}
                 aria-expanded={forgotOpen}
                 aria-controls={forgotPanelId}
-                className="w-full text-body-md"
+                className="w-full text-sm/5"
             >
                 {forgotOpen ? "Hide password reset" : "Forgot password?"}
             </Button>
@@ -413,12 +406,12 @@ export function SignUpForm({ onSuccess }: SignUpFormProps) {
     }
 
     return (
-        <div className="flex w-full min-w-0 flex-col gap-ui-md">
+        <div className="flex w-full min-w-0 flex-col gap-4">
             <AuthError message={serverError} />
 
             <form
                 onSubmit={handleSubmit(onSubmit)}
-                className="flex w-full min-w-0 flex-col gap-ui-md"
+                className="flex w-full min-w-0 flex-col gap-4"
                 aria-busy={isSubmitting}
                 noValidate
             >
@@ -462,8 +455,8 @@ export function SignUpForm({ onSuccess }: SignUpFormProps) {
                     }
                 />
 
-                <Button type="submit" variant="default" disabled={isSubmitting} className="mt-ui-xs w-full">
-                    {isSubmitting && <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />}
+                <Button type="submit" variant="default" disabled={isSubmitting} className="mt-2 w-full">
+                    {isSubmitting && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
 
                     {isSubmitting ? "Creating account..." : "Create account"}
                 </Button>

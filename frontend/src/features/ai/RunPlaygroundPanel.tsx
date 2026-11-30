@@ -68,9 +68,9 @@ function RunDegradationNotice({ run }: { run: AiRun }) {
     }
 
     return (
-        <div className="flex flex-col gap-ui-xs rounded-lg border border-warning/30 bg-warning-soft p-ui-sm">
-            <div className="flex flex-wrap items-center gap-ui-xs">
-                <TriangleAlert className="size-(--icon-size-md) shrink-0 text-warning-deep" aria-hidden="true" />
+        <div className="flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-soft p-3">
+            <div className="flex flex-wrap items-center gap-2">
+                <TriangleAlert className="size-4 shrink-0 text-warning-deep" aria-hidden="true" />
 
                 {run.retrieval_degraded && <Badge variant="warning">Retrieval degraded</Badge>}
 
@@ -78,7 +78,7 @@ function RunDegradationNotice({ run }: { run: AiRun }) {
             </div>
 
             {run.degradation_reason && (
-                <p className="break-words text-body-md text-muted-foreground">{run.degradation_reason}</p>
+                <p className="break-words text-sm/5 text-muted-foreground">{run.degradation_reason}</p>
             )}
         </div>
     );
@@ -91,9 +91,9 @@ function RunOutput({ run }: { run: AiRun }) {
         return (
             <div
                 role="alert"
-                className="flex items-start gap-ui-xs rounded-lg border border-destructive/30 bg-destructive-soft p-ui-sm text-body-md text-destructive-deep"
+                className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm/5 text-destructive-deep"
             >
-                <TriangleAlert className="mt-0.5 size-(--icon-size-md) shrink-0" aria-hidden="true" />
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 
                 <p className="min-w-0 break-words">{run.error_message}</p>
             </div>
@@ -101,24 +101,24 @@ function RunOutput({ run }: { run: AiRun }) {
     }
 
     return (
-        <div className="flex min-w-0 flex-col gap-ui-sm">
+        <div className="flex min-w-0 flex-col gap-3">
             {outputText ? (
                 <>
-                    <p className="whitespace-pre-wrap break-words text-body-md leading-relaxed text-foreground">
+                    <p className="whitespace-pre-wrap break-words text-sm/5 leading-relaxed text-foreground">
                         {outputText.slice(0, 280)}
                         {outputText.length > 280 ? "…" : ""}
                     </p>
 
                     {outputText.length > 280 && (
                         <AdvancedSettings title="Full output">
-                            <div className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-ui-sm text-body-md leading-relaxed">
+                            <div className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/50 p-3 text-sm/5 leading-relaxed">
                                 {outputText}
                             </div>
                         </AdvancedSettings>
                     )}
                 </>
             ) : (
-                <p className="text-body-md text-muted-foreground">
+                <p className="text-sm/5 text-muted-foreground">
                     {run.output_json ? "Structured JSON output available below." : "No output available."}
                 </p>
             )}
@@ -134,36 +134,36 @@ function RunOutput({ run }: { run: AiRun }) {
 
 function RunMetrics({ run }: { run: AiRun }) {
     return (
-        <dl className="grid grid-cols-2 gap-ui-sm rounded-lg bg-muted/40 p-ui-sm sm:grid-cols-4">
-            <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">Input tokens</dt>
+        <dl className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-4">
+            <div className="min-w-0 flex flex-col gap-1">
+                <dt className="text-xs/4 text-muted-foreground">Input tokens</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">{run.input_tokens.toLocaleString()}</dd>
+                <dd className="text-sm/5 font-medium tabular-nums">{run.input_tokens.toLocaleString()}</dd>
             </div>
 
-            <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">Output tokens</dt>
+            <div className="min-w-0 flex flex-col gap-1">
+                <dt className="text-xs/4 text-muted-foreground">Output tokens</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">{run.output_tokens.toLocaleString()}</dd>
+                <dd className="text-sm/5 font-medium tabular-nums">{run.output_tokens.toLocaleString()}</dd>
             </div>
 
-            <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">Total tokens</dt>
+            <div className="min-w-0 flex flex-col gap-1">
+                <dt className="text-xs/4 text-muted-foreground">Total tokens</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">{run.total_tokens.toLocaleString()}</dd>
+                <dd className="text-sm/5 font-medium tabular-nums">{run.total_tokens.toLocaleString()}</dd>
             </div>
 
-            <div className="min-w-0 flex flex-col gap-ui-xxs">
-                <dt className="text-body-sm text-muted-foreground">Estimated cost</dt>
+            <div className="min-w-0 flex flex-col gap-1">
+                <dt className="text-xs/4 text-muted-foreground">Estimated cost</dt>
 
-                <dd className="text-body-md font-medium tabular-nums">{formatCostMicros(run.estimated_cost_micros)}</dd>
+                <dd className="text-sm/5 font-medium tabular-nums">{formatCostMicros(run.estimated_cost_micros)}</dd>
             </div>
 
             {run.latency_ms !== null && (
-                <div className="min-w-0 flex flex-col gap-ui-xxs">
-                    <dt className="text-body-sm text-muted-foreground">Latency</dt>
+                <div className="min-w-0 flex flex-col gap-1">
+                    <dt className="text-xs/4 text-muted-foreground">Latency</dt>
 
-                    <dd className="text-body-md font-medium tabular-nums">{run.latency_ms.toLocaleString()} ms</dd>
+                    <dd className="text-sm/5 font-medium tabular-nums">{run.latency_ms.toLocaleString()} ms</dd>
                 </div>
             )}
         </dl>
@@ -176,17 +176,17 @@ function RetrievalDocumentSelector({ m }: { m: AiStudioModel }) {
     const selectedCount = documents.filter((document) => selectedDocumentIds.includes(document.id)).length;
 
     return (
-        <fieldset disabled={createRunMutation.isPending} className="min-w-0 flex flex-col gap-ui-sm">
-            <legend className="text-body-md font-medium">Retrieval documents</legend>
+        <fieldset disabled={createRunMutation.isPending} className="min-w-0 flex flex-col gap-3">
+            <legend className="text-sm/5 font-medium">Retrieval documents</legend>
 
-            <div className="flex flex-wrap items-center justify-between gap-ui-xs">
-                <p className="text-body-md text-muted-foreground">Select documents to include as retrieval context.</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm/5 text-muted-foreground">Select documents to include as retrieval context.</p>
 
                 <Badge variant="secondary">{selectedCount} selected</Badge>
             </div>
 
             {documents.length > 0 ? (
-                <div className="flex flex-wrap gap-ui-xs">
+                <div className="flex flex-wrap gap-2">
                     {documents.map((document) => {
                         const selected = selectedDocumentIds.includes(document.id);
 
@@ -202,9 +202,9 @@ function RetrievalDocumentSelector({ m }: { m: AiStudioModel }) {
                                 className="h-auto max-w-full justify-start py-1.5"
                             >
                                 {selected ? (
-                                    <Check className="size-(--icon-size-compact) shrink-0" aria-hidden="true" />
+                                    <Check className="size-3.5 shrink-0" aria-hidden="true" />
                                 ) : (
-                                    <FileText className="size-(--icon-size-compact) shrink-0" aria-hidden="true" />
+                                    <FileText className="size-3.5 shrink-0" aria-hidden="true" />
                                 )}
 
                                 <span className="min-w-0 break-words">{document.title}</span>
@@ -213,7 +213,7 @@ function RetrievalDocumentSelector({ m }: { m: AiStudioModel }) {
                     })}
                 </div>
             ) : (
-                <p className="rounded-lg border border-dashed border-border p-ui-sm text-body-md text-muted-foreground">
+                <p className="rounded-lg border border-dashed border-border p-3 text-sm/5 text-muted-foreground">
                     No retrieval documents are available. You can still execute a prompt without selecting documents.
                 </p>
             )}
@@ -248,9 +248,9 @@ function FeedbackButton({
     return (
         <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onClick}>
             {pending ? (
-                <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />
+                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
             ) : (
-                <Icon className="size-(--icon-size-md)" aria-hidden="true" />
+                <Icon className="size-4" aria-hidden="true" />
             )}
             {children}
         </Button>
@@ -273,8 +273,8 @@ function RunFeedback({ m, run }: { m: AiStudioModel; run: AiRun }) {
     );
 
     return (
-        <div className="flex flex-col gap-ui-md border-t border-border pt-ui-md">
-            <div className="flex flex-wrap items-center gap-ui-xs">
+        <div className="flex flex-col gap-4 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center gap-2">
                 <FeedbackButton
                     pending={reviewPending}
                     onClick={() => createReviewMutation.mutate(run.id)}
@@ -316,7 +316,7 @@ function RunFeedback({ m, run }: { m: AiStudioModel; run: AiRun }) {
                 </FeedbackButton>
             </div>
 
-            <div className="grid min-w-0 grid-cols-1 gap-ui-md lg:grid-cols-2">
+            <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
                 <FormField
                     as="textarea"
                     label="Feedback note"
@@ -359,16 +359,16 @@ function RecentRunCard({ m, run }: { m: AiStudioModel; run: AiRun }) {
     return (
         <Card size="sm" className="min-w-0">
             <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-ui-sm">
-                    <div className="min-w-0 flex flex-col gap-ui-xxs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex flex-col gap-1">
                         <CardTitle as="h3" className="break-words">
                             {run.provider_key}/{run.model_name}
                         </CardTitle>
 
-                        <p className="text-body-sm text-muted-foreground">{formatDateTime(run.created_at)}</p>
+                        <p className="text-xs/4 text-muted-foreground">{formatDateTime(run.created_at)}</p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-ui-xs">
+                    <div className="flex flex-wrap items-center gap-2">
                         <RunStatusBadge status={run.status} />
 
                         {run.review_status && (
@@ -380,13 +380,13 @@ function RecentRunCard({ m, run }: { m: AiStudioModel; run: AiRun }) {
                 </div>
             </CardHeader>
 
-            <CardContent className="flex min-w-0 flex-col gap-ui-md">
+            <CardContent className="flex min-w-0 flex-col gap-4">
                 <RunDegradationNotice run={run} />
 
                 {run.injection_chunks_filtered > 0 && (
-                    <div className="flex flex-wrap items-center gap-ui-xs">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="warning">
-                            <TriangleAlert className="mr-1 size-(--icon-size-sm)" aria-hidden="true" />
+                            <TriangleAlert className="mr-1 size-3" aria-hidden="true" />
                             {run.injection_chunks_filtered} suspicious{" "}
                             {run.injection_chunks_filtered === 1 ? "chunk" : "chunks"} filtered
                         </Badge>
@@ -476,16 +476,16 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
             title="Run playground"
             description="Execute prompt versions with structured variables, retrieval context, and human-review routing."
         >
-            <div className="flex min-w-0 flex-col gap-ui-lg">
+            <div className="flex min-w-0 flex-col gap-6">
                 <form
-                    className="flex min-w-0 flex-col gap-ui-lg"
+                    className="flex min-w-0 flex-col gap-6"
                     aria-busy={isRunning}
                     onSubmit={(event) => {
                         event.preventDefault();
                         handleRun();
                     }}
                 >
-                    <div className="grid min-w-0 grid-cols-1 gap-ui-md md:grid-cols-2">
+                    <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
                         <FormField
                             as="select"
                             label="Prompt template"
@@ -543,7 +543,7 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
                         spellCheck={false}
                         disabled={isRunning}
                         value={runForm.variables_json}
-                        className="min-h-40 resize-y font-mono text-body-md"
+                        className="min-h-40 resize-y font-mono text-sm/5"
                         onChange={(event) => {
                             const value = event.currentTarget.value;
 
@@ -573,11 +573,11 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
 
                     <RetrievalDocumentSelector m={m} />
 
-                    <div className="flex items-start justify-between gap-ui-md rounded-lg border border-border p-ui-md">
-                        <div className="min-w-0 flex flex-col gap-ui-xxs">
+                    <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-4">
+                        <div className="min-w-0 flex flex-col gap-1">
                             <Label htmlFor={reviewRequiredId}>Require human review</Label>
 
-                            <p id={`${reviewRequiredId}-description`} className="text-body-md text-muted-foreground">
+                            <p id={`${reviewRequiredId}-description`} className="text-sm/5 text-muted-foreground">
                                 Route the generated output for human review.
                             </p>
                         </div>
@@ -604,9 +604,9 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
                             className="w-full sm:w-auto"
                         >
                             {isRunning ? (
-                                <LoaderCircle className="size-(--icon-size-md) animate-spin" aria-hidden="true" />
+                                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
                             ) : (
-                                <PlayCircle className="size-(--icon-size-md)" aria-hidden="true" />
+                                <PlayCircle className="size-4" aria-hidden="true" />
                             )}
 
                             {isRunning ? "Running..." : "Run prompt"}
@@ -616,16 +616,16 @@ export function RunPlaygroundPanel({ m }: { m: AiStudioModel }) {
 
                 <section
                     aria-label="Recent AI runs"
-                    className="flex min-w-0 flex-col gap-ui-md border-t border-border pt-ui-lg"
+                    className="flex min-w-0 flex-col gap-4 border-t border-border pt-6"
                 >
-                    <div className="flex flex-wrap items-center justify-between gap-ui-xs">
-                        <h3 className="text-body-lg font-semibold">Recent runs</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-base/6 font-semibold">Recent runs</h3>
 
                         <Badge variant="secondary">{recentRuns.length}</Badge>
                     </div>
 
                     {recentRuns.length > 0 ? (
-                        <div className="grid min-w-0 grid-cols-1 gap-ui-md">
+                        <div className="grid min-w-0 grid-cols-1 gap-4">
                             {recentRuns.map((run) => (
                                 <RecentRunCard key={run.id} m={m} run={run} />
                             ))}

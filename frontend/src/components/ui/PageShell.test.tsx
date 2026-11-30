@@ -5,7 +5,7 @@ import { PageShell, PageToolbar } from "../PageLayout";
 describe("PageShell width and app layout gutters", () => {
     it("preserves explicit content widths", () => {
         const { container, rerender } = render(<PageShell>Default content</PageShell>);
-        const content = container.querySelector(".page-shell__content");
+        const content = container.querySelector('[data-slot="page-content"]');
         expect(content).toHaveAttribute("data-width", "default");
         rerender(<PageShell width="wide">Wide content</PageShell>);
         expect(content).toHaveAttribute("data-width", "wide");
@@ -13,11 +13,11 @@ describe("PageShell width and app layout gutters", () => {
         expect(content).toHaveAttribute("data-width", "full");
     });
     it("maps layout variants to distinct content geometry", () => {
-        expect(layoutContentClass("saas-dashboard")).toBe("ui-layout-content");
-        expect(layoutContentClass("settings")).toBe("ui-layout-content ui-layout-content--settings");
-        expect(layoutContentClass("split-panel-workspace")).toBe("ui-layout-content ui-layout-content--full");
-        expect(layoutContentClass("full-width-workspace")).toBe("ui-layout-content ui-layout-content--full");
-        expect(layoutContentClass("ai-conversation")).toBe("ui-layout-content ui-layout-content--conversation");
+        expect(layoutContentClass("saas-dashboard")).toBe("w-full min-w-0 px-3 py-3 sm:px-6 sm:py-4");
+        expect(layoutContentClass("settings")).toBe("w-full min-w-0 max-w-readable px-3 py-3 sm:px-6 sm:py-4");
+        expect(layoutContentClass("split-panel-workspace")).toBe("w-full min-w-0 max-w-none px-3 py-3 sm:px-6 sm:py-4");
+        expect(layoutContentClass("full-width-workspace")).toBe("w-full min-w-0 max-w-none px-3 py-3 sm:px-6 sm:py-4");
+        expect(layoutContentClass("ai-conversation")).toBe("flex h-full min-h-0 flex-col px-0");
     });
 
     it("provides a shared responsive page toolbar surface", () => {
@@ -27,6 +27,6 @@ describe("PageShell width and app layout gutters", () => {
             </PageShell>,
         );
 
-        expect(container.querySelector(".ui-page-toolbar")).toHaveAttribute("aria-label", "Page actions");
+        expect(container.querySelector('[data-slot="page-toolbar"]')).toHaveAttribute("aria-label", "Page actions");
     });
 });

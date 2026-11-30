@@ -182,7 +182,7 @@ export function AgentConfigurationPanel(props: Props) {
                             Tools
                         </HelpTooltip>
                     </h3>
-                    <div className="flex flex-row gap-ui-xs flex-wrap">
+                    <div className="flex flex-row gap-2 flex-wrap">
                         {enabledTools.map((tool) => (
                             <Badge key={tool.id} variant="outline">
                                 {tool.label}: {tool.enabled ? "enabled" : "disabled"}

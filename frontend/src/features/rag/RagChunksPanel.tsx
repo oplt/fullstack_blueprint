@@ -20,7 +20,7 @@ export function RagChunksPanel({ workspace }: Props) {
                     <p className="text-muted-foreground">No chunks yet — wait for indexing or re-index.</p>
                 ) : (
                     (workspace.chunksQuery.data?.items ?? []).map((chunk) => (
-                        <div className="border-b border-border py-ui-xs last:border-b-0" key={chunk.id}>
+                        <div className="border-b border-border py-2 last:border-b-0" key={chunk.id}>
                             <span className="text-muted-foreground">
                                 #{chunk.chunk_index} · {chunk.token_count} tokens
                             </span>

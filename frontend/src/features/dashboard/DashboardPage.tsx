@@ -14,6 +14,7 @@ import { useAuth } from "../identity/useAuth";
 import { useNotifications } from "../notifications/useNotifications";
 import { usePlatformMetadata } from "../platform/hooks";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
+import { ResponsiveCardGrid } from "../../components/Section";
 import type { Notification } from "../notifications/api";
 
 function unreadCountOf(notifications: Notification[] | undefined): number {
@@ -55,7 +56,7 @@ export default function DashboardPage() {
                 notificationsLoading={notificationsQuery.isLoading}
             />
             <Stack>
-                <div className="dashboard-grid">
+                <ResponsiveCardGrid columns={2}>
                     <ProjectSnapshot
                         enabled={projectsEnabled}
                         projects={projects}
@@ -68,8 +69,8 @@ export default function DashboardPage() {
                         onCreate={() => navigate(ROUTES.projects)}
                     />
                     <AccountHealthCard user={currentUser} />
-                </div>
-                <div className="dashboard-grid">
+                </ResponsiveCardGrid>
+                <ResponsiveCardGrid columns={2}>
                     <DashboardCalendarSlot
                         enabled={calendarEnabled}
                         projects={projects}
@@ -85,7 +86,7 @@ export default function DashboardPage() {
                         error={notificationsQuery.error}
                         onRetry={() => void notificationsQuery.refetch()}
                     />
-                </div>
+                </ResponsiveCardGrid>
             </Stack>
         </PageShell>
     );

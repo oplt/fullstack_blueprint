@@ -11,7 +11,7 @@ export function RagDegradedNotice({ result }: { result: Result }) {
         : (result.degradation_reason ??
           (result.retrieval_degraded ? "Retrieval degraded." : result.memory_degraded ? "Memory degraded." : ""));
     return (
-        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+        <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
             {message}
         </div>
     );

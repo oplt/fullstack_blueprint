@@ -435,17 +435,17 @@ function ChatWorkspace({
     return (
         <section
             id="ai-chat"
-            className="ui-ai-chat flex min-w-0 min-h-0 w-full max-w-(--container-readable) flex-col gap-ui-md my-ui-md mx-auto p-ui-md"
+            className="ui-ai-chat flex min-w-0 min-h-0 w-full max-w-(--container-readable) flex-col gap-4 my-4 mx-auto p-4"
             aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}
         >
-            <header className="flex items-center justify-between gap-ui-sm">
-                <div className="flex items-center gap-ui-sm">
+            <header className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
                     <Bot aria-hidden="true" />
-                    <h2 className="text-body-lg font-semibold">
+                    <h2 className="text-base/6 font-semibold">
                         {t("ai.chat.title", { defaultValue: "AI Assistant" })}
                     </h2>
                 </div>
-                <div className="flex items-center gap-ui-xs">
+                <div className="flex items-center gap-2">
                     {onToggleContext && (
                         <Button
                             type="button"
@@ -521,9 +521,9 @@ function ChatWorkspace({
                 </div>
             </header>
             {showHistory && (
-                <div className="grid gap-ui-xs rounded-lg border border-border p-ui-xs">
+                <div className="grid gap-2 rounded-lg border border-border p-2">
                     {workspace.chats.map((item) => (
-                        <div key={item.id} className="flex items-center gap-ui-xs">
+                        <div key={item.id} className="flex items-center gap-2">
                             <Button
                                 type="button"
                                 variant={item.id === chat.id ? "secondary" : "ghost"}
@@ -555,7 +555,7 @@ function ChatWorkspace({
                 </div>
             )}
             {messages.length === 0 ? (
-                <p className="rounded-lg bg-muted p-ui-sm text-body-lg">
+                <p className="rounded-lg bg-muted p-3 text-base/6">
                     {t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}
                 </p>
             ) : (
@@ -572,12 +572,12 @@ function ChatWorkspace({
                 </div>
             )}
             {error && (
-                <p role="alert" className="text-body-sm text-destructive-deep">
+                <p role="alert" className="text-xs/4 text-destructive-deep">
                     {error}
                 </p>
             )}
             {storageError && (
-                <p role="alert" className="text-body-sm text-destructive-deep">
+                <p role="alert" className="text-xs/4 text-destructive-deep">
                     {t("ai.chat.storageFailed", {
                         defaultValue:
                             "Browser storage could not be updated. Changes may not survive reload. Delete old chats or copy your draft.",
@@ -613,7 +613,7 @@ function ChatWorkspace({
                 speechLimits={speechLimits}
                 onVoiceStatusChange={setVoiceStatus}
             />
-            <p className="ds-muted-caption ui-ai-chat-footer">
+            <p className="text-xs text-muted-foreground ui-ai-chat-footer">
                 {storageKey
                     ? t("ai.chat.localPersistence", {
                           defaultValue:

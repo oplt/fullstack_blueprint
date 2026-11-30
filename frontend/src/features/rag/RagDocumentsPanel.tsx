@@ -35,11 +35,11 @@ export function ConfirmDeleteDocument({ disabled, onConfirm }: { disabled: boole
                 Delete
             </AlertDialogTrigger>
             <AlertDialogContent>
-                <div className="flex flex-col gap-ui-xs">
+                <div className="flex flex-col gap-2">
                     <AlertDialogTitle>Delete this RAG document?</AlertDialogTitle>
                     <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
                 </div>
-                <div className="flex justify-end gap-ui-xs">
+                <div className="flex justify-end gap-2">
                     <AlertDialogClose render={<Button variant="outline" type="button" />}>Cancel</AlertDialogClose>
                     <AlertDialogClose render={<Button variant="destructive" onClick={onConfirm} type="button" />}>
                         Delete document
@@ -135,7 +135,7 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                                     header: "Actions",
                                     enableHiding: false,
                                     cell: ({ row }) => (
-                                        <div className="flex flex-row justify-end gap-ui-xxs">
+                                        <div className="flex flex-row justify-end gap-1">
                                             <Button
                                                 disabled={workspace.indexMutation.isPending}
                                                 onClick={() => workspace.indexMutation.mutate(row.original.id)}
@@ -178,7 +178,7 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                 </QueryBoundary>
             )}
             {workspace.activeJobs.map((job) => (
-                <div key={job.id} className="mt-ui-xs">
+                <div key={job.id} className="mt-2">
                     <RagIngestionStatus
                         dense
                         title="Ingestion job"

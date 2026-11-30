@@ -134,10 +134,10 @@ function SelectedDocumentScope({
     return (
         <>
             {chooseDocuments && (
-                <fieldset className="grid gap-ui-xs rounded-lg border border-border p-ui-sm">
+                <fieldset className="grid gap-2 rounded-lg border border-border p-3">
                     <legend>Indexed documents on the current page</legend>
                     {indexedDocuments.map((doc: WorkspaceDocument) => (
-                        <Label className="flex items-center gap-ui-xs" key={doc.id}>
+                        <Label className="flex items-center gap-2" key={doc.id}>
                             <Checkbox
                                 checked={documentIds.includes(doc.id)}
                                 onCheckedChange={(checked) => {
@@ -184,9 +184,9 @@ function RankingAndFilters({
     onLanguage: (value: string) => void;
 }) {
     return (
-        <details className="grid rounded-lg border border-border p-ui-sm">
+        <details className="grid rounded-lg border border-border p-3">
             <summary className="cursor-pointer">Ranking and filters</summary>
-            <FormGrid columns="3" className="mt-ui-sm">
+            <FormGrid columns="3" className="mt-3">
                 <FormField
                     type="number"
                     label="Draft minimum cosine"
@@ -327,8 +327,8 @@ function RetrievalComparisonForm({ workspace }: Props) {
             title="Retrieval comparison"
             description="Compare ranked excerpts for one query and document scope. Draft settings apply to this run."
         >
-            <div className="grid gap-ui-lg">
-                <form className="grid gap-ui-md" onSubmit={submit}>
+            <div className="grid gap-6">
+                <form className="grid gap-4" onSubmit={submit}>
                     <FormField
                         as="textarea"
                         label="Query"
@@ -364,7 +364,7 @@ function RetrievalComparisonForm({ workspace }: Props) {
                         onFormat={setFormat}
                         onLanguage={setLanguage}
                     />
-                    <div className="flex flex-wrap items-center gap-ui-xs">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Button type="submit" disabled={!query.trim() || !ready || running}>
                             {running ? "Comparing…" : "Compare retrieval"}
                         </Button>

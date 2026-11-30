@@ -11,7 +11,7 @@ export function InvestigationContextFields({ filters, setters }: Props) {
             title="Investigation context"
             description="These fields are passed as safe Grafana query parameters when a dashboard supports them."
         >
-            <div className="grid gap-ui-md">
+            <div className="grid gap-4">
                 <FormField
                     as="select"
                     label="Service"

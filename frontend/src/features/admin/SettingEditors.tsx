@@ -15,14 +15,14 @@ export function ConfigEntryEditor({
     onChange: (value: string) => void;
 }) {
     return (
-        <div className="ds-card-base min-w-0 bg-card/80 p-ui-md">
-            <div className="flex gap-ui-sm">
-                <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
+        <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 bg-card/80 p-4">
+            <div className="flex gap-3">
+                <div className="flex flex-col sm:flex-row gap-2 justify-between">
                     <div>
                         <p>{item.key}</p>
                         {item.description && <p className="text-muted-foreground">{item.description}</p>}
                     </div>
-                    <div className="flex flex-row gap-ui-xs flex-wrap">
+                    <div className="flex flex-row gap-2 flex-wrap">
                         <Badge variant={item.is_secret ? "warning" : "outline"}>
                             {item.is_secret ? "Secret" : item.value_type}
                         </Badge>
@@ -63,9 +63,9 @@ export function DatabaseSettingEditor({
     isDeleting,
 }: DatabaseEditorProps) {
     return (
-        <div className="ds-card-base min-w-0 p-ui-md">
-            <div className="flex gap-ui-sm">
-                <div className="flex flex-row gap-ui-sm justify-between">
+        <div className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4">
+            <div className="flex gap-3">
+                <div className="flex flex-row gap-3 justify-between">
                     <div>
                         <p>{item.key}</p>
                         <span className="text-muted-foreground">Updated {formatDateTime(item.updated_at)}</span>

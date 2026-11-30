@@ -59,7 +59,7 @@ function AiStudioMetrics({ model, ragEnabled }: { model: AiStudioModel; ragEnabl
 
 function AiStudioPanels({ model, ragEnabled }: { model: AiStudioModel; ragEnabled: boolean }) {
     return (
-        <ResponsiveCardGrid columns={2} className="mt-ui-md">
+        <ResponsiveCardGrid columns={2} className="mt-4">
             <div id="ai-prompts" className="scroll-mt-22 min-w-0">
                 <PromptLibraryPanel m={model} />
             </div>
@@ -90,10 +90,10 @@ export default function AiStudioPage() {
             <PageShell width="wide">
                 <StatCardSkeletonGrid />
                 <ResponsiveCardGrid columns={2}>
-                    <Skeleton className="ui-ai-studio-skeleton" />
-                    <Skeleton className="ui-ai-studio-skeleton" />
-                    <Skeleton className="ui-ai-studio-skeleton" />
-                    <Skeleton className="ui-ai-studio-skeleton" />
+                    <Skeleton className="h-72 w-full rounded-lg" />
+                    <Skeleton className="h-72 w-full rounded-lg" />
+                    <Skeleton className="h-72 w-full rounded-lg" />
+                    <Skeleton className="h-72 w-full rounded-lg" />
                 </ResponsiveCardGrid>
             </PageShell>
         );
@@ -118,7 +118,7 @@ export default function AiStudioPage() {
         <PageShell width="wide">
             <PageHeader title="AI Studio" description="Build prompts, run evaluations, and review AI-assisted work." />
             <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
-            <nav aria-label="AI Studio sections" className="mt-ui-md flex gap-ui-xs overflow-x-auto pb-1">
+            <nav aria-label="AI Studio sections" className="mt-4 flex gap-2 overflow-x-auto pb-1">
                 {sections.map(([id, label]) => (
                     <Button key={id} variant="outline" render={<a href={`#${id}`} />}>
                         {label}

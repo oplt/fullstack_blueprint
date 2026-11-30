@@ -21,10 +21,10 @@ export function LanguageSelector({ compact = true }: { compact?: boolean }) {
                 aria-label={t("actions.selectLanguage")}
                 title={t("actions.selectLanguage")}
             >
-                <Globe className="size-(--icon-size-lg)" aria-hidden="true" />
+                <Globe className="size-5" aria-hidden="true" />
                 {!compact && <span>{t("language.label")}</span>}
             </PopoverTrigger>
-            <PopoverContent align="end" side="bottom" sideOffset={8} className="ui-language-popover">
+            <PopoverContent align="end" side="bottom" sideOffset={8} className="w-32 gap-1 p-1">
                 {supportedLanguages.map((item) => {
                     const option = languages[item];
                     const selected = language === item;
@@ -36,17 +36,17 @@ export function LanguageSelector({ compact = true }: { compact?: boolean }) {
                             aria-label={option.label}
                             aria-pressed={selected}
                             title={option.label}
-                            className="ui-language-option"
+                            className="w-full justify-start gap-2 px-2 aria-pressed:bg-muted"
                             onClick={() => {
                                 void setLanguage(item);
                                 setOpen(false);
                             }}
                         >
-                            <span className="ui-language-flag" aria-hidden="true">
+                            <span className="text-lg leading-none" aria-hidden="true">
                                 {option.flag}
                             </span>
-                            <span className="text-label-sm">{option.code}</span>
-                            {selected && <Check className="ui-language-check" aria-hidden="true" />}
+                            <span className="text-sm/5 tracking-[-0.28px] font-medium">{option.code}</span>
+                            {selected && <Check className="ml-auto size-4" aria-hidden="true" />}
                         </Button>
                     );
                 })}

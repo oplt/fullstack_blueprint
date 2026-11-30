@@ -47,13 +47,19 @@ export function ResponsiveDrawer({
     return (
         <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Backdrop className="ui-modal-backdrop md:hidden" />
-                <DialogPrimitive.Popup data-side={side} className={cn("ui-responsive-drawer", className)}>
-                    <div className="flex shrink-0 items-center justify-between gap-ui-md border-b border-border p-ui-lg">
+                <DialogPrimitive.Backdrop className="fixed inset-0 isolate z-(--z-portal-stack) bg-overlay-background supports-backdrop-filter:backdrop-blur-xs md:hidden" />
+                <DialogPrimitive.Popup
+                    data-side={side}
+                    className={cn(
+                        "ui-modal fixed inset-y-0 z-(--z-portal-stack) flex max-w-full flex-col border-border bg-card shadow-overlay outline-none w-full",
+                        className,
+                    )}
+                >
+                    <div className="flex shrink-0 items-center justify-between gap-4 border-b border-border p-6">
                         <div className="min-w-0">
-                            <DialogPrimitive.Title className="text-display-sm">{title}</DialogPrimitive.Title>
+                            <DialogPrimitive.Title className="text-base/6 font-semibold">{title}</DialogPrimitive.Title>
                             {description && (
-                                <DialogPrimitive.Description className="ui-dialog-description mt-ui-xxs">
+                                <DialogPrimitive.Description className="text-sm text-muted-foreground *:[a]:content-link mt-1">
                                     {description}
                                 </DialogPrimitive.Description>
                             )}
@@ -64,7 +70,7 @@ export function ResponsiveDrawer({
                             <XIcon />
                         </DialogPrimitive.Close>
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto p-ui-lg">{children}</div>
+                    <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
                 </DialogPrimitive.Popup>
             </DialogPrimitive.Portal>
             <AlertDialog open={pendingClose} onOpenChange={setPendingClose}>
@@ -73,7 +79,10 @@ export function ResponsiveDrawer({
                     <AlertDialogDescription>
                         {discardMessage ?? "You have unsaved changes that will be lost if you close this panel."}
                     </AlertDialogDescription>
-                    <div className="ui-dialog-footer" data-slot="dialog-footer">
+                    <div
+                        className="flex flex-col-reverse gap-2 border-t border-border bg-muted/50 sm:flex-row sm:justify-end"
+                        data-slot="dialog-footer"
+                    >
                         <Button variant="outline" type="button" onClick={() => setPendingClose(false)}>
                             Keep editing
                         </Button>

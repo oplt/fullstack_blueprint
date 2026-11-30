@@ -12,11 +12,11 @@ export function SourceCitations({ citations }: { citations: AiCitation[] }) {
     return (
         <aside
             aria-label="Sources"
-            className="mt-ui-sm flex flex-col gap-ui-xxs rounded-lg border border-border bg-muted/20 p-ui-xs"
+            className="mt-3 flex flex-col gap-1 rounded-lg border border-border bg-muted/20 p-2"
         >
-            <p className="text-body-sm font-semibold uppercase tracking-wide text-muted-foreground">Sources</p>
+            <p className="text-xs/4 font-semibold uppercase tracking-wide text-muted-foreground">Sources</p>
             {citations.map((citation) => (
-                <div key={citation.id} className="flex items-start gap-ui-xs text-body-sm">
+                <div key={citation.id} className="flex items-start gap-2 text-xs/4">
                     <CitationLink citation={citation} />
                     {citation.snippet ? <span className="text-muted-foreground">{citation.snippet}</span> : null}
                 </div>
@@ -30,14 +30,9 @@ function CitationLink({ citation }: { citation: AiCitation }) {
     if (!href) return <span className="font-medium">{citation.title}</span>;
 
     return (
-        <a
-            className="content-link inline-flex min-w-0 items-center gap-ui-xxs"
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-        >
+        <a className="content-link inline-flex min-w-0 items-center gap-1" href={href} target="_blank" rel="noreferrer">
             <span className="truncate">{citation.title}</span>
-            <ExternalLink className="size-(--icon-size-sm) shrink-0" />
+            <ExternalLink className="size-3 shrink-0" />
         </a>
     );
 }
@@ -61,7 +56,7 @@ function MessageActions({
     }
 
     return (
-        <div className="mt-ui-xs flex gap-ui-xxs">
+        <div className="mt-2 flex gap-1">
             <Button
                 type="button"
                 variant="ghost"
@@ -69,15 +64,11 @@ function MessageActions({
                 aria-label="Copy message"
                 onClick={() => void copyMessage()}
             >
-                {copied ? (
-                    <Check className="size-(--icon-size-compact)" />
-                ) : (
-                    <Copy className="size-(--icon-size-compact)" />
-                )}
+                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </Button>
             {onRetry ? (
                 <Button type="button" variant="ghost" size="icon" aria-label="Retry message" onClick={onRetry}>
-                    <RefreshCw className="size-(--icon-size-compact)" />
+                    <RefreshCw className="size-3.5" />
                 </Button>
             ) : null}
             {onRegenerate ? (
@@ -88,7 +79,7 @@ function MessageActions({
                     aria-label="Regenerate response"
                     onClick={onRegenerate}
                 >
-                    <RefreshCw className="size-(--icon-size-compact)" />
+                    <RefreshCw className="size-3.5" />
                 </Button>
             ) : null}
         </div>
@@ -106,23 +97,21 @@ const MessageBubble = memo(function MessageBubble({
 }) {
     const roleLabel = message.role === "assistant" ? "Assistant" : message.role;
     const className = cn(
-        "rounded-xl p-ui-md",
+        "rounded-xl p-4",
         message.role === "user" ? "ml-8 bg-primary/10" : "mr-8 border border-border bg-card",
     );
 
     return (
         <article className={className} aria-label={`${message.role} message`}>
-            <p className="mb-ui-xs text-body-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                {roleLabel}
-            </p>
+            <p className="mb-2 text-xs/4 font-semibold uppercase tracking-wide text-muted-foreground">{roleLabel}</p>
             <MessageContent message={message} />
             {message.retrievalDegraded ? (
-                <p className="mt-ui-xs text-body-sm text-warning-deep" role="status">
+                <p className="mt-2 text-xs/4 text-warning-deep" role="status">
                     Document retrieval was degraded; evidence could not be fully checked.
                 </p>
             ) : null}
             {message.noMatches ? (
-                <p className="mt-ui-xs text-body-sm text-muted-foreground" role="status">
+                <p className="mt-2 text-xs/4 text-muted-foreground" role="status">
                     No authorized document evidence matched this question.
                 </p>
             ) : null}
@@ -144,7 +133,7 @@ function MessageContent({ message }: { message: AiMessage }) {
             {message.role === "assistant" ? (
                 <MarkdownRenderer content={message.content} />
             ) : (
-                <p className="whitespace-pre-wrap text-body-md">{message.content}</p>
+                <p className="whitespace-pre-wrap text-sm/5">{message.content}</p>
             )}
             {message.streaming ? (
                 <span className="sr-only" aria-live="polite">
@@ -152,10 +141,7 @@ function MessageContent({ message }: { message: AiMessage }) {
                 </span>
             ) : null}
             {message.streaming ? (
-                <span
-                    className="mt-ui-xs inline-block size-2 animate-pulse rounded-full bg-primary"
-                    aria-hidden="true"
-                />
+                <span className="mt-2 inline-block size-2 animate-pulse rounded-full bg-primary" aria-hidden="true" />
             ) : null}
         </>
     );
@@ -173,7 +159,7 @@ export function ConversationHistory({
     return (
         <ol
             aria-label="Conversation messages"
-            className={cn("flex flex-col gap-ui-md", messages.length > 80 && "max-h-[640px] overflow-auto")}
+            className={cn("flex flex-col gap-4", messages.length > 80 && "max-h-[640px] overflow-auto")}
         >
             {messages.map((message) => (
                 <li key={message.id} className="[content-visibility:auto]">
@@ -190,9 +176,9 @@ export function ToolExecutionStatus({ calls }: { calls: AiToolCall[] }) {
     return (
         <section
             aria-label="Tool activity"
-            className="flex flex-col gap-ui-xs rounded-lg border border-border bg-muted/20 p-ui-sm"
+            className="flex flex-col gap-2 rounded-lg border border-border bg-muted/20 p-3"
         >
-            <h3 className="text-body-md font-semibold">Tool activity</h3>
+            <h3 className="text-sm/5 font-semibold">Tool activity</h3>
             {calls.map((call) => (
                 <ToolCallStatus key={call.id} call={call} />
             ))}
@@ -208,8 +194,8 @@ function ToolCallStatus({ call }: { call: AiToolCall }) {
               ? "text-primary"
               : "text-success-deep";
     return (
-        <div className="text-body-md">
-            <div className="flex items-center justify-between gap-ui-xs">
+        <div className="text-sm/5">
+            <div className="flex items-center justify-between gap-2">
                 <span>{call.name}</span>
                 <span className={statusClass}>{call.status}</span>
             </div>
@@ -226,7 +212,7 @@ function ToolResult({ output }: { output?: unknown }) {
     } catch {
         text = "Tool output could not be displayed.";
     }
-    return <pre className="mt-ui-xs max-h-48 overflow-auto rounded-lg bg-muted p-ui-xs text-body-sm">{text}</pre>;
+    return <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-muted p-2 text-xs/4">{text}</pre>;
 }
 
 export function HumanApprovalRequest({
@@ -243,12 +229,12 @@ export function HumanApprovalRequest({
     onResolve: (approved: boolean) => void;
 }) {
     return (
-        <section aria-label={title} className="rounded-lg border border-warning/40 bg-warning-soft p-ui-sm">
-            <div className="flex gap-ui-xs">
-                <TriangleAlert className="mt-0.5 size-(--icon-size-md) text-warning-foreground" aria-hidden="true" />
+        <section aria-label={title} className="rounded-lg border border-warning/40 bg-warning-soft p-3">
+            <div className="flex gap-2">
+                <TriangleAlert className="mt-0.5 size-4 text-warning-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                     <h3 className="font-semibold">{title}</h3>
-                    {description ? <p className="mt-1 text-body-md text-muted-foreground">{description}</p> : null}
+                    {description ? <p className="mt-1 text-sm/5 text-muted-foreground">{description}</p> : null}
                     <ApprovalActions resolved={resolved} actionLabel={actionLabel} onResolve={onResolve} />
                 </div>
             </div>
@@ -265,10 +251,9 @@ function ApprovalActions({
     actionLabel: string;
     onResolve: (approved: boolean) => void;
 }) {
-    if (resolved != null)
-        return <p className="mt-ui-xs text-body-md font-medium">{resolved ? "Approved" : "Declined"}</p>;
+    if (resolved != null) return <p className="mt-2 text-sm/5 font-medium">{resolved ? "Approved" : "Declined"}</p>;
     return (
-        <div className="mt-ui-sm flex gap-ui-xs">
+        <div className="mt-3 flex gap-2">
             <Button type="button" onClick={() => onResolve(true)}>
                 {actionLabel}
             </Button>
@@ -283,7 +268,7 @@ export function ArtifactPreview({ artifact }: { artifact: AiArtifact }) {
     const imageUrl = artifact.contentType === "image" ? safeHttpUrl(artifact.url) : null;
     if (artifact.contentType === "image" && artifact.url && !imageUrl)
         return (
-            <p role="alert" className="text-body-md text-destructive-deep">
+            <p role="alert" className="text-sm/5 text-destructive-deep">
                 Unsafe artifact URL was blocked.
             </p>
         );
@@ -302,12 +287,12 @@ function ArtifactContent({ artifact, imageUrl }: { artifact: AiArtifact; imageUr
                     sizes="(max-width: 768px) 100vw, 640px"
                     className="max-h-72 rounded-lg object-contain"
                 />
-                <figcaption className="mt-1 text-body-sm text-muted-foreground">{artifact.title}</figcaption>
+                <figcaption className="mt-1 text-xs/4 text-muted-foreground">{artifact.title}</figcaption>
             </figure>
         );
     if (artifact.contentType === "json") return <CodeViewer code={artifact.content ?? ""} language="json" />;
     if (artifact.contentType === "markdown") return <MarkdownRenderer content={artifact.content ?? ""} />;
-    return <p className="whitespace-pre-wrap text-body-md">{artifact.content ?? ""}</p>;
+    return <p className="whitespace-pre-wrap text-sm/5">{artifact.content ?? ""}</p>;
 }
 
 function safeHttpUrl(value?: string): string | null {

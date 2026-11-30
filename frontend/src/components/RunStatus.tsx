@@ -34,7 +34,7 @@ export function RunStatusBadge({ status, size = "sm", showRaw = false }: RunStat
         <Badge
             aria-label={runStatusAriaLabel(display)}
             variant={STATUS_VARIANTS[runStatusTone(status)]}
-            className={cn(size === "default" && "ui-run-badge-default")}
+            className={cn(size === "default" && "px-2.5 py-1 text-sm/5 font-medium")}
         >
             {display}
         </Badge>
@@ -96,7 +96,7 @@ function RunActions({
     replayReason,
 }: RunActionsProps) {
     return (
-        <div className="ui-run-actions">
+        <div className="flex flex-wrap items-center gap-1.5">
             {actions}
             {onRetry && (
                 <Button variant="outline" disabled={Boolean(retryDisabled) || active} onClick={onRetry} type="button">
@@ -130,7 +130,7 @@ function RunProgress({ progress }: Pick<RunStatusPanelProps, "progress">) {
                 aria-label={label}
                 className={value === undefined ? "animate-pulse" : undefined}
             />
-            {value !== undefined && <span className="ds-muted-caption">{Math.round(value)}%</span>}
+            {value !== undefined && <span className="text-xs text-muted-foreground">{Math.round(value)}%</span>}
         </div>
     );
 }
@@ -155,7 +155,9 @@ function RunFeedback({ errorMessage, replayReason, onReplay, replayDisabled }: R
     return (
         <>
             {errorMessage ? <ErrorState description={errorMessage} /> : null}
-            {replayReason && onReplay && replayDisabled ? <p className="ds-muted-caption">{replayReason}</p> : null}
+            {replayReason && onReplay && replayDisabled ? (
+                <p className="text-xs text-muted-foreground">{replayReason}</p>
+            ) : null}
         </>
     );
 }
@@ -166,17 +168,17 @@ export function RunStatusPanel(props: RunStatusPanelProps) {
     const nowMs = useRunClock(active);
     return (
         <div
-            className="ui-run-panel"
+            className="space-y-3"
             data-dense={dense}
             role="status"
             aria-live={active ? "polite" : "off"}
             aria-atomic="false"
         >
-            <div className="ui-run-header">
-                <div className="ui-run-title-row">
-                    <h3 className={cn("text-display-sm", dense && "text-button-md")}>{title}</h3>
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                <div className="flex flex-wrap items-center gap-2">
+                    <h3 className={cn("text-base/6 font-semibold", dense && "text-sm/5 font-medium")}>{title}</h3>
                     <RunStatusBadge status={status} />
-                    {runId ? <span className="ds-muted-caption">{runId}</span> : null}
+                    {runId ? <span className="text-xs text-muted-foreground">{runId}</span> : null}
                 </div>
                 <RunActions {...props} active={active} />
             </div>

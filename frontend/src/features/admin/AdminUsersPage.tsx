@@ -42,7 +42,7 @@ export default function AdminUsersPage() {
                 </div>
             </PageToolbar>
 
-            <div className="grid gap-ui-md">
+            <div className="grid gap-4">
                 <StatCard
                     label="Total users"
                     value={data?.total ?? 0}

@@ -20,7 +20,7 @@ export default function ProjectDetailPage() {
     if (m.projectQuery.isLoading) {
         return (
             <PageShell width="wide">
-                <div className="flex flex-col gap-ui-md">
+                <div className="flex flex-col gap-4">
                     <Skeleton className="h-12 w-70" />
                     <Skeleton className="h-7 w-3/5" />
                     <StatCardSkeletonGrid />
@@ -33,7 +33,7 @@ export default function ProjectDetailPage() {
     if (!m.projectQuery.data) {
         return (
             <PageShell width="wide">
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {getQueryErrorMessage(m.projectQuery.error, "Project not found.")}
                 </div>
             </PageShell>
@@ -89,7 +89,7 @@ export default function ProjectDetailPage() {
             </MetricGrid>
 
             {(m.projectQuery.error || m.tasksQuery.error) && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md mb-ui-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5 mb-4">
                     {getQueryErrorMessage(
                         m.projectQuery.error ?? m.tasksQuery.error,
                         "Failed to load project workspace.",

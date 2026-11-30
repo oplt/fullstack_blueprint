@@ -101,6 +101,6 @@ describe("grids", () => {
             </ResponsiveCardGrid>,
         );
         expect(screen.getByText("C")).toBeInTheDocument();
-        expect(screen.getByText("C").parentElement).toHaveClass("responsive-card-grid");
+        expect(screen.getByText("C").parentElement).toHaveAttribute("data-columns", "3");
     });
 });

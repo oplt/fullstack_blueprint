@@ -11,16 +11,16 @@ export function McpActivityLog({ owner, id }: { owner: string; id: string }) {
     if (query.isPending) return <p role="status">Loading activity…</p>;
     if (query.isError) return <p role="alert">Activity could not be loaded.</p>;
     return (
-        <div className="flex flex-col gap-ui-xs">
+        <div className="flex flex-col gap-2">
             <h4>Recent activity</h4>
             {query.data.length === 0 ? (
                 <p>No activity recorded.</p>
             ) : (
-                <ul className="flex flex-col gap-ui-xs">
+                <ul className="flex flex-col gap-2">
                     {query.data.map((entry, index) => (
                         <li
                             key={`${entry.created_at}-${entry.action}-${index}`}
-                            className="flex flex-wrap justify-between gap-ui-sm"
+                            className="flex flex-wrap justify-between gap-3"
                         >
                             <span>{entry.action}</span>
                             <time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString()}</time>

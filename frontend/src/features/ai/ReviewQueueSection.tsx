@@ -22,7 +22,7 @@ export function ReviewQueueSection({ model }: Props) {
         decideReviewMutation,
     } = model;
     return (
-        <div className="flex gap-ui-sm">
+        <div className="flex gap-3">
             <p>Review queue</p>
             {reviewsIsError && (
                 <QueryErrorAlert
@@ -32,16 +32,16 @@ export function ReviewQueueSection({ model }: Props) {
                 />
             )}
             {reviewsLoading ? (
-                <div className="flex gap-ui-sm">
+                <div className="flex gap-3">
                     {Array.from({ length: 2 }).map((_: any, index: any) => (
                         <div key={index} className="animate-pulse rounded-md bg-muted" />
                     ))}
                 </div>
             ) : reviews.length > 0 ? (
                 reviews.map((review) => (
-                    <div key={review.id} className="rounded-lg border border-border p-ui-md">
-                        <div className="flex gap-ui-xs">
-                            <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
+                    <div key={review.id} className="rounded-lg border border-border p-4">
+                        <div className="flex gap-2">
+                            <div className="flex flex-col sm:flex-row gap-2 justify-between">
                                 <p>Run {review.run_id.slice(0, 8)}</p>
                                 <Badge variant="outline">{review.status}</Badge>
                             </div>
@@ -67,7 +67,7 @@ export function ReviewQueueSection({ model }: Props) {
                                 as="textarea"
                                 rows={2}
                             />
-                            <div className="flex flex-col sm:flex-row gap-ui-xs">
+                            <div className="flex flex-col sm:flex-row gap-2">
                                 <Button
                                     variant="outline"
                                     onClick={() =>

@@ -17,19 +17,19 @@ export function DatabaseSettingsSections({
 }) {
     const create = model.createDatabaseMutation;
     return (
-        <div className="grid grid-cols-1 items-start gap-ui-md">
+        <div className="grid grid-cols-1 items-start gap-4">
             <SectionCard
                 title="Add database setting"
                 description="Store arbitrary key/value settings inside the database."
             >
-                <div className="flex gap-ui-md">
+                <div className="flex gap-4">
                     {create.isSuccess && (
-                        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                        <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                             Database setting created.
                         </div>
                     )}
                     {create.isError && (
-                        <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                        <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                             {getQueryErrorMessage(create.error, "Failed to create database setting.")}
                         </div>
                     )}
@@ -79,7 +79,7 @@ export function DatabaseSettingsSections({
                 description="Review, edit, and delete runtime settings stored in the database."
             >
                 {settings.length > 0 ? (
-                    <div className="grid grid-cols-1 items-start gap-ui-sm">
+                    <div className="grid grid-cols-1 items-start gap-3">
                         {settings.map((item) => {
                             const draft = model.databaseDrafts[item.id] ?? {
                                 value: item.value,

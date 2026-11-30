@@ -19,7 +19,7 @@ describe("FormGrid", () => {
         );
         expect(container.textContent).toContain("ABC");
         const grid = container.firstElementChild as HTMLElement;
-        expect(grid).toHaveClass("form-grid");
+        expect(grid).toHaveClass("grid");
         expect(grid).toHaveAttribute("data-columns", "4-4-4");
     });
 });
@@ -45,7 +45,7 @@ describe("MetricGrid", () => {
             </MetricGrid>,
         );
         expect(container.textContent).toBe("1234");
-        expect(container.firstElementChild).toHaveClass("responsive-card-grid");
+        expect(container.firstElementChild).toHaveClass("grid");
         expect(container.firstElementChild).toHaveAttribute("data-columns", "4");
     });
 });

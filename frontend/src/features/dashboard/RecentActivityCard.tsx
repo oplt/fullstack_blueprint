@@ -48,7 +48,7 @@ export function RecentActivityCard({ enabled, notifications, isLoading, isError,
                     />
                 }
             >
-                <div className="flex min-h-0 max-h-full flex-1 flex-col gap-ui-sm overflow-auto">
+                <div className="flex min-h-0 max-h-full flex-1 flex-col gap-3 overflow-auto">
                     {recentNotifications.map((notification) => (
                         <NotificationListItem key={notification.id} notification={notification} variant="compact" />
                     ))}

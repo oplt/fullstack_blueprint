@@ -24,11 +24,7 @@ export function ThemeSelector() {
             title={label}
             onClick={() => setColorMode(nextMode)}
         >
-            {isDark ? (
-                <Sun className="size-(--icon-size-lg)" aria-hidden="true" />
-            ) : (
-                <Moon className="size-(--icon-size-lg)" aria-hidden="true" />
-            )}
+            {isDark ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />}
         </Button>
     );
 }

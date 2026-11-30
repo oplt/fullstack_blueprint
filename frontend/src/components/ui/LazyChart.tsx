@@ -15,7 +15,13 @@ export type LazyChartProps = {
 export function LazyChart({ chartType, title, description, data, xKey, series }: LazyChartProps) {
     return (
         <Suspense
-            fallback={<section aria-label={`${title} loading`} aria-busy="true" className="ui-chart-placeholder" />}
+            fallback={
+                <section
+                    aria-label={`${title} loading`}
+                    aria-busy="true"
+                    className="min-h-48 animate-pulse rounded-md border border-border bg-muted/30"
+                />
+            }
         >
             {chartType === "line" ? (
                 <LineChartCard title={title} description={description} data={data} xKey={xKey} series={series} />

@@ -51,7 +51,7 @@ type AdminQuery = { data: unknown; error: Error | null; refetch: () => Promise<u
 function AdminPlatformLoading() {
     return (
         <PageShell width="wide">
-            <div className="flex flex-col gap-ui-md">
+            <div className="flex flex-col gap-4">
                 <div className="h-24 animate-pulse rounded-md bg-muted" />
                 <div className="h-24 animate-pulse rounded-md bg-muted" />
                 <div className="h-24 animate-pulse rounded-md bg-muted" />
@@ -104,7 +104,7 @@ function AdminPlatformErrors({
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <div className="mt-ui-md flex gap-ui-md">
+            <div className="mt-4 flex gap-4">
                 {entries
                     .filter((entry) => entry.missing)
                     .map((entry) => (

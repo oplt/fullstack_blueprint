@@ -26,8 +26,8 @@ export function MemoryFiltersPanel({ workspace }: Props) {
     } = workspace;
     return (
         <SectionCard title="Filters & search" description="Scope by level, project, and agent.">
-            <div className="flex gap-ui-md">
-                <div className="flex flex-col sm:flex-row gap-ui-md flex-wrap">
+            <div className="flex gap-4">
+                <div className="flex flex-col sm:flex-row gap-4 flex-wrap">
                     <FormField
                         as="select"
                         label="Memory level"
@@ -72,7 +72,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                         }}
                     />
                 </div>
-                <div className="flex flex-col sm:flex-row gap-ui-xs">
+                <div className="flex flex-col sm:flex-row gap-2">
                     <FormField
                         label="Search query"
                         value={searchQuery}

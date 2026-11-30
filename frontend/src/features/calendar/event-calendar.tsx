@@ -72,7 +72,7 @@ export function EventCalendar({
             dir={direction === "rtl" ? "rtl" : undefined}
         >
             <EventCalendarToolbar
-                className="p-ui-md"
+                className="p-4"
                 controller={controller}
                 availableViews={availableViews}
                 addButton={addButton}

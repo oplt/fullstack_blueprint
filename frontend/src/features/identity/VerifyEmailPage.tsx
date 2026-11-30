@@ -21,7 +21,7 @@ type ResendProps = {
 
 function ResendVerificationForm({ email, resendDone, resending, resendError, onEmailChange, onResend }: ResendProps) {
     return (
-        <div className="flex flex-col gap-ui-md">
+        <div className="flex flex-col gap-4">
             <FormField
                 label="Email"
                 type="email"
@@ -31,7 +31,7 @@ function ResendVerificationForm({ email, resendDone, resending, resendError, onE
                 description={resendError && !resendDone ? resendError : "Use the same address you registered with."}
             />
             {resendDone && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     A new verification email has been sent.
                 </div>
             )}
@@ -78,8 +78,8 @@ function VerifyStatusContent({
     }
     if (status === "success") {
         return (
-            <div className="flex flex-col gap-ui-md">
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+            <div className="flex flex-col gap-4">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Your email has been verified. You can now sign in.
                 </div>
                 <Button variant="default" render={<RouterLink to="/" />} type="button">
@@ -89,14 +89,14 @@ function VerifyStatusContent({
         );
     }
     return (
-        <div className="flex flex-col gap-ui-md">
+        <div className="flex flex-col gap-4">
             {status === "error" && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     The verification link is invalid or has expired.
                 </div>
             )}
             {status === "no-token" && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Check your email for a verification link, or request a new one below.
                 </div>
             )}
@@ -174,11 +174,11 @@ export default function VerifyEmailPage() {
                 />
             }
         >
-            <div className="flex flex-col gap-ui-lg">
+            <div className="flex flex-col gap-6">
                 <div>
                     <span className="text-primary">Email verification</span>
                     <h1 className="mt-1">Confirm your email address</h1>
-                    <span className="mt-ui-xs text-muted-foreground">
+                    <span className="mt-2 text-muted-foreground">
                         Verification improves account trust and unlocks the full sign-in experience.
                     </span>
                 </div>

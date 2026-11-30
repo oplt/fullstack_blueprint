@@ -56,12 +56,12 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
                 />
             </MetricGrid>
             {props.hasConfigError && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {props.configErrorMessage}
                 </div>
             )}
             {props.hasDatabaseError && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {props.databaseErrorMessage}
                 </div>
             )}
@@ -77,14 +77,14 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
                 <TabsList
                     variant="line"
                     aria-label="Settings category"
-                    className="mb-ui-md max-w-full overflow-x-auto border-b border-border"
+                    className="mb-4 max-w-full overflow-x-auto border-b border-border"
                 >
                     {model.configGroups.map((group) => (
-                        <TabsTrigger key={group.id} value={group.id} className="shrink-0 px-ui-sm py-ui-xs">
+                        <TabsTrigger key={group.id} value={group.id} className="shrink-0 px-3 py-2">
                             {group.label}
                         </TabsTrigger>
                     ))}
-                    <TabsTrigger value="database" className="shrink-0 px-ui-sm py-ui-xs">
+                    <TabsTrigger value="database" className="shrink-0 px-3 py-2">
                         Database
                     </TabsTrigger>
                 </TabsList>
@@ -108,7 +108,7 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
 function AdminSettingsLoading() {
     return (
         <PageShell width="wide">
-            <div className="flex flex-col gap-ui-md">
+            <div className="flex flex-col gap-4">
                 <div className="h-24 animate-pulse rounded-md bg-muted" />
                 <div className="h-24 animate-pulse rounded-md bg-muted" />
             </div>
@@ -139,7 +139,7 @@ export default function AdminSettingsPage() {
         return (
             <PageShell width="wide">
                 <AdministrationTabs />
-                <div className="mt-ui-md flex gap-ui-md">
+                <div className="mt-4 flex gap-4">
                     <QueryErrorAlert
                         error={config.error ?? new Error("Failed to load config values.")}
                         fallback="Failed to load config values."

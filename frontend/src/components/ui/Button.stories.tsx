@@ -14,7 +14,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Variants: Story = {
     render: (args) => (
-        <div className="flex flex-wrap gap-ui-sm">
+        <div className="flex flex-wrap gap-3">
             <Button {...args}>Primary</Button>
             <Button {...args} variant="secondary">
                 Secondary
@@ -42,7 +42,7 @@ export const KeyboardInteraction: Story = {
 
 export const SemanticVariants: Story = {
     render: () => (
-        <div className="flex flex-wrap items-center gap-ui-sm">
+        <div className="flex flex-wrap items-center gap-3">
             <Button variant="default">App primary</Button>
             <Button variant="outline">App outline</Button>
             <Button variant="ghost">App ghost</Button>

@@ -18,13 +18,13 @@ describe("layout primitives", () => {
             </Stack>,
         );
         const stack = screen.getByText("One").closest(".custom-stack");
-        expect(stack).toHaveClass("flex", "flex-col", "gap-ui-sm");
+        expect(stack).toHaveClass("flex", "flex-col", "gap-3");
         expect(screen.getByText("Two").parentElement).toHaveClass(
             "flex",
             "flex-wrap",
             "items-start",
             "justify-between",
-            "gap-ui-xs",
+            "gap-2",
         );
         expect(screen.getByRole("button", { name: "Save" }).parentElement).toHaveClass("justify-between");
     });

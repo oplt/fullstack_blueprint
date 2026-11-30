@@ -162,7 +162,7 @@ function CalendarScheduleFields({ model }: { model: DashboardCalendarModel }) {
 function CalendarItemActions({ model }: { model: DashboardCalendarModel }) {
     const taskCannotBeSaved = model.draft.type === "task" && (!model.projectsEnabled || !model.projects.length);
     return (
-        <div className="flex gap-ui-xs">
+        <div className="flex gap-2">
             <Button variant="outline" onClick={() => model.setDrawerOpen(false)} type="button">
                 Close
             </Button>
@@ -180,7 +180,7 @@ function CalendarItemActions({ model }: { model: DashboardCalendarModel }) {
 
 export function CalendarItemForm({ model }: { model: DashboardCalendarModel }) {
     return (
-        <section aria-label="Add a calendar item" className="flex flex-col gap-ui-sm">
+        <section aria-label="Add a calendar item" className="flex flex-col gap-3">
             <h3 className="font-medium">Add new item</h3>
             <CalendarItemTypeField model={model} />
             <CalendarItemTitleFields model={model} />

@@ -125,11 +125,11 @@ export function MessagingInstallations() {
 
     const error = create.error || test.error || rotate.error || revoke.error;
     return (
-        <div className="grid gap-ui-md">
+        <div className="grid gap-4">
             <Card>
                 <CardHeader>
                     <CardTitle as="h3">
-                        <span className="flex items-center gap-ui-sm">
+                        <span className="flex items-center gap-3">
                             <KeyRound /> Provider installations
                         </span>
                     </CardTitle>
@@ -137,7 +137,7 @@ export function MessagingInstallations() {
                         Administrator-managed provider credentials. Secrets are encrypted and never returned.
                     </CardDescription>
                 </CardHeader>
-                <CardContent className="grid gap-ui-sm">
+                <CardContent className="grid gap-3">
                     {installations.isPending && <p role="status">Loading installations…</p>}
                     {installations.isError && <p role="alert">{errorText(installations.error)}</p>}
                     {installations.data?.length === 0 && <p>No explicit installations yet.</p>}
@@ -146,8 +146,8 @@ export function MessagingInstallations() {
                         return (
                             <Card key={installation.id} variant="outlined">
                                 <InstallationHeading installation={installation} />
-                                <CardContent className="grid gap-ui-sm">
-                                    <div className="flex flex-wrap items-center gap-ui-xs">
+                                <CardContent className="grid gap-3">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <Badge variant={installation.status === "active" ? "success" : "warning"}>
                                             {installation.status}
                                         </Badge>
@@ -156,10 +156,10 @@ export function MessagingInstallations() {
                                             <Badge variant="destructive">{safeCode(installation.error_code)}</Badge>
                                         )}
                                     </div>
-                                    <p className="break-all ds-muted-caption">
+                                    <p className="break-all text-xs text-muted-foreground">
                                         Callback: {callback || "Configure the public HTTPS API origin on the server."}
                                     </p>
-                                    <div className="flex flex-wrap gap-ui-sm">
+                                    <div className="flex flex-wrap gap-3">
                                         <Button
                                             variant="outline"
                                             disabled={!callback}
@@ -201,7 +201,7 @@ export function MessagingInstallations() {
                                     </div>
                                     {rotating === installation.id && (
                                         <form
-                                            className="grid gap-ui-sm border-t border-border pt-ui-sm"
+                                            className="grid gap-3 border-t border-border pt-3"
                                             onSubmit={(event) => {
                                                 event.preventDefault();
                                                 if (!rotationConfirmed) return;
@@ -216,7 +216,7 @@ export function MessagingInstallations() {
                                                 setForm={setRotateForm}
                                                 idPrefix={`rotate-${installation.id}`}
                                             />
-                                            <label className="flex gap-ui-xs">
+                                            <label className="flex gap-2">
                                                 <Checkbox
                                                     checked={rotationConfirmed}
                                                     onCheckedChange={(value) => setRotationConfirmed(Boolean(value))}
@@ -245,7 +245,7 @@ export function MessagingInstallations() {
                 </CardHeader>
                 <CardContent>
                     <form
-                        className="grid gap-ui-sm"
+                        className="grid gap-3"
                         onSubmit={(event) => {
                             event.preventDefault();
                             submitCreate();

@@ -39,14 +39,18 @@ export function DatePicker({
                         variant="outline"
                         disabled={disabled}
                         aria-label={ariaLabel}
-                        className={cn("ui-date-picker", !value && "text-muted-foreground", className)}
+                        className={cn(
+                            "justify-start rounded-sm bg-card text-left font-normal w-60 max-w-full",
+                            !value && "text-muted-foreground",
+                            className,
+                        )}
                     />
                 }
             >
-                <CalendarDaysIcon className="ui-date-picker-icon" />
+                <CalendarDaysIcon className="mr-2 size-4" />
                 {value ? format(value, "PPP") : placeholder}
             </PopoverTrigger>
-            <PopoverContent className="ui-date-picker-popover" align="start">
+            <PopoverContent className="w-auto p-0" align="start">
                 <Calendar
                     mode="single"
                     selected={value}

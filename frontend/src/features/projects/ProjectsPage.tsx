@@ -40,7 +40,7 @@ type CreateFormProps = {
 
 function CreateProjectForm({ coreDomainSingular, register, handleSubmit, errors, mutation }: CreateFormProps) {
     return (
-        <form onSubmit={handleSubmit((values) => mutation.mutate(values))} className="flex flex-col gap-ui-md">
+        <form onSubmit={handleSubmit((values) => mutation.mutate(values))} className="flex flex-col gap-4">
             <FormField
                 label={`${coreDomainSingular} name`}
                 placeholder={`Acme ${coreDomainSingular}`}
@@ -149,7 +149,7 @@ export default function ProjectsPage() {
                     errorFallback={`Failed to load ${coreDomainPlural.toLowerCase()}.`}
                     onRetry={() => void refetch()}
                     loadingFallback={
-                        <div className="grid min-w-0 gap-ui-sm">
+                        <div className="grid min-w-0 gap-3">
                             {Array.from({ length: 4 }, (_, index) => (
                                 <Skeleton key={index} className="h-24 w-full" />
                             ))}
@@ -170,22 +170,22 @@ export default function ProjectsPage() {
                         />
                     }
                 >
-                    <div className="grid min-w-0 gap-ui-sm">
+                    <div className="grid min-w-0 gap-3">
                         {projects?.map((project) => (
                             <Card key={project.id} className="min-w-0">
-                                <CardContent className="flex min-w-0 flex-col gap-ui-sm sm:flex-row sm:items-center sm:justify-between">
-                                    <div className="flex min-w-0 items-center gap-ui-sm">
+                                <CardContent className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="flex min-w-0 items-center gap-3">
                                         <div className="grid size-(--control-height) shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
                                             <FolderOpen aria-hidden="true" />
                                         </div>
                                         <div className="min-w-0">
                                             <p className="font-medium">{project.name}</p>
-                                            <span className="text-body-md text-muted-foreground">
+                                            <span className="text-sm/5 text-muted-foreground">
                                                 Created {formatDate(project.created_at)}
                                             </span>
                                         </div>
                                     </div>
-                                    <p className="min-w-0 flex-1 text-body-md text-muted-foreground">
+                                    <p className="min-w-0 flex-1 text-sm/5 text-muted-foreground">
                                         {project.description ||
                                             `No description yet for this ${coreDomainSingular.toLowerCase()}.`}
                                     </p>

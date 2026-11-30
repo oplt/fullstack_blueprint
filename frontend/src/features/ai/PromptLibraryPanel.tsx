@@ -20,8 +20,8 @@ export function PromptLibraryPanel({ m }: { m: AiStudioModel }) {
             title="Prompt library"
             description="Create reusable prompt templates and publish versioned variants with rollout and pricing metadata."
         >
-            <div className="flex gap-ui-md">
-                <div className="flex flex-col md:flex-row gap-ui-sm">
+            <div className="flex gap-4">
+                <div className="flex flex-col md:flex-row gap-3">
                     <FormField
                         label="Template key"
                         value={templateForm.key}
@@ -64,16 +64,19 @@ export function PromptLibraryPanel({ m }: { m: AiStudioModel }) {
                     {createTemplateMutation.isPending ? "Creating..." : "Create prompt template"}
                 </Button>
                 {promptTemplates.length > 0 ? (
-                    <div className="flex gap-ui-sm">
+                    <div className="flex gap-3">
                         {promptTemplates.map((template) => (
-                            <div key={template.id} className="ds-card-base min-w-0 p-ui-md">
-                                <div className="flex gap-ui-xs">
-                                    <div className="flex flex-col sm:flex-row gap-ui-xs justify-between">
+                            <div
+                                key={template.id}
+                                className="rounded-md border border-border bg-card text-sm text-card-foreground flex min-w-0 flex-col gap-2 py-3 min-w-0 p-4"
+                            >
+                                <div className="flex gap-2">
+                                    <div className="flex flex-col sm:flex-row gap-2 justify-between">
                                         <div>
                                             <p>{template.name}</p>
                                             <p className="text-muted-foreground">{template.key}</p>
                                         </div>
-                                        <div className="flex flex-row gap-ui-xs flex-wrap">
+                                        <div className="flex flex-row gap-2 flex-wrap">
                                             {template.is_active && <Badge variant="success">active</Badge>}
 
                                             {template.active_version_id && (

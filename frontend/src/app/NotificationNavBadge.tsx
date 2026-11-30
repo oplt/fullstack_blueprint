@@ -5,7 +5,7 @@ export function NotificationNavBadge({ children, unreadCount }: { children: Reac
             {unreadCount > 0 ? (
                 <span
                     aria-label={unreadCount + " unread notifications"}
-                    className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-destructive-deep px-1 text-body-sm font-semibold text-destructive-foreground"
+                    className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-destructive-deep px-1 text-xs/4 font-semibold text-destructive-foreground"
                 >
                     {unreadCount > 99 ? "99+" : unreadCount}
                 </span>

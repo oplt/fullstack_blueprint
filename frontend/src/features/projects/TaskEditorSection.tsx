@@ -21,7 +21,7 @@ function submitLabel(m: ProjectDetailModel): string {
 
 function TaskFormActions({ m }: { m: ProjectDetailModel }) {
     return (
-        <div className="flex flex-row gap-ui-sm">
+        <div className="flex flex-row gap-3">
             <Button
                 variant="default"
                 onClick={m.submit}
@@ -79,7 +79,7 @@ function AssigneeField({ m }: { m: ProjectDetailModel }) {
 
 export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSectionProps) {
     const form = (
-        <div className="flex flex-col gap-ui-md">
+        <div className="flex flex-col gap-4">
             <FormField
                 label="Title"
                 {...m.taskForm.register("title")}
@@ -111,13 +111,13 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
             <FormField label="Due date" type="date" {...m.taskForm.register("due_date")} />
             <AssigneeField m={m} />
             {m.selectedTask && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     Created {formatDateTime(m.selectedTask.created_at)}. Last updated{" "}
                     {formatDateTime(m.selectedTask.updated_at)}.
                 </div>
             )}
             {m.taskError && (
-                <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
+                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {m.taskError}
                 </div>
             )}

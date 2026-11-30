@@ -70,7 +70,7 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                           : "Not connected"}
                 </CardDescription>
             </CardHeader>
-            <CardContent className="grid gap-ui-sm">
+            <CardContent className="grid gap-3">
                 {channel.delivery_allowed === false && (
                     <p role="status">External delivery is blocked by the active processing policy.</p>
                 )}
@@ -78,10 +78,10 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                     <Badge variant="outline">{channel.link_status.replaceAll("_", " ")}</Badge>
                 )}
                 {channel.installation_hint && (
-                    <p className="ds-muted-caption">Provider account: {channel.installation_hint}</p>
+                    <p className="text-xs text-muted-foreground">Provider account: {channel.installation_hint}</p>
                 )}
                 {channel.window_open === false && channel.linked && (
-                    <p role="status" className="ds-muted-caption">
+                    <p role="status" className="text-xs text-muted-foreground">
                         The WhatsApp 24-hour window is closed. Ask the user to message the business number before
                         sending a free-form reply.
                     </p>
@@ -93,13 +93,16 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                     <>
                         {channel.configured && (
                             <form
-                                className="grid gap-ui-sm"
+                                className="grid gap-3"
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     submit();
                                 }}
                             >
-                                <label htmlFor={`message-${channel.provider}`} className="ui-field-label">
+                                <label
+                                    htmlFor={`message-${channel.provider}`}
+                                    className="flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-2.5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10 has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col"
+                                >
                                     Send a message to your linked account
                                 </label>
                                 <Textarea
@@ -128,7 +131,7 @@ function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) 
                                 <Unlink /> Disconnect
                             </Button>
                         ) : (
-                            <div className="grid gap-ui-sm">
+                            <div className="grid gap-3">
                                 <p>
                                     Disconnecting cancels queued work and preserves activity history until retention
                                     cleanup. An in-flight delivery may already have been accepted by the provider.
@@ -160,7 +163,7 @@ export function MessagingChannels({ userId }: { userId: string }) {
     if (channels.isPending) return <p role="status">Loading messaging channels…</p>;
     if (channels.isError) {
         return (
-            <div role="alert" className="grid gap-ui-sm">
+            <div role="alert" className="grid gap-3">
                 <p>{errorText(channels.error)}</p>
                 <Button onClick={() => void channels.refetch()}>Retry</Button>
             </div>
@@ -171,7 +174,7 @@ export function MessagingChannels({ userId }: { userId: string }) {
             <Card>
                 <CardHeader>
                     <CardTitle as="h3">
-                        <span className="flex items-center gap-ui-sm">
+                        <span className="flex items-center gap-3">
                             <MessageCircle /> No messaging provider configured
                         </span>
                     </CardTitle>
@@ -184,7 +187,7 @@ export function MessagingChannels({ userId }: { userId: string }) {
         );
     }
     return (
-        <div className="grid gap-ui-md">
+        <div className="grid gap-4">
             {channels.data.map((channel) => (
                 <ChannelCard key={`${userId}-${channel.provider}`} channel={channel} userId={userId} />
             ))}

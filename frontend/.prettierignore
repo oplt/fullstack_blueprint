@@ -13,3 +13,6 @@ src/lib/generated/
 
 # Lockfile is maintained by npm, not Prettier.
 package-lock.json
+
+# Canonical design-system stylesheet is supplied/owned by the design migration.
+src/index.css

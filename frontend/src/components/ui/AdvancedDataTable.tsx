@@ -129,7 +129,7 @@ function ColumnResizeHandle<T>({ header, table }: { header: Header<T, unknown>; 
     return (
         <button
             type="button"
-            className="ui-data-table-resize"
+            className="absolute right-0 top-0 h-full w-1 cursor-col-resize touch-none select-none border-0 bg-transparent p-0 hover:bg-primary"
             aria-label={`Resize ${header.column.id} column`}
             onMouseDown={header.getResizeHandler()}
             onTouchStart={header.getResizeHandler()}
@@ -161,14 +161,18 @@ function DataTableHeaderCell<T>({
             scope="col"
             colSpan={header.colSpan}
             className={cn(
-                "ui-data-table-head",
-                stickyFirstColumn && header.column.getIndex() === 0 && "ui-data-table-sticky-head",
+                "relative text-foreground font-semibold",
+                stickyFirstColumn && header.column.getIndex() === 0 && "sticky left-0 z-(--z-sticky) bg-muted",
             )}
             style={{ width: header.getSize() }}
             aria-sort={sort === "asc" ? "ascending" : sort === "desc" ? "descending" : undefined}
         >
             {header.isPlaceholder ? null : header.column.getCanSort() ? (
-                <button type="button" className="ui-data-table-sort" onClick={header.column.getToggleSortingHandler()}>
+                <button
+                    type="button"
+                    className="inline-flex cursor-pointer select-none items-center gap-1 bg-transparent p-0 text-inherit control-focus"
+                    onClick={header.column.getToggleSortingHandler()}
+                >
                     {label}
                     <SortIndicator sort={sort} />
                 </button>
@@ -218,23 +222,26 @@ function DataTableToolbar<T>({
     toolbarEnd?: ReactNode;
 }) {
     return (
-        <div className="ui-data-table-toolbar">
-            <div className="ui-data-table-toolbar-start">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 {searchable ? (
-                    <label className="ui-data-table-search">
-                        <Search className="ui-data-table-search-icon" aria-hidden="true" />
+                    <label className="relative min-w-52 flex-1 sm:max-w-sm">
+                        <Search
+                            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground"
+                            aria-hidden="true"
+                        />
                         <Input
                             value={globalFilter}
                             onChange={(event) => table.setGlobalFilter(event.target.value)}
                             placeholder={searchPlaceholder}
                             aria-label={`${ariaLabel} search`}
-                            className="pl-ui-xl"
+                            className="pl-8"
                         />
                     </label>
                 ) : null}
                 {toolbarStart}
                 {showDensityToggle ? (
-                    <div className="ui-data-table-density" aria-label="Table density">
+                    <div className="inline-flex rounded-md border border-border p-0.5" aria-label="Table density">
                         {(["compact", "comfortable"] as const).map((value) => (
                             <Button
                                 key={value}
@@ -252,7 +259,7 @@ function DataTableToolbar<T>({
                     </div>
                 ) : null}
             </div>
-            <div className="ui-data-table-toolbar-end">
+            <div className="flex flex-wrap items-center gap-2">
                 {toolbarEnd}
                 {enableColumnVisibility ? (
                     <Popover>
@@ -261,9 +268,9 @@ function DataTableToolbar<T>({
                         >
                             <SlidersHorizontal />
                         </PopoverTrigger>
-                        <PopoverContent align="end" className="ui-data-table-column-popover">
+                        <PopoverContent align="end" className="w-52 p-2">
                             {table.getAllLeafColumns().map((column) => (
-                                <label key={column.id} className="ui-data-table-column-label">
+                                <label key={column.id} className="flex items-center gap-2 p-1 text-sm/5">
                                     <Checkbox
                                         checked={column.getIsVisible()}
                                         disabled={!column.getCanHide()}
@@ -302,22 +309,14 @@ function DataTableHeader<T>({
     stickyHeader: boolean;
 }) {
     return (
-        <TableHeader className={cn("bg-muted/60", stickyHeader && "ui-data-table-sticky-header")}>
+        <TableHeader className={cn("bg-muted/60", stickyHeader && "sticky top-0 z-(--z-sticky) bg-muted/95")}>
             {table.getHeaderGroups().map((headerGroup, groupIndex) => (
                 <TableRow key={headerGroup.id}>
                     {groupIndex === 0 && enableExpanding ? (
-                        <TableHead
-                            scope="col"
-                            rowSpan={table.getHeaderGroups().length}
-                            className="ui-data-table-control-head"
-                        />
+                        <TableHead scope="col" rowSpan={table.getHeaderGroups().length} className="w-10 px-2" />
                     ) : null}
                     {groupIndex === 0 && enableRowSelection ? (
-                        <TableHead
-                            scope="col"
-                            rowSpan={table.getHeaderGroups().length}
-                            className="ui-data-table-control-head"
-                        >
+                        <TableHead scope="col" rowSpan={table.getHeaderGroups().length} className="w-10 px-2">
                             <Checkbox
                                 aria-label="Select all rows"
                                 checked={table.getIsAllRowsSelected()}
@@ -374,12 +373,12 @@ function DataTableBodyRows<T>({
                                 return;
                             onRowClick?.(row.original);
                         }}
-                        className="ui-data-table-row"
+                        className="border-b border-border hover:bg-muted/30"
                         data-selected={selectedRowId === row.id}
                         aria-selected={selectedRowId === row.id || row.getIsSelected()}
                     >
                         {enableExpanding ? (
-                            <TableCell className="px-ui-xs">
+                            <TableCell className="px-2">
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
@@ -392,7 +391,7 @@ function DataTableBodyRows<T>({
                             </TableCell>
                         ) : null}
                         {enableRowSelection ? (
-                            <TableCell className="px-ui-xs">
+                            <TableCell className="px-2">
                                 <Checkbox
                                     aria-label={`Select row ${row.id}`}
                                     checked={row.getIsSelected()}
@@ -406,7 +405,7 @@ function DataTableBodyRows<T>({
                                 key={cell.id}
                                 className={
                                     stickyFirstColumn && cell.column.getIndex() === 0
-                                        ? "ui-data-table-sticky-cell"
+                                        ? "sticky left-0 bg-card"
                                         : "align-top"
                                 }
                             >
@@ -416,7 +415,7 @@ function DataTableBodyRows<T>({
                     </TableRow>
                     {row.getIsExpanded() ? (
                         <TableRow key={`${row.id}-expanded`}>
-                            <TableCell colSpan={colSpan} className="ui-data-table-expanded">
+                            <TableCell colSpan={colSpan} className="bg-muted/20 p-3">
                                 {renderSubComponent?.(row.original)}
                             </TableCell>
                         </TableRow>
@@ -439,17 +438,17 @@ function DataTableFooter<T>({
     pageSizeOptions: number[];
 }) {
     return (
-        <div className="ui-data-table-footer text-body-md">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center text-sm/5">
             <span className="text-muted-foreground">
                 {resultCount} result{resultCount === 1 ? "" : "s"}
             </span>
-            <div className="ui-data-table-pagination">
-                <label className="ui-data-table-page-size">
+            <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1">
                     Rows{" "}
                     <NativeSelect
                         value={pagination.pageSize}
                         onChange={(event) => table.setPageSize(Number(event.target.value))}
-                        className="ui-data-table-page-select"
+                        className="md:h-8 md:[--control-padding-x:0.25rem] md:[--control-padding-y:0.25rem]"
                     >
                         {pageSizeOptions.map((size) => (
                             <option key={size} value={size}>
@@ -683,7 +682,7 @@ export function AdvancedDataTable<T>({
     const resultCount = props.totalCount ?? table.getFilteredRowModel().rows.length;
 
     return (
-        <section className="space-y-ui-xs" aria-label={ariaLabel}>
+        <section className="space-y-2" aria-label={ariaLabel}>
             <DataTableToolbar
                 table={table}
                 ariaLabel={ariaLabel}
@@ -703,14 +702,17 @@ export function AdvancedDataTable<T>({
                 toolbarEnd={props.toolbarEnd}
             />
             {props.error ? (
-                <div role="alert" className="ui-data-table-error">
+                <div
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 bg-destructive-soft p-3 text-sm/5 text-destructive-deep"
+                >
                     {props.error}
                 </div>
             ) : null}
             {loading ? (
-                <div className="space-y-ui-xs" aria-busy="true">
-                    <Skeleton className="ui-data-table-loading-header" />
-                    <Skeleton className="ui-data-table-loading-body" />
+                <div className="space-y-2" aria-busy="true">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-52 w-full" />
                 </div>
             ) : !hasRows ? (
                 <EmptyState
@@ -720,7 +722,7 @@ export function AdvancedDataTable<T>({
                     icon={emptyIcon ?? <Inbox aria-hidden="true" />}
                 />
             ) : (
-                <div className="ui-readonly-table">
+                <div className="overflow-x-auto rounded-md border border-border">
                     <Table density={density} aria-label={ariaLabel} aria-busy={loading}>
                         <DataTableHeader
                             table={table}

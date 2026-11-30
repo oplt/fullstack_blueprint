@@ -6,9 +6,18 @@ export type ResponsiveCardColumns = 2 | 3 | 4;
 
 type ResponsiveCardGridProps = { children: ReactNode; columns?: ResponsiveCardColumns; className?: string };
 
+const cardGridClass: Record<ResponsiveCardColumns, string> = {
+    2: "grid-cols-1 @min-[640px]/page-content:grid-cols-2",
+    3: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3",
+    4: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3 @min-[1200px]/page-content:grid-cols-4",
+};
+
 export function ResponsiveCardGrid({ children, columns = 3, className }: ResponsiveCardGridProps) {
     return (
-        <div className={cn("responsive-card-grid", className)} data-columns={columns}>
+        <div
+            className={cn("grid w-full min-w-0 items-stretch gap-3", cardGridClass[columns], className)}
+            data-columns={columns}
+        >
             {children}
         </div>
     );
@@ -32,7 +41,7 @@ type HeaderProps = Pick<SectionCardProps, "title" | "description" | "action" | "
 function SectionCardHeader({ title, description, action, titleAs = "h2" }: HeaderProps) {
     if (!title && !description && !action) return null;
     return (
-        <CardHeader className="flex shrink-0 flex-col justify-between gap-ui-xs sm:flex-row sm:items-start">
+        <CardHeader className="flex shrink-0 flex-col justify-between gap-2 sm:flex-row sm:items-start">
             {(title || description) && (
                 <div className="min-w-0 flex-1">
                     {title && <CardTitle as={titleAs}>{title}</CardTitle>}

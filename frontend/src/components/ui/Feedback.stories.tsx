@@ -34,7 +34,7 @@ export const ErrorWithRetry: Story = {
 };
 export const Alerts: Story = {
     render: () => (
-        <div className="grid gap-ui-sm">
+        <div className="grid gap-3">
             <Alert variant="information">
                 <AlertTitle>Information</AlertTitle>
                 <AlertDescription>Review the current workspace settings.</AlertDescription>

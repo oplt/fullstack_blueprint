@@ -25,7 +25,7 @@ export function EvaluationDatasetBuilder({ model }: Props) {
         notify,
     } = model;
     return (
-        <div className="flex gap-ui-sm">
+        <div className="flex gap-3">
             <p>Evaluation datasets</p>
             <FormField
                 label="Dataset name"
@@ -93,7 +93,7 @@ export function EvaluationDatasetBuilder({ model }: Props) {
                     }))
                 }
             />
-            <div className="flex flex-row gap-ui-xs flex-wrap">
+            <div className="flex flex-row gap-2 flex-wrap">
                 {m.documents.map((document) => {
                     const selected = m.selectedEvaluationDocumentIds.includes(document.id);
 

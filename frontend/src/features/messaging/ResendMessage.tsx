@@ -32,13 +32,13 @@ export function ResendMessage({ message, channel, userId }: { message: Message; 
     });
     if (!canResend(message, channel) || !text)
         return (
-            <p className="ds-muted-caption">
+            <p className="text-xs text-muted-foreground">
                 Re-link the same provider account and open its conversation window before resending.
             </p>
         );
     if (send.isSuccess) return <p role="status">New message queued.</p>;
     return (
-        <div className="grid gap-ui-xs">
+        <div className="grid gap-2">
             {!confirmed ? (
                 <Button variant="outline" onClick={() => setConfirmed(true)}>
                     Review resend
@@ -49,7 +49,7 @@ export function ResendMessage({ message, channel, userId }: { message: Message; 
                         This may send a duplicate. Check the phone first. Send this text to{" "}
                         {channel.address_hint ?? channel.provider}?
                     </p>
-                    <p className="whitespace-pre-wrap ds-muted-copy">{text}</p>
+                    <p className="whitespace-pre-wrap text-sm text-muted-foreground">{text}</p>
                     <Button disabled={send.isPending} onClick={() => send.mutate()}>
                         Confirm new delivery
                     </Button>

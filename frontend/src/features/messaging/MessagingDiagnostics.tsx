@@ -12,9 +12,9 @@ export function MessagingDiagnostics({ userId }: { userId: string }) {
     if (query.isPending) return <p role="status">Loading queue diagnostics…</p>;
     if (query.isError) return <p role="alert">Queue diagnostics could not be loaded.</p>;
     return (
-        <section aria-label="Queue diagnostics" className="grid gap-ui-sm">
+        <section aria-label="Queue diagnostics" className="grid gap-3">
             <h3>Queue diagnostics</h3>
-            <p className="ds-muted-copy">
+            <p className="text-sm text-muted-foreground">
                 Deployment-wide aggregates. Message contents and account identities are excluded.
             </p>
             <p>Oldest queued message: {query.data.oldest_queued_seconds} seconds</p>

@@ -9,9 +9,9 @@ describe("semantic typography roles", () => {
     it("uses page-title and dense heading roles in PageHeader", () => {
         const { rerender } = render(<PageHeader title="Projects" />);
 
-        expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-page-title");
+        expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-2xl/8");
         rerender(<PageHeader title="Projects" dense />);
-        expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-display-md");
+        expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-xl/7");
     });
 
     it("uses the mono eyebrow, responsive display roles, and dense highlight cards", () => {
@@ -25,18 +25,18 @@ describe("semantic typography roles", () => {
             />,
         );
 
-        expect(screen.getByText("Launch-ready workspace").className).toContain("text-mono-eyebrow");
-        expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-display-lg");
-        expect(screen.getByRole("heading", { level: 1 }).className).toContain("xl:text-display-xl");
+        expect(screen.getByText("Launch-ready workspace").className).toContain("text-xs/4");
+        expect(screen.getByRole("heading", { level: 1 }).className).toContain("text-[2rem]/10");
+        expect(screen.getByRole("heading", { level: 1 }).className).toContain("xl:text-5xl/none");
         expect(screen.getByText("Projects").closest("[data-slot='card']")).toHaveAttribute("data-size", "sm");
     });
 
     it("styles generated Markdown headings and code with canonical roles", () => {
         render(<MarkdownRenderer content={"# Report\n\n## Findings\n\n### Detail\n\n```ts\nconst count = 1;\n```"} />);
 
-        expect(screen.getByRole("heading", { level: 1, name: "Report" }).className).toContain("text-display-lg");
-        expect(screen.getByRole("heading", { level: 2, name: "Findings" }).className).toContain("text-display-md");
-        expect(screen.getByRole("heading", { level: 3, name: "Detail" }).className).toContain("text-display-sm");
-        expect(screen.getByText("const count = 1;").closest("pre")?.className).toContain("text-code");
+        expect(screen.getByRole("heading", { level: 1, name: "Report" }).className).toContain("text-[2rem]/10");
+        expect(screen.getByRole("heading", { level: 2, name: "Findings" }).className).toContain("text-xl/7");
+        expect(screen.getByRole("heading", { level: 3, name: "Detail" }).className).toContain("text-base/6");
+        expect(screen.getByText("const count = 1;").closest("pre")?.className).toContain("text-sm/5");
     });
 });

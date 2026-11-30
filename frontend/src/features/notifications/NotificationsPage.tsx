@@ -81,7 +81,7 @@ export function NotificationsContent() {
                                 />
                             }
                         >
-                            <div className="flex flex-col gap-ui-sm">
+                            <div className="flex flex-col gap-3">
                                 {notifications?.map((notification) => {
                                     const isUpdatingThisItem =
                                         markOneMutation.isPending && markOneMutation.variables === notification.id;
