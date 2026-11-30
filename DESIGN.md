@@ -503,6 +503,24 @@ Use CSS parsing and TypeScript AST analysis rather than regex alone. Account for
 9. Run `npm run design:check`, typecheck, tests and the production build before submitting frontend changes.
 10. Document every necessary exception and avoid increasing design complexity without a concrete reason.
 
+
+### Canonical Component Variants
+
+- Card density: `default` (12px internal padding), `sm`/compact (8px), `lg` (16px). CardHeader, CardContent and CardFooter inherit the same component-local `--card-padding`; do not repeat padding per slot. Surfaces: `default`, `subtle`, `outlined` and `flat`; flat removes the border and padding.
+- Button: preserve `default`, `outline`, `secondary`, `ghost`, `nav-ghost`, `marketing`, `marketing-secondary`, `category`, `destructive` and `link`. Marketing variants are pill-shaped with `text-base/5`; category uses a 64px radius; `marketing` and `default` intentionally share color treatment but not shape/typography. Icon buttons use a component-local icon size so explicit `size-*` overrides still win.
+- Overlays: dialogs and alert dialogs constrain width/height to the viewport minus 2rem and scroll internally. Sheets are mobile-only, 288px wide, anchored left/right with directional translate transitions. ResponsiveDrawer is full-width on mobile and 28rem on desktop with side borders and directional transitions. Popover defaults to 288px width and 12px padding; consumers may override.
+- Starting/ending styles: Base UI `data-starting-style`/`data-ending-style` use opacity and scale transitions for floating surfaces and directional translate for drawers/sheets. Respect reduced motion.
+- Switch: default 36×20 with a 16px thumb; compact 28×16 with a 12px thumb.
+- Tabs: horizontal root stacks content vertically; vertical root uses a row layout with a column list and full-width triggers.
+
+### Layout Configuration and Enforcement
+
+Shared responsive grids and split ratios live in `frontend/src/components/layoutConfig.ts` as complete static class maps. Do not interpolate utility fragments; select a complete class string from a static map. Card grids switch at content-container widths 640/960/1200px; form ratios switch at 640/960px; workspace splits use the same container thresholds with ratio-specific track expressions.
+
+The design checker enforces: no legacy `ui-*` spacing/typography/color aliases, no retired `rounded-pill` tokens, no unresolved CSS variables (component-local `[--var:value]` and a narrow third-party runtime allowlist are permitted), and no dynamically assembled Tailwind utility fragments. Complete static strings, static lookup maps and conditional class selection remain valid.
+
+Third-party runtime variables such as `--anchor-width`, `--transform-origin`, `--fc-event-color`, `--fc-event-contrast-color`, `--available-height` and `--available-width` are documented exceptions. Component-local variables such as `--card-padding`, `--cell-size`, `--cell-radius`, `--table-cell-padding` and `--shell-sidebar-width` are owned by their component or shell. FullCalendar, DayPicker, Recharts, Base UI portals, Sonner and the AI assistant retain their documented hooks and geometry.
+
 ### Approved Implementation Exceptions
 
 | Exception | Scope and condition |

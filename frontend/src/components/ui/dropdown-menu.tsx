@@ -26,7 +26,7 @@ function DropdownMenuContent({
                 <MenuPrimitive.Popup
                     data-slot="dropdown-menu-content"
                     className={cn(
-                        "ui-floating overlay-surface rounded-md origin-(--transform-origin) text-sm/5 outline-hidden min-w-36",
+                        "ui-floating overlay-surface min-w-36 origin-(--transform-origin) rounded-md p-1 text-sm/5 outline-hidden transition-[opacity,scale] duration-(--motion-fast) ease-ui data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
                         className,
                     )}
                     {...props}

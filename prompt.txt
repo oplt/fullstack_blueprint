@@ -1,0 +1,162 @@
+You are a senior React, TypeScript, Tailwind CSS v4, shadcn/ui and frontend architecture engineer.
+
+The global index.css has successfully been reduced from approximately 2,301 lines to 439 lines.
+However, several original CSS behaviors were deleted without being correctly transferred to their owning React components.
+
+Complete the migration without restoring the previous oversized stylesheet.
+
+## P0 — Critical corrections
+
+CSS-01:
+Replace dynamically constructed Tailwind container-query classes in WorkspaceSplit.tsx with complete static class maps covering all four ratios and all three breakpoints. Verify generated production CSS.
+
+CSS-02:
+Restore ResponsiveDrawer left/right anchoring, borders, mobile full width, desktop 28rem width and directional transitions.
+
+CSS-03:
+Restore SheetContent mobile geometry, 288px width, left/right positioning, responsive visibility and transitions. Verify mobile sidebar navigation.
+
+CSS-04:
+Restore Dialog and AlertDialog viewport constraints, mobile margins, maximum dynamic viewport height and internal scrolling. Verify long forms and keyboard navigation.
+
+## P1 — Component corrections
+
+CSS-05:
+Restore Card default, compact and large density variants and default, subtle, outlined and flat surface variants. Share component-local padding values across CardHeader, CardContent and CardFooter.
+
+CSS-06:
+Correct Button rounded-full-category, restore transparent default borders, size-dependent descendant SVG dimensions and invalid-state styling. Preserve explicit icon-size overrides.
+
+CSS-07:
+Restore Popover default width and padding, allowing consumer overrides.
+
+CSS-08:
+Restore Base UI starting-style and ending-style transitions across dialogs, alert dialogs, popovers, dropdown menus, comboboxes, tooltips, sheets and drawers. Preserve reduced-motion support.
+
+CSS-09:
+Restore compact Switch container and thumb dimensions.
+
+CSS-10:
+Restore horizontal and vertical Tabs root layout behavior.
+
+CSS-11:
+Restore semantic StatCard icon treatments for all supported color variants.
+
+CSS-12:
+Restore DialogFooter geometry and conditional DialogHeader padding when a close button exists.
+
+## P2 — Architecture improvements
+
+CSS-13:
+Consolidate repeated responsive grid definitions into a small static TypeScript layout configuration module. Preserve existing layout component APIs.
+
+CSS-14:
+Verify and restore inherited page density where required by the original design contract.
+
+CSS-15:
+Simplify excessively long Tailwind recipes using static constants, shared component variants and CVA where justified.
+
+CSS-16:
+Audit overlapping Button variants and consolidate only after migrating their consumers. Preserve compatibility during migration.
+
+CSS-19:
+Remove the unnecessary index.css Prettier exclusion unless a verified tooling incompatibility requires it.
+
+CSS-20:
+Complete DESIGN.md consistency checks. Document actual approved tokens, layouts, variants, accessibility contracts and third-party exceptions.
+
+## Validation tooling
+
+CSS-17:
+Improve check-design-system.mjs to detect all removed legacy CSS utilities, invalid Tailwind candidates and unresolved CSS variable references. Distinguish component-local variables and third-party runtime variables.
+
+CSS-18:
+Reject dynamically assembled Tailwind utility names while allowing complete static strings, static lookup maps and conditional class selection.
+
+Add positive and negative checker fixtures for these cases.
+
+## Regression testing
+
+CSS-21:
+Replace ineffective responsive QA assertions with actual browser layout tests. Verify computed grid columns at content widths of 640px, 960px and 1200px, including values immediately below and above thresholds.
+
+CSS-22:
+Add Card computed-style tests for all density and surface variants.
+
+CSS-23:
+Add browser regression tests for all corrected components, including nested dialogs, mobile navigation, overlay scrolling, compact controls, vertical tabs, calendar and chart rendering.
+
+Verify all integrations affected by the original CSS migration:
+- FullCalendar
+- DayPicker
+- Recharts
+- AI assistant
+- AdvancedDataTable
+- Authentication
+- Sidebar
+- Toast
+
+## Mandatory repository-wide audit
+
+Compare every removed CSS selector and declaration in the previous commit with the corresponding current React implementation.
+
+Identify additional omitted declarations, states, responsive variants, inherited variables and integration behavior not covered by the findings above.
+
+Inspect all frontend source files, tests, stories, configuration files and runtime class-name mappings for retired styling contracts.
+
+Do not assume that a data attribute or component prop implements visual behavior.
+
+Do not assume that a successful TypeScript or Vite build proves Tailwind generated every necessary utility.
+
+## Constraints
+
+- DESIGN.md remains the design specification.
+- index.css remains the only authored global stylesheet.
+- Keep index.css close to its current minimalist size without sacrificing readability or correctness.
+- Do not restore hundreds of ui-* selectors.
+- Use Tailwind CSS v4 native utilities.
+- Use existing shadcn/ui and Base UI components.
+- Use Lucide React icons.
+- No Bootstrap or MUI.
+- No duplicate layout systems.
+- No dynamically constructed utility names.
+- No unnecessary global tokens.
+- Preserve business logic, component APIs and accessibility.
+- Do not weaken existing tests or validators to make checks pass.
+
+
+## Verification
+
+Run the repository's available commands:
+
+npm ci
+npm run design:check
+npm run lint
+npm run format:check
+npm run typecheck
+npm run test
+npm run build
+npm run test:e2e
+npm run storybook:build
+
+Also run the existing design-checker fixture tests and relevant performance checks.
+
+Inspect actual production-generated CSS and test rendered components in light and dark modes.
+
+If any command cannot run, report the exact blocker. Do not claim tests passed without execution evidence.
+
+## Final deliverables
+
+Implement all corrections directly in the repository.
+
+Provide a report containing:
+1. Every issue ID and resolution status.
+2. Exact files modified.
+3. Additional issues discovered.
+4. Before-and-after design-system metrics.
+5. Remaining legacy references and justified exceptions.
+6. Test commands executed and actual results.
+7. Remaining blockers or regressions.
+8. Production-readiness assessment.
+
+Do not merely describe the necessary changes. Complete the implementation.

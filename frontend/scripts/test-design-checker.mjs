@@ -51,10 +51,7 @@ try {
     fs.writeFileSync(path.join(fixture, "package.json"), JSON.stringify({ name: "fixture", type: "module" }));
     fs.writeFileSync(path.join(fixture, "package-lock.json"), JSON.stringify({ packages: {} }));
     fs.symlinkSync(path.join(source, "node_modules"), path.join(fixture, "node_modules"), "junction");
-    fs.writeFileSync(
-        entry,
-        'export const Example = () => <div className="ui-card text-body-md text-muted-foreground"/>;',
-    );
+    fs.writeFileSync(entry, 'export const Example = () => <div className="ui-card text-sm/5 text-muted-foreground"/>;');
     const clean = await run();
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
     assert.match(clean.stderr, /DS-W0[12]/);
@@ -64,9 +61,22 @@ try {
     );
     const native = await run();
     assert.equal(native.status, 0, native.stdout + native.stderr);
+    fs.writeFileSync(
+        entry,
+        'const map = { a: "gap-2", b: "gap-4" }; export const Example = ({ ok, key }) => <div className={`p-3 ${ok ? "text-sm/5" : "text-xs/4"} ${map[key]}`}/>;',
+    );
+    const staticLookup = await run();
+    assert.equal(staticLookup.status, 0, staticLookup.stdout + staticLookup.stderr);
     await reject('export const Example = () => <div className="bg-red-500"/>;', /DS-005/);
     await reject('export const Example = () => <div className="data-open:animate-in"/>;', /DS-015/);
     await reject('export const Example = () => <div className="ui-no-such-format"/>;', /DS-014/);
+    await reject('export const Example = () => <div className="p-ui-md"/>;', /DS-018/);
+    await reject('export const Example = () => <div className="text-body-md"/>;', /DS-019/);
+    await reject('export const Example = () => <div className="text-ink"/>;', /DS-020/);
+    await reject('export const Example = () => <div className="rounded-pill"/>;', /DS-022/);
+    await reject('export const Example = () => <div className="w-(--missing-token)"/>;', /DS-021/);
+    await reject("export const Example = ({ size }) => <div className={`gap-${size}`}/>;", /DS-023/);
+    await reject('export const Example = ({ tone }) => <div className={"text-" + tone}/>;', /DS-023/);
     await reject("export const Example = () => <div style={({padding: 11})}/>;", /DS-008/);
     await reject('import { Plus as AddIcon } from "lucide-react"; export const Example = () => <AddIcon/>;', /DS-012/);
     await reject('import { Plus } from "lucide-react"; export const Example = () => <Plus size={16}/>;', /DS-012/);

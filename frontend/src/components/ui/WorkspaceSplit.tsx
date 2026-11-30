@@ -1,25 +1,18 @@
 import type { ReactNode } from "react";
+
 import { cn } from "@/lib/utils";
-type WorkspaceSplitRatio = "8-4" | "9-3" | "3-9" | "4-8";
+import { splitRatioClass, type WorkspaceSplitRatio, type WorkspaceSplitSideFrom } from "@/components/layoutConfig";
+
 type WorkspaceSplitProps = {
     main: ReactNode;
     side?: ReactNode;
     ratio?: WorkspaceSplitRatio;
-    sideFrom?: "md" | "lg" | "xl";
+    sideFrom?: WorkspaceSplitSideFrom;
     className?: string;
 };
-const ratioTracks: Record<WorkspaceSplitRatio, string> = {
-    "8-4": "minmax(0,2fr)_minmax(280px,1fr)",
-    "9-3": "minmax(0,3fr)_minmax(240px,1fr)",
-    "3-9": "minmax(220px,1fr)_minmax(0,3fr)",
-    "4-8": "minmax(280px,1fr)_minmax(0,2fr)",
-};
-const sideBreakpoint = { md: "640px", lg: "960px", xl: "1200px" } as const;
 
 export function WorkspaceSplit({ main, side, ratio = "8-4", sideFrom = "lg", className }: WorkspaceSplitProps) {
-    const columns = side
-        ? `@min-[${sideBreakpoint[sideFrom]}]/page-content:[grid-template-columns:${ratioTracks[ratio]}]`
-        : undefined;
+    const columns = side ? splitRatioClass[ratio][sideFrom] : undefined;
     return (
         <div
             className={cn("grid w-full min-w-0 grid-cols-1 gap-3", columns, className)}

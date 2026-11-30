@@ -28,7 +28,7 @@ function PopoverContent({
                 <PopoverPrimitive.Popup
                     data-slot="popover-content"
                     className={cn(
-                        "ui-floating overlay-surface rounded-md origin-(--transform-origin) text-sm/5 outline-hidden flex flex-col gap-3",
+                        "ui-floating overlay-surface w-72 origin-(--transform-origin) rounded-md p-3 text-sm/5 outline-hidden flex flex-col gap-3 transition-[opacity,scale] duration-(--motion-fast) ease-ui data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
                         className,
                     )}
                     {...props}

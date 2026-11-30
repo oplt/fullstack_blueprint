@@ -1,16 +1,11 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cardGridClass, type ResponsiveCardColumns } from "./layoutConfig";
 
-export type ResponsiveCardColumns = 2 | 3 | 4;
+export type { ResponsiveCardColumns } from "./layoutConfig";
 
 type ResponsiveCardGridProps = { children: ReactNode; columns?: ResponsiveCardColumns; className?: string };
-
-const cardGridClass: Record<ResponsiveCardColumns, string> = {
-    2: "grid-cols-1 @min-[640px]/page-content:grid-cols-2",
-    3: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3",
-    4: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3 @min-[1200px]/page-content:grid-cols-4",
-};
 
 export function ResponsiveCardGrid({ children, columns = 3, className }: ResponsiveCardGridProps) {
     return (

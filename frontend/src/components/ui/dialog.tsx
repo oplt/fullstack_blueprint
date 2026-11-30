@@ -22,7 +22,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
         <DialogPrimitive.Backdrop
             data-slot="dialog-overlay"
             className={cn(
-                "fixed inset-0 isolate z-(--z-portal-stack) bg-overlay-background supports-backdrop-filter:backdrop-blur-xs",
+                "fixed inset-0 isolate z-(--z-portal-stack) bg-overlay-background transition-opacity duration-(--motion-normal) ease-ui data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 supports-backdrop-filter:backdrop-blur-xs",
                 className,
             )}
             {...props}
@@ -41,7 +41,7 @@ function DialogContent({
             <DialogPrimitive.Popup
                 data-slot="dialog-content"
                 className={cn(
-                    "ui-modal fixed top-1/2 left-1/2 z-(--z-portal-stack) grid w-full -translate-x-1/2 -translate-y-1/2 gap-4 overlay-surface rounded-lg p-6 text-sm/5 outline-none overflow-auto sm:max-w-sm",
+                    "ui-modal group/dialog fixed top-1/2 left-1/2 z-(--z-portal-stack) grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto overlay-surface rounded-lg p-6 text-sm/5 outline-none transition-[opacity,scale] duration-(--motion-normal) ease-ui data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 sm:max-w-sm",
                     className,
                 )}
                 {...props}
@@ -61,7 +61,13 @@ function DialogContent({
     );
 }
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="dialog-header" className={cn("flex flex-col gap-2", className)} {...props} />;
+    return (
+        <div
+            data-slot="dialog-header"
+            className={cn("group-has-data-[slot=dialog-close]/dialog:pe-11 flex flex-col gap-2", className)}
+            {...props}
+        />
+    );
 }
 function DialogFooter({
     className,
@@ -73,7 +79,7 @@ function DialogFooter({
         <div
             data-slot="dialog-footer"
             className={cn(
-                "flex flex-col-reverse gap-2 border-t border-border bg-muted/50 sm:flex-row sm:justify-end",
+                "-mx-6 -mb-6 flex flex-col-reverse gap-2 rounded-b-lg border-t border-border bg-muted/50 p-6 sm:flex-row sm:justify-end",
                 className,
             )}
             {...props}

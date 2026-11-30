@@ -277,23 +277,79 @@ const paletteUtility =
     /(?:^|:)(?:bg|text|border|ring|outline|fill|stroke|from|via|to|decoration)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone)-\d{2,3}(?:\/\d+)?!?$/;
 const namedPaletteUtility =
     /(?:^|:)(?:bg|text|border|ring|outline|fill|stroke|from|via|to|decoration)-(?:black|white)(?:\/\d+)?!?$/;
+const legacySpacingUtility = /-ui-(?:xxs|xs|sm|md|lg|xl|xxl|3xl|4xl|section|2xs)\b/;
+const legacyTypographyUtility =
+    /(?:^|:)(?:text)-(?:display-(?:xl|lg|md|sm)|page-title|body-(?:lg|md|sm)|label-sm|button-(?:lg|md)|mono-eyebrow|code)\b/;
+const legacyColorAlias =
+    /(?:^|:)(?:text|bg|border|ring|fill|stroke|from|to|via|decoration)-(?:ink|body|body-strong|content-muted|mute|faint|surface-card|surface-soft|hairline|hairline-soft)\b/;
+const legacyRadiusUtility = /(?:^|:)(?:rounded)-pill(?:-category)?\b/;
+const localRuntimeVariables = new Set([
+    "--anchor-width",
+    "--transform-origin",
+    "--fc-event-color",
+    "--fc-event-contrast-color",
+    "--available-height",
+    "--available-width",
+    "--shell-sidebar-width",
+    "--cell-size",
+    "--cell-radius",
+    "--table-cell-padding",
+    "--card-padding",
+]);
 const rawColor =
     /(?:^|\s)(?:text|bg|border|ring|fill|stroke)-\[\s*#|(?:^|\s)\[(?:color|background-color|border-color):\s*(?:#|rgb\()/i;
+
+function reportDynamicUtility(file, sf, node) {
+    if (ts.isTemplateExpression(node)) {
+        const quasis = [node.head, ...node.templateSpans.map((span) => span.literal)];
+        for (const quasi of quasis) {
+            if (/[-:[]\s*$/.test(quasi.text.trimEnd())) {
+                report(file, sf, quasi, "DS-023 dynamically assembled Tailwind utility");
+                return;
+            }
+        }
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+        const literals = [];
+        const collectStrings = (child) => {
+            if (ts.isStringLiteralLike(child)) literals.push(child);
+            else if (ts.isBinaryExpression(child)) {
+                collectStrings(child.left);
+                collectStrings(child.right);
+            }
+        };
+        collectStrings(node);
+        if (literals.some((literal) => /[-:]\s*$/.test(literal.text))) {
+            report(file, sf, node, "DS-023 dynamically assembled Tailwind utility");
+        }
+    }
+}
 
 function inspectClass(file, sf, node, value) {
     if (rawColor.test(value)) report(file, sf, node, "DS-004 hard-coded class color");
     for (const token of value.trim().split(/\s+/)) {
         if (paletteUtility.test(token)) report(file, sf, node, `DS-005 raw palette utility ${token}`);
         if (namedPaletteUtility.test(token)) report(file, sf, node, `DS-005 raw named palette utility ${token}`);
+        if (legacySpacingUtility.test(token)) report(file, sf, node, `DS-018 legacy spacing utility ${token}`);
+        if (legacyTypographyUtility.test(token)) report(file, sf, node, `DS-019 legacy typography role ${token}`);
+        if (legacyColorAlias.test(token)) report(file, sf, node, `DS-020 removed color alias ${token}`);
+        if (legacyRadiusUtility.test(token)) report(file, sf, node, `DS-022 invalid radius token ${token}`);
         if (animationLegacy.test(token)) report(file, sf, node, `DS-015 unsupported legacy animation ${token}`);
         if (/^ui-[\w-]+$/.test(token) && !recipeNames.has(token))
             report(file, sf, node, `DS-014 missing CSS format ${token}`);
         // Only our own token namespaces: Base UI/FullCalendar/DayPicker/runtime geometry is not static ownership.
         const localDefs = new Set([...value.matchAll(/\[(--[\w-]+):/g)].map((match) => match[1]));
+        const variableRefs = [...token.matchAll(/\((--[\w-]+)\)/g), ...token.matchAll(/var\((--[\w-]+)\)/g)].map(
+            (match) => match[1],
+        );
+        for (const name of new Set(variableRefs)) {
+            if (definedVars.has(name) || localDefs.has(name) || localRuntimeVariables.has(name)) continue;
+            report(file, sf, node, `DS-021 unresolved CSS variable ${name}`);
+        }
         for (const match of token.matchAll(
             /--(?:ui-radius|space|motion|chart|container|icon-size|control|card-padding|sidebar-width|header-height|page-gutter)[\w-]*/g,
         )) {
-            if (definedVars.has(match[0]) || localDefs.has(match[0])) continue;
+            if (definedVars.has(match[0]) || localDefs.has(match[0]) || localRuntimeVariables.has(match[0])) continue;
             report(file, sf, node, `DS-014 undefined CSS token ${match[0]}`);
         }
     }
@@ -420,8 +476,11 @@ for (const absolute of files) {
                 init = node.initializer;
             const value = init && ts.isStringLiteral(init) ? init.text : null;
             if (name === "fontSize") report(file, sf, node, "DS-012 use semantic icon sizes");
-            if (["className", "classNames"].includes(name) && init)
-                classLiterals(ts.isJsxExpression(init) ? init.expression : init, checkClass, constants);
+            if (["className", "classNames"].includes(name) && init) {
+                const expression = ts.isJsxExpression(init) ? init.expression : init;
+                if (expression) reportDynamicUtility(file, sf, expression);
+                classLiterals(expression, checkClass, constants);
+            }
             if (name === "style" && init && ts.isJsxExpression(init)) {
                 const expr = resolveConstant(init.expression, constants);
                 if (expr && ts.isObjectLiteralExpression(expr))

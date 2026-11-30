@@ -3,6 +3,15 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResponsiveCardGrid, type ResponsiveCardColumns } from "./Section";
 
+const statIconToneClass = {
+    primary: "bg-primary/10 text-primary",
+    secondary: "bg-secondary text-secondary-foreground",
+    success: "bg-success-soft text-success-deep",
+    warning: "bg-warning-soft text-warning-deep",
+    error: "bg-destructive-soft text-destructive-deep",
+    info: "bg-information-soft text-information-text",
+} as const;
+
 type StatCardProps = {
     label: string;
     value: ReactNode;
@@ -28,7 +37,7 @@ export function StatCard({
                 <span className="text-sm text-muted-foreground">{label}</span>
                 <span
                     data-tone={color}
-                    className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary"
+                    className={`grid size-10 place-items-center rounded-lg ${statIconToneClass[color]}`}
                 >
                     {icon}
                 </span>

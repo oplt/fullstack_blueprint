@@ -189,7 +189,8 @@
 }
 
 /* Only theme-dependent colors change in dark mode. */
-.dark, [data-theme="dark"] {
+.dark,
+[data-theme="dark"] {
     color-scheme: dark;
     --background: #000000;
     --foreground: #ededed;
@@ -236,7 +237,9 @@
 }
 
 /* Derived values must resolve again inside either theme scope. */
-:root, .dark, [data-theme="dark"] {
+:root,
+.dark,
+[data-theme="dark"] {
     --sidebar-ring: var(--ring);
     --chart-axis-color: var(--muted-foreground);
     --chart-grid-color: var(--border);
@@ -249,7 +252,8 @@
     --warning-soft: color-mix(in srgb, var(--warning) 14%, white);
     --destructive-soft: color-mix(in srgb, var(--destructive) 10%, white);
 }
-.dark, [data-theme="dark"] {
+.dark,
+[data-theme="dark"] {
     --success-soft: color-mix(in srgb, var(--success) 16%, black);
     --warning-soft: color-mix(in srgb, var(--warning) 16%, black);
     --destructive-soft: color-mix(in srgb, var(--destructive) 16%, black);
@@ -257,20 +261,42 @@
 
 /* Global document behavior. Tailwind Preflight handles the remaining reset. */
 @layer base {
-    html, body, #root { min-height: 100%; }
+    html,
+    body,
+    #root {
+        min-height: 100%;
+    }
     body {
         @apply bg-background text-foreground font-sans text-sm font-normal antialiased;
         text-rendering: optimizeLegibility;
     }
-    h1, h2, h3, h4, h5, h6 { @apply font-semibold text-foreground; }
-    a { color: inherit; text-decoration: none; }
-    a:hover { color: var(--primary); }
-    ::selection { background: color-mix(in srgb, var(--primary) 24%, transparent); }
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        @apply font-semibold text-foreground;
+    }
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+    a:hover {
+        color: var(--primary);
+    }
+    ::selection {
+        background: color-mix(in srgb, var(--primary) 24%, transparent);
+    }
     :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
         outline: var(--focus-ring-width) solid var(--ring);
         outline-offset: var(--focus-ring-offset);
     }
-    code, pre, kbd { font-family: var(--font-mono); }
+    code,
+    pre,
+    kbd {
+        font-family: var(--font-mono);
+    }
 }
 
 /* Only shared semantic treatments; use ordinary Tailwind classes for layout. */
@@ -296,7 +322,8 @@
     @apply w-full min-w-0 rounded-sm border border-input bg-card text-card-foreground text-base placeholder:text-muted-foreground md:text-sm disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50;
     padding-inline: var(--control-padding-x, 0.75rem);
     padding-block: var(--control-padding-y, 0.5rem);
-    transition: border-color var(--motion-fast) var(--ease-ui),
+    transition:
+        border-color var(--motion-fast) var(--ease-ui),
         background-color var(--motion-fast) var(--ease-ui),
         box-shadow var(--motion-fast) var(--ease-ui);
     &:focus-visible {
@@ -304,14 +331,21 @@
         outline: var(--focus-ring-width) solid var(--ring);
         outline-offset: var(--focus-ring-offset);
     }
-    &[aria-invalid]:not([aria-invalid="false"]) { border-color: var(--destructive); }
-    &:disabled { background: var(--muted); }
+    &[aria-invalid]:not([aria-invalid="false"]) {
+        border-color: var(--destructive);
+    }
+    &:disabled {
+        background: var(--muted);
+    }
 }
 @utility content-link {
     color: var(--link-text);
     text-decoration: underline;
     text-underline-offset: 0.2em;
-    &:hover, &:active { color: var(--link-pressed); }
+    &:hover,
+    &:active {
+        color: var(--link-pressed);
+    }
 }
 @utility overlay-surface {
     @apply border border-border bg-popover text-popover-foreground shadow-overlay;
@@ -325,15 +359,23 @@
     --border-radius: var(--radius);
 }
 @layer components {
-    .ui-chart-plot .recharts-cartesian-grid { opacity: var(--chart-grid-opacity); }
+    .ui-chart-plot .recharts-cartesian-grid {
+        opacity: var(--chart-grid-opacity);
+    }
     .ui-chart-plot .recharts-line-curve,
-    .ui-chart-plot .recharts-area-curve { stroke-width: var(--chart-line-width); }
-    .ui-chart-plot .recharts-area-area { fill-opacity: var(--chart-area-opacity); }
+    .ui-chart-plot .recharts-area-curve {
+        stroke-width: var(--chart-line-width);
+    }
+    .ui-chart-plot .recharts-area-area {
+        fill-opacity: var(--chart-area-opacity);
+    }
     .ui-chart-plot .recharts-cartesian-axis-tick-value {
         fill: var(--chart-axis-color);
         font-size: var(--chart-axis-font-size);
     }
-    .ui-chart-plot .recharts-legend-item-text { color: var(--foreground) !important; }
+    .ui-chart-plot .recharts-legend-item-text {
+        color: var(--foreground) !important;
+    }
     .ui-chart-plot .recharts-default-tooltip {
         background: var(--chart-tooltip-background) !important;
         color: var(--chart-tooltip-foreground) !important;
@@ -342,9 +384,15 @@
         box-shadow: var(--shadow-overlay);
         padding: 0.75rem !important;
     }
-    .ui-chart-plot .recharts-tooltip-item { color: var(--chart-tooltip-foreground) !important; }
-    .ui-chart-plot .recharts-tooltip-cursor { stroke: var(--chart-grid-color); }
-    .ui-calendar:dir(rtl) :is(.rdp-button_next, .rdp-button_previous) > svg { rotate: 180deg; }
+    .ui-chart-plot .recharts-tooltip-item {
+        color: var(--chart-tooltip-foreground) !important;
+    }
+    .ui-chart-plot .recharts-tooltip-cursor {
+        stroke: var(--chart-grid-color);
+    }
+    .ui-calendar:dir(rtl) :is(.rdp-button_next, .rdp-button_previous) > svg {
+        rotate: 180deg;
+    }
 
     /* Resolve event colors on the elements where the library sets them. */
     :where(.ui-fc-background-event, .ui-fc-block) {
@@ -377,7 +425,10 @@
         height: min(600px, calc(100dvh - 7rem));
         overflow: hidden;
     }
-    .ui-ai-assistant-panel[hidden], .ui-ai-chat-composer [hidden] { display: none !important; }
+    .ui-ai-assistant-panel[hidden],
+    .ui-ai-chat-composer [hidden] {
+        display: none !important;
+    }
     .ui-ai-assistant-panel[data-presentation="inline"] {
         position: relative;
         inset: auto;
@@ -396,21 +447,32 @@
         padding: 0.75rem;
         overflow: hidden;
     }
-    .ui-ai-assistant-panel .ui-ai-chat-history { flex: 1; min-height: 0; max-height: none; }
-    .ui-ai-assistant-panel .ui-ai-chat-footer { display: none; }
-    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat { height: auto; }
-    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat-footer { display: block; }
+    .ui-ai-assistant-panel .ui-ai-chat-history {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+    }
+    .ui-ai-assistant-panel .ui-ai-chat-footer {
+        display: none;
+    }
+    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat {
+        height: auto;
+    }
+    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat-footer {
+        display: block;
+    }
     .ui-ai-chat-composer:focus-within {
         border-color: var(--ring);
         outline: var(--focus-ring-width) solid color-mix(in srgb, var(--ring) 45%, transparent);
         outline-offset: var(--focus-ring-offset);
     }
     @media (width < 48rem) {
-        .ui-ai-assistant-launcher { right: calc(0.75rem + env(safe-area-inset-right, 0px)); }
+        .ui-ai-assistant-launcher {
+            right: calc(0.75rem + env(safe-area-inset-right, 0px));
+        }
         .ui-ai-assistant-panel[data-presentation="floating"] {
             inset: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 0.5rem)
-                calc(0.5rem + env(safe-area-inset-right, 0px))
-                calc(0.5rem + env(safe-area-inset-bottom, 0px))
+                calc(0.5rem + env(safe-area-inset-right, 0px)) calc(0.5rem + env(safe-area-inset-bottom, 0px))
                 calc(0.5rem + env(safe-area-inset-left, 0px));
             width: auto;
             height: auto;
@@ -420,17 +482,44 @@
 }
 
 /* Preserve animation names and accessibility contracts. */
-@keyframes ui-spin { to { transform: rotate(360deg); } }
-@keyframes ui-pulse { 50% { opacity: 0.5; } }
-@keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@keyframes ui-pulse {
+    50% {
+        opacity: 0.5;
+    }
+}
+@keyframes ui-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
 @media (forced-colors: active) {
     :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible,
-    .form-control:focus-visible { outline: 2px solid Highlight; }
-    :is([data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="card"],
-        .ui-modal, .ui-floating, .ui-card) { border: 1px solid CanvasText; }
+    .form-control:focus-visible {
+        outline: 2px solid Highlight;
+    }
+    :is(
+        [data-slot="dialog-content"],
+        [data-slot="popover-content"],
+        [data-slot="card"],
+        .ui-modal,
+        .ui-floating,
+        .ui-card
+    ) {
+        border: 1px solid CanvasText;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
