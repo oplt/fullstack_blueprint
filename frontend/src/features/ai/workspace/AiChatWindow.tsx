@@ -1,26 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-    Bot,
-    Globe2,
-    History,
-    Maximize2,
-    Minimize,
-    Minimize2,
-    PanelRight,
-    PanelRightClose,
-    Plus,
-    Trash2,
-} from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
+import { AssistantHeader } from "./AssistantHeader";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/identity/authContext";
 import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ConversationHistory } from "./components";
 import { streamChat, type ChatContextMessage } from "./streamChat.ts";
+import { useAssistantCapabilities } from "./useAssistantCapabilities";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
+import type { AssistantIntentMode } from "./AiAssistantContext";
 import type { AiMessage } from "./types";
 import { useQuery } from "@tanstack/react-query";
 import { listConnections } from "@/features/integrations/mcp/api";
@@ -51,6 +42,8 @@ type Props = {
     onActivityChange?: (activity: { generating: boolean; speechStatus: string }) => void;
     retrievalMode?: "auto" | "required" | "disabled";
     onRetrievalModeChange?: (mode: "auto" | "required" | "disabled") => void;
+    intentMode?: AssistantIntentMode;
+    onIntentModeChange?: (mode: AssistantIntentMode) => void;
     /** Resume a conversation from elsewhere in the app (for example AI Studio). */
     resumeChatId?: string | null;
     onResumeHandled?: () => void;
@@ -80,10 +73,13 @@ function ChatWorkspace({
     onActivityChange,
     retrievalMode = "auto",
     onRetrievalModeChange,
+    intentMode = "auto",
+    onIntentModeChange,
     resumeChatId,
     onResumeHandled,
 }: Props & { mcpUserId?: string }) {
     const { t } = useTranslation();
+    const assistantCapabilities = useAssistantCapabilities();
     const {
         workspace,
         storageKey,
@@ -315,6 +311,7 @@ function ChatWorkspace({
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
                     retrievalMode,
+                    intentMode,
                     mcpConnectionId: selectedMcpConnectionId,
                 },
             );
@@ -371,111 +368,21 @@ function ChatWorkspace({
             )}
             aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}
         >
-            <header className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <Bot aria-hidden="true" />
-                    <h2 className="text-base/6 font-semibold">
-                        {t("ai.chat.title", { defaultValue: "AI Assistant" })}
-                    </h2>
-                </div>
-                <div className="flex items-center gap-2">
-                    {onToggleContext && (
-                        <Button
-                            type="button"
-                            variant={contextEnabled ? "secondary" : "ghost"}
-                            size="sm"
-                            aria-pressed={contextEnabled}
-                            title={t("ai.chat.contextTitle", {
-                                defaultValue: "Include current page context",
-                            })}
-                            onClick={onToggleContext}
-                        >
-                            <Globe2 />
-                            {contextEnabled
-                                ? pageContext?.projectId
-                                    ? `${pageContext.module} · ${pageContext.projectId.slice(0, 8)}`
-                                    : (pageContext?.module ?? "context")
-                                : t("ai.chat.contextOff", { defaultValue: "Context off" })}
-                        </Button>
-                    )}
-                    {onRetrievalModeChange && (
-                        <NativeSelect
-                            aria-label={t("ai.chat.retrievalMode", {
-                                defaultValue: "Document retrieval",
-                            })}
-                            value={retrievalMode}
-                            onChange={(event) =>
-                                onRetrievalModeChange(event.target.value as "auto" | "required" | "disabled")
-                            }
-                        >
-                            <option value="auto">{t("ai.chat.retrievalAuto", { defaultValue: "Auto" })}</option>
-                            <option value="required">
-                                {t("ai.chat.retrievalRequired", {
-                                    defaultValue: "Required",
-                                })}
-                            </option>
-                            <option value="disabled">{t("ai.chat.retrievalOff", { defaultValue: "Off" })}</option>
-                        </NativeSelect>
-                    )}
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-expanded={showHistory}
-                        onClick={() => setShowHistory((value) => !value)}
-                    >
-                        <History /> {t("ai.chat.history", { defaultValue: "History" })}
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={newChat}>
-                        <Plus /> {t("ai.chat.newChat", { defaultValue: "New chat" })}
-                    </Button>
-                    {onMinimize && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={t("ai.assistant.minimize", { defaultValue: "Minimize assistant" })}
-                            onClick={onMinimize}
-                        >
-                            <Minimize2 />
-                        </Button>
-                    )}
-                    {onModeChange && presentation !== "page" && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={
-                                presentation === "docked"
-                                    ? t("ai.assistant.undock", { defaultValue: "Undock assistant" })
-                                    : presentation === "fullscreen"
-                                      ? t("ai.assistant.undock", { defaultValue: "Undock assistant" })
-                                      : t("ai.assistant.dock", { defaultValue: "Dock assistant" })
-                            }
-                            onClick={() => onModeChange(presentation === "floating" ? "docked" : "floating")}
-                        >
-                            {presentation === "floating" ? <PanelRight /> : <PanelRightClose />}
-                        </Button>
-                    )}
-                    {onModeChange && presentation !== "page" && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={
-                                presentation === "fullscreen"
-                                    ? t("ai.assistant.exitFullscreen", { defaultValue: "Exit fullscreen" })
-                                    : t("ai.assistant.fullscreen", { defaultValue: "Open fullscreen" })
-                            }
-                            onClick={() => onModeChange(presentation === "fullscreen" ? "floating" : "fullscreen")}
-                        >
-                            {presentation === "fullscreen" ? <Minimize /> : <Maximize2 />}
-                        </Button>
-                    )}
-                </div>
-            </header>
+            <AssistantHeader
+                presentation={presentation}
+                pageContext={pageContext}
+                contextEnabled={contextEnabled}
+                onToggleContext={onToggleContext}
+                showHistory={showHistory}
+                onToggleHistory={() => setShowHistory((value) => !value)}
+                onNewChat={newChat}
+                onMinimize={onMinimize}
+                onModeChange={onModeChange}
+                externalSelected={Boolean(mcpConnectionId)}
+                busy={generating || voiceStatus !== "idle"}
+            />
             {showHistory && (
-                <div className="grid gap-2 rounded-lg border border-border p-2">
+                <div className="grid max-h-48 shrink-0 gap-2 overflow-y-auto rounded-lg border border-border p-2">
                     {workspace.chats.map((item) => (
                         <div key={item.id} className="flex items-center gap-2">
                             <Button
@@ -509,7 +416,7 @@ function ChatWorkspace({
                 </div>
             )}
             {messages.length === 0 ? (
-                <p className="rounded-lg bg-muted p-3 text-base/6">
+                <p className="min-h-0 flex-1 overflow-y-auto rounded-lg bg-muted p-3 text-base/6">
                     {t("ai.chat.greeting", { defaultValue: "How can I help you today?" })}
                 </p>
             ) : (
@@ -549,6 +456,11 @@ function ChatWorkspace({
                 onSend={(text, voiceSources, selectedSource) => {
                     void send(text, voiceSources, selectedSource);
                 }}
+                retrievalMode={retrievalMode}
+                onRetrievalModeChange={onRetrievalModeChange}
+                intentMode={intentMode}
+                onIntentModeChange={onIntentModeChange}
+                assistantCapabilities={assistantCapabilities.data}
                 mcpSources={mcpSources}
                 mcpConnectionId={mcpConnectionId}
                 onMcpConnectionChange={setMcpConnectionId}

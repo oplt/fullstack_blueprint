@@ -746,6 +746,90 @@
         "title": "AiAgentDefinitionResponse",
         "type": "object"
       },
+      "AiAssistantCapabilities": {
+        "properties": {
+          "action_approvals": {
+            "default": false,
+            "title": "Action Approvals",
+            "type": "boolean"
+          },
+          "attachments": {
+            "default": false,
+            "title": "Attachments",
+            "type": "boolean"
+          },
+          "default_intent_mode": {
+            "const": "auto",
+            "default": "auto",
+            "title": "Default Intent Mode",
+            "type": "string"
+          },
+          "external_tools": {
+            "default": false,
+            "title": "External Tools",
+            "type": "boolean"
+          },
+          "intent_modes": {
+            "items": {
+              "$ref": "#/components/schemas/AiAssistantIntentMode"
+            },
+            "title": "Intent Modes",
+            "type": "array"
+          },
+          "orchestration_version": {
+            "default": "1",
+            "title": "Orchestration Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "intent_modes"
+        ],
+        "title": "AiAssistantCapabilities",
+        "type": "object"
+      },
+      "AiAssistantIntentMode": {
+        "properties": {
+          "id": {
+            "enum": [
+              "auto",
+              "chat",
+              "documents",
+              "notes",
+              "actions",
+              "meeting"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "supported": {
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "supported"
+        ],
+        "title": "AiAssistantIntentMode",
+        "type": "object"
+      },
       "AiChunkMatchResponse": {
         "properties": {
           "chunk_id": {
@@ -2753,6 +2837,18 @@
             "title": "Assistant Mode",
             "type": "string"
           },
+          "client_request_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Request Id"
+          },
           "conversation_id": {
             "anyOf": [
               {
@@ -2772,6 +2868,31 @@
             "maxItems": 40,
             "title": "History",
             "type": "array"
+          },
+          "intent_mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "chat",
+              "documents",
+              "notes",
+              "actions",
+              "meeting"
+            ],
+            "title": "Intent Mode",
+            "type": "string"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "maxLength": 35,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
           },
           "max_output_tokens": {
             "anyOf": [
@@ -2865,6 +2986,18 @@
             "minimum": 0.0,
             "title": "Temperature",
             "type": "number"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "tools": {
             "items": {
@@ -15280,6 +15413,55 @@
         "summary": "Resume Agent Workflow",
         "tags": [
           "agent"
+        ]
+      }
+    },
+    "/api/v1/ai/assistant/capabilities": {
+      "get": {
+        "operationId": "assistant_capabilities_api_v1_ai_assistant_capabilities_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiAssistantCapabilities"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assistant Capabilities",
+        "tags": [
+          "ai"
         ]
       }
     },

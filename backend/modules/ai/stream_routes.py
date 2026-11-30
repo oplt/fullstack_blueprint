@@ -64,6 +64,29 @@ def _is_explicit_mcp(payload: AiStreamRequest) -> bool:
     return explicit_mcp_mode(payload.user_prompt, payload.mcp_connection_id, payload.assistant_mode)
 
 
+_UNSUPPORTED_INTENT_MODES = frozenset({"notes", "actions", "meeting"})
+
+
+def _intent_runtime(payload: AiStreamRequest, explicit_mcp: bool) -> tuple[str, bool]:
+    """Return the effective retrieval mode and whether native tools may run."""
+    intent_mode = payload.intent_mode
+    if intent_mode in _UNSUPPORTED_INTENT_MODES:
+        raise HTTPException(
+            status_code=422,
+            detail="This assistant intent mode is not enabled",
+        )
+    if explicit_mcp and intent_mode != "auto":
+        raise HTTPException(
+            status_code=422,
+            detail="External tools cannot be combined with a dedicated intent mode",
+        )
+    if intent_mode == "chat":
+        return "disabled", False
+    if intent_mode == "documents":
+        return "required", False
+    return payload.retrieval_mode, True
+
+
 @router.post("/stream")
 async def stream_ai_run(
     payload: AiStreamRequest,
@@ -123,6 +146,7 @@ async def stream_ai_run(
         transcript_id=page_context.transcript_id if page_context else None,
     )
     explicit_mcp = _is_explicit_mcp(payload)
+    retrieval_mode, allow_native_tools = _intent_runtime(payload, explicit_mcp)
     if explicit_mcp:
         # An explicitly selected external turn is isolated from page/RAG context,
         # but the stricter confidentiality policy inherited from a private
@@ -175,12 +199,12 @@ async def stream_ai_run(
                 current_user,
                 payload.user_prompt,
                 page_context,
-                mode=payload.retrieval_mode,
+                mode=retrieval_mode,
             )
         )
     grounded_answer = None
     validated_sources: list[dict] = []
-    if payload.retrieval_mode == "required" and context is not None:
+    if retrieval_mode == "required" and context is not None:
         if context.retrieval_degraded:
             raise HTTPException(
                 status_code=503,
@@ -350,7 +374,7 @@ async def stream_ai_run(
         if sources or context is not None
         else None
     )
-    if explicit_mcp or needs_tools(payload.user_prompt):
+    if explicit_mcp or (allow_native_tools and needs_tools(payload.user_prompt)):
         assistant_messages = [
             *[
                 AiMessage(

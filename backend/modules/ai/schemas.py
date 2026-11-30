@@ -207,6 +207,7 @@ class AiPageContext(BaseModel):
 
 class AiStreamRequest(RequestModel):
     assistant_mode: Literal["native", "mcp"] = "native"
+    intent_mode: Literal["auto", "chat", "documents", "notes", "actions", "meeting"] = "auto"
     provider_key: str | None = Field(default=None, min_length=2, max_length=64)
     model: str | None = Field(default=None, min_length=2, max_length=128)
     system_prompt: str = Field(default="", max_length=32_000)
@@ -216,12 +217,31 @@ class AiStreamRequest(RequestModel):
     max_output_tokens: int | None = Field(default=None, ge=1, le=32_000)
     tools: list[AiToolDefinition] = Field(default_factory=list, max_length=32)
     conversation_id: str | None = Field(default=None, max_length=64)
+    client_request_id: str | None = Field(default=None, max_length=64)
+    locale: str | None = Field(default=None, max_length=35)
+    timezone: str | None = Field(default=None, max_length=64)
     history: list[AiStreamHistoryMessage] = Field(default_factory=list, max_length=40)
     voice_source: AiVoiceSource | None = None
     voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
     page_context: AiPageContext | None = None
     retrieval_mode: Literal["auto", "required", "disabled"] = "auto"
     mcp_connection_id: str | None = Field(default=None, max_length=64)
+
+
+class AiAssistantIntentMode(BaseModel):
+    id: Literal["auto", "chat", "documents", "notes", "actions", "meeting"]
+    label: str
+    supported: bool
+    reason: str | None = None
+
+
+class AiAssistantCapabilities(BaseModel):
+    orchestration_version: str = "1"
+    default_intent_mode: Literal["auto"] = "auto"
+    intent_modes: list[AiAssistantIntentMode]
+    attachments: bool = False
+    action_approvals: bool = False
+    external_tools: bool = False
 
 
 class AiAgentDefinitionCreate(RequestModel):

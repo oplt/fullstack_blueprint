@@ -46,6 +46,9 @@ export type ApiPaths = {
   "/api/v1/agent/workflow-runs/{workflow_id}/resume": {
     post: {"operationId":"resume_agent_workflow_api_v1_agent_workflow_runs__workflow_id__resume_post","tags":["agent"]};
   };
+  "/api/v1/ai/assistant/capabilities": {
+    get: {"operationId":"assistant_capabilities_api_v1_ai_assistant_capabilities_get","tags":["ai"]};
+  };
   "/api/v1/ai/audio/transcriptions": {
     post: {"operationId":"transcribe_audio_api_v1_ai_audio_transcriptions_post","tags":["ai","speech"]};
   };
@@ -718,6 +721,22 @@ export type AiAgentDefinitionResponse = {
     "version": number;
   };
 
+export type AiAssistantCapabilities = {
+    "action_approvals"?: boolean;
+    "attachments"?: boolean;
+    "default_intent_mode"?: string;
+    "external_tools"?: boolean;
+    "intent_modes": Array<AiAssistantIntentMode>;
+    "orchestration_version"?: string;
+  };
+
+export type AiAssistantIntentMode = {
+    "id": "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
+    "label": string;
+    "reason"?: string | null;
+    "supported": boolean;
+  };
+
 export type AiChunkMatchResponse = {
     "chunk_id": string;
     "chunk_index": number;
@@ -1030,8 +1049,11 @@ export type AiStreamHistoryMessage = {
 
 export type AiStreamRequest = {
     "assistant_mode"?: "native" | "mcp";
+    "client_request_id"?: string | null;
     "conversation_id"?: string | null;
     "history"?: Array<AiStreamHistoryMessage>;
+    "intent_mode"?: "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
+    "locale"?: string | null;
     "max_output_tokens"?: number | null;
     "mcp_connection_id"?: string | null;
     "model"?: string | null;
@@ -1041,6 +1063,7 @@ export type AiStreamRequest = {
     "retrieval_mode"?: "auto" | "required" | "disabled";
     "system_prompt"?: string;
     "temperature"?: number;
+    "timezone"?: string | null;
     "tools"?: Array<AiToolDefinition>;
     "user_prompt": string;
     "voice_source"?: AiVoiceSource | null;

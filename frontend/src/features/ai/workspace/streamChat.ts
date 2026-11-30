@@ -33,6 +33,7 @@ export type ChatContext = Readonly<{
     conversationId?: string | null;
     pageContext?: AssistantPageContext;
     retrievalMode?: "auto" | "required" | "disabled";
+    intentMode?: "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
     mcpConnectionId?: string | null;
 }>;
 
@@ -119,6 +120,7 @@ export async function streamChat(
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
                     : {}),
                 retrieval_mode: context?.retrievalMode ?? "auto",
+                intent_mode: context?.intentMode ?? "auto",
                 assistant_mode: context?.mcpConnectionId ? "mcp" : "native",
                 ...(context?.mcpConnectionId ? { mcp_connection_id: context.mcpConnectionId } : {}),
                 ...(context?.pageContext

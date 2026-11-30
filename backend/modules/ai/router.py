@@ -14,6 +14,8 @@ from backend.modules.ai.providers import AiProviderRegistry
 from backend.modules.ai.review_routes import router as review_router
 from backend.modules.ai.run_routes import router as run_router
 from backend.modules.ai.schemas import (
+    AiAssistantCapabilities,
+    AiAssistantIntentMode,
     AiModuleOverviewResponse,
     AiProviderDescriptor,
     AiProviderTestResponse,
@@ -50,6 +52,44 @@ async def get_overview(
 @router.get("/providers", response_model=list[AiProviderDescriptor])
 async def list_providers():
     return AiModelGateway.list_provider_descriptors()
+
+
+@router.get("/assistant/capabilities", response_model=AiAssistantCapabilities)
+async def assistant_capabilities(_user: User = Depends(get_current_user)):
+    documents_supported = bool(settings.RAG_ENABLED)
+    return AiAssistantCapabilities(
+        intent_modes=[
+            AiAssistantIntentMode(id="auto", label="Auto", supported=True),
+            AiAssistantIntentMode(id="chat", label="General chat", supported=True),
+            AiAssistantIntentMode(
+                id="documents",
+                label="Documents",
+                supported=documents_supported,
+                reason=None if documents_supported else "Document retrieval is disabled",
+            ),
+            AiAssistantIntentMode(
+                id="notes",
+                label="Notes",
+                supported=False,
+                reason="Assistant note capture is not enabled",
+            ),
+            AiAssistantIntentMode(
+                id="actions",
+                label="Actions",
+                supported=False,
+                reason="Assistant action approvals are not enabled",
+            ),
+            AiAssistantIntentMode(
+                id="meeting",
+                label="Meeting",
+                supported=False,
+                reason="Assistant meeting capture is not enabled",
+            ),
+        ],
+        external_tools=bool(settings.AI_MCP_ENABLED),
+        attachments=False,
+        action_approvals=False,
+    )
 
 
 @router.post("/providers/{provider_key}/test", response_model=AiProviderTestResponse)

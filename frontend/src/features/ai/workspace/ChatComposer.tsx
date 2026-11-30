@@ -8,6 +8,9 @@ import { StatusDot } from "@/components/ui/StatusDot";
 import { Textarea } from "@/components/ui/textarea";
 import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
+import type { AssistantIntentMode } from "./AiAssistantContext";
+import { AssistantModeSelector, type RetrievalMode } from "./AssistantModeSelector";
+import type { AssistantCapabilities } from "./useAssistantCapabilities";
 
 const MAX_PROMPT = 32_000;
 export type VoiceSource = { recordingId: string; transcriptId: string };
@@ -15,6 +18,11 @@ type Props = {
     value: string;
     onChange: (value: string) => void;
     onSend: (text: string, voiceSources?: VoiceSource[], mcpConnectionId?: string) => void;
+    retrievalMode?: RetrievalMode;
+    onRetrievalModeChange?: (mode: RetrievalMode) => void;
+    intentMode?: AssistantIntentMode;
+    onIntentModeChange?: (mode: AssistantIntentMode) => void;
+    assistantCapabilities?: AssistantCapabilities;
     mcpSources?: ReadonlyArray<{ id: string; label: string; toolCount: number }>;
     mcpConnectionId?: string;
     onMcpConnectionChange?: (connectionId: string) => void;
@@ -52,6 +60,11 @@ export function ChatComposer({
     value,
     onChange,
     onSend,
+    retrievalMode = "auto",
+    onRetrievalModeChange,
+    intentMode = "auto",
+    onIntentModeChange,
+    assistantCapabilities,
     mcpSources = [],
     mcpConnectionId = "",
     onMcpConnectionChange,
@@ -240,7 +253,7 @@ export function ChatComposer({
 
     return (
         <form
-            className="min-w-0 rounded-lg border border-border bg-card p-3 focus-within:border-ring focus-within:outline-[length:var(--focus-ring-width)] focus-within:outline-offset-(--focus-ring-offset) focus-within:outline-ring/45"
+            className="min-w-0 shrink-0 rounded-lg border border-border bg-card p-3 focus-within:border-ring focus-within:outline-[length:var(--focus-ring-width)] focus-within:outline-offset-(--focus-ring-offset) focus-within:outline-ring/45"
             onSubmit={submit}
         >
             <div hidden={recording}>
@@ -292,9 +305,19 @@ export function ChatComposer({
                         }
                     }}
                 />
-                <div className="mt-2 flex items-center justify-between gap-2">
-                    <div />
-                    <div className="flex items-center gap-2">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    {(onRetrievalModeChange || onIntentModeChange) && (
+                        <AssistantModeSelector
+                            value={retrievalMode}
+                            onChange={onRetrievalModeChange ?? (() => undefined)}
+                            intentMode={intentMode}
+                            onIntentModeChange={onIntentModeChange ?? (() => undefined)}
+                            capabilities={assistantCapabilities}
+                            disabled={generating}
+                            externalSelected={Boolean(mcpConnectionId)}
+                        />
+                    )}
+                    <div className="ml-auto flex items-center gap-2">
                         {speechEnabled && (
                             <Button
                                 type="button"

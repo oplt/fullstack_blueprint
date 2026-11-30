@@ -37,6 +37,8 @@ type ResourceContext = Pick<
 
 export type AssistantMode = "collapsed" | "floating" | "docked" | "fullscreen";
 
+export type AssistantIntentMode = "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
+
 type AssistantContextValue = Readonly<{
     pageContext: AssistantPageContext;
     includePageContext: boolean;
@@ -44,6 +46,8 @@ type AssistantContextValue = Readonly<{
     registerResources: (resources: ResourceContext) => void;
     retrievalMode: "auto" | "required" | "disabled";
     setRetrievalMode: (mode: "auto" | "required" | "disabled") => void;
+    intentMode: AssistantIntentMode;
+    setIntentMode: (mode: AssistantIntentMode) => void;
     /** Single authoritative assistant presentation mode for the whole shell. */
     mode: AssistantMode;
     setMode: (mode: AssistantMode) => void;
@@ -108,6 +112,7 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
     const userId = currentUser?.id;
     const [includePageContext, setIncludeState] = useState(() => readIncludeContext(userId));
     const [retrievalMode, setRetrievalMode] = useState<"auto" | "required" | "disabled">("auto");
+    const [intentMode, setIntentMode] = useState<AssistantIntentMode>("auto");
     const [mode, setMode] = useState<AssistantMode>("collapsed");
     const [requestedChatId, setRequestedChatId] = useState<string | null>(null);
     const [resourceState, setResourceState] = useState<{
@@ -161,6 +166,8 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
             registerResources,
             retrievalMode,
             setRetrievalMode,
+            intentMode,
+            setIntentMode,
             mode,
             setMode,
             requestedChatId,
@@ -170,6 +177,7 @@ export function AiAssistantProvider({ children }: { children: ReactNode }) {
         [
             consumeRequestedChat,
             includePageContext,
+            intentMode,
             mode,
             openConversation,
             pageContext,
