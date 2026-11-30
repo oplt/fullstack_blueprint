@@ -92,6 +92,21 @@ export function PageHeader(props: PageHeaderProps) {
     );
 }
 
+type PageToolbarProps = {
+    children: ReactNode;
+    "aria-label"?: string;
+    className?: string;
+};
+
+/** Shared action/filter row for page-level controls. */
+export function PageToolbar({ children, className, ...props }: PageToolbarProps) {
+    return (
+        <div className={cn("ui-page-toolbar", className)} {...props}>
+            {children}
+        </div>
+    );
+}
+
 type PageTabItem<T extends string = string> = { value: T; label: ReactNode; disabled?: boolean };
 type PageTabsProps<T extends string = string> = {
     value: T;

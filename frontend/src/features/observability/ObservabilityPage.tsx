@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { ExternalLink } from "lucide-react";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout";
 import { InvestigationContextFields } from "./InvestigationContextFields";
 import { ObservabilityHealthGrid } from "./ObservabilityHealthGrid";
 import { ObservabilityShortcuts } from "./ObservabilityShortcuts";
@@ -15,7 +15,8 @@ export default function ObservabilityPage() {
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <div className="flex flex-row justify-end mb-ui-md">
+            <PageHeader title="Observability" description="Inspect service health, diagnostics, and operational shortcuts." />
+            <PageToolbar>
                 <Button
                     variant="default"
                     disabled={!model.technicalAccess || !links?.dashboards.application_overview.url}
@@ -28,7 +29,7 @@ export default function ObservabilityPage() {
                     <ExternalLink />
                     Open Grafana
                 </Button>
-            </div>
+            </PageToolbar>
             {model.linksQuery.isError && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
                     Observability links are unavailable. Health checks can still render when the status endpoint

@@ -1,11 +1,39 @@
-import { Bell } from "lucide-react";
+import { Bell, CalendarDays } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { ROUTES } from "./routes";
 import { useNotifications } from "../features/notifications/useNotifications";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { NotificationNavBadge } from "./NotificationNavBadge";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
+
+export function CalendarMenu() {
+    const { pathname } = useLocation();
+    const { t } = useTranslation();
+    const active = pathname === ROUTES.calendar || pathname.startsWith(`${ROUTES.calendar}/`);
+    return (
+        <TooltipProvider>
+            <Tooltip>
+                <TooltipTrigger
+                    render={
+                        <Button
+                            render={<Link to={ROUTES.calendar} />}
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("navigation.calendar")}
+                            aria-current={active ? "page" : undefined}
+                            className={active ? "bg-muted text-foreground" : undefined}
+                        />
+                    }
+                >
+                    <CalendarDays aria-hidden="true" className="size-(--icon-size-lg)" />
+                </TooltipTrigger>
+                <TooltipContent>{t("navigation.calendar")}</TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
+    );
+}
 
 export function NotificationMenu() {
     const { data: notifications, isLoading, isError } = useNotifications();

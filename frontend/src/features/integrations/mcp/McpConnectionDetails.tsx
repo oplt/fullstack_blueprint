@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { RefreshCw, Unplug } from "lucide-react";
 import { discover, disconnect, setConsent, type McpConnection } from "./api";
 import { McpActivityLog } from "./McpActivityLog";
@@ -42,7 +43,7 @@ export function McpConnectionDetails({ owner, connection, onChanged }: { owner: 
         {connection.tools.length === 0 && <p>Discover tools to review administrator-approved capabilities.</p>}
         {connection.tools.map(tool => <div key={tool.id} className="flex flex-col gap-ui-xs">
             <label className="flex items-center gap-ui-sm">
-                <input type="checkbox" checked={tool.approved} disabled={mutation.isPending || !connection.available} onChange={e => toggle(tool.id, e.target.checked)} />
+                <Checkbox checked={tool.approved} disabled={mutation.isPending || !connection.available} aria-label={`Approve ${tool.name}`} onCheckedChange={checked => toggle(tool.id, checked === true)} />
                 <span>{tool.name}</span>
             </label>
             <p className="text-muted-foreground break-words">Remote description (untrusted): {tool.description}</p>

@@ -1,7 +1,7 @@
 import { FormField } from "@/components/ui/form-field";
 import { Button } from "@/components/ui/button";
 import { useMemoryWorkspace } from "./useMemoryWorkspace";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import { MemoryDetail } from "./MemoryDetail";
 import { MemoryAuditPanel } from "./MemoryAuditPanel";
 import { MemoryFiltersPanel } from "./MemoryFiltersPanel";
@@ -27,7 +27,7 @@ export default function MemoryView() {
 
     return (
         <PageShell width="wide">
-
+            <PageHeader title="Memory" description="Search, inspect, and manage retained workspace context." />
             <div className="flex gap-ui-md">
                 <MemoryFiltersPanel workspace={workspace} />
                 <MemoryListPanel workspace={workspace} />

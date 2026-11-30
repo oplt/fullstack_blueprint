@@ -6,7 +6,7 @@ import { ROUTES } from "../../app/routes";
 import { listProjects } from "@/features/projects/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { DashboardCalendar } from "../dashboard/DashboardCalendar";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { usePlatformMetadata } from "../platform/hooks";
 import { useApplicationConfiguration } from "../../app/configuration";
@@ -38,14 +38,15 @@ export default function CalendarPage() {
 
     return (
         <PageShell width="wide">
-            <div className="flex flex-row justify-end mb-ui-md">
+            <PageHeader title="Calendar" description="Plan and review work across your workspace." />
+            <PageToolbar>
                 {projectsEnabled && (
                     <Button variant="outline" onClick={() => navigate(ROUTES.projects)} type="button">
                         Open {coreDomainPlural}
                         <ArrowRight />
                     </Button>
                 )}
-            </div>
+            </PageToolbar>
 
             <QueryBoundary
                 isLoading={projectsEnabled && projectsLoading}

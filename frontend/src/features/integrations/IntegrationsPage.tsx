@@ -1,6 +1,6 @@
 import { Zap, Flag, KeyRound, Webhook } from "lucide-react";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import { MetricGrid } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { StatCard } from "../../components/Metrics";
@@ -88,6 +88,7 @@ export default function IntegrationsPage() {
     const visible = metadata.module_catalog.filter((item) => item.user_visible && item.enabled);
     return (
         <PageShell width="wide">
+            <PageHeader title="Integrations" description="Connect workspace services and manage platform capabilities." />
             <PlatformMetrics m={m} />
             {visible.length === 0 && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">

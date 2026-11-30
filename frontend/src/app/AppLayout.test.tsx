@@ -38,7 +38,7 @@ it("keeps the shell operable when storage is blocked and labels its collapsed an
         await user.keyboard("{Escape}");
         const nav = screen.getByRole("navigation", { name: "Main navigation" });
         expect(within(nav).getByRole("link", { current: "page" })).toHaveAccessibleName("Overview");
-        expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+        expect(screen.queryAllByRole("heading", { level: 1 })).toHaveLength(0);
         expect(screen.queryByRole("button", { name: "Open notification center" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Select project" })).not.toBeInTheDocument();
         expect(client.getQueryCache().find({ queryKey: queryKeys.notifications.all })).toBeUndefined();

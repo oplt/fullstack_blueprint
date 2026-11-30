@@ -16,7 +16,7 @@ import { createProject, listProjects, type Project } from "@/features/projects/a
 import { queryKeys } from "../../lib/queryKeys";
 import { QUERY_STALE_TIMES } from "../../lib/queryTiming";
 import { EmptyState } from "../../components/Feedback";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { ResponsiveDrawer } from "../../components/ui/responsive-drawer";
@@ -131,15 +131,18 @@ export default function ProjectsPage() {
 
     return (
         <PageShell width="wide">
+            <PageHeader
+                title={coreDomainPlural}
+                description={`Browse the current ${coreDomainPlural.toLowerCase()} and scan for missing descriptions or naming gaps.`}
+            />
+            <PageToolbar>
+                <Button variant="default" onClick={openCreateDrawer} type="button">
+                    <Plus />
+                    New {coreDomainSingular.toLowerCase()}
+                </Button>
+            </PageToolbar>
             <SectionCard
                 title={`Your ${coreDomainPlural}`}
-                description={`Browse the current ${coreDomainPlural.toLowerCase()} and scan for missing descriptions or naming gaps.`}
-                action={
-                    <Button variant="default" onClick={openCreateDrawer} type="button">
-                        <Plus />
-                        New {coreDomainSingular.toLowerCase()}
-                    </Button>
-                }
             >
                 <QueryBoundary
                     isLoading={isLoading}

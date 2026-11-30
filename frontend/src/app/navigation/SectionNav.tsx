@@ -9,7 +9,7 @@ export function SectionNav({ section }: { section: SectionId }) {
     const tabs = useSectionTabs(section);
     if (!tabs.length) return null;
 
-    const activePath = getActiveSectionTab(location.pathname, tabs)?.path ?? tabs[0].path;
+    const activeTab = getActiveSectionTab(location.pathname, tabs, location.search) ?? tabs[0];
     const labelKey = section === "settings" ? "navigation.settingsNavigation" : "navigation.administrationNavigation";
     return (
         <nav
@@ -18,11 +18,11 @@ export function SectionNav({ section }: { section: SectionId }) {
         >
             <div className="flex w-fit items-center gap-ui-xxs">
                 {tabs.map((item) => {
-                    const active = item.path === activePath;
+                    const active = item.id === activeTab.id;
                     return (
                         <Link
                             key={item.path}
-                            to={item.path}
+                            to={`${item.path}${item.search ?? ""}`}
                             aria-current={active ? "page" : undefined}
                             className={`shrink-0 border-b-2 px-ui-sm py-ui-xs text-body-md font-medium transition-colors ${active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
                         >

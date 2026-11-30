@@ -13,7 +13,7 @@ import { RecentActivityCard } from "./RecentActivityCard";
 import { useAuth } from "../identity/useAuth";
 import { useNotifications } from "../notifications/useNotifications";
 import { usePlatformMetadata } from "../platform/hooks";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import type { Notification } from "../notifications/api";
 
 function unreadCountOf(notifications: Notification[] | undefined): number {
@@ -43,6 +43,7 @@ export default function DashboardPage() {
 
     return (
         <PageShell width="wide">
+            <PageHeader title="Dashboard" description="A clear overview of your workspace activity and health." />
             <DashboardMetrics
                 user={currentUser}
                 coreDomainPlural={coreDomainPlural}

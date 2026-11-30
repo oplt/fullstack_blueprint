@@ -4,7 +4,7 @@ import { useIsMobile } from "../../lib/use-mobile";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { EmptyState } from "../../components/Feedback";
 import { Input } from "../../components/ui/input";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout";
 import { PaginationControls } from "../../components/ui/pagination";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
@@ -20,7 +20,8 @@ export default function AdminUsersPage() {
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <div className="mb-ui-md flex justify-end">
+            <PageHeader title="Users" description="Review workspace accounts, roles, verification, and access status." />
+            <PageToolbar>
                 <div className="relative">
                     <Search
                         aria-hidden="true"
@@ -36,7 +37,7 @@ export default function AdminUsersPage() {
                         }}
                     />
                 </div>
-            </div>
+            </PageToolbar>
 
             <div className="grid gap-ui-md">
                 <StatCard

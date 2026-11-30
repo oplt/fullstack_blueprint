@@ -9,7 +9,7 @@ import type { PlatformConfig } from "@/features/platform/api";
 import type { SubscriptionPlan } from "@/features/billing/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { usePlatformAdminContent } from "./usePlatformAdminContent";
 import { AdminPlatformStats } from "./AdminPlatformStats";
@@ -33,6 +33,7 @@ function AdminPlatformContent({
     return (
         <PageShell width="wide">
             <AdministrationTabs />
+            <PageHeader title="Platform administration" description="Manage platform configuration, plans, flags, and templates." />
             <AdminPlatformStats config={model.configDraft} plans={plans} flags={flags} templates={templates} />
             <CloneConfigSection source={config} model={model} />
             <PlansSection plans={plans} model={model} />

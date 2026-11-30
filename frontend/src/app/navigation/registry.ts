@@ -2,7 +2,6 @@ import {
     BookOpen,
     Bot,
     Brain,
-    CalendarDays,
     FolderKanban,
     LayoutDashboard,
     Plug,
@@ -39,15 +38,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         group: "workspace",
         capability: "projects",
         order: 20,
-    },
-    {
-        id: "calendar",
-        labelKey: "sidebar.calendar",
-        path: ROUTES.calendar,
-        icon: CalendarDays,
-        group: "workspace",
-        capability: "calendar",
-        order: 30,
     },
     {
         id: "ai-studio",

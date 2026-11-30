@@ -9,12 +9,12 @@ import { usePlatformMetadata } from "../features/platform/hooks";
 import { useIsMobile } from "../lib/use-mobile";
 import { PageSearch } from "./PageSearch";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
-import { NotificationMenu } from "./WorkspaceMenus";
+import { CalendarMenu, NotificationMenu } from "./WorkspaceMenus";
 import { ThemeSelector } from "./ThemeSelector";
 import { layoutContentClass, layoutVariantForPath } from "./layoutVariants";
-import { listProjects, type Project } from "@/features/projects/api";
+import { listProjects } from "@/features/projects/api";
 import { queryKeys } from "../lib/queryKeys";
-import { projectPath, ROUTES } from "./routes";
+import { ROUTES } from "./routes";
 import { LanguageSelector } from "../i18n/LanguageSelector";
 import { Button } from "../components/ui/button";
 import { Sheet, SheetContent } from "../components/ui/sheet";
@@ -30,6 +30,17 @@ const SIDEBAR_KEY = "blueprint.sidebar.collapsed";
 
 function ShellPageTitle({ pathname, title }: { pathname: string; title: string }) {
     if (
+        matchPath({ path: ROUTES.dashboard, end: true }, pathname) ||
+        matchPath({ path: ROUTES.calendar, end: true }, pathname) ||
+        matchPath({ path: ROUTES.projects, end: false }, pathname) ||
+        matchPath({ path: ROUTES.platform, end: true }, pathname) ||
+        matchPath({ path: ROUTES.profile, end: true }, pathname) ||
+        matchPath({ path: ROUTES.observability, end: true }, pathname) ||
+        matchPath({ path: ROUTES.adminUsers, end: true }, pathname) ||
+        matchPath({ path: ROUTES.adminPlatform, end: true }, pathname) ||
+        matchPath({ path: ROUTES.adminSettings, end: true }, pathname) ||
+        matchPath({ path: ROUTES.ai, end: true }, pathname) ||
+        matchPath({ path: ROUTES.memory, end: true }, pathname) ||
         matchPath({ path: ROUTES.agent, end: true }, pathname) ||
         matchPath({ path: ROUTES.rag, end: true }, pathname) ||
         matchPath({ path: ROUTES.project }, pathname)
@@ -62,12 +73,12 @@ function uniqueByPath<T extends { path: string }>(items: T[]): T[] {
         return true;
     });
 }
-function useShellChrome(pathname: string) {
+function useShellChrome(pathname: string, search: string) {
     const { t } = useTranslation();
     const navigation = useNavigation();
     const settingsTabs = useSectionTabs("settings");
     const administrationTabs = useSectionTabs("administration");
-    const sectionTab = getActiveSectionTab(pathname, [...settingsTabs, ...administrationTabs]);
+    const sectionTab = getActiveSectionTab(pathname, [...settingsTabs, ...administrationTabs], search);
     const commands = uniqueByPath([...settingsTabs, ...administrationTabs, ...navigation.leaves]);
     const title = sectionTab?.label ?? navigation.activeLabel ?? t("navigation.workspace");
     return { navigation, commands, title };
@@ -81,11 +92,11 @@ export function AppLayout() {
     const isMobile = useIsMobile();
     const applicationConfiguration = useApplicationConfiguration();
     const { data: metadata } = usePlatformMetadata();
-    const { navigation, commands, title } = useShellChrome(location.pathname);
+    const { navigation, commands, title } = useShellChrome(location.pathname, location.search);
     const projectsEnabled = navigation.visiblePaths.has(ROUTES.projects);
+    const calendarEnabled = useCapabilityEnabled("calendar");
     const notificationsEnabled = useCapabilityEnabled("notifications");
     const [collapsed, setCollapsed] = useState(() => readPreference(SIDEBAR_KEY) === "true");
-    const [selectedProjectId, setSelectedProjectId] = useState(() => readPreference("blueprint.selected-project"));
     const projectQuery = useQuery({
         queryKey: queryKeys.projects.all,
         queryFn: ({ signal }) => listProjects({ signal }),
@@ -95,11 +106,8 @@ export function AppLayout() {
     useEffect(() => {
         writePreference(SIDEBAR_KEY, String(collapsed));
     }, [collapsed]);
-    useEffect(() => {
-        if (selectedProjectId) writePreference("blueprint.selected-project", selectedProjectId);
-    }, [selectedProjectId]);
     const crumbs = location.pathname.split("/").filter(Boolean);
-    const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1] ?? selectedProjectId;
+    const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
     const selectedProject = projectQuery.data?.items?.find((project) => project.id === projectId);
     async function signOut() {
         try {
@@ -113,14 +121,7 @@ export function AppLayout() {
         name: metadata?.app_name ?? applicationConfiguration.appName,
         workspace: navigation.workspace,
         management: navigation.management,
-        projectsEnabled,
-        projects: projectQuery.data?.items ?? [],
-        project: selectedProject,
         signOut,
-        select(project: Project) {
-            setSelectedProjectId(project.id);
-            navigate(projectPath(project.id));
-        },
     };
     return (
         <AiAssistantProvider>
@@ -161,6 +162,7 @@ export function AppLayout() {
                             <ShellPageTitle pathname={location.pathname} title={title} />
                         </div>
                         <PageSearch pages={commands} />
+                        {calendarEnabled && <CalendarMenu />}
                         <OptionalNotificationMenu enabled={notificationsEnabled} />
                         <LanguageSelector compact />
                         <ThemeSelector />

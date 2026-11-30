@@ -15,7 +15,7 @@ function paths(section: "settings" | "administration", isAdmin: boolean, feature
 describe("section navigation", () => {
     it("keeps notifications inside the profile settings tabs", () => {
         expect(paths("settings", false, [])).toEqual([ROUTES.profile]);
-        expect(paths("settings", false, ["notifications"])).toEqual([ROUTES.profile]);
+        expect(paths("settings", false, ["notifications"])).toEqual([ROUTES.profile, ROUTES.profile]);
     });
 
     it("shows administration tabs only to administrators", () => {

@@ -165,6 +165,25 @@ export type ApiPaths = {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
   };
+  "/api/v1/mcp/connections": {
+    get: {"operationId":"list_connections_api_v1_mcp_connections_get","tags":["mcp"]};
+    post: {"operationId":"connect_api_v1_mcp_connections_post","tags":["mcp"]};
+  };
+  "/api/v1/mcp/connections/{cid}": {
+    delete: {"operationId":"disconnect_api_v1_mcp_connections__cid__delete","tags":["mcp"]};
+  };
+  "/api/v1/mcp/connections/{cid}/activity": {
+    get: {"operationId":"activity_api_v1_mcp_connections__cid__activity_get","tags":["mcp"]};
+  };
+  "/api/v1/mcp/connections/{cid}/discover": {
+    post: {"operationId":"discover_api_v1_mcp_connections__cid__discover_post","tags":["mcp"]};
+  };
+  "/api/v1/mcp/connections/{cid}/tools": {
+    put: {"operationId":"consent_api_v1_mcp_connections__cid__tools_put","tags":["mcp"]};
+  };
+  "/api/v1/mcp/servers": {
+    get: {"operationId":"list_servers_api_v1_mcp_servers_get","tags":["mcp"]};
+  };
   "/api/v1/meetings": {
     get: {"operationId":"list_meetings_api_v1_meetings_get","tags":["meetings"]};
     post: {"operationId":"create_meeting_api_v1_meetings_post","tags":["meetings"]};
@@ -1083,6 +1102,12 @@ export type AuditLogResponse = {
     "user_id": string | null;
   };
 
+export type AuditView = {
+    "action": string;
+    "created_at": string;
+    "metadata": Record<string, unknown>;
+  };
+
 export type AuthSessionResponse = {
     "user": AuthUserResponse;
   };
@@ -1228,6 +1253,19 @@ export type ConfigSettingsResponse = {
 
 export type ConfigSettingsUpdateRequest = {
     "items": Array<ConfigEntryUpdate>;
+  };
+
+export type ConnectionView = {
+    "available": boolean;
+    "discovered_at": string | null;
+    "id": string;
+    "server_name": string;
+    "tools": Array<ToolView>;
+  };
+
+export type ConnectRequest = {
+    "bearer_token"?: string | null;
+    "server_name": string;
   };
 
 export type DatabaseSettingCreate = {
@@ -2393,6 +2431,12 @@ export type SendRequest = {
     "text": string;
   };
 
+export type ServerView = {
+    "auth": string;
+    "host": string;
+    "name": string;
+  };
+
 export type SessionResponse = {
     "created_at": string;
     "expires_at": string;
@@ -2454,6 +2498,17 @@ export type SubscriptionPlanUpdate = {
 
 export type SubscriptionSelectionRequest = {
     "plan_code": string;
+  };
+
+export type ToolConsent = {
+    "tool_ids": Array<string>;
+  };
+
+export type ToolView = {
+    "approved": boolean;
+    "description": string;
+    "id": string;
+    "name": string;
   };
 
 export type TranscriptionResponse = {

@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { CircleCheck, Database, FileText, Sparkles } from "lucide-react";
 import { usePlatformMetadata } from "../platform/hooks";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { StatCard } from "../../components/Metrics";
 import { StatCardSkeletonGrid } from "../../components/Metrics";
@@ -116,6 +116,7 @@ export default function AiStudioPage() {
     ] as const;
     return (
         <PageShell width="wide">
+            <PageHeader title="AI Studio" description="Build prompts, run evaluations, and review AI-assisted work." />
             <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
             <nav aria-label="AI Studio sections" className="mt-ui-md flex gap-ui-xs overflow-x-auto pb-1">
                 {sections.map(([id, label]) => (

@@ -7,7 +7,7 @@ import type { ConfigSettingsResponse, DatabaseSetting } from "@/features/admin/s
 import { queryKeys } from "../../lib/queryKeys";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { MetricGrid } from "../../components/Metrics";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import { StatCard } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
@@ -32,6 +32,7 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
     return (
         <PageShell width="wide">
             <AdministrationTabs />
+            <PageHeader title="Configuration" description="Review environment and runtime settings for the platform." />
             <MetricGrid columns={3}>
                 <StatCard
                     label="Config variables"

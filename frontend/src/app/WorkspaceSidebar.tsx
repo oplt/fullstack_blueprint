@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ChevronsUpDown, FolderKanban, LogOut, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,6 @@ import { useUserProfile } from "../features/identity/useUserProfile";
 import { useApplicationConfiguration } from "./configuration";
 import { ROUTES } from "./routes";
 import type { ResolvedNavigationItem } from "./navigation/types";
-import type { Project } from "@/features/projects/api";
 import { getInitials } from "@/lib/formatters";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
@@ -21,40 +20,12 @@ import {
 
 type SidebarProps = {
     collapsed: boolean;
-    projectsEnabled: boolean;
     name: string;
     workspace: ResolvedNavigationItem[];
     management: ResolvedNavigationItem[];
-    projects: Project[];
-    project?: Project;
     close?: () => void;
-    select: (project: Project) => void;
     signOut: () => void;
 };
-
-function ProjectSelector({ projects, project, select }: Pick<SidebarProps, "projects" | "project" | "select">) {
-    const { t } = useTranslation();
-    return (
-        <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" className="ui-sidebar-project" />}>
-                <FolderKanban aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{project?.name ?? t("status.selectProject")}</span>
-                <ChevronRight aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="ui-sidebar-project-menu">
-                {projects.slice(0, 8).map((item) => (
-                    <DropdownMenuItem key={item.id} onClick={() => select(item)}>
-                        {item.name}
-                    </DropdownMenuItem>
-                ))}
-                {!projects.length && <p className="ui-sidebar-no-projects">{t("status.noProjects")}</p>}
-                <DropdownMenuItem render={<Link to={ROUTES.projects} />} className="text-primary">
-                    {t("status.viewAllProjects")}
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
-    );
-}
 
 function AccountAvatar() {
     const { currentUser } = useAuth();
@@ -250,9 +221,6 @@ export function WorkspaceSidebar(props: SidebarProps) {
                         <X aria-hidden="true" />
                     </Button>
                 </div>
-                {props.projectsEnabled && !collapsed && (
-                    <ProjectSelector projects={props.projects} project={props.project} select={props.select} />
-                )}
             </div>
             <nav aria-label={t("navigation.main")} className="ui-sidebar-nav">
                 <SidebarGroup

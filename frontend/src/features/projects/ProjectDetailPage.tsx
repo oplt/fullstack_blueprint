@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, ClipboardCheck, Calendar, ListChecks, Kanban } from "lucide-react";
 import { ROUTES } from "../../app/routes";
-import { PageShell } from "../../components/PageLayout";
+import { PageHeader, PageShell } from "../../components/PageLayout";
 import { MetricGrid, StatCard, StatCardSkeletonGrid } from "../../components/Metrics";
 import { Skeleton } from "../../components/ui/skeleton";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
@@ -48,17 +48,16 @@ export default function ProjectDetailPage() {
 
     return (
         <PageShell width="wide">
-            <div className="flex flex-row gap-ui-xs mb-ui-md">
-                <Button variant="outline" onClick={() => m.navigate(ROUTES.projects)} type="button">
-                    <ArrowLeft />
-                    Back to projects
-                </Button>
-            </div>
-
-            <h1 className="mb-ui-xs">{m.projectQuery.data.name}</h1>
-            {m.projectQuery.data.description && (
-                <span className="text-muted-foreground mb-ui-md">{m.projectQuery.data.description}</span>
-            )}
+            <PageHeader
+                title={m.projectQuery.data.name}
+                description={m.projectQuery.data.description}
+                primaryAction={
+                    <Button variant="outline" onClick={() => m.navigate(ROUTES.projects)} type="button">
+                        <ArrowLeft />
+                        Back to projects
+                    </Button>
+                }
+            />
             <MetricGrid>
                 <StatCard
                     label="Total tasks"

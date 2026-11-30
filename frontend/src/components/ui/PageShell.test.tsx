@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { layoutContentClass } from "../../app/layoutVariants";
-import { PageShell } from "../PageLayout";
+import { PageShell, PageToolbar } from "../PageLayout";
 describe("PageShell width and app layout gutters", () => {
     it("preserves explicit content widths", () => {
         const { container, rerender } = render(<PageShell>Default content</PageShell>);
@@ -18,5 +18,15 @@ describe("PageShell width and app layout gutters", () => {
         expect(layoutContentClass("split-panel-workspace")).toBe("ui-layout-content ui-layout-content--full");
         expect(layoutContentClass("full-width-workspace")).toBe("ui-layout-content ui-layout-content--full");
         expect(layoutContentClass("ai-conversation")).toBe("ui-layout-content ui-layout-content--conversation");
+    });
+
+    it("provides a shared responsive page toolbar surface", () => {
+        const { container } = render(
+            <PageShell>
+                <PageToolbar aria-label="Page actions">Actions</PageToolbar>
+            </PageShell>,
+        );
+
+        expect(container.querySelector(".ui-page-toolbar")).toHaveAttribute("aria-label", "Page actions");
     });
 });

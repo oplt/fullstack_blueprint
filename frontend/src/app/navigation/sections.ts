@@ -17,6 +17,7 @@ export type SectionTabDefinition = {
     id: string;
     labelKey: string;
     path: string;
+    search?: string;
     icon: LucideIcon;
     capability?: CapabilityId;
     adminOnly?: boolean;
@@ -36,6 +37,15 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             icon: UserRound,
             capability: "profile",
             order: 10,
+        },
+        {
+            id: "notifications",
+            labelKey: "sidebar.notifications",
+            path: ROUTES.profile,
+            search: "?tab=notifications",
+            icon: UserRound,
+            capability: "notifications",
+            order: 20,
         },
     ],
     administration: [
@@ -107,6 +117,7 @@ export function useSectionTabs(section: SectionId): SectionTab[] {
             }).map((tab) => ({
                 id: tab.id,
                 path: tab.path,
+                search: tab.search,
                 icon: tab.icon,
                 label: t(tab.labelKey),
             })),
@@ -114,8 +125,14 @@ export function useSectionTabs(section: SectionId): SectionTab[] {
     );
 }
 
-export function getActiveSectionTab(pathname: string, tabs: readonly SectionTab[]): SectionTab | undefined {
+export function getActiveSectionTab(
+    pathname: string,
+    tabs: readonly SectionTab[],
+    search = "",
+): SectionTab | undefined {
+    const searchTab = tabs.find((tab) => tab.search && tab.search === search && pathname === tab.path);
+    if (searchTab) return searchTab;
     return [...tabs]
         .sort((left, right) => right.path.length - left.path.length)
-        .find((tab) => pathname === tab.path || pathname.startsWith(`${tab.path}/`));
+        .find((tab) => !tab.search && (pathname === tab.path || pathname.startsWith(`${tab.path}/`)));
 }

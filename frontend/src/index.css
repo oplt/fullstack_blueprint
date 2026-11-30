@@ -977,6 +977,16 @@
     .ui-page-header {
         @apply mb-ui-xxs flex min-w-0 flex-col justify-between gap-ui-xs sm:flex-row sm:items-start;
     }
+    .ui-page-toolbar,
+    .ui-page-header-actions,
+    .ui-run-title-row,
+    .ui-data-table-toolbar-end,
+    .ui-data-table-pagination {
+        @apply flex flex-wrap items-center gap-ui-xs;
+    }
+    .ui-page-toolbar {
+        @apply min-w-0 justify-end;
+    }
     .ui-page-header-icon {
         @apply mt-ui-xxs flex shrink-0 text-primary;
     }
@@ -2083,15 +2093,8 @@
     .ui-dialog:has(.ui-dialog-close) .ui-dialog-header {
         padding-inline-end: var(--control-height);
     }
-    .ui-sidebar-project {
-        @apply mt-ui-xxs h-auto w-full justify-start gap-ui-xs px-ui-xs py-ui-xxs ds-muted-caption;
-    }
-    .ui-sidebar-project-menu,
     .ui-sidebar-account-menu {
         width: var(--sidebar-width);
-    }
-    .ui-sidebar-no-projects {
-        @apply px-ui-xs py-ui-xs ds-muted-copy;
     }
     .ui-sidebar-account {
         @apply border-t border-sidebar-border p-ui-sm;
@@ -2152,7 +2155,7 @@
     }
     /* Structural hooks retained by shared components. Layout ownership stays with the component. */
     .ui-page-header-actions {
-        @apply flex shrink-0 flex-wrap items-center justify-start gap-ui-xs sm:justify-end;
+        @apply shrink-0 justify-start sm:justify-end;
     }
     .ui-page-header-heading {
         @apply flex min-w-0 items-start gap-ui-sm;
@@ -2183,11 +2186,6 @@
     }
     .ui-help-label {
         @apply inline-flex max-w-full items-center gap-ui-xxs;
-    }
-    .ui-run-title-row,
-    .ui-data-table-toolbar-end,
-    .ui-data-table-pagination {
-        @apply flex flex-wrap items-center gap-ui-xs;
     }
     .ui-run-actions {
         @apply flex flex-wrap items-center gap-1.5;
