@@ -22,12 +22,15 @@ const ids = (tabs: ReturnType<typeof getVisibleAiStudioTabs>) => tabs.map((tab) 
 
 describe("AI Studio tabs", () => {
     it("shows only tabs whose capability and feature are available", () => {
-        const tabs = getVisibleAiStudioTabs(createApplicationConfiguration(), metadata(["ai"]));
+        const tabs = getVisibleAiStudioTabs(createApplicationConfiguration(), metadata(["ai", "agents"]));
         expect(ids(tabs)).toEqual(["overview", "models", "agents", "conversations", "usage"]);
     });
 
     it("reveals RAG and memory when their features are enabled", () => {
-        const tabs = getVisibleAiStudioTabs(createApplicationConfiguration(), metadata(["ai", "rag", "memory", "mcp"]));
+        const tabs = getVisibleAiStudioTabs(
+            createApplicationConfiguration(),
+            metadata(["ai", "agents", "rag", "memory", "mcp"]),
+        );
         expect(ids(tabs)).toEqual(["overview", "models", "knowledge", "memory", "agents", "conversations", "usage"]);
     });
 

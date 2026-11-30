@@ -27,7 +27,7 @@ export const AI_STUDIO_TABS: readonly AiStudioTabDefinition[] = [
         feature: "rag",
     },
     { id: "memory", label: "Memory", path: ROUTES.aiMemory, capability: "memory", feature: "memory" },
-    { id: "agents", label: "Agents", path: ROUTES.aiAgents, capability: "agent", feature: "ai" },
+    { id: "agents", label: "Agents", path: ROUTES.aiAgents, capability: "agent", feature: "agents" },
     { id: "conversations", label: "Conversations", path: ROUTES.aiConversations, capability: "ai" },
     { id: "usage", label: "Usage", path: ROUTES.aiUsage, capability: "ai" },
 ];

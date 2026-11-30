@@ -125,7 +125,7 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                 >
                     <RefreshCw /> Refresh tools
                 </Button>
-                {server && (
+                {server && connection.available && (
                     <Button type="button" variant="outline" disabled={action.isPending} onClick={() => setRotate(true)}>
                         <Settings2 /> Edit credentials
                     </Button>

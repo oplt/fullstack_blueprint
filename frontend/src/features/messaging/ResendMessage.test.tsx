@@ -1,10 +1,11 @@
+import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { messagingApi, type Channel, type Message } from "@/api/messaging";
 import { ResendMessage } from "./ResendMessage";
 
 vi.mock("@/api/messaging", () => ({ messagingApi: { send: vi.fn() } }));
+
 const channel: Channel = {
     provider: "telegram",
     linked: true,
@@ -32,23 +33,14 @@ function show(selected = channel) {
     );
 }
 
-beforeEach(() => vi.clearAllMocks());
-
-it("requires review and explicit confirmation, preserving the retry request ID", async () => {
-    vi.mocked(messagingApi.send).mockRejectedValueOnce(new Error("Temporary failure")).mockResolvedValueOnce(message);
+it("fails closed until a dedicated binding-safe resend endpoint exists", () => {
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Review resend" }));
+    expect(screen.getByText(/history-based resend are unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(messagingApi.send).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm new delivery" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Temporary failure");
-    fireEvent.click(screen.getByRole("button", { name: "Confirm new delivery" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("New message queued.");
-    const calls = vi.mocked(messagingApi.send).mock.calls;
-    expect(calls).toHaveLength(2);
-    expect(calls[0][2]).toBe(calls[1][2]);
 });
 
-it("cannot resend through a different provider account", () => {
+it("does not expose resend through a different provider account", () => {
     show({ ...channel, installation_id: "account-2" });
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(messagingApi.send).not.toHaveBeenCalled();

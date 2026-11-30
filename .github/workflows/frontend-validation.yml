@@ -130,10 +130,7 @@ jobs:
           uv run ruff format --check .
         working-directory: backend
       - name: Run backend tests
-        run: uv run pytest . --junitxml=backend-test-results.xml
-        working-directory: backend
-      - name: Run audio media validation tests
-        run: uv run pytest modules/ai/speech/tests/test_media.py -v
+        run: uv run pytest tests --junitxml=backend-test-results.xml
         working-directory: backend
       - name: Upload backend test report
         if: always()

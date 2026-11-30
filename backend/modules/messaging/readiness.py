@@ -12,6 +12,8 @@ from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.prompts import template_variables
 from backend.modules.ai.runs import AiRunService
 
+from .policies import external_delivery_allowed
+
 
 def prompt_valid(version: AiPromptVersion) -> bool:
     return "user_message" in template_variables(
@@ -37,6 +39,10 @@ async def messaging_prompt(db: AsyncSession, user_id: str) -> AiPromptVersion | 
 
 async def readiness(db: AsyncSession, user_id: str) -> list[str]:
     reasons = []
+    if not settings.MESSAGING_ENABLED:
+        reasons.append("messaging_disabled")
+    if not external_delivery_allowed():
+        reasons.append("processing_policy_blocked")
     if not settings.AI_ENABLED or not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
         reasons.append("trusted_local_ai_required")
     version = await messaging_prompt(db, user_id)

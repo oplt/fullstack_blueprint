@@ -11,7 +11,6 @@ from backend.core.processing_policy import ProcessingPolicy, allows_cloud_text, 
 from backend.modules.identity.models import User
 from backend.modules.integrations.service import IntegrationRegistry
 
-from .installations import credential_cipher
 from .models import MessagingLink, now
 
 ACTIVE_LINK_STATUS = "active"
@@ -23,9 +22,7 @@ def digest(token: str) -> str:
 
 
 async def _audit(db: AsyncSession, user_id: str | None, action: str, metadata: dict) -> None:
-    await IntegrationRegistry(db, credential_cipher()).audit(
-        user_id or "deployment", None, user_id, action, metadata
-    )
+    await IntegrationRegistry(db).audit(user_id or "deployment", None, user_id, action, metadata)
 
 
 def eligible(user: User | None) -> bool:

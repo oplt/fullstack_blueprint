@@ -16,7 +16,7 @@ const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage"));
 const CalendarPage = lazy(() => import("../features/calendar/CalendarPage"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 const ProjectDetailPage = lazy(() => import("../features/projects/ProjectDetailPage"));
-const AdminIntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
+const IntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
 const ProfilePage = lazy(() => import("../features/identity/ProfilePage"));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage"));
 const ObservabilityPage = lazy(() => import("../features/observability/ObservabilityPage"));
@@ -50,7 +50,7 @@ const AI_STUDIO_ROUTES: readonly (Omit<ManagedRoute, "path" | "adminOnly"> & { p
     { path: "models", capability: "ai", Component: AiModelsPage },
     { path: "rag", capability: "rag", feature: "rag", Component: RagView },
     { path: "memory", capability: "memory", feature: "memory", Component: MemoryView },
-    { path: "agents", capability: "agent", feature: "ai", Component: AgentView },
+    { path: "agents", capability: "agent", feature: "agents", Component: AgentView },
     { path: "conversations", capability: "ai", Component: AiConversationsPage },
     { path: "usage", capability: "ai", Component: AiUsagePage },
 ];
@@ -61,13 +61,14 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
     { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
     { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
+    { path: ROUTES.integrations, capability: "platform", Component: IntegrationsPage },
     { path: ROUTES.observability, capability: "observability", feature: "observability", Component: ObservabilityPage },
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
     { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
     { path: ROUTES.adminPlatform, capability: "admin", adminOnly: true, Component: AdminPlatformPage },
     { path: ROUTES.adminSettings, capability: "admin", adminOnly: true, Component: AdminSettingsPage },
-    { path: ROUTES.adminIntegrations, capability: "admin", adminOnly: true, Component: AdminIntegrationsPage },
+    { path: ROUTES.adminIntegrations, capability: "admin", adminOnly: true, Component: IntegrationsPage },
 ];
 
 function PageLoader() {

@@ -23,4 +23,4 @@ after another module needs the exact same public mapping.
 
 The aggregator registers 24 method/path pairs. Capability splits must preserve dependencies,
 schemas, status codes, error text, audit timing, transaction ownership, and cache invalidation.
-`backend/tests/test_platform_cache.py` detects missing or duplicate route registrations.
+`backend/tests/architecture/test_route_registration.py` detects missing or duplicate route registrations.

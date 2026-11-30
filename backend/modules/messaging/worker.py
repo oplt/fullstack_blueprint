@@ -37,6 +37,7 @@ from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.platform.service import PlatformConfigService
 
 from .adapters import get_adapter
+from .admission import lock_link
 from .installations import credential_cipher, installation_credentials_by_link
 from .metrics import (
     messaging_cleanup_total,
@@ -58,6 +59,8 @@ from .service import (
 from .service import (
     eligible,
     external_delivery_allowed,
+    reconcile_pending_receipts,
+    reconcile_receipts,
     window_open,
 )
 
@@ -188,6 +191,21 @@ async def _recover_expired(db) -> None:
     await db.execute(
         update(MessagingJob)
         .where(
+            MessagingJob.status.in_(("generating", "ready_to_send")),
+            MessagingJob.attempt_count >= settings.MESSAGING_MAX_ATTEMPTS,
+            (MessagingJob.lease_expires_at.is_(None) | (MessagingJob.lease_expires_at < current)),
+        )
+        .values(
+            status="failed",
+            error="attempts_exhausted",
+            completed_at=current,
+            claim_token=None,
+            lease_expires_at=None,
+        )
+    )
+    await db.execute(
+        update(MessagingJob)
+        .where(
             MessagingJob.status == "generating",
             MessagingJob.lease_expires_at.is_not(None),
             MessagingJob.lease_expires_at < current,
@@ -276,17 +294,30 @@ async def _load_claimed(
     db, job_id: str, token: str, expected: tuple[str, ...]
 ) -> tuple[MessagingJob, MessagingLink, User, ProviderCredentials] | None:
     job = await db.scalar(
-        select(MessagingJob).where(
+        select(MessagingJob)
+        .where(
             MessagingJob.id == job_id,
             MessagingJob.claim_token == token,
             MessagingJob.status.in_(expected),
         )
+        .execution_options(populate_existing=True)
     )
     if job is None:
         return None
     link = await db.get(MessagingLink, job.link_id)
     user = await db.get(User, link.user_id) if link else None
-    if link is None or user is None or link.status != "active":
+    if (
+        link is None
+        or user is None
+        or link.status != "active"
+        or job.installation_scope != link.installation_scope
+        or job.installation_id != link.installation_id
+        or job.binding_epoch != link.binding_epoch
+        or job.installation_generation != link.generation
+        or job.recipient_address != link.address
+        or job.lease_expires_at is None
+        or job.lease_expires_at <= now()
+    ):
         return None
     if link.provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED:
         return None
@@ -350,7 +381,8 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
         async with SessionLocal() as db:
             loaded = await _load_claimed(db, job_id, token, ("generating", "ready_to_send"))
             if loaded is None:
-                await _fail_generation(job_id, token, "channel_unavailable", retryable=False)
+                await db.rollback()
+                await _fail_orphan(job_id, token, "channel_unavailable")
                 return False
             job, link, user, _credentials = loaded
             if not eligible(user) or not window_open(link) or not settings.MESSAGING_ENABLED:
@@ -479,9 +511,32 @@ async def _authorize_send(
         if loaded is None:
             await _fail_orphan(job_id, token, "channel_unavailable")
             return None
+        job, link, _user, _credentials = loaded
+        link = await lock_link(db, link)
+        # Refresh all identity and credential state after acquiring locks.
+        loaded = await _load_claimed(db, job_id, token, ("ready_to_send",))
+        if loaded is None:
+            await db.rollback()
+            await _fail_orphan(job_id, token, "channel_unavailable")
+            return None
         job, link, user, credentials = loaded
         provider, address, body = link.provider, link.address, job.reply or job.text
-        if not eligible(user) or not window_open(link) or not settings.MESSAGING_ENABLED:
+        # Re-check the current binding epoch under a row lock immediately before
+        # the irreversible provider send authorization.
+        current_link = await db.scalar(
+            select(MessagingLink)
+            .where(MessagingLink.id == link.id, MessagingLink.status == "active")
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            current_link is None
+            or current_link.binding_epoch != job.binding_epoch
+            or current_link.installation_scope != job.installation_scope
+            or not eligible(user)
+            or not window_open(current_link)
+            or not settings.MESSAGING_ENABLED
+        ):
             job.status = "failed"
             job.error = "channel_unavailable"
             job.completed_at = now()
@@ -497,22 +552,43 @@ async def _authorize_send(
             job.lease_expires_at = None
             await db.commit()
             return None
-        job.status = "sending"
-        job.lease_expires_at = now() + timedelta(
-            seconds=settings.MESSAGING_SEND_TIMEOUT_SECONDS + DELIVERY_LEASE_MARGIN_SECONDS
+        transitioned = await db.execute(
+            update(MessagingJob)
+            .where(
+                MessagingJob.id == job.id,
+                MessagingJob.claim_token == token,
+                MessagingJob.status == "ready_to_send",
+                MessagingJob.binding_epoch == job.binding_epoch,
+                MessagingJob.installation_scope == job.installation_scope,
+                MessagingJob.installation_generation == link.generation,
+                MessagingJob.lease_expires_at > now(),
+            )
+            .values(
+                status="sending",
+                send_token=token,
+                lease_expires_at=now()
+                + timedelta(
+                    seconds=settings.MESSAGING_SEND_TIMEOUT_SECONDS + DELIVERY_LEASE_MARGIN_SECONDS
+                ),
+                error=None,
+            )
+            .returning(MessagingJob.id)
         )
-        job.error = None
-        snapshot = job
+        if transitioned.scalar_one_or_none() is None:
+            await db.rollback()
+            return None
         await db.commit()
-        return provider, address, body, credentials, snapshot
+        await db.refresh(job)
+        return provider, address, body, credentials, job
 
 
-async def _record_success(job_id: str, provider_message_id: str) -> None:
+async def _record_success(job_id: str, token: str, provider_message_id: str) -> None:
     async with SessionLocal() as db:
-        await db.execute(
+        applied = await db.execute(
             update(MessagingJob)
             .where(
                 MessagingJob.id == job_id,
+                MessagingJob.send_token == token,
                 MessagingJob.provider_message_id.is_(None),
                 MessagingJob.status.in_(("sending", "uncertain")),
             )
@@ -526,7 +602,15 @@ async def _record_success(job_id: str, provider_message_id: str) -> None:
                 claim_token=None,
                 lease_expires_at=None,
             )
+            .returning(MessagingJob.id)
         )
+        if applied.scalar_one_or_none() is None:
+            await db.rollback()
+            return
+        job = await db.get(MessagingJob, job_id)
+        if job is not None:
+            # Receipts may have arrived before the provider ID was stored.
+            await reconcile_receipts(db, job)
         await db.commit()
         job = await db.get(MessagingJob, job_id)
         if job:
@@ -535,7 +619,12 @@ async def _record_success(job_id: str, provider_message_id: str) -> None:
 
 async def _record_failure(job: MessagingJob, token: str, exc: DeliveryError) -> None:
     async with SessionLocal() as db:
-        current = await db.get(MessagingJob, job.id)
+        current = await db.scalar(
+            select(MessagingJob)
+            .where(MessagingJob.id == job.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         if current is None or current.claim_token != token or current.status != "sending":
             return
         messaging_failures_total.labels(stage="delivery").inc()
@@ -596,7 +685,7 @@ async def send(client: httpx.AsyncClient, job_id: str, token: str) -> None:
         await _record_failure(job, token, DeliveryError("delivery_unconfirmed", uncertain=True))
         return
     messaging_delivery_latency_ms.observe((perf_counter() - delivery_started) * 1000)
-    await _record_success(job_id, result.provider_message_id)
+    await _record_success(job_id, token, result.provider_message_id)
 
 
 async def process(client: httpx.AsyncClient, job_id: str, token: str) -> None:
@@ -658,6 +747,8 @@ async def _cleanup_loop() -> None:
 async def _recover_queue() -> None:
     async with SessionLocal() as db:
         await _recover_expired(db)
+        await reconcile_pending_receipts(db)
+        await db.commit()
 
 
 async def main():

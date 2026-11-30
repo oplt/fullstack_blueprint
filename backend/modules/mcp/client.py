@@ -137,9 +137,11 @@ def validate_arguments(arguments: dict, schema: dict) -> None:
     Draft202012Validator(schema, registry=Registry()).validate(arguments)
 
 
-def descriptor(server: Server, tool: Any) -> dict | None:
+def descriptor(server: Server, tool: Any, *, review: bool = False) -> dict | None:
     name = tool.name
-    if name not in server.read_only_tools or any(s in name.lower() for s in BLOCKED):
+    if not review and (
+        name not in server.read_only_tools or any(s in name.lower() for s in BLOCKED)
+    ):
         return None
     if not name or len(name) > MAX_TOOL_NAME_LENGTH:
         return None
@@ -151,14 +153,14 @@ def descriptor(server: Server, tool: Any) -> dict | None:
     return {"name": name, "description": (tool.description or "")[:1000], "schema": schema}
 
 
-async def _list(session, server: Server) -> list[dict]:
+async def _list(session, server: Server, *, review: bool = False) -> list[dict]:
     found: dict[str, dict] = {}
     cursor = None
     seen_cursors: set[str] = set()
     for _ in range(MAX_PAGES):
         page = await session.list_tools(cursor=cursor) if cursor else await session.list_tools()
         for tool in page.tools:
-            value = descriptor(server, tool)
+            value = descriptor(server, tool, review=review)
             if value:
                 if value["name"] in found:
                     raise ValueError("Duplicate MCP tool name")
@@ -175,7 +177,11 @@ async def _list(session, server: Server) -> list[dict]:
 
 
 async def discover(
-    server: Server, headers: dict[str, str], *, timeout_seconds: float | None = None
+    server: Server,
+    headers: dict[str, str],
+    *,
+    timeout_seconds: float | None = None,
+    review: bool = False,
 ) -> list[dict]:
     from mcp import ClientSession  # noqa: PLC0415
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
@@ -198,7 +204,7 @@ async def discover(
         ClientSession(streams[0], streams[1]) as session,
     ):
         await session.initialize()
-        return await _list(session, server)
+        return await _list(session, server, review=review)
 
 
 async def invoke(server: Server, headers: dict[str, str], expected: dict, arguments: dict) -> dict:

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
@@ -54,3 +55,60 @@ class AuditView(BaseModel):
     action: str
     created_at: datetime
     metadata: dict
+
+
+class ServerConfigurationWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    endpoint: str = Field(min_length=1, max_length=2048)
+    display_name: str | None = Field(default=None, max_length=120)
+    description: str = Field(default="", max_length=500)
+
+    auth: Literal["bearer", "none"] = "bearer"
+    transport: Literal["streamable_http"] = "streamable_http"
+
+    enabled: bool = False
+
+    read_only_tools: list[str] = Field(
+        default_factory=list,
+        max_length=32,
+    )
+
+    capabilities: list[str] = Field(
+        default_factory=list,
+        max_length=16,
+    )
+
+    setup_url: str | None = Field(default=None, max_length=2048)
+    expected_revision: str | None = Field(default=None, max_length=36)
+
+
+class ServerRevisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: str | None = Field(max_length=36)
+
+
+class ServerDiscoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    endpoint: str = Field(min_length=1, max_length=2048)
+    auth: Literal["none", "bearer"] = "bearer"
+    bearer_token: SecretStr | None = Field(default=None, max_length=8192)
+
+
+class DiscoveredTool(BaseModel):
+    name: str
+    description: str
+    input_schema: dict
+    approved: bool = False
+
+
+class ServerConfigurationView(ServerConfigurationWrite):
+    name: str
+    revision: str | None
+    source: Literal["environment", "database"]
+
+    # Response does not expose a writable concurrency field.
+    expected_revision: str | None = Field(
+        default=None,
+        exclude=True,
+    )

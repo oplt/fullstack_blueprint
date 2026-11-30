@@ -86,12 +86,6 @@ define alembic_run
 (cd backend && PYTHONPATH="$(CURDIR)$${PYTHONPATH:+:$$PYTHONPATH}" "$(BACKEND_PYTHON)" -m alembic $(1))
 endef
 
-# Pytest markers are registered here until native pyproject configuration is updated.
-# Existing unmarked tests remain in the unit suite; integration tests must opt in.
-define pytest_markers
---strict-markers -o $$'markers=integration: requires disposable services\nmigration: migration regression\nworker: real worker regression\nsecurity: authorization and security regression\nrag: AI and RAG regression\nproduction: production configuration regression\ntenant_isolation\nauth_security\ncsrf_cors\nrate_limits\nconnection_leaks\nworker_retries\nprompt_injection\ntool_authorization\ndocument_isolation\nmemory_isolation\nmalformed_ingestion\nprovider_resilience\nembedding_compatibility\nai_cost_controls\nanswer_quality'
-endef
-
 # Start fresh, loopback-only PostgreSQL/Redis with random host ports and no named
 # volumes. Each caller runs in a single shell and owns its cleanup trap.
 define isolated_services
@@ -119,8 +113,8 @@ export OPENAI_API_KEY=''; \
 export ANTHROPIC_API_KEY=''
 endef
 
-# No test-suite selectors: fixed, disjoint backend test selections.
-PYTEST = "$(BACKEND_PYTHON)" -m pytest -c backend/pyproject.toml backend $(pytest_markers)
+# Pytest discovery, marker registration and strictness live in pyproject.toml.
+PYTEST = "$(BACKEND_PYTHON)" -m pytest -c backend/pyproject.toml
 
 # Run each runtime cohort once. Require a passing test for every risk marker,
 # and reject skips in mandatory cohorts. Priority: production > worker > AI > integration.
@@ -130,9 +124,8 @@ WORKER_MARKERS := worker worker_retries
 join_or = $(subst $(space), or ,$(strip $(1)))
 empty :=
 space := $(empty) $(empty)
-NON_UNIT := $(call join_or,production $(WORKER_MARKERS) $(AI_MARKERS) $(CORE_MARKERS))
 define mandatory_tests
-"$(BACKEND_PYTHON)" -c 'import sys,pytest; required=set(sys.argv[1].split()); seen=set(); skipped=[]; exec("class Evidence:\n def pytest_runtest_logreport(self, report):\n  if report.skipped: skipped.append(report.nodeid)\n  if report.when == \"call\" and report.passed: seen.update(required.intersection(report.keywords))"); result=pytest.main(sys.argv[2:],plugins=[Evidence()]); missing=required-seen; print("Missing required markers:",sorted(missing)) if missing else None; print("Skipped mandatory tests:",skipped) if skipped else None; sys.exit(int(result) or int(bool(missing or skipped)))' "$(1)" -c backend/pyproject.toml backend $(pytest_markers) -m "$(2)" --no-cov --junitxml="$(ARTIFACT_DIR)/$(3)-junit.xml"
+"$(BACKEND_PYTHON)" backend/scripts/check_test_evidence.py --required "$(1)" --junitxml "$(ARTIFACT_DIR)/$(3)-junit.xml" -- -m "$(2)"
 endef
 
 # Run every independent stage even when an earlier stage fails. Stages are make
@@ -387,7 +380,7 @@ _backend-unit: _local-ready
 	@mkdir -p "$(ARTIFACT_DIR)"
 	@rm -f "$(CURDIR)/.coverage" "$(ARTIFACT_DIR)/backend-coverage.xml" "$(ARTIFACT_DIR)/backend-junit.xml"
 	@env -u RAG_INTEGRATION_DATABASE_URL APP_ENV=test DATABASE_URL=postgresql+asyncpg://blueprint@127.0.0.1:1/unused REDIS_URL=redis://127.0.0.1:1/0 CELERY_BROKER_URL=redis://127.0.0.1:1/0 CELERY_RESULT_BACKEND=redis://127.0.0.1:1/0 CELERY_TASK_ALWAYS_EAGER=true JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') JWT_ALGORITHM=HS256 ACCESS_TOKEN_EXPIRE_MINUTES=15 REFRESH_TOKEN_EXPIRE_DAYS=7 LOG_TO_FILE=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false STORAGE_BUCKET= SMTP_HOST= OBSERVABILITY_ENABLED=false SENTRY_DSN= AI_MCP_ENABLED=false INTEGRATIONS_ENABLED=false ANALYTICS_ENABLED=false ANALYTICS_POSTHOG_ENABLED=false OPENAI_API_KEY='' AI_DEFAULT_PROVIDER=local AI_EMBEDDING_PROVIDER=local \
-	 ANTHROPIC_API_KEY='' $(PYTEST) -m "not ($(NON_UNIT))" --cov="$(CURDIR)/backend" --cov-config="$(CURDIR)/backend/pyproject.toml" --cov-branch --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
+	 ANTHROPIC_API_KEY='' $(PYTEST) backend/tests/unit backend/tests/contracts backend/tests/architecture --cov="$(CURDIR)/backend" --cov-config="$(CURDIR)/backend/pyproject.toml" --cov-branch --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
 	@branch_args=(); if [[ "$(_RELEASE)" = 1 ]]; then branch_args+=(--branch-fail-under 0.8); fi; "$(BACKEND_PYTHON)" backend/scripts/check_coverage.py "$(ARTIFACT_DIR)/backend-coverage.xml" "$${branch_args[@]}"
 
 _backend-migration: _test-ready
@@ -416,7 +409,7 @@ _backend-rag: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 export AI_ENABLED=true RAG_ENABLED=true RAG_INTEGRATION_DATABASE_URL="$$DATABASE_URL" RAG_MALWARE_SCAN_ENABLED=false RAG_MALWARE_SCAN_REQUIRED=false RAG_MALWARE_SCANNER=none; \
 	 $(call mandatory_tests,$(AI_MARKERS),($(call join_or,$(AI_MARKERS))) and not (production or $(call join_or,$(WORKER_MARKERS))),rag); \
-	 "$(BACKEND_PYTHON)" -m backend.tests.rag.run_end_to_end --report "$(ARTIFACT_DIR)/rag-evaluation.json" --generate; \
+	 "$(BACKEND_PYTHON)" -m backend.tests.evaluations.rag.run_end_to_end --report "$(ARTIFACT_DIR)/rag-evaluation.json" --generate; \
 	 "$(BACKEND_PYTHON)" backend/scripts/check_rag_evaluation.py "$(ARTIFACT_DIR)/rag-evaluation.json"
 
 _backend-production: _test-ready

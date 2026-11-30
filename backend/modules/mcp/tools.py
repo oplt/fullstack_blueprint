@@ -79,7 +79,7 @@ async def register_mcp_tools(  # noqa: C901
     async with SessionLocal() as db:
         await PlatformConfigService(db).ensure_module_enabled("ai")
         svc = McpService(db)
-        servers = svc.catalog()
+        servers = await svc.catalog()
         ids = []
         for row in await svc.repo.list(owner):
             if (
@@ -141,12 +141,13 @@ async def validate_mcp_tool_ids(
     if not requested or len(requested) != len(set(requested)) or len(requested) > MAX_MCP_TOOLS:
         raise HTTPException(422, "MCP tool IDs must be unique and bounded")
     service = McpService(db)
+    catalog = await service.catalog()
     matches: dict[str, str] = {}
     fingerprints: dict[str, str] = {}
     for row in await service.repo.list(owner):
         if row.status != "connected":
             continue
-        server = service.catalog().get(row.server_name)
+        server = catalog.get(row.server_name)
         if server is None or server.endpoint_hash != row.endpoint_hash:
             continue
         for item in row.catalog:

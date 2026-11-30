@@ -7,12 +7,13 @@ encrypted and can be rotated or revoked without touching user phone links.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -42,6 +43,15 @@ DEPLOYMENT_TENANT = "deployment"
 INSTALLATION_STATUSES = frozenset({"active", "degraded", "revoked"})
 
 
+def credential_scope(provider: str, credentials: ProviderCredentials) -> str:
+    """Stable provider account identity, independent of credential/version changes."""
+    return (
+        credentials.telegram_token.partition(":")[0]
+        if provider == "telegram"
+        else credentials.whatsapp_phone_id
+    )
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class ResolvedInstallation:
     provider: Provider
@@ -49,14 +59,34 @@ class ResolvedInstallation:
     credentials: ProviderCredentials
     webhook_secret: str
     verify_token: str
+    _generation: int = field(init=False)
+    _id: str | None = field(init=False)
+    _scope: str = field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(
+            self, "_generation", self.installation.generation if self.installation else 0
+        )
+        object.__setattr__(self, "_id", self.installation.id if self.installation else None)
+        object.__setattr__(
+            self,
+            "_scope",
+            self.installation.account_scope
+            if self.installation
+            else credential_scope(self.provider, self.credentials) or "legacy",
+        )
 
     @property
     def installation_id(self) -> str | None:
-        return self.installation.id if self.installation else None
+        return self._id
 
     @property
     def generation(self) -> int:
-        return self.installation.generation if self.installation else 0
+        return self._generation
+
+    @property
+    def scope(self) -> str:
+        return self._scope
 
     @property
     def phone_id(self) -> str:
@@ -151,7 +181,7 @@ async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
             if not secrets_equal(row.webhook_secret_digest, webhook_secret):
                 return None
         elif raw is not None:
-            if phone_ids is not None and credentials.whatsapp_phone_id not in phone_ids:
+            if phone_ids is not None and phone_ids != {credentials.whatsapp_phone_id}:
                 return None
             if not get_adapter(provider).authenticate(raw, signature, credentials):
                 return None
@@ -159,7 +189,21 @@ async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
             return None
         return ResolvedInstallation(provider, row, credentials, webhook_secret, verify_token)
 
-    rows = await active_installations(db, provider)
+    statement = select(MessagingInstallation).where(
+        MessagingInstallation.provider == provider,
+        MessagingInstallation.status.in_(("active", "degraded")),
+    )
+    if provider == "telegram":
+        statement = statement.where(
+            MessagingInstallation.webhook_secret_digest == digest_secret(webhook_secret)
+        )
+    elif raw is not None:
+        statement = statement.where(MessagingInstallation.account_scope.in_(phone_ids or set()))
+    else:
+        statement = statement.where(
+            MessagingInstallation.webhook_secret_digest == digest_secret(verify_token)
+        )
+    rows = list(await db.scalars(statement.order_by(MessagingInstallation.id).limit(100)))
     for row in rows:
         credentials = installation_credentials(row)
         if provider == "telegram":
@@ -179,6 +223,18 @@ async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
     # Environment singleton compatibility.
     credentials = env_credentials(provider)
     if not credentials_configured(provider, credentials):
+        return None
+    # Never let an environment alias bypass an explicit account's revocation or
+    # split dedupe between two identities for the same remote provider account.
+    managed = await db.scalar(
+        select(MessagingInstallation.id)
+        .where(
+            MessagingInstallation.provider == provider,
+            MessagingInstallation.account_scope == credential_scope(provider, credentials),
+        )
+        .limit(1)
+    )
+    if managed:
         return None
     if provider == "telegram":
         if not equals(webhook_secret, credentials.telegram_webhook_secret):
@@ -213,11 +269,13 @@ async def installation_credentials_by_link(
         credentials = installation_credentials(row)
     else:
         credentials = env_credentials(link.provider)  # type: ignore[arg-type]
+        if link.installation_scope != credential_scope(link.provider, credentials):
+            return None
     return credentials if credentials_configured(link.provider, credentials) else None  # type: ignore[arg-type]
 
 
 def _audit(db: AsyncSession):
-    return IntegrationRegistry(db, credential_cipher())
+    return IntegrationRegistry(db)
 
 
 async def create_installation(  # noqa: PLR0913
@@ -232,25 +290,15 @@ async def create_installation(  # noqa: PLR0913
 ) -> MessagingInstallation:
     if not credentials_configured(provider, credentials):
         raise HTTPException(422, "Provider credentials are incomplete or invalid")
-    remote_id: str | None = None
-    remote_hint: str | None = None
-    if provider == "telegram":
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=3)) as owned:
-            http = client or owned
-            remote_id, username, error = await discover_telegram_identity(http, credentials)
-        if error or not remote_id:
-            raise HTTPException(502, "Telegram bot token could not be verified")
-        remote_hint = f"@{username}" if username else remote_id
-    else:
-        graph = credentials.whatsapp_graph_version
-        if not credentials.whatsapp_phone_id.isdigit():
-            raise HTTPException(422, "WhatsApp phone number id is invalid")
-        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=3)) as owned:
-            healthy = await get_adapter(provider).probe(client or owned, credentials)
-        if not healthy:
-            raise HTTPException(502, "WhatsApp credentials could not be verified")
-        remote_id = f"{credentials.whatsapp_phone_id}:{graph}"
-        remote_hint = credentials.whatsapp_display_number or credentials.whatsapp_phone_id[-4:]
+    await db.rollback()
+    remote_id, remote_hint = await verify_identity(provider, credentials, client)
+    legacy = env_credentials(provider)
+    if credentials_configured(provider, legacy) and credential_scope(provider, legacy) == remote_id:
+        raise HTTPException(409, "This provider account is already configured as a legacy account")
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
+        {"scope": f"messaging-account:{provider}:{remote_id}"},
+    )
     existing = await db.scalar(
         select(MessagingInstallation).where(
             MessagingInstallation.provider == provider,
@@ -272,7 +320,9 @@ async def create_installation(  # noqa: PLR0913
         tenant_id=tenant_id or DEPLOYMENT_TENANT,
         label=label.strip()[:120],
         status="active",
+        health_status="healthy",
         generation=1,
+        account_scope=remote_id,
         encrypted_credentials=credential_cipher().encrypt(_credentials_payload(credentials)),
         remote_account_id=remote_id,
         remote_account_hint=remote_hint,
@@ -280,7 +330,11 @@ async def create_installation(  # noqa: PLR0913
         last_checked_at=now(),
     )
     db.add(row)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(409, "This provider account is already installed") from exc
     await _audit(db).audit(
         row.tenant_id or DEPLOYMENT_TENANT,
         None,
@@ -316,12 +370,44 @@ async def test_installation(
 
 
 async def rotate_installation(
-    db: AsyncSession, installation: MessagingInstallation, credentials: ProviderCredentials
+    db: AsyncSession,
+    installation: MessagingInstallation,
+    credentials: ProviderCredentials,
+    *,
+    client: httpx.AsyncClient | None = None,
 ) -> None:
     if installation.provider not in {"telegram", "whatsapp"}:
         raise HTTPException(422, "Unsupported provider")
     if not credentials_configured(installation.provider, credentials):  # type: ignore[arg-type]
         raise HTTPException(422, "Provider credentials are incomplete or invalid")
+    installation_id, generation, provider = (
+        installation.id,
+        installation.generation,
+        installation.provider,
+    )
+    expected_scope = installation.account_scope or installation.remote_account_id
+    if installation.status not in {"active", "degraded"}:
+        raise HTTPException(409, "Revoked installations must be installed again")
+    await db.rollback()
+    remote_id, hint = await verify_identity(provider, credentials, client)
+    if remote_id != expected_scope:
+        raise HTTPException(409, "Rotated credentials belong to a different provider account")
+    current = await db.scalar(
+        select(MessagingInstallation)
+        .where(MessagingInstallation.id == installation_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        current is None
+        or current.generation != generation
+        or current.status not in {"active", "degraded"}
+    ):
+        raise HTTPException(409, "Installation changed during verification")
+    installation = current
+    installation.remote_account_hint = hint
+    installation.health_status = "healthy"
+    installation.last_checked_at = now()
     installation.encrypted_credentials = credential_cipher().encrypt(
         _credentials_payload(credentials)
     )
@@ -338,7 +424,11 @@ async def rotate_installation(
     await db.execute(
         update(MessagingLink)
         .where(MessagingLink.installation_id == installation.id)
-        .values(status="requires_repair", generation=installation.generation)
+        .values(
+            status="requires_repair",
+            generation=installation.generation,
+            binding_epoch=MessagingLink.binding_epoch + 1,
+        )
     )
     await db.execute(
         update(MessagingJob)
@@ -346,8 +436,15 @@ async def rotate_installation(
             MessagingJob.installation_id == installation.id,
             MessagingJob.status.in_(("pending", "generating", "ready_to_send")),
         )
-        .values(status="cancelled", error="credentials_rotated", completed_at=now())
+        .values(
+            status="cancelled",
+            error="credentials_rotated",
+            completed_at=now(),
+            claim_token=None,
+            lease_expires_at=None,
+        )
     )
+    await db.execute(delete(MessagingPair).where(MessagingPair.installation_id == installation.id))
     await _audit(db).audit(
         installation.tenant_id or DEPLOYMENT_TENANT,
         None,
@@ -361,7 +458,30 @@ async def rotate_installation(
 async def revoke_installation(
     db: AsyncSession, installation: MessagingInstallation, *, actor_user_id: str | None
 ) -> None:
-    installation.status = "revoked"
+    current = await db.scalar(
+        select(MessagingInstallation)
+        .where(MessagingInstallation.id == installation.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        raise HTTPException(404, "Provider installation not found")
+    installation = current
+    identifier, provider = installation.id, installation.provider
+    expected_callback = (
+        f"{settings.MESSAGING_PUBLIC_BASE_URL}/api/v1/messaging/webhooks/{provider}/{identifier}"
+        if settings.MESSAGING_PUBLIC_BASE_URL
+        else None
+    )
+    try:
+        credentials = (
+            installation_credentials(installation) if installation.encrypted_credentials else None
+        )
+    except Exception:
+        credentials = None
+    # Reserve the account during deregistration so reinstall cannot race a
+    # deleteWebhook call for the same provider account.
+    installation.status = "revoking"
     installation.revoked_at = now()
     installation.encrypted_credentials = None
     installation.generation += 1
@@ -369,7 +489,7 @@ async def revoke_installation(
     await db.execute(
         update(MessagingLink)
         .where(MessagingLink.installation_id == installation.id)
-        .values(status="revoked")
+        .values(status="revoked", binding_epoch=MessagingLink.binding_epoch + 1)
     )
     await db.execute(delete(MessagingPair).where(MessagingPair.installation_id == installation.id))
     await db.execute(
@@ -378,7 +498,13 @@ async def revoke_installation(
             MessagingJob.installation_id == installation.id,
             MessagingJob.status.in_(("pending", "generating", "ready_to_send")),
         )
-        .values(status="cancelled", error="installation_revoked", completed_at=now())
+        .values(
+            status="cancelled",
+            error="installation_revoked",
+            completed_at=now(),
+            claim_token=None,
+            lease_expires_at=None,
+        )
     )
     await _audit(db).audit(
         installation.tenant_id or DEPLOYMENT_TENANT,
@@ -388,3 +514,70 @@ async def revoke_installation(
         {"installation_id": installation.id},
     )
     await db.commit()
+    state = "operator_removal_required"
+    if provider == "telegram" and credentials and expected_callback:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(10, connect=3), trust_env=False, follow_redirects=False
+        ) as client:
+            try:
+                from .providers import read_telegram_webhook  # noqa: PLC0415
+
+                info = await read_telegram_webhook(client, credentials)
+                current = info.get("result", {}).get("url") if info else None
+                if expected_callback and current == expected_callback:
+                    response = await client.post(
+                        f"https://api.telegram.org/bot{credentials.telegram_token}/deleteWebhook",
+                        json={"drop_pending_updates": False},
+                    )
+                    if response.is_success and response.json().get("ok"):
+                        state = "removed"
+            except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+                pass
+    await db.execute(
+        update(MessagingInstallation)
+        .where(MessagingInstallation.id == identifier, MessagingInstallation.status == "revoking")
+        .values(status="revoked", webhook_status=state)
+    )
+    await db.commit()
+
+
+async def verify_identity(
+    provider: str, credentials: ProviderCredentials, client=None
+) -> tuple[str, str]:
+    """Verify the stable account and canonical destination using authenticated provider data."""
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(10, connect=3), trust_env=False, follow_redirects=False
+    ) as owned:
+        http = client or owned
+        if provider == "telegram":
+            remote_id, username, error = await discover_telegram_identity(http, credentials)
+            if error or not remote_id or not username:
+                raise HTTPException(502, "Telegram identity could not be verified")
+            return remote_id, f"@{username}"
+        from .providers import graph_url  # noqa: PLC0415
+
+        try:
+            response = await http.get(
+                graph_url(credentials).removesuffix("/messages"),
+                params={"fields": "id,display_phone_number"},
+                headers={"Authorization": f"Bearer {credentials.whatsapp_token}"},
+            )
+            body = response.json()
+            remote_id, display = body.get("id"), body.get("display_phone_number")
+            if (
+                not response.is_success
+                or remote_id != credentials.whatsapp_phone_id
+                or not isinstance(display, str)
+            ):
+                raise ValueError
+            canonical = "".join(c for c in display if c.isdigit())
+            if not canonical or not canonical.isascii():
+                raise ValueError
+            supplied = "".join(c for c in credentials.whatsapp_display_number if c.isdigit())
+            if supplied and supplied != canonical:
+                raise HTTPException(
+                    422, "WhatsApp display number does not match verified provider data"
+                )
+            return remote_id, "+" + canonical
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            raise HTTPException(502, "WhatsApp identity could not be verified") from None

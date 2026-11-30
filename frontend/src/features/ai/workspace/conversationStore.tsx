@@ -37,6 +37,9 @@ const storedChat = z.object({
     draft: z.string().max(MAX_PROMPT_LENGTH),
     messages: z.array(storedMessage).max(MAX_MESSAGES),
     serverConversationId: z.string().min(1).optional(),
+    assistantMode: z.enum(["native", "mcp"]).default("native"),
+    mcpConnectionId: z.string().nullable().default(null),
+    sessionOnly: z.boolean().default(false),
     draftVoiceSources: z
         .array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }))
         .max(16)
@@ -63,7 +66,14 @@ export function storageKeyForUser(userId?: string | null): string | null {
 }
 
 export function emptyConversation(): Conversation {
-    return { id: crypto.randomUUID(), draft: "", messages: [] };
+    return {
+        id: crypto.randomUUID(),
+        draft: "",
+        messages: [],
+        assistantMode: "native",
+        mcpConnectionId: null,
+        sessionOnly: false,
+    };
 }
 
 export function emptyWorkspace(): ConversationWorkspace {
@@ -86,7 +96,7 @@ function isValidWorkspace(workspace: ConversationWorkspace): boolean {
 export function loadWorkspace(key: string | null): ConversationWorkspace {
     if (!key || typeof window === "undefined") return emptyWorkspace();
     try {
-        const raw = window.localStorage.getItem(key);
+        const raw = window.sessionStorage.getItem(key) ?? window.localStorage.getItem(key);
         if (!raw || raw.length > MAX_STORED_LENGTH) return emptyWorkspace();
         const result = storedWorkspace.safeParse(JSON.parse(raw));
         return result.success && isValidWorkspace(result.data) ? result.data : emptyWorkspace();
@@ -131,12 +141,19 @@ const ConversationStoreContext = createContext<ConversationStoreValue | null>(nu
 export function AiConversationsProvider({ children }: { children: ReactNode }) {
     const { currentUser, isAuthenticated } = useAuth();
     const storageKey = isAuthenticated ? storageKeyForUser(currentUser?.id) : null;
+    return (
+        <ConversationStore key={storageKey ?? "anonymous"} storageKey={storageKey}>
+            {children}
+        </ConversationStore>
+    );
+}
+
+function ConversationStore({ children, storageKey }: { children: ReactNode; storageKey: string | null }) {
     const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
     const workspaceRef = useRef(workspace);
     const [storageError, setStorageError] = useState(false);
     const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const dirty = useRef(false);
-    const keyRef = useRef(storageKey);
 
     const flushSave = useCallback((): boolean => {
         if (saveTimer.current !== null) clearTimeout(saveTimer.current);
@@ -145,7 +162,16 @@ export function AiConversationsProvider({ children }: { children: ReactNode }) {
         try {
             const serialized = JSON.stringify(workspaceRef.current);
             if (serialized.length > MAX_STORED_LENGTH) throw new Error("Chat storage limit reached");
-            window.localStorage.setItem(storageKey, serialized);
+            window.sessionStorage.setItem(storageKey, serialized);
+            const localChats = workspaceRef.current.chats.filter(
+                (chat) => !chat.sessionOnly && chat.assistantMode !== "mcp",
+            );
+            if (localChats.length) {
+                const activeId = localChats.some((chat) => chat.id === workspaceRef.current.activeId)
+                    ? workspaceRef.current.activeId
+                    : localChats[0]!.id;
+                window.localStorage.setItem(storageKey, JSON.stringify({ version: 1, activeId, chats: localChats }));
+            } else window.localStorage.removeItem(storageKey);
             dirty.current = false;
             return true;
         } catch {
@@ -167,15 +193,6 @@ export function AiConversationsProvider({ children }: { children: ReactNode }) {
     );
 
     useEffect(() => {
-        if (keyRef.current === storageKey) return;
-        keyRef.current = storageKey;
-        const next = loadWorkspace(storageKey);
-        workspaceRef.current = next;
-        setWorkspace(next);
-        setStorageError(false);
-    }, [storageKey]);
-
-    useEffect(() => {
         const onPageHide = () => {
             flushSave();
         };
@@ -192,9 +209,17 @@ export function AiConversationsProvider({ children }: { children: ReactNode }) {
             commit(
                 {
                     ...previous,
-                    chats: previous.chats.map((conversation) =>
-                        conversation.id === id ? update(conversation) : conversation,
-                    ),
+                    chats: previous.chats.map((conversation) => {
+                        if (conversation.id !== id) return conversation;
+                        const next = update(conversation);
+                        return {
+                            ...next,
+                            sessionOnly:
+                                conversation.sessionOnly ||
+                                conversation.assistantMode === "mcp" ||
+                                next.assistantMode === "mcp",
+                        };
+                    }),
                 },
                 immediate,
             );
@@ -244,6 +269,7 @@ export function AiConversationsProvider({ children }: { children: ReactNode }) {
         setWorkspace(next);
         try {
             if (storageKey) window.localStorage.removeItem(storageKey);
+            if (storageKey) window.sessionStorage.removeItem(storageKey);
             setStorageError(false);
         } catch {
             setStorageError(true);

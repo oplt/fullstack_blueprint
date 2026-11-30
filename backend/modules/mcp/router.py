@@ -4,6 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
 from backend.modules.identity.models import User
+from backend.modules.mcp.configuration_routes import (
+    router as configuration_router,
+)
 from backend.modules.mcp.registry import enabled
 from backend.modules.mcp.schemas import (
     AuditView,
@@ -18,6 +21,8 @@ from backend.modules.platform.service import PlatformConfigService
 
 router = APIRouter()
 
+router.include_router(configuration_router)
+
 
 async def service(db: AsyncSession = Depends(get_db)) -> McpService:
     if not enabled():
@@ -28,14 +33,15 @@ async def service(db: AsyncSession = Depends(get_db)) -> McpService:
 
 @router.get("/servers", response_model=list[ServerView])
 async def list_servers(_user: User = Depends(get_current_user), svc: McpService = Depends(service)):
-    return svc.server_views()
+    return await svc.server_views()
 
 
 @router.get("/connections", response_model=list[ConnectionView])
 async def list_connections(
     user: User = Depends(get_current_user), svc: McpService = Depends(service)
 ):
-    return [svc.view(row) for row in await svc.repo.list(user.id)]
+    catalog = await svc.catalog()
+    return [svc.view(row, catalog) for row in await svc.repo.list(user.id)]
 
 
 @router.post("/connections", response_model=ConnectionView, status_code=201)

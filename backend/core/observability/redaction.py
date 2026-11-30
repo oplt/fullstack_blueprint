@@ -8,6 +8,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 def redact_message(message: str) -> str:
+    message = re.sub(r"(?i)(api\.telegram\.org/bot)[^/\s\"?]+", r"\1[REDACTED]", message)
+    message = re.sub(r"(?i)(hub\.verify_token=)[^&\s\"]+", r"\1[REDACTED]", message)
     redacted = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [REDACTED]", message)
     return re.sub(
         r"(?i)(password|secret|token|api[_-]?key|authorization)\s*[:=]\s*\S+",

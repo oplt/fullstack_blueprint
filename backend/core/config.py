@@ -284,6 +284,7 @@ class Settings(BaseSettings):
     INTEGRATION_CREDENTIAL_KEY: SecretStr = SecretStr("")
     INTEGRATION_CREDENTIAL_PREVIOUS_KEYS_JSON: SecretStr = SecretStr("[]")
     AI_MCP_ENABLED: bool = False
+    AI_AGENTS_ENABLED: bool = True
     AI_MCP_CREDENTIAL_KEY: SecretStr = SecretStr("")
     AI_MCP_SERVERS_JSON: str = ""
     AI_MCP_ALLOWED_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
@@ -745,11 +746,32 @@ class Settings(BaseSettings):
     @field_validator("AI_MCP_ALLOWED_HOSTS", mode="before")
     @classmethod
     def parse_ai_mcp_allowed_hosts(cls, value):
-        if value in (None, ""):
+        if value is None or value == "":
             return []
         if isinstance(value, str):
-            return [item.strip().lower() for item in value.split(",") if item.strip()]
-        return value
+            raw = value.strip()
+            if raw.startswith("["):
+                try:
+                    value = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        "MCP allowed hosts must be valid JSON or comma-separated"
+                    ) from exc
+            else:
+                value = raw.split(",")
+        if not isinstance(value, (list, tuple)):
+            raise ValueError("MCP allowed hosts must be a list")
+        if any(not isinstance(item, str) for item in value):
+            raise ValueError("MCP hostnames must be strings")
+        hosts: set[str] = set()
+        for item in value:
+            host = item.strip().lower()
+            if not host:
+                continue
+            if "*" in host or "://" in host or "/" in host:
+                raise ValueError("MCP allowed hosts must be hostnames without wildcards or schemes")
+            hosts.add(host)
+        return sorted(hosts)
 
     @model_validator(mode="after")
     def validate_security_posture(self):

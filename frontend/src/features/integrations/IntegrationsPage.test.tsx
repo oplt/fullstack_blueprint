@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -19,26 +20,44 @@ vi.mock("./mcp/McpConnectionsPanel", () => ({
     ),
 }));
 
-function mockPlatform(features: string[] = [], enabled = { billing: false, apiKeys: false, webhooks: false, flags: false }) {
+function mockPlatform(
+    features: string[] = [],
+    enabled = { billing: false, apiKeys: false, webhooks: false, flags: false },
+) {
     vi.mocked(usePlatformView).mockReturnValue({
-        metadataQuery: { isLoading: false, data: { module_catalog: [], available_features: features }, error: null, refetch: vi.fn() },
+        metadataQuery: {
+            isLoading: false,
+            data: { module_catalog: [], available_features: features },
+            error: null,
+            refetch: vi.fn(),
+        },
         enabled,
     } as unknown as ReturnType<typeof usePlatformView>);
+    const model = vi.mocked(usePlatformView)();
+    vi.mocked(usePlatformView).mockImplementation(() => {
+        const [activeTab, setActiveTab] = useState("connections");
+        const [settingsOpen, setSettingsOpen] = useState(false);
+        return { ...model, activeTab, setActiveTab, settingsOpen, setSettingsOpen };
+    });
 }
 
 function renderPage() {
-    return render(<MemoryRouter initialEntries={["/platform"]}><IntegrationsPage /></MemoryRouter>);
+    return render(
+        <MemoryRouter initialEntries={["/platform"]}>
+            <IntegrationsPage />
+        </MemoryRouter>,
+    );
 }
 
 describe("IntegrationsPage", () => {
     beforeEach(() => mockPlatform());
 
-    it("opens Connections by default with the four reference tabs", () => {
+    it("opens Connections by default with the five reference tabs", () => {
         mockPlatform(["mcp"]);
         renderPage();
         expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");
-        expect(screen.getAllByRole("tab")).toHaveLength(4);
+        expect(screen.getAllByRole("tab")).toHaveLength(5);
         expect(screen.getByText("MCP connections panel")).toBeVisible();
     });
 
@@ -54,12 +73,14 @@ describe("IntegrationsPage", () => {
         expect(screen.getByText("MCP activity")).toBeVisible();
     });
 
-    it("preserves access to messaging, billing and flags through the plug button", async () => {
+    it("shows Messaging as a first-level tab and keeps billing/flags in settings", async () => {
         mockPlatform(["messaging"], { billing: true, apiKeys: false, webhooks: false, flags: true });
         renderPage();
-        await userEvent.setup().click(screen.getByRole("button", { name: "Workspace integration settings" }));
-        expect(screen.getByRole("dialog")).toBeVisible();
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("tab", { name: "Messaging" }));
         expect(screen.getByText("Manage messaging bridges")).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Workspace integration settings" }));
+        expect(screen.getByRole("dialog")).toBeVisible();
         expect(screen.getByText("Manage billing")).toBeVisible();
         expect(screen.getByText("Manage feature flags")).toBeVisible();
     });

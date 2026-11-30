@@ -12,12 +12,18 @@ from .models import MessagingInstallation, MessagingJob, MessagingLink, now
 
 
 async def lock_link(db: AsyncSession, link: MessagingLink) -> MessagingLink:
-    await db.execute(select(User.id).where(User.id == link.user_id).with_for_update())
+    await db.execute(
+        select(User)
+        .where(User.id == link.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if link.installation_id:
         await db.execute(
-            select(MessagingInstallation.id)
+            select(MessagingInstallation)
             .where(MessagingInstallation.id == link.installation_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     else:
         await db.execute(

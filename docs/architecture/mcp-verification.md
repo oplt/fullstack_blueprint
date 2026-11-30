@@ -94,10 +94,10 @@ backend/modules/mcp/schemas.py
 backend/modules/mcp/service.py
 backend/modules/mcp/tools.py
 backend/modules/platform/README.md
-backend/tests/test_agent_pending_queue.py
-backend/tests/test_assistant_tools.py
-backend/tests/test_mcp_lifecycle.py
-backend/tests/test_mcp_module.py
+backend/tests/integration/agents/test_pending_queue.py
+backend/tests/unit/ai/test_assistant_tools.py
+backend/tests/integration/mcp/test_lifecycle.py
+backend/tests/unit/mcp/test_module.py
 frontend/src/features/ai/workspace/AiChatWindow.tsx
 frontend/src/features/ai/workspace/AiChatWindow.test.tsx
 frontend/src/features/ai/workspace/ChatComposer.tsx
@@ -117,9 +117,9 @@ New files:
 
 | Path | Purpose |
 | --- | --- |
-| `backend/tests/test_mcp_authorization.py` | Explicit/legacy routing, retrieval isolation, confidentiality and disabled-feature regressions. |
-| `backend/tests/test_mcp_concurrency.py` | Real PostgreSQL sessions and remote-boundary lifecycle races. |
-| `backend/tests/test_mcp_protocol.py` | Working isolated test server and real SDK protocol checks. |
+| `backend/tests/security/ai/test_mcp_authorization.py` | Explicit/legacy routing, retrieval isolation, confidentiality and disabled-feature regressions. |
+| `backend/tests/integration/mcp/test_concurrency.py` | Real PostgreSQL sessions and remote-boundary lifecycle races. |
+| `backend/tests/contracts/mcp/test_protocol.py` | Working isolated test server and real SDK protocol checks. |
 | `backend/modules/mcp/README.md` | Operator configuration, trust boundaries, upgrade steps and troubleshooting. |
 | `docs/architecture/mcp-decisions.md` | Ownership tree, safety decisions, and explicit incomplete feature inventory. |
 | `docs/architecture/mcp-verification.md` | This requested change/verification report. |

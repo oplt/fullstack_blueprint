@@ -233,7 +233,9 @@ def normalize_telegram_batch(payload: dict, *, max_events: int | None = None) ->
     except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
         batch.invalid += 1
     if max_events is not None and len(batch.events) > max_events:
-        return NormalizedBatch(invalid=batch.invalid + len(batch.events), ignored=batch.ignored)
+        from .envelopes import BatchTooLarge  # noqa: PLC0415
+
+        raise BatchTooLarge("Webhook event limit exceeded")
     return batch
 
 
@@ -263,70 +265,62 @@ def _normalize_whatsapp_statuses(batch: NormalizedBatch, statuses: list) -> None
                     _timestamp(item["timestamp"]),
                 )
             )
-        except (KeyError, TypeError, ValueError, OverflowError, AttributeError):
+        except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
             batch.invalid += 1
 
 
-def normalize_whatsapp_batch(  # noqa: C901, PLR0912
+def normalize_whatsapp_batch(  # noqa: C901
     payload: dict, phone_id: str, *, max_events: int | None = None
 ) -> NormalizedBatch:
     batch = NormalizedBatch()
     if payload.get("object") != "whatsapp_business_account":
         batch.ignored += 1
         return batch
-    for entry in payload.get("entry", []) or []:
-        changes = entry.get("changes", []) if isinstance(entry, dict) else []
-        for change in changes or []:
-            if not isinstance(change, dict):
-                batch.invalid += 1
-                continue
-            value = change.get("value", {}) or {}
-            if (
-                change.get("field") != "messages"
-                or value.get("metadata", {}).get("phone_number_id") != phone_id
-            ):
-                batch.ignored += 1
-                continue
-            statuses = value.get("statuses")
-            if isinstance(statuses, list):
-                _normalize_whatsapp_statuses(batch, statuses)
-            messages = value.get("messages", []) or []
-            if not isinstance(messages, list):
-                batch.invalid += 1
-                continue
-            for msg in messages:
-                try:
-                    if not isinstance(msg, dict):
-                        batch.invalid += 1
-                        continue
-                    if msg.get("type") != "text":
-                        batch.ignored += 1
-                        continue
-                    address, key, text = msg["from"], msg["id"], msg["text"]["body"]
-                    if (
-                        not isinstance(address, str)
-                        or not _WHATSAPP_ADDRESS_PATTERN.fullmatch(address)
-                        or not isinstance(key, str)
-                        or not 1 <= len(key) <= WHATSAPP_MESSAGE_KEY_MAX_LENGTH
-                        or not isinstance(text, str)
-                    ):
-                        batch.invalid += 1
-                        continue
-                    name = (msg.get("profile") or {}).get("name")
-                    batch.events.append(
-                        Incoming(
-                            "whatsapp",
-                            address,
-                            key,
-                            text,
-                            _timestamp(msg["timestamp"]),
-                            str(name)[:WHATSAPP_NAME_MAX_LENGTH] if name else None,
-                        )
-                    )
-                except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
+    from .envelopes import whatsapp_values  # noqa: PLC0415
+
+    for value in whatsapp_values(
+        payload, max_events if max_events is not None else settings.MESSAGING_MAX_EVENTS
+    ):
+        if value["metadata"]["phone_number_id"] != phone_id:
+            continue
+        statuses = value.get("statuses")
+        if isinstance(statuses, list):
+            _normalize_whatsapp_statuses(batch, statuses)
+        messages = value.get("messages", []) or []
+        if not isinstance(messages, list):
+            batch.invalid += 1
+            continue
+        for msg in messages:
+            try:
+                if not isinstance(msg, dict):
                     batch.invalid += 1
-    if max_events is not None and len(batch.events) > max_events:
-        return NormalizedBatch(invalid=batch.invalid + len(batch.events), ignored=batch.ignored)
+                    continue
+                if msg.get("type") != "text":
+                    batch.ignored += 1
+                    continue
+                address, key, text = msg["from"], msg["id"], msg["text"]["body"]
+                if (
+                    not isinstance(address, str)
+                    or not _WHATSAPP_ADDRESS_PATTERN.fullmatch(address)
+                    or not isinstance(key, str)
+                    or not 1 <= len(key) <= WHATSAPP_MESSAGE_KEY_MAX_LENGTH
+                    or not isinstance(text, str)
+                ):
+                    batch.invalid += 1
+                    continue
+                name = (msg.get("profile") or {}).get("name")
+                batch.events.append(
+                    Incoming(
+                        "whatsapp",
+                        address,
+                        key,
+                        text,
+                        _timestamp(msg["timestamp"]),
+                        str(name)[:WHATSAPP_NAME_MAX_LENGTH] if name else None,
+                    )
+                )
+            except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
+                batch.invalid += 1
     return batch
 
 
@@ -494,11 +488,20 @@ async def discover_telegram_identity(
         body = response.json()
     except (httpx.HTTPError, ValueError):
         return None, None, "provider_unreachable"
-    if response.status_code != TELEGRAM_OK or not body.get("ok"):
+    if response.status_code != TELEGRAM_OK or not isinstance(body, dict) or not body.get("ok"):
         return None, None, "provider_rejected"
     result = body.get("result") or {}
+    if not isinstance(result, dict) or result.get("is_bot") is not True:
+        return None, None, "provider_rejected"
     account_id = result.get("id")
     username = result.get("username")
+    if (
+        type(account_id) is not int
+        or account_id <= 0
+        or not isinstance(username, str)
+        or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username)
+    ):
+        return None, None, "provider_rejected"
     return (
         str(account_id) if account_id is not None else None,
         str(username) if username else None,
@@ -517,7 +520,7 @@ async def register_telegram_webhook(
         body = response.json()
     except (httpx.HTTPError, ValueError):
         return False, "provider_unreachable"
-    if response.status_code == TELEGRAM_OK and body.get("ok"):
+    if response.status_code == TELEGRAM_OK and isinstance(body, dict) and body.get("ok"):
         return True, None
     return False, "provider_rejected"
 
@@ -533,5 +536,5 @@ async def read_telegram_webhook(
             return None
         body = response.json()
         return body if body.get("ok") else None
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, ValueError, AttributeError):
         return None

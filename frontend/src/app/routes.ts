@@ -10,6 +10,7 @@ export const ROUTES = {
     calendar: "/calendar",
     projects: "/projects",
     project: "/projects/:projectId",
+    integrations: "/platform",
     ai: "/ai",
     aiModels: "/ai/models",
     aiKnowledge: "/ai/rag",
@@ -51,7 +52,7 @@ export const FEATURE_ROUTES = [
     { path: ROUTES.ai, feature: "ai" },
     { path: ROUTES.aiKnowledge, feature: "rag" },
     { path: ROUTES.aiMemory, feature: "memory" },
-    { path: ROUTES.aiAgents, feature: "ai" },
+    { path: ROUTES.aiAgents, feature: "agents" },
     { path: ROUTES.observability, feature: "observability" },
 ] as const satisfies readonly FeatureRoute[];
 

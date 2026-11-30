@@ -106,7 +106,7 @@ function ChatWorkspace({
     const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
     const generating = turn !== null;
     const [voiceStatus, setVoiceStatus] = useState("idle");
-    const [mcpConnectionId, setMcpConnectionId] = useState("");
+    const mcpConnectionId = chat.mcpConnectionId ?? "";
     const { data: platformMetadata } = usePlatformMetadata();
     const mcpEnabled = platformMetadata?.available_features?.includes("mcp") ?? false;
     const mcpConnections = useQuery({
@@ -176,6 +176,14 @@ function ChatWorkspace({
 
     function updateChat(id: string, update: (value: Conversation) => Conversation, immediate = false) {
         storeUpdateChat(id, update, immediate);
+    }
+
+    function setMcpConnectionId(next: string) {
+        updateChat(chat.id, (value) => ({
+            ...value,
+            assistantMode: next ? "mcp" : "native",
+            mcpConnectionId: next || null,
+        }));
     }
 
     function cancelTurn() {
@@ -278,6 +286,8 @@ function ChatWorkspace({
                 ...value,
                 draft: text,
                 draftVoiceSources: voiceSources ?? [],
+                assistantMode: selectedMcpConnectionId ? "mcp" : "native",
+                mcpConnectionId: selectedMcpConnectionId ?? null,
             }),
             true,
         );
@@ -345,7 +355,6 @@ function ChatWorkspace({
                 request.current = null;
                 clearPending();
                 setTurn(null);
-                if (selectedMcpConnectionId) setMcpConnectionId("");
             }
         }
     }

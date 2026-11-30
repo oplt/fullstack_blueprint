@@ -10,6 +10,7 @@ const rules: readonly LayoutRule[] = [
     { path: "/rag", variant: "split-panel-workspace", capability: "rag" },
     { path: "/projects", variant: "split-panel-workspace", capability: "projects", childrenOnly: true },
     { path: "/profile", variant: "settings", capability: "profile" },
+    { path: "/platform", variant: "settings", capability: "platform" },
     { path: "/admin", variant: "settings", capability: "admin" },
     { path: "/calendar", variant: "full-width-workspace", capability: "calendar" },
     { path: "/notifications", variant: "full-width-workspace", capability: "notifications" },

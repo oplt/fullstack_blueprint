@@ -101,6 +101,7 @@ jobs:
     env:
       APP_ENV: test
       DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
+      RAG_INTEGRATION_DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
       REDIS_URL: redis://127.0.0.1:6379/0
       JWT_SECRET: ci-only-ephemeral-secret-0123456789abcdef
       JWT_ALGORITHM: HS256
@@ -143,16 +144,13 @@ jobs:
       - name: Run backend tests with coverage and JUnit output
         run: |
           rm -f .coverage coverage.xml test-results.xml
-          uv run --no-sync pytest . \
+          uv run --no-sync pytest tests \
             --cov=. \
             --cov-config=pyproject.toml \
             --cov-branch \
             --cov-report=term-missing \
             --cov-report=xml:coverage.xml \
             --junitxml=test-results.xml
-
-      - name: Run audio media validation tests
-        run: uv run --no-sync pytest modules/ai/speech/tests/test_media.py -v
 
       - name: Enforce application statement coverage
         run: uv run --no-sync python scripts/check_coverage.py coverage.xml

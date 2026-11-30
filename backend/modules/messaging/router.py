@@ -1,7 +1,5 @@
 import json
 import logging
-import secrets
-from dataclasses import replace
 from typing import Literal, cast
 from uuid import UUID
 
@@ -19,6 +17,7 @@ from backend.modules.identity.models import User
 from . import service
 from .adapters import get_adapter, registered_providers
 from .diagnostics import QueueDiagnostics
+from .envelopes import BatchTooLarge, InvalidEnvelope, whatsapp_values
 from .installations import (
     ResolvedInstallation,
     create_installation,
@@ -52,7 +51,9 @@ from .schemas import (
     PairStatus,
     PairView,
     SendRequest,
+    WebhookView,
 )
+from .webhooks import provision
 
 logger = logging.getLogger(__name__)
 CHALLENGE_MAX_LENGTH = 128
@@ -111,6 +112,8 @@ def installation_view(row: MessagingInstallation) -> InstallationView:
         last_checked_at=row.last_checked_at,
         created_at=row.created_at,
         error_code=row.error_code,
+        webhook_status=row.webhook_status,
+        last_webhook_at=row.last_webhook_at,
     )
 
 
@@ -265,10 +268,6 @@ async def create_installation_route(
 ):
     await check_rate_limit(f"messaging:installation:{admin.id}", 10, 3600)
     credentials = payload.to_credentials()
-    if payload.provider == "whatsapp" and not credentials.whatsapp_verify_token:
-        credentials = replace(credentials, whatsapp_verify_token=secrets.token_urlsafe(32))
-    if payload.provider == "telegram" and not credentials.telegram_webhook_secret:
-        credentials = replace(credentials, telegram_webhook_secret=secrets.token_urlsafe(32))
     row = await create_installation(
         db,
         provider=payload.provider,
@@ -276,6 +275,9 @@ async def create_installation_route(
         label=payload.label,
         owner_user_id=admin.id,
     )
+    identifier = row.id
+    await provision(db, row, configure=True)
+    row = await service.installation_or_404(db, identifier)
     return installation_view(row)
 
 
@@ -300,8 +302,30 @@ async def rotate_installation_route(
     _admin: User = Depends(admin_user),
 ):
     row = await service.installation_or_404(db, installation_id)
+    if payload.expected_generation is not None and row.generation != payload.expected_generation:
+        raise HTTPException(409, "Installation changed; reload before rotating")
     await rotate_installation(db, row, payload.to_credentials())
+    await provision(db, row, configure=True)
+    await db.refresh(row)
     return installation_view(row)
+
+
+@router.post("/installations/{installation_id}/webhook", response_model=WebhookView)
+async def configure_webhook(
+    installation_id: str, db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)
+):
+    return await provision(
+        db, await service.installation_or_404(db, installation_id), configure=True
+    )
+
+
+@router.get("/installations/{installation_id}/webhook", response_model=WebhookView)
+async def inspect_webhook(
+    installation_id: str, db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)
+):
+    return await provision(
+        db, await service.installation_or_404(db, installation_id), configure=False
+    )
 
 
 @router.delete("/installations/{installation_id}", status_code=204)
@@ -406,7 +430,7 @@ async def telegram_installation(
 async def _whatsapp_challenge(
     request: Request, db: AsyncSession, installation_id: str | None
 ) -> PlainTextResponse:
-    if not settings.MESSAGING_ENABLED:
+    if not settings.MESSAGING_ENABLED or not settings.MESSAGING_WHATSAPP_ENABLED:
         raise HTTPException(404, "Channel unavailable")
     query = request.query_params
     challenge = query.get("hub.challenge", "")
@@ -440,42 +464,49 @@ async def whatsapp_challenge_installation(
 async def _whatsapp_ingest(
     request: Request, db: AsyncSession, installation_id: str | None
 ) -> IngestionResult:
-    if not settings.MESSAGING_ENABLED:
+    if not settings.MESSAGING_ENABLED or not settings.MESSAGING_WHATSAPP_ENABLED:
         raise HTTPException(404, "Channel unavailable")
     raw = await raw_body(request)
     payload = parse_body(raw)
-    phone_ids = _whatsapp_phone_ids(payload)
+    try:
+        phone_ids = _whatsapp_phone_ids(payload)
+    except BatchTooLarge as exc:
+        raise HTTPException(413, "Webhook event limit exceeded") from exc
+    except InvalidEnvelope as exc:
+        raise HTTPException(400, "Invalid WhatsApp envelope") from exc
     signature = request.headers.get(WHATSAPP_SIGNATURE_HEADER, "")
-    resolved = await resolve_installation(
-        db,
-        "whatsapp",
-        installation_id=installation_id,
-        raw=raw,
-        signature=signature,
-        phone_ids=phone_ids,
-    )
-    if resolved is None:
-        raise HTTPException(403, "Invalid webhook authentication")
-    if not resolved.phone_id:
-        raise HTTPException(400, "WhatsApp phone number id is not configured")
-    batch = get_adapter("whatsapp").normalize(
-        payload, resolved.credentials, settings.MESSAGING_MAX_EVENTS
-    )
-    return await _ingest(db, resolved, batch)
+    partitions = []
+    for selected_ids in (
+        [phone_ids] if installation_id else [{phone} for phone in sorted(phone_ids)]
+    ):
+        resolved = await resolve_installation(
+            db,
+            "whatsapp",
+            installation_id=installation_id,
+            raw=raw,
+            signature=signature,
+            phone_ids=selected_ids,
+        )
+        if resolved is None:
+            raise HTTPException(403, "Invalid webhook authentication")
+        partitions.append(resolved)
+    if not partitions:
+        raise HTTPException(400, "WhatsApp phone number id is missing")
+    summary = service.IngestSummary()
+    for resolved in partitions:
+        batch = get_adapter("whatsapp").normalize(
+            payload, resolved.credentials, settings.MESSAGING_MAX_EVENTS
+        )
+        result = await _ingest(db, resolved, batch)
+        summary = summary.merge(service.IngestSummary(**result.model_dump()))
+    return IngestionResult(**summary.as_dict())
 
 
 def _whatsapp_phone_ids(payload: dict) -> set[str]:
-    ids: set[str] = set()
-    for entry in payload.get("entry") or []:
-        if not isinstance(entry, dict):
-            continue
-        for change in entry.get("changes") or []:
-            value = change.get("value") if isinstance(change, dict) else None
-            metadata = value.get("metadata") if isinstance(value, dict) else None
-            phone_id = metadata.get("phone_number_id") if isinstance(metadata, dict) else None
-            if isinstance(phone_id, str) and phone_id:
-                ids.add(phone_id)
-    return ids
+    return {
+        value["metadata"]["phone_number_id"]
+        for value in whatsapp_values(payload, settings.MESSAGING_MAX_EVENTS)
+    }
 
 
 @router.post("/webhooks/whatsapp", response_model=IngestionResult)

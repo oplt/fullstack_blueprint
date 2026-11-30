@@ -107,12 +107,12 @@ bounded labels. Apply network egress controls in addition to transport checks.
 
 ## Protocol test server
 
-`backend/tests/test_mcp_protocol.py` contains a working isolated FastMCP server
+`backend/tests/contracts/mcp/test_protocol.py` contains a working isolated FastMCP server
 and real SDK initialization, discovery, invocation and changed-descriptor checks.
 Run from the repository root:
 
 ```sh
-backend/.venv/bin/python -m pytest backend/tests/test_mcp_protocol.py -q
+backend/.venv/bin/python -m pytest backend/tests/contracts/mcp/test_protocol.py -q
 ```
 
 It replaces only HTTP transport with ASGI transport, needs no credentials, and

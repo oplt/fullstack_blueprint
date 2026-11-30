@@ -21,6 +21,8 @@ import { usePlatformMetadata } from "../platform/hooks";
 
 const urlSchema = z.string().url("Enter a valid URL (https://...)");
 export function usePlatformView() {
+    const [activeTab, setActiveTab] = useState("connections");
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const client = useQueryClient();
     const toastError = useMutationErrorToast();
     const metadataQuery = usePlatformMetadata();
@@ -34,27 +36,27 @@ export function usePlatformView() {
     const plansQuery = useQuery({
         queryKey: queryKeys.platform.plans,
         queryFn: ({ signal }) => listSubscriptionPlans({ signal }),
-        enabled: enabled.billing,
+        enabled: enabled.billing && settingsOpen,
     });
     const subscriptionQuery = useQuery({
         queryKey: queryKeys.platform.subscription,
         queryFn: ({ signal }) => getMySubscription({ signal }),
-        enabled: enabled.billing,
+        enabled: enabled.billing && settingsOpen,
     });
     const apiKeysQuery = useQuery({
         queryKey: queryKeys.platform.apiKeys,
         queryFn: ({ signal }) => listApiKeys({ signal }),
-        enabled: enabled.apiKeys,
+        enabled: enabled.apiKeys && activeTab === "api-keys",
     });
     const webhooksQuery = useQuery({
         queryKey: queryKeys.platform.webhooks,
         queryFn: ({ signal }) => listWebhooks({ signal }),
-        enabled: enabled.webhooks,
+        enabled: enabled.webhooks && activeTab === "webhooks",
     });
     const flagsQuery = useQuery({
         queryKey: queryKeys.platform.featureFlags,
         queryFn: ({ signal }) => listMyFeatureFlags({ signal }),
-        enabled: enabled.flags,
+        enabled: enabled.flags && settingsOpen,
     });
     const [apiKeyName, setApiKeyName] = useState("");
     const [apiKeyNameError, setApiKeyNameError] = useState<string | null>(null);
@@ -151,6 +153,10 @@ export function usePlatformView() {
         });
     };
     return {
+        activeTab,
+        setActiveTab,
+        settingsOpen,
+        setSettingsOpen,
         metadataQuery,
         enabled,
         plansQuery,

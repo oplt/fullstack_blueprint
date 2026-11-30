@@ -25,6 +25,7 @@ class InstallationOption(BaseModel):
 
 
 class Channel(BaseModel):
+    binding_id: str | None = None
     delivery_allowed: bool = True
     provider: Provider
     configured: bool
@@ -71,6 +72,7 @@ class SendRequest(BaseModel):
 
 
 class JobResponse(BaseModel):
+    binding_id: str | None = None
     installation_id: str | None = None
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -85,6 +87,7 @@ class JobResponse(BaseModel):
     created_at: datetime
     provider_accepted_at: datetime | None = None
     delivered_at: datetime | None = None
+    read_at: datetime | None = None
 
 
 class MessagePage(BaseModel):
@@ -136,10 +139,12 @@ class InstallationCreate(_CredentialInput):
 
 
 class InstallationRotate(_CredentialInput):
-    pass
+    expected_generation: int | None = Field(default=None, ge=1)
 
 
 class InstallationView(BaseModel):
+    webhook_status: str = "unknown"
+    last_webhook_at: datetime | None = None
     callback_url: str | None = None
     id: str
     provider: Provider
@@ -157,6 +162,13 @@ class InstallationView(BaseModel):
 
 class InstallationTestResult(BaseModel):
     healthy: bool
+    error_code: str | None = None
+
+
+class WebhookView(BaseModel):
+    callback_url: str | None
+    status: str
+    last_event_at: datetime | None
     error_code: str | None = None
 
 

@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { act, renderHook } from "@testing-library/react";
 import {
     conversationTitle,
     emptyConversation,
@@ -7,7 +9,14 @@ import {
     storageKeyForUser,
     summarizeWorkspace,
     type ConversationWorkspace,
+    AiConversationsProvider,
+    useAiConversations,
 } from "./conversationStore";
+
+const identity = vi.hoisted(() => ({ id: "first" as string | null }));
+vi.mock("@/features/identity/authContext", () => ({
+    useAuth: () => ({ currentUser: identity.id ? { id: identity.id } : null, isAuthenticated: Boolean(identity.id) }),
+}));
 
 function workspaceWithConversation(): ConversationWorkspace {
     const conversation = {
@@ -21,7 +30,50 @@ function workspaceWithConversation(): ConversationWorkspace {
 }
 
 describe("conversation store helpers", () => {
-    beforeEach(() => window.localStorage.clear());
+    beforeEach(() => {
+        window.localStorage.clear();
+        window.sessionStorage.clear();
+        identity.id = "first";
+    });
+
+    it("isolates pending saves across account switching and logout", () => {
+        const wrapper = ({ children }: { children: ReactNode }) =>
+            createElement(AiConversationsProvider, null, children);
+        const { result, rerender } = renderHook(() => useAiConversations(), { wrapper });
+        act(() =>
+            result.current.updateChat(result.current.activeChat.id, (chat) => ({
+                ...chat,
+                draft: "first user private draft",
+            })),
+        );
+        identity.id = "second";
+        rerender();
+        expect(result.current.activeChat.draft).toBe("");
+        expect(loadWorkspace(storageKeyForUser("first")).chats[0].draft).toBe("first user private draft");
+        expect(loadWorkspace(storageKeyForUser("second")).chats[0].draft).toBe("");
+        identity.id = null;
+        rerender();
+        expect(result.current.storageKey).toBeNull();
+        expect(result.current.activeChat.draft).toBe("");
+    });
+
+    it("stores external conversations only in session storage and deletes both copies", () => {
+        const wrapper = ({ children }: { children: ReactNode }) =>
+            createElement(AiConversationsProvider, null, children);
+        const { result } = renderHook(() => useAiConversations(), { wrapper });
+        act(() =>
+            result.current.updateChat(
+                result.current.activeChat.id,
+                (chat) => ({ ...chat, assistantMode: "mcp", draft: "external private content" }),
+                true,
+            ),
+        );
+        const key = storageKeyForUser("first")!;
+        expect(window.localStorage.getItem(key)).toBeNull();
+        expect(window.sessionStorage.getItem(key)).toContain("external private content");
+        act(() => result.current.clearLocalChats());
+        expect(window.sessionStorage.getItem(key)).toBeNull();
+    });
 
     it("builds user-scoped storage keys", () => {
         expect(storageKeyForUser("user/one")).toBe("blueprint:ai-chat:v1:user%2Fone");

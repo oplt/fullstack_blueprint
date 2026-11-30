@@ -156,7 +156,12 @@ export function connectionStatus(entry: CatalogEntry): { label: string; tone: "s
     const connection = entry.connection;
     if (connection) {
         if (!connection.available || !entry.server) return { label: "Configuration changed", tone: "warning" };
-        if (connection.status === "connected") return { label: "Connected", tone: "success" };
+        if (connection.status === "connected") {
+            if (!connection.tools.length) return { label: "No available tools", tone: "warning" };
+            if (!connection.tools.some((tool) => tool.approved))
+                return { label: "Permissions required", tone: "warning" };
+            return { label: "Connected", tone: "success" };
+        }
         return { label: "Needs attention", tone: "warning" };
     }
     if (entry.server) return { label: "Not connected", tone: "neutral" };

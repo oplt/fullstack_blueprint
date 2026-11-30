@@ -29,6 +29,7 @@ from .installations import installation_credentials_by_link as _link_credentials
 from .metrics import messaging_events_total
 from .models import (
     MessagingInbox,
+    MessagingInstallation,
     MessagingJob,
     MessagingLink,
     MessagingPair,
@@ -142,6 +143,7 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
         )
         result.append(
             Channel(
+                binding_id=f"{link.id}:{link.binding_epoch}" if link else None,
                 provider=provider,
                 configured=available,
                 delivery_allowed=external_delivery_allowed(),
@@ -226,7 +228,12 @@ async def list_messages(  # noqa: PLR0913
     has_more = len(rows) > limit
     rows = rows[:limit]
     return MessagePage(
-        items=[JobResponse.model_validate(row) for row in rows],
+        items=[
+            JobResponse.model_validate(row).model_copy(
+                update={"binding_id": f"{row.link_id}:{row.binding_epoch}"}
+            )
+            for row in rows
+        ],
         next_cursor=encode_cursor(rows[-1]) if has_more and rows else None,
     )
 
@@ -235,6 +242,7 @@ async def _disable_link(db: AsyncSession, user_id: str, provider: Provider) -> N
     links = select(MessagingLink.id).where(
         MessagingLink.user_id == user_id, MessagingLink.provider == provider
     )
+    await db.execute(select(MessagingLink).where(MessagingLink.id.in_(links)).with_for_update())
     await db.execute(
         update(MessagingJob)
         .where(
@@ -250,7 +258,9 @@ async def _disable_link(db: AsyncSession, user_id: str, provider: Provider) -> N
         )
     )
     await db.execute(
-        update(MessagingLink).where(MessagingLink.id.in_(links)).values(status="revoked")
+        update(MessagingLink)
+        .where(MessagingLink.id.in_(links))
+        .values(status="revoked", binding_epoch=MessagingLink.binding_epoch + 1)
     )
 
 
@@ -281,7 +291,9 @@ async def _enqueue(
 ) -> MessagingJob:
     previous = await db.scalar(
         select(MessagingJob).where(
-            MessagingJob.provider == link.provider, MessagingJob.event_key == key
+            MessagingJob.installation_scope == link.installation_scope,
+            MessagingJob.provider == link.provider,
+            MessagingJob.event_key == key,
         )
     )
     if previous:
@@ -300,6 +312,10 @@ async def _enqueue(
         id=uid(),
         link_id=link.id,
         installation_id=link.installation_id,
+        installation_scope=link.installation_scope,
+        binding_epoch=link.binding_epoch,
+        installation_generation=link.generation,
+        recipient_address=link.address,
         provider=link.provider,
         event_key=key,
         direction=direction,
@@ -326,6 +342,7 @@ async def _record_inbox(
         .values(
             id=uid(),
             provider=resolved.provider,
+            installation_scope=resolved.scope,
             installation_id=resolved.installation_id,
             event_key=event.event_key,
             outcome=outcome,
@@ -334,7 +351,7 @@ async def _record_inbox(
             received_at=now(),
             processed_at=now(),
         )
-        .on_conflict_do_nothing(index_elements=["provider", "event_key"])
+        .on_conflict_do_nothing(index_elements=["installation_scope", "provider", "event_key"])
     )
 
 
@@ -384,6 +401,13 @@ async def _ingest_one(  # noqa: PLR0911
 ) -> IngestSummary:
     exists = await db.scalar(
         select(MessagingInbox.id).where(
+            MessagingInbox.installation_scope.in_((resolved.scope, "legacy"))
+            | MessagingInbox.installation_id.in_(
+                select(MessagingInstallation.id).where(
+                    MessagingInstallation.account_scope == resolved.scope,
+                    MessagingInstallation.error_code == "ambiguous_account_scope",
+                )
+            ),
             MessagingInbox.provider == resolved.provider,
             MessagingInbox.event_key == event.event_key,
         )
@@ -432,7 +456,9 @@ async def _ingest_one(  # noqa: PLR0911
         )
         return IngestSummary(ignored=1)
     link = await lock_link(db, link)
-    if not _link_matches_event(link, resolved, event):
+    if not _link_matches_event(link, resolved, event) or not eligible(
+        await db.get(User, link.user_id)
+    ):
         await _record_inbox(
             db, resolved=resolved, event=event, outcome="ignored", error_code="unlinked"
         )
@@ -469,12 +495,15 @@ def _pair_token(text: str) -> str | None:
 async def ingest_events(  # noqa: C901
     db: AsyncSession, resolved: ResolvedInstallation, batch: NormalizedBatch
 ) -> IngestSummary:
+    ensure_external_delivery_allowed()
+    if resolved.provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED:
+        raise HTTPException(404, "Channel unavailable")
     summary = IngestSummary(
         ignored=batch.ignored,
         invalid=batch.invalid,
         receipts=len(batch.receipts),
     )
-    for event in batch.events:
+    for event in sorted(batch.events, key=lambda item: item.address):
         try:
             async with db.begin_nested():
                 summary = summary.merge(await _ingest_one(db, resolved, event))
@@ -488,12 +517,28 @@ async def ingest_events(  # noqa: C901
             await _safe_inbox(db, resolved, event, "ignored", str(exc)[:64])
         except IdentityConflict:
             summary = summary.merge(IngestSummary(invalid=1))
-        except IntegrityError:
-            summary = summary.merge(IngestSummary(duplicates=1))
-        except DBAPIError as exc:
-            if _is_connection_error(exc):
+        except IntegrityError as exc:
+            constraint = getattr(exc.orig, "constraint_name", None) or getattr(
+                getattr(exc.orig, "__cause__", None), "constraint_name", None
+            )
+            if constraint not in {"uq_messaging_event", "uq_messaging_inbox_event"}:
                 raise
-            summary = summary.merge(IngestSummary(invalid=1))
+            summary = summary.merge(IngestSummary(duplicates=1))
+    if resolved.installation_id:
+        from .models import MessagingInstallation  # noqa: PLC0415
+
+        observed = await db.execute(
+            update(MessagingInstallation)
+            .where(
+                MessagingInstallation.id == resolved.installation_id,
+                MessagingInstallation.generation == resolved.generation,
+                MessagingInstallation.status.in_(("active", "degraded")),
+            )
+            .values(last_webhook_at=now(), webhook_status="observed")
+            .returning(MessagingInstallation.id)
+        )
+        if observed.scalar_one_or_none() is None:
+            raise HTTPException(409, "Installation changed during webhook processing")
     await _apply_receipts(db, resolved, batch.receipts)
     await db.commit()
     for outcome, count in summary.as_dict().items():
@@ -509,52 +554,143 @@ async def _safe_inbox(
     outcome: str,
     error_code: str | None,
 ) -> None:
-    try:
-        async with db.begin_nested():
-            await _record_inbox(
-                db, resolved=resolved, event=event, outcome=outcome, error_code=error_code
-            )
-    except DBAPIError:
+    async with db.begin_nested():
+        await _record_inbox(
+            db, resolved=resolved, event=event, outcome=outcome, error_code=error_code
+        )
+
+
+async def _apply_receipt(receipt: MessagingReceipt, job: MessagingJob) -> None:
+    rank = {"accepted": 1, "delivered": 2, "read": 3}
+    current_rank = rank.get(job.delivery_status or "", 0)
+    event_time = receipt.event_at or now()
+    # Ignore wildly future receipt timestamps; provider clocks are not trusted
+    # beyond a bounded skew.
+    if (
+        not now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
+        <= event_time
+        <= now() + timedelta(seconds=settings.MESSAGING_EVENT_FUTURE_SKEW_SECONDS)
+    ):
+        receipt.applied_at = now()
         return
+    if job.provider_message_id and receipt.status in rank:
+        _reduce_success_receipt(receipt, job, event_time)
+    elif receipt.status == "failed" and current_rank >= rank["delivered"]:
+        job.error = "delivery_evidence_conflict"
+    elif receipt.status == "failed" and job.status == "accepted":
+        # Accepted is terminal for the send attempt, but delivery evidence is
+        # independent and may legitimately report a later failure.
+        job.delivery_status = "failed"
+        job.error = "provider_delivery_failed"
+    elif receipt.status == "failed" and job.status not in TERMINAL_JOB_STATUSES:
+        job.status = "failed"
+        job.delivery_status = "failed"
+        job.error = "provider_delivery_failed"
+        job.completed_at = now()
+    receipt.job_id = job.id
+    receipt.applied_at = now()
+
+
+def _reduce_success_receipt(receipt, job, event_time):
+    rank = {"accepted": 1, "delivered": 2, "read": 3}
+    if rank[receipt.status] <= rank.get(job.delivery_status or "", 0):
+        return
+    if job.delivery_status == "failed":
+        if receipt.status == "accepted":
+            return
+        job.error = "delivery_evidence_conflict"
+    job.delivery_status = receipt.status
+    if receipt.status == "accepted":
+        job.provider_accepted_at = event_time
+    if receipt.status in {"delivered", "read"}:
+        job.delivered_at = job.delivered_at or event_time
+    if receipt.status == "read":
+        job.read_at = event_time
 
 
 async def _apply_receipts(db: AsyncSession, resolved: ResolvedInstallation, receipts) -> None:
     if not receipts:
         return
-    for receipt in receipts:
+    for receipt in sorted(receipts, key=lambda item: item.provider_message_id):
         inserted = await db.execute(
             insert(MessagingReceipt)
             .values(
                 id=uid(),
                 provider=receipt.provider,
+                installation_scope=resolved.scope,
                 installation_id=resolved.installation_id,
                 provider_message_id=receipt.provider_message_id,
                 status=receipt.status,
                 event_at=receipt.timestamp,
+                applied_at=None,
             )
-            .on_conflict_do_nothing(index_elements=["provider", "provider_message_id", "status"])
+            .on_conflict_do_nothing(
+                index_elements=[
+                    "installation_scope",
+                    "provider",
+                    "provider_message_id",
+                    "status",
+                ]
+            )
             .returning(MessagingReceipt.id)
         )
-        if inserted.scalar_one_or_none() is None:
-            continue
+        inserted.scalar_one_or_none()
         job = await db.scalar(
-            select(MessagingJob).where(
+            select(MessagingJob)
+            .where(
+                MessagingJob.installation_scope == resolved.scope,
                 MessagingJob.provider == receipt.provider,
                 MessagingJob.provider_message_id == receipt.provider_message_id,
             )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if job is None:
-            continue
-        rank = {"accepted": 1, "delivered": 2, "read": 3}
-        current_rank = rank.get(job.delivery_status or "", 0)
-        if receipt.status in rank and rank[receipt.status] >= current_rank:
-            job.delivery_status = receipt.status
-            if receipt.status in {"delivered", "read"}:
-                job.delivered_at = receipt.timestamp
-        elif receipt.status == "failed" and job.status not in TERMINAL_JOB_STATUSES:
-            job.status = "failed"
-            job.error = "provider_delivery_failed"
-            job.completed_at = now()
+        if job is not None:
+            await reconcile_receipts(db, job)
+
+
+async def reconcile_receipts(db: AsyncSession, job: MessagingJob) -> None:
+    """Apply receipts that arrived before the provider message ID was stored."""
+    if not job.provider_message_id:
+        return
+    pending = (
+        await db.scalars(
+            select(MessagingReceipt)
+            .where(
+                MessagingReceipt.installation_scope == job.installation_scope,
+                MessagingReceipt.provider == job.provider,
+                MessagingReceipt.provider_message_id == job.provider_message_id,
+                MessagingReceipt.applied_at.is_(None),
+            )
+            .order_by(MessagingReceipt.event_at, MessagingReceipt.id)
+            .with_for_update()
+        )
+    ).all()
+    for receipt in pending:
+        await _apply_receipt(receipt, job)
+
+
+async def reconcile_pending_receipts(db: AsyncSession) -> None:
+    """Bounded repair for receipts committed alongside provider acceptance."""
+    pending = (
+        select(MessagingReceipt.id)
+        .where(
+            MessagingReceipt.installation_scope == MessagingJob.installation_scope,
+            MessagingReceipt.provider == MessagingJob.provider,
+            MessagingReceipt.provider_message_id == MessagingJob.provider_message_id,
+            MessagingReceipt.applied_at.is_(None),
+        )
+        .exists()
+    )
+    jobs = await db.scalars(
+        select(MessagingJob)
+        .where(pending)
+        .order_by(MessagingJob.id)
+        .limit(100)
+        .with_for_update(skip_locked=True)
+    )
+    for job in jobs:
+        await reconcile_receipts(db, job)
 
 
 async def _check_outbound_channel(
@@ -604,9 +740,13 @@ async def queue_outbound(
         raise HTTPException(409, "Channel unavailable")
     if not eligible(await db.get(User, user_id)):
         raise HTTPException(403, "Account unavailable")
-    key = "out:" + link.id + ":" + request_id
+    key = f"out:{link.id}:{link.binding_epoch}:{request_id}"
     previous = await db.scalar(
-        select(MessagingJob).where(MessagingJob.provider == provider, MessagingJob.event_key == key)
+        select(MessagingJob).where(
+            MessagingJob.installation_scope == link.installation_scope,
+            MessagingJob.provider == provider,
+            MessagingJob.event_key == key,
+        )
     )
     if previous:
         if previous.text != text:
@@ -639,6 +779,10 @@ async def queue_outbound(
         id=uid(),
         link_id=link.id,
         installation_id=link.installation_id,
+        installation_scope=link.installation_scope,
+        binding_epoch=link.binding_epoch,
+        installation_generation=link.generation,
+        recipient_address=link.address,
         provider=provider,
         event_key=key,
         direction="outbound",
@@ -695,7 +839,7 @@ async def cleanup(db: AsyncSession) -> dict[str, int]:
     receipts = (
         select(MessagingReceipt.id)
         .where(
-            MessagingReceipt.applied_at
+            MessagingReceipt.received_at
             < now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
         )
         .limit(500)

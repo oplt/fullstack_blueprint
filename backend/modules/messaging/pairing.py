@@ -2,6 +2,7 @@
 
 import secrets
 from datetime import timedelta
+from typing import cast
 
 from fastapi import HTTPException
 from sqlalchemy import delete, select, update
@@ -12,8 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.modules.identity.models import User
 
-from .installations import ResolvedInstallation, active_installations, env_credentials
-from .models import MessagingLink, MessagingPair, now, uid
+from .installations import (
+    ResolvedInstallation,
+    active_installations,
+    credential_scope,
+    env_credentials,
+)
+from .models import MessagingInstallation, MessagingLink, MessagingPair, now, uid
 from .policies import (
     ACTIVE_LINK_STATUS,
     PAIR_TOKEN_LENGTH,
@@ -36,7 +42,14 @@ async def create_pair(
         raise HTTPException(503, "Channel unavailable")
     ensure_external_delivery_allowed()
     # Serialize pairing creation/revocation for the same owner.
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    user = await db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not eligible(user):
+        raise HTTPException(403, "Account unavailable")
     existing = await db.scalar(
         select(MessagingLink.id).where(
             MessagingLink.user_id == user_id,
@@ -77,6 +90,7 @@ async def create_pair(
         user_id=user_id,
         provider=provider,
         installation_id=installation.id if installation else None,
+        installation_scope=installation.account_scope if installation else credential_scope(provider, credentials),
         status="pending",
         installation_generation=installation.generation if installation else 0,
         expires_at=expires,
@@ -128,6 +142,7 @@ async def _restore_link(db: AsyncSession, pair: MessagingPair, link: MessagingLi
     )
     if inactive is not None:
         link.id = inactive.id
+        link.binding_epoch = inactive.binding_epoch + 1
         try:
             async with db.begin_nested():
                 await db.execute(
@@ -136,8 +151,10 @@ async def _restore_link(db: AsyncSession, pair: MessagingPair, link: MessagingLi
                     .values(
                         address=link.address,
                         installation_id=link.installation_id,
+                        installation_scope=link.installation_scope,
                         status=ACTIVE_LINK_STATUS,
                         generation=link.generation,
+                        binding_epoch=link.binding_epoch,
                         last_inbound_at=link.last_inbound_at,
                     )
                 )
@@ -145,7 +162,11 @@ async def _restore_link(db: AsyncSession, pair: MessagingPair, link: MessagingLi
             constraint = getattr(exc.orig, "constraint_name", None) or getattr(
                 getattr(exc.orig, "__cause__", None), "constraint_name", None
             )
-            if constraint not in {"uq_messaging_provider_address", "uq_messaging_user_provider"}:
+            if constraint not in {
+                "uq_messaging_provider_address_active",
+                "uq_messaging_provider_address",
+                "uq_messaging_user_provider",
+            }:
                 raise
             raise HTTPException(409, "This provider account is already linked") from None
         return True
@@ -169,7 +190,28 @@ async def _confirmed_link(db: AsyncSession, user_id: str, pair: MessagingPair) -
 
 async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> MessagingLink:
     ensure_external_delivery_allowed()
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    user = await db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not eligible(user):
+        raise HTTPException(403, "Account unavailable")
+    # Global order: owner -> installation -> pair/link -> job.
+    installation_id = await db.scalar(
+        select(MessagingPair.installation_id).where(
+            MessagingPair.digest == pair_id, MessagingPair.user_id == user_id
+        )
+    )
+    installation = None
+    if installation_id:
+        installation = await db.scalar(
+            select(MessagingInstallation)
+            .where(MessagingInstallation.id == installation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     pair = await db.scalar(
         select(MessagingPair)
         .where(MessagingPair.digest == pair_id, MessagingPair.user_id == user_id)
@@ -177,6 +219,7 @@ async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> Messagin
     )
     if pair is None:
         raise HTTPException(404, "Pairing request not found")
+    _require_provider(pair.provider)
     if pair.status == "consumed":
         return await _confirmed_link(db, user_id, pair)
     if pair.status != "pending_confirmation":
@@ -185,30 +228,20 @@ async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> Messagin
         pair.status = "expired"
         await db.commit()
         raise HTTPException(410, "Pairing request expired")
-    user = await db.get(User, user_id)
-    if not eligible(user) or not pair.remote_address or not pair.provider_event_at:
+    if not pair.remote_address or not pair.provider_event_at:
         raise HTTPException(403, "Account is not eligible for pairing")
-    generation = 0
-    if pair.installation_id:
-        from .models import MessagingInstallation  # noqa: PLC0415 - avoid import cycle
-
-        installation = await db.get(MessagingInstallation, pair.installation_id)
-        if (
-            installation is None
-            or installation.status not in {"active", "degraded"}
-            or installation.generation != pair.installation_generation
-        ):
-            raise HTTPException(409, "Provider installation is no longer available")
-        generation = installation.generation
+    generation, installation_scope = _confirmed_installation(pair, installation)
     created = now()
     link = MessagingLink(
         id=uid(),
         user_id=user_id,
         installation_id=pair.installation_id,
+        installation_scope=installation_scope,
         provider=pair.provider,
         address=pair.remote_address,
         status=ACTIVE_LINK_STATUS,
         generation=generation,
+        binding_epoch=0,
         created_at=created,
         last_inbound_at=pair.provider_event_at,
     )
@@ -225,10 +258,12 @@ async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> Messagin
                     id=link.id,
                     user_id=link.user_id,
                     installation_id=link.installation_id,
+                    installation_scope=link.installation_scope,
                     provider=link.provider,
                     address=link.address,
                     status=link.status,
                     generation=link.generation,
+                    binding_epoch=link.binding_epoch,
                     created_at=link.created_at,
                     last_inbound_at=link.last_inbound_at,
                 )
@@ -245,6 +280,25 @@ async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> Messagin
     return link
 
 
+def _confirmed_installation(pair: MessagingPair, installation) -> tuple[int, str]:
+    if not pair.installation_id:
+        return 0, credential_scope(
+            pair.provider, env_credentials(cast(Provider, pair.provider))
+        ) or "legacy"
+    if (
+        installation is None
+        or installation.status not in {"active", "degraded"}
+        or installation.generation != pair.installation_generation
+    ):
+        raise HTTPException(409, "Provider installation is no longer available")
+    return installation.generation, installation.account_scope
+
+
+def _require_provider(provider: str) -> None:
+    if provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED:
+        raise HTTPException(503, "Channel unavailable")
+
+
 async def _accept_pair(
     db: AsyncSession, resolved: ResolvedInstallation, event: Incoming, token: str
 ) -> None:
@@ -258,7 +312,25 @@ async def _accept_pair(
     )
     if not owner:
         raise ValueError("unknown pairing token")
-    await db.execute(select(User.id).where(User.id == owner).with_for_update())
+    await db.execute(
+        select(User)
+        .where(User.id == owner)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if resolved.installation_id:
+        current = await db.scalar(
+            select(MessagingInstallation)
+            .where(MessagingInstallation.id == resolved.installation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            current is None
+            or current.status not in {"active", "degraded"}
+            or current.generation != resolved.generation
+        ):
+            raise ValueError("stale installation")
     pair = await db.scalar(
         select(MessagingPair)
         .where(MessagingPair.digest == key, MessagingPair.provider == event.provider)
@@ -266,6 +338,8 @@ async def _accept_pair(
     )
     if pair is None or pair.installation_id != resolved.installation_id:
         raise ValueError("unknown pairing token")
+    if pair.installation_scope != resolved.scope:
+        raise ValueError("pairing account changed")
     user = await db.get(User, owner)
     if (
         not eligible(user)

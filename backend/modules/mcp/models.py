@@ -32,3 +32,33 @@ class McpConnection(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+
+
+class McpServerConfiguration(Base):
+    __tablename__ = "mcp_server_configurations"
+
+    name: Mapped[str] = mapped_column(
+        String(80),
+        primary_key=True,
+    )
+
+    configuration: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+    )
+
+    revision: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+    )
+
+    updated_by: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )

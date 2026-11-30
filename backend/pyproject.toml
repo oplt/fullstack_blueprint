@@ -138,22 +138,24 @@ allowed-confusables = ["ı"]
 # These commands produce their documented stdout output as part of the CLI interface.
 "scripts/check_architecture.py" = ["T201"]
 "scripts/check_coverage.py" = ["T201"]  # CLI stdout; local coverage.xml report
+"scripts/check_test_evidence.py" = ["T201"]
 "scripts/check_rag_evaluation.py" = ["T201"]  # CLI stdout; local JSON report gate
 # CLI stdout; subprocess runs repo-controlled make stage targets, never user input.
 "scripts/run_stage_matrix.py" = ["T201", "S603"]
 "scripts/check_db.py" = ["T201"]
 "scripts/import_legacy_speech_manifests.py" = ["T201"]
 "scripts/validate_openapi.py" = ["T201"]
-"tests/rag/chunking_experiments.py" = ["T201"]
-"tests/rag/citation_entailment_experiment.py" = ["T201"]
-"tests/rag/rerank_experiments.py" = ["T201"]
-"tests/rag/retrieval_eval.py" = ["T201"]
-"tests/rag/run_pgvector_load.py" = ["T201"]
+"tests/benchmarks/rag/chunking_experiments.py" = ["T201"]
+"tests/benchmarks/rag/citation_entailment_experiment.py" = ["T201"]
+"tests/benchmarks/rag/rerank_experiments.py" = ["T201"]
+"tests/evaluations/rag/retrieval_eval.py" = ["T201"]
+"tests/benchmarks/rag/run_pgvector_load.py" = ["T201"]
 # This benchmark uses seeded pseudo-random vectors to make runs reproducible.
-"tests/rag/live_benchmark.py" = ["S311", "C901", "PLR0915"]
+"tests/benchmarks/rag/live_benchmark.py" = ["S311", "C901", "PLR0915"]
 # These are fake unusable hashes in one auth test fixture, not credentials.
-"tests/test_rag_answer_run.py" = ["S106"]
-"tests/test_speech_regressions.py" = ["S106"]
+"tests/integration/rag/test_index_health.py" = ["S106"]
+"tests/integration/rag/test_answer_run.py" = ["S106"]
+"tests/integration/speech/test_transcription.py" = ["S106"]
 # Documented structural-complexity exceptions. These orchestration and
 # algorithmic modules intentionally coordinate many explicit inputs or long
 # staged pipelines (retrieval, ingestion, run finalization, provider adapters).
@@ -208,9 +210,9 @@ allowed-confusables = ["ı"]
 "modules/rag/retrieval_cache.py" = ["PLR0913"]
 "modules/rag/service.py" = ["PLR0913"]
 "modules/rag/storage.py" = ["C901", "PLR0913"]
-"tests/rag/end_to_end_eval.py" = ["PLR0913"]
-"tests/rag/metrics.py" = ["PLR0913"]
-"tests/rag/pgvector_benchmark.py" = ["C901", "PLR0913", "PLR0915"]
+"tests/evaluations/rag/end_to_end_eval.py" = ["PLR0913"]
+"tests/evaluations/rag/metrics.py" = ["PLR0913"]
+"tests/benchmarks/rag/pgvector_benchmark.py" = ["C901", "PLR0913", "PLR0915"]
 "workers/async_dispatch.py" = ["PLR0913"]
 "workers/tasks.py" = ["PLR0913"]
 
@@ -250,7 +252,15 @@ required-version = ">=0.13.9"
 
 [tool.pytest.ini_options]
 faulthandler_timeout = 30
-testpaths = ["."]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+]
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
@@ -259,12 +269,22 @@ filterwarnings = [
     "error:coroutine .* was never awaited:RuntimeWarning",
 ]
 markers = [
+    "unit: isolated in-process tests",
     "integration: requires disposable services",
+    "contract: public interface compatibility regression",
+    "architecture: module boundary and registration regression",
+    "postgres: requires PostgreSQL",
+    "redis: requires Redis",
+    "ffmpeg: requires ffmpeg/ffprobe",
     "migration: migration regression",
     "worker: real worker regression",
     "security: authorization and security regression",
     "rag: AI and RAG regression",
+    "evaluation: AI quality evaluation",
     "production: production configuration regression",
+    "slow: extended-running regression",
+    "benchmark: performance measurement",
+    "external: requires an external provider or service",
     "tenant_isolation",
     "auth_security",
     "csrf_cors",
@@ -279,7 +299,7 @@ markers = [
     "provider_resilience",
     "embedding_compatibility",
     "ai_cost_controls",
-    "answer_quality",
+    "answer_quality: answer quality evaluation",
 ]
 
 [tool.coverage.run]

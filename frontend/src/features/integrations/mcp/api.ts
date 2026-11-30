@@ -1,44 +1,27 @@
 import { apiFetch } from "@/lib/api";
-import type { ConnectionView, CredentialUpdateRequest, ServerView } from "@/lib/generated/types";
+import type {
+    ConnectionView,
+    CredentialUpdateRequest,
+    ServerConfigurationView,
+    ServerConfigurationWrite,
+    ServerView,
+    ServerDiscoveryRequest,
+    DiscoveredTool,
+} from "@/lib/generated/types";
 
 export type McpServer = ServerView;
 export type McpConnection = ConnectionView;
 export type McpTool = ConnectionView["tools"][number];
 export type McpAudit = { action: string; created_at: string; metadata: Record<string, unknown> };
-
-/**
- * These admin configuration shapes are defined locally until the backend
- * configuration endpoints are included in the generated OpenAPI contract.
- */
-export type McpServerConfiguration = {
-    name: string;
-    endpoint: string;
-    display_name: string;
-    description: string;
-    auth: "bearer" | "none";
-    transport: string;
-    enabled: boolean;
-    read_only_tools: string[];
-    capabilities: string[];
-    setup_url: string | null;
-    revision: string;
-    source?: string;
-};
-
-export type McpServerConfigurationWrite = {
-    endpoint: string;
-    display_name: string;
-    description: string;
-    auth: "bearer" | "none";
-    transport: string;
-    enabled: boolean;
-    read_only_tools: string[];
-    capabilities: string[];
-    setup_url: string | null;
-    expected_revision: string | null;
-};
+export type McpServerConfiguration = ServerConfigurationView;
+export type McpServerConfigurationWrite = ServerConfigurationWrite;
 
 const base = "/mcp";
+export const discoverConfiguration = (payload: ServerDiscoveryRequest) =>
+    apiFetch<DiscoveredTool[]>(`${base}/admin/servers/discover`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+    });
 const path = (id: string) => `${base}/connections/${encodeURIComponent(id)}`;
 export const listServers = (signal?: AbortSignal) => apiFetch<McpServer[]>(`${base}/servers`, { signal });
 export const listConnections = (signal?: AbortSignal) => apiFetch<McpConnection[]>(`${base}/connections`, { signal });

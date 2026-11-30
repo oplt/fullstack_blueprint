@@ -4,15 +4,28 @@ import { buildCatalog, connectionStatus, filterCatalog } from "./catalog";
 
 const server = (name: string): McpServer => ({ name, host: "tools.example.test", auth: "none", description: "" });
 const connection = (serverName: string, id = serverName): McpConnection => ({
-    id, server_name: serverName, status: "connected", available: true, generation: 1,
-    discovered_at: null, last_checked_at: null, tools: [],
+    id,
+    server_name: serverName,
+    status: "connected",
+    available: true,
+    generation: 1,
+    discovered_at: null,
+    last_checked_at: null,
+    tools: [{ id: `${id}-tool`, name: "search", description: "", approved: true, version: 1 }],
 });
 
 describe("integration catalog", () => {
     it("displays eight informational services without inventing connections", () => {
         const entries = buildCatalog([], []);
         expect(entries.map((entry) => entry.title)).toEqual([
-            "Gmail", "Google Drive", "GitHub", "Google Calendar", "Slack", "Microsoft 365", "Notion", "Custom MCP",
+            "Gmail",
+            "Google Drive",
+            "GitHub",
+            "Google Calendar",
+            "Slack",
+            "Microsoft 365",
+            "Notion",
+            "Custom MCP",
         ]);
         expect(entries.every((entry) => connectionStatus(entry).label === "Not configured")).toBe(true);
     });
@@ -29,7 +42,9 @@ describe("integration catalog", () => {
     it("retains extra configured and orphaned services and reports configuration changes", () => {
         const entries = buildCatalog([server("research")], [connection("notion"), connection("old-server")]);
         expect(entries.find((entry) => entry.title === "research")?.server?.name).toBe("research");
-        expect(connectionStatus(entries.find((entry) => entry.title === "Notion")!).label).toBe("Configuration changed");
+        expect(connectionStatus(entries.find((entry) => entry.title === "Notion")!).label).toBe(
+            "Configuration changed",
+        );
         expect(entries.find((entry) => entry.connection?.id === "old-server")).toBeDefined();
     });
 
@@ -43,5 +58,17 @@ describe("integration catalog", () => {
     it("does not report unhealthy connections as connected", () => {
         const entries = buildCatalog([server("github")], [{ ...connection("github"), status: "unhealthy" }]);
         expect(connectionStatus(entries.find((entry) => entry.title === "GitHub")!).label).toBe("Needs attention");
+    });
+
+    it("distinguishes empty or unapproved tool catalogs from usable connections", () => {
+        const noTools = buildCatalog([server("github")], [{ ...connection("github"), tools: [] }]);
+        expect(connectionStatus(noTools.find((entry) => entry.title === "GitHub")!).label).toBe("No available tools");
+        const noConsent = buildCatalog(
+            [server("github")],
+            [{ ...connection("github"), tools: [{ ...connection("github").tools[0]!, approved: false }] }],
+        );
+        expect(connectionStatus(noConsent.find((entry) => entry.title === "GitHub")!).label).toBe(
+            "Permissions required",
+        );
     });
 });

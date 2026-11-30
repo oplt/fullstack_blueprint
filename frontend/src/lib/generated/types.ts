@@ -165,6 +165,23 @@ export type ApiPaths = {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
   };
+  "/api/v1/mcp/admin/servers": {
+    get: {"operationId":"get_configurations_api_v1_mcp_admin_servers_get","tags":["mcp"]};
+  };
+  "/api/v1/mcp/admin/servers/{name}": {
+    delete: {"operationId":"delete_configuration_api_v1_mcp_admin_servers__name__delete","tags":["mcp"]};
+    get: {"operationId":"get_configuration_api_v1_mcp_admin_servers__name__get","tags":["mcp"]};
+    put: {"operationId":"put_configuration_api_v1_mcp_admin_servers__name__put","tags":["mcp"]};
+  };
+  "/api/v1/mcp/admin/servers/{name}/disable": {
+    post: {"operationId":"disable_server_api_v1_mcp_admin_servers__name__disable_post","tags":["mcp"]};
+  };
+  "/api/v1/mcp/admin/servers/{name}/reset": {
+    post: {"operationId":"reset_configuration_api_v1_mcp_admin_servers__name__reset_post","tags":["mcp"]};
+  };
+  "/api/v1/mcp/admin/servers/discover": {
+    post: {"operationId":"discover_configuration_api_v1_mcp_admin_servers_discover_post","tags":["mcp"]};
+  };
   "/api/v1/mcp/connections": {
     get: {"operationId":"list_connections_api_v1_mcp_connections_get","tags":["mcp"]};
     post: {"operationId":"connect_api_v1_mcp_connections_post","tags":["mcp"]};
@@ -274,6 +291,10 @@ export type ApiPaths = {
   };
   "/api/v1/messaging/installations/{installation_id}/test": {
     post: {"operationId":"test_installation_route_api_v1_messaging_installations__installation_id__test_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/installations/{installation_id}/webhook": {
+    get: {"operationId":"inspect_webhook_api_v1_messaging_installations__installation_id__webhook_get","tags":["messaging","messaging"]};
+    post: {"operationId":"configure_webhook_api_v1_messaging_installations__installation_id__webhook_post","tags":["messaging","messaging"]};
   };
   "/api/v1/messaging/messages": {
     get: {"operationId":"messages_api_v1_messaging_messages_get","tags":["messaging","messaging"]};
@@ -1172,6 +1193,7 @@ export type AuthUserResponse = {
   };
 
 export type backend__modules__messaging__schemas__JobResponse = {
+    "binding_id"?: string | null;
     "created_at": string;
     "delivered_at"?: string | null;
     "delivery_status"?: string | null;
@@ -1182,6 +1204,7 @@ export type backend__modules__messaging__schemas__JobResponse = {
     "provider": "telegram" | "whatsapp";
     "provider_accepted_at"?: string | null;
     "provider_message_id"?: string | null;
+    "read_at"?: string | null;
     "reply": string | null;
     "status": "pending" | "generating" | "ready_to_send" | "sending" | "accepted" | "failed" | "uncertain" | "cancelled";
     "text": string;
@@ -1280,6 +1303,7 @@ export type CapabilityManifestResponse = {
 
 export type Channel = {
     "address_hint"?: string | null;
+    "binding_id"?: string | null;
     "configured": boolean;
     "delivery_allowed"?: boolean;
     "installation_hint"?: string | null;
@@ -1364,6 +1388,13 @@ export type DecisionResponse = {
     "rationale"?: string | null;
     "status": string;
     "title": string;
+  };
+
+export type DiscoveredTool = {
+    "approved"?: boolean;
+    "description": string;
+    "input_schema": Record<string, unknown>;
+    "name": string;
   };
 
 export type EffectiveFeatureFlagResponse = {
@@ -1503,6 +1534,7 @@ export type InstallationOption = {
   };
 
 export type InstallationRotate = {
+    "expected_generation"?: number | null;
     "telegram_token"?: string | null;
     "telegram_webhook_secret"?: string | null;
     "whatsapp_app_secret"?: string | null;
@@ -1527,11 +1559,13 @@ export type InstallationView = {
     "id": string;
     "label": string;
     "last_checked_at"?: string | null;
+    "last_webhook_at"?: string | null;
     "provider": "telegram" | "whatsapp";
     "remote_account_hint"?: string | null;
     "status": string;
     "webhook_path": string;
     "webhook_secret_configured": boolean;
+    "webhook_status"?: string;
   };
 
 export type LiveSessionCreate = {
@@ -2599,6 +2633,44 @@ export type SendRequest = {
     "text": string;
   };
 
+export type ServerConfigurationView = {
+    "auth"?: "bearer" | "none";
+    "capabilities"?: Array<string>;
+    "description"?: string;
+    "display_name"?: string | null;
+    "enabled"?: boolean;
+    "endpoint": string;
+    "name": string;
+    "read_only_tools"?: Array<string>;
+    "revision": string | null;
+    "setup_url"?: string | null;
+    "source": "environment" | "database";
+    "transport"?: string;
+  };
+
+export type ServerConfigurationWrite = {
+    "auth"?: "bearer" | "none";
+    "capabilities"?: Array<string>;
+    "description"?: string;
+    "display_name"?: string | null;
+    "enabled"?: boolean;
+    "endpoint": string;
+    "expected_revision"?: string | null;
+    "read_only_tools"?: Array<string>;
+    "setup_url"?: string | null;
+    "transport"?: string;
+  };
+
+export type ServerDiscoveryRequest = {
+    "auth"?: "none" | "bearer";
+    "bearer_token"?: string | null;
+    "endpoint": string;
+  };
+
+export type ServerRevisionRequest = {
+    "expected_revision": string | null;
+  };
+
 export type ServerView = {
     "auth": string;
     "capabilities"?: Array<string>;
@@ -2837,4 +2909,11 @@ export type WebhookTestResponse = {
     "error"?: string | null;
     "response_preview"?: string | null;
     "status_code"?: number | null;
+  };
+
+export type WebhookView = {
+    "callback_url": string | null;
+    "error_code"?: string | null;
+    "last_event_at": string | null;
+    "status": string;
   };

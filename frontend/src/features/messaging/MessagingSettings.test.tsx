@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { messagingApi } from "@/api/messaging";
@@ -85,10 +86,12 @@ describe("MessagingSettings", () => {
     });
 
     it("shows installation management only to administrators", async () => {
+        const user = userEvent.setup();
         renderSettings(authValue({ isAdmin: true }));
+        expect(await screen.findByRole("region", { name: "Queue diagnostics" })).toBeInTheDocument();
+        await user.click(await screen.findByRole("button", { name: "Configure Telegram" }));
         expect(await screen.findByText("Add provider installation")).toBeInTheDocument();
         expect(messagingApi.installations).toHaveBeenCalled();
-        expect(await screen.findByRole("region", { name: "Queue diagnostics" })).toBeInTheDocument();
     });
 });
 
@@ -129,6 +132,8 @@ it("disables free-form sending when the WhatsApp window is closed", async () => 
             installation_hint: null,
         },
     ]);
+    const user = userEvent.setup();
     renderSettings(authValue());
+    await user.click(await screen.findByRole("button", { name: "Manage WhatsApp" }));
     expect(await screen.findByRole("button", { name: "Send message" })).toBeDisabled();
 });

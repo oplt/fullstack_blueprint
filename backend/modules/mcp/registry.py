@@ -33,7 +33,45 @@ class Server(BaseModel):
 
     @property
     def endpoint_hash(self) -> str:
-        return hashlib.sha256(f"{self.endpoint}\0{self.auth}".encode()).hexdigest()
+        """Stable fingerprint for connection authorization.
+
+        Cosmetic edits such as display name or description must not invalidate
+        personal connections; endpoint, auth, transport, enabled state and the
+        approved read-only tool set are security relevant.
+        """
+        return security_fingerprint(self)
+
+
+def security_fingerprint(server: Server) -> str:
+    return digest(
+        {
+            "endpoint": server.endpoint,
+            "auth": server.auth,
+            "transport": server.transport,
+            "enabled": server.enabled,
+            "read_only_tools": sorted(server.read_only_tools),
+        }
+    )
+
+
+def validate_server_configuration(server: Server, *, allowed_hosts: set[str] | None = None) -> None:
+    """Shared validation for environment, database and connection configurations."""
+    parsed = urlsplit(server.endpoint)
+    if parsed.query or parsed.fragment:
+        raise ValueError("MCP endpoints must not contain query strings or fragments")
+    if server.credential_ref:
+        raise ValueError("Legacy credential_ref is not supported; create a personal connection")
+    validate_url(
+        server.endpoint,
+        allowed_hosts=allowed_hosts
+        if allowed_hosts is not None
+        else set(settings.AI_MCP_ALLOWED_HOSTS),
+        require_allowlist=True,
+    )
+    if server.setup_url:
+        setup = urlsplit(server.setup_url)
+        if setup.scheme != "https" or not setup.netloc or setup.username or setup.password:
+            raise ValueError("MCP setup URLs must be HTTPS without credentials")
 
 
 def enabled() -> bool:
@@ -72,16 +110,10 @@ def _cached_servers(
     for value in values:
         if not value.enabled:
             continue
-        if value.credential_ref:
-            raise ValueError("Legacy credential_ref is not supported; create a personal connection")
-        url = urlsplit(value.endpoint)
-        if url.query or url.fragment:
-            raise ValueError("MCP endpoints must not contain query strings or fragments")
-        validate_url(value.endpoint, allowed_hosts=set(allowed_hosts), require_allowlist=True)
-        if value.setup_url:
-            setup = urlsplit(value.setup_url)
-            if setup.scheme != "https" or not setup.netloc or setup.username or setup.password:
-                raise ValueError("MCP setup URLs must be HTTPS without credentials")
+        try:
+            validate_server_configuration(value, allowed_hosts=set(allowed_hosts))
+        except ValueError as exc:
+            raise ValueError(f"Invalid MCP server {value.name}: {exc}") from exc
         result[value.name] = value
     return tuple(result.items())
 
@@ -126,3 +158,14 @@ def revision_catalog(catalog: list[dict], previous: list[dict]) -> list[dict]:
             version += 1
         result.append({**item, "version": version})
     return result
+
+
+class ManagedServer(Server):
+    revision: str = Field(min_length=1, max_length=36)
+    authorization_revision: str = Field(default="", max_length=36)
+
+    @property
+    def endpoint_hash(self) -> str:
+        return digest(
+            {"configuration": security_fingerprint(self), "revision": self.authorization_revision}
+        )

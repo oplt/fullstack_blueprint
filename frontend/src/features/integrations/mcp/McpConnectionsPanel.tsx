@@ -34,6 +34,7 @@ type CatalogProps = {
     isAdmin: boolean;
     configurations: readonly McpServerConfiguration[];
     configurationUnavailable?: boolean;
+    onRetryConfiguration?: () => void;
 };
 const emptyServers: readonly McpServer[] = [];
 const emptyConnections: readonly McpConnection[] = [];
@@ -46,7 +47,7 @@ function ServiceCard({ entry, onSelect }: { entry: CatalogEntry; onSelect: () =>
             variant="ghost"
             type="button"
             onClick={onSelect}
-            className="h-auto min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-md border-border bg-card p-3 text-left hover:bg-accent"
+            className="h-full w-full min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-md border border-border bg-card p-3 text-left hover:bg-accent"
             aria-label={`${entry.title}, ${status.label}`}
         >
             <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
@@ -92,6 +93,8 @@ function SelectedService({
     isAdmin,
     close,
     onChanged,
+    onConfigured,
+    onConnected,
 }: {
     entry: CatalogEntry;
     owner: string;
@@ -99,6 +102,8 @@ function SelectedService({
     isAdmin: boolean;
     close: () => void;
     onChanged: () => Promise<void>;
+    onConfigured: (name: string) => Promise<void>;
+    onConnected: (name: string) => Promise<void>;
 }) {
     const [mode, setMode] = useState<"manage" | "connect" | "configure">(
         isAdmin && !entry.server && !entry.connection ? "configure" : "manage",
@@ -111,9 +116,9 @@ function SelectedService({
                 existing={entry.configuration}
                 enabled={enabled}
                 onClose={close}
-                onSaved={async () => {
-                    await onChanged();
-                    close();
+                onSaved={async (name) => {
+                    await onConfigured(name);
+                    setMode("manage");
                 }}
             />
         );
@@ -148,8 +153,7 @@ function SelectedService({
                 open
                 onOpenChange={(open) => !open && close()}
                 onCompleted={() => {
-                    close();
-                    void onChanged();
+                    void onConnected(entry.server!.name);
                 }}
             />
         );
@@ -205,6 +209,7 @@ function Catalog({
     enabled,
     isAdmin,
     configurationUnavailable = false,
+    onRetryConfiguration,
 }: CatalogProps) {
     const [search, setSearch] = useState("");
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -213,7 +218,10 @@ function Catalog({
         [servers, connections, configurations],
     );
     const filtered = filterCatalog(entries, search);
-    const selected = entries.find((entry) => entry.id === selectedId);
+    const selected =
+        selectedId === "add-custom"
+            ? { id: "add-custom", title: "Custom MCP server", description: "", providerId: "custom", icon: Settings2 }
+            : entries.find((entry) => entry.id === selectedId);
     return (
         <div className="flex min-w-0 flex-col gap-4">
             {!enabled && (
@@ -222,12 +230,16 @@ function Catalog({
                 </p>
             )}
             {configurationUnavailable && (
-                <p
-                    role="status"
-                    className="rounded-md border border-warning/40 bg-warning-soft p-3 text-xs text-muted-foreground"
-                >
-                    Server configuration storage is unavailable. Personal connections remain available.
-                </p>
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning-soft p-3 text-xs text-muted-foreground">
+                    <span className="min-w-0 flex-1">
+                        Server configuration storage is unavailable. Personal connections remain available.
+                    </span>
+                    {onRetryConfiguration && (
+                        <Button type="button" variant="outline" size="sm" onClick={onRetryConfiguration}>
+                            Retry configuration
+                        </Button>
+                    )}
+                </div>
             )}
             <div className="relative">
                 <Search
@@ -258,6 +270,11 @@ function Catalog({
                 </p>
             )}
             <ConnectionSecurity />
+            {isAdmin && (
+                <Button type="button" variant="outline" onClick={() => setSelectedId("add-custom")}>
+                    Add MCP server
+                </Button>
+            )}
             {selected && (
                 <SelectedService
                     key={selected.id}
@@ -267,6 +284,16 @@ function Catalog({
                     isAdmin={isAdmin}
                     close={() => setSelectedId(null)}
                     onChanged={onChanged}
+                    onConfigured={async (name) => {
+                        await onChanged();
+                        setSelectedId(`server:${name}`);
+                    }}
+                    onConnected={async (name) => {
+                        await onChanged();
+                        const rows = await listConnections();
+                        const connected = rows.find((row) => row.server_name === name && row.status === "connected");
+                        if (connected) setSelectedId(`connection:${connected.id}`);
+                    }}
                 />
             )}
         </div>
@@ -331,8 +358,11 @@ function ConnectedCatalog({ owner, view, isAdmin }: { owner: string; view: View;
         staleTime: 0,
         retry: false,
     });
-    const configurationUnavailable = isAdmin && view === "connections" && configurations.isError;
-    if (servers.isPending || connections.isPending) return <p role="status">Loading integrations…</p>;
+    const needsConfiguration = isAdmin && view === "connections";
+    const configurationUnavailable = needsConfiguration && configurations.isError;
+    const canConfigure = needsConfiguration && configurations.isSuccess;
+    const loading = servers.isPending || connections.isPending || (needsConfiguration && configurations.isPending);
+    if (loading) return <p role="status">Loading integrations…</p>;
     if (servers.isError || connections.isError) {
         return (
             <div role="alert" className="flex flex-wrap items-center gap-3">
@@ -357,10 +387,11 @@ function ConnectedCatalog({ owner, view, isAdmin }: { owner: string; view: View;
             servers={servers.data}
             connections={connections.data}
             configurations={isAdmin ? (configurations.data ?? []) : []}
-            isAdmin={isAdmin}
+            isAdmin={canConfigure}
             enabled
             onChanged={changed}
             configurationUnavailable={configurationUnavailable}
+            onRetryConfiguration={() => void configurations.refetch()}
         />
     );
 }
