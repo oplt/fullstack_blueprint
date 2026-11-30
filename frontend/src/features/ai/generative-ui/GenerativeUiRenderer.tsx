@@ -145,7 +145,7 @@ function GeneratedForm({
         <Card size="sm">
             <CardContent>
                 <form
-                    className="ui-generated-form"
+                    className="space-y-ui-xs"
                     onSubmit={(event) => {
                         event.preventDefault();
                         if (component.submitAction)
@@ -198,7 +198,7 @@ function GeneratedForm({
 function GeneratedDataTable({ component }: { component: Extract<GenerativeComponent, { type: "data_table" }> }) {
     const title = component.title ?? "Data table";
     return (
-        <section aria-label={title} className="ui-generated-group">
+        <section aria-label={title} className="space-y-ui-xs">
             {component.title ? <h3 className="text-display-sm">{component.title}</h3> : null}
             <ReadOnlyTable
                 ariaLabel={title}
@@ -222,21 +222,21 @@ function renderText({ component, onAction, context }: RendererProps): ReactNode 
     switch (component.type) {
         case "text":
             return (
-                <div className="ui-generated-group">
+                <div className="space-y-ui-xs">
                     <p>{component.text}</p>
                     {descendants}
                 </div>
             );
         case "markdown":
             return (
-                <div className="ui-generated-group">
+                <div className="space-y-ui-xs">
                     <MarkdownRenderer content={component.markdown} />
                     {descendants}
                 </div>
             );
         case "metric":
             return (
-                <section className="ui-generated-group">
+                <section className="space-y-ui-xs">
                     <StatCard
                         label={component.label}
                         value={component.value}
@@ -279,9 +279,9 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
     switch (component.type) {
         case "checklist":
             return (
-                <section aria-label={component.title ?? "Checklist"} className="ui-generated-group">
+                <section aria-label={component.title ?? "Checklist"} className="space-y-ui-xs">
                     <h3 className="text-display-sm">{component.title}</h3>
-                    <ul className="ui-generated-checklist">
+                    <ul className="space-y-ui-xxs">
                         {component.items.map((item) => (
                             <li key={item.id} className="ui-generated-checklist-item">
                                 {item.completed ? (
@@ -299,9 +299,9 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
             );
         case "task_list":
             return (
-                <section aria-label={component.title ?? "Task list"} className="ui-generated-group">
+                <section aria-label={component.title ?? "Task list"} className="space-y-ui-xs">
                     <h3 className="text-display-sm">{component.title}</h3>
-                    <ul className="ui-generated-group">
+                    <ul className="space-y-ui-xs">
                         {component.tasks.map((task) => (
                             <li key={task.id}>
                                 <Card size="sm">
@@ -326,7 +326,7 @@ function renderList({ component, onAction, context }: RendererProps): ReactNode 
                     <h2 className="text-display-md">{component.title}</h2>
                     {component.summary ? <MarkdownRenderer content={component.summary} /> : null}
                     {component.sections.map((section) => (
-                        <section key={section.id} className="ui-generated-group">
+                        <section key={section.id} className="space-y-ui-xs">
                             <h3 className="text-display-sm">{section.title}</h3>
                             {section.body ? <MarkdownRenderer content={section.body} /> : null}
                             <ChildComponents
@@ -374,7 +374,7 @@ function GeneratedApproval({
 }) {
     const { feedback, run } = useGenerativeAction(onAction);
     return (
-        <div className="ui-generated-group">
+        <div className="space-y-ui-xs">
             <HumanApprovalRequest
                 title={component.title}
                 description={component.description}
@@ -402,7 +402,7 @@ function renderAction({ component, onAction, context }: RendererProps): ReactNod
                 url,
             };
             return (
-                <section className="ui-generated-group">
+                <section className="space-y-ui-xs">
                     <ArtifactPreview artifact={artifact} />
                     {component.url && !url ? (
                         <p role="alert" className="text-body-md text-destructive-deep">
@@ -426,7 +426,7 @@ function renderAction({ component, onAction, context }: RendererProps): ReactNod
             };
             return (
                 <Card as="section" size="sm">
-                    <CardContent className="ui-generated-group">
+                    <CardContent className="space-y-ui-xs">
                         <div className="ui-generated-item-heading">
                             <h3 className="text-display-sm">{component.title}</h3>
                             {component.downloadAction ? (

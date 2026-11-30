@@ -12,7 +12,7 @@ function Tabs({ className, orientation = "horizontal", ...props }: TabsPrimitive
     );
 }
 const tabsListVariants = cva("group/tabs-list ui-tabs-list", {
-    variants: { variant: { default: "ui-tabs-list-default", line: "ui-tabs-list-line" } },
+    variants: { variant: { default: "bg-muted", line: "ui-tabs-list-line" } },
     defaultVariants: { variant: "default" },
 });
 function TabsList({
@@ -33,6 +33,6 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     return <TabsPrimitive.Tab data-slot="tabs-trigger" className={cn("ui-tabs-trigger", className)} {...props} />;
 }
 function TabsPanel({ className, ...props }: TabsPrimitive.Panel.Props) {
-    return <TabsPrimitive.Panel data-slot="tabs-panel" className={cn("ui-tabs-panel", className)} {...props} />;
+    return <TabsPrimitive.Panel data-slot="tabs-panel" className={cn("min-w-0", className)} {...props} />;
 }
 export { Tabs, TabsList, TabsPanel, TabsTrigger };

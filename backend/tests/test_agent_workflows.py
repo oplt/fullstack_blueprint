@@ -10,7 +10,6 @@ from pydantic import BaseModel
 
 from backend.core import safe_http
 from backend.core.safe_http import UnsafeTargetError
-from backend.modules.agents import mcp
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
     ToolDefinition,
@@ -18,12 +17,6 @@ from backend.modules.agents.contracts import (
     ToolExecutionDenied,
     TypedToolRegistry,
     immutable_action_hash,
-)
-from backend.modules.agents.mcp import (
-    McpServerConfig,
-    McpServerRegistry,
-    sanitize_untrusted_mcp_result,
-    validate_json_schema,
 )
 from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
 from backend.modules.ai.contracts import (
@@ -33,6 +26,13 @@ from backend.modules.ai.contracts import (
     AiProviderResponse,
     AiToolCall,
     AiUsage,
+)
+from backend.modules.mcp import legacy as mcp
+from backend.modules.mcp.legacy import (
+    McpServerConfig,
+    McpServerRegistry,
+    sanitize_untrusted_mcp_result,
+    validate_json_schema,
 )
 
 
@@ -241,7 +241,7 @@ class Phase06McpTests(unittest.TestCase):
             [McpServerConfig(name="safe", endpoint="https://tools.example.test", enabled=True)]
         )
         with patch(
-            "backend.modules.agents.mcp.settings.AI_MCP_ALLOWED_HOSTS",
+            "backend.modules.mcp.legacy.settings.AI_MCP_ALLOWED_HOSTS",
             ["tools.example.test"],
         ):
             self.assertEqual(registry.get("safe").name, "safe")

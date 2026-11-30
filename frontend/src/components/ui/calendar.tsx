@@ -26,7 +26,7 @@ function Calendar({
                 ...formatters,
             }}
             classNames={{
-                root: cn("ui-calendar-root", defaults.root),
+                root: cn("w-fit", defaults.root),
                 months: cn("ui-calendar-months", defaults.months),
                 month: cn("ui-calendar-month", defaults.month),
                 nav: cn("ui-calendar-nav", defaults.nav),
@@ -50,23 +50,25 @@ function Calendar({
                     defaults.caption_label,
                 ),
                 month_grid: cn("ui-calendar-grid", defaults.month_grid),
-                weekdays: cn("ui-calendar-weekdays", defaults.weekdays),
+                weekdays: cn("flex", defaults.weekdays),
                 weekday: cn("ui-calendar-weekday", defaults.weekday),
                 week: cn("ui-calendar-week", defaults.week),
                 week_number_header: cn("ui-calendar-week-number-header", defaults.week_number_header),
                 week_number: cn("ui-calendar-week-number", defaults.week_number),
                 day: cn(
                     "group/day ui-calendar-day",
-                    props.showWeekNumber ? "ui-calendar-day-with-week-number" : "ui-calendar-day-without-week-number",
+                    props.showWeekNumber
+                        ? "[&:nth-child(2)[data-selected=true]_button]:rounded-l-(--cell-radius)"
+                        : "[&:first-child[data-selected=true]_button]:rounded-l-(--cell-radius)",
                     defaults.day,
                 ),
                 range_start: cn("ui-calendar-range-start", defaults.range_start),
-                range_middle: cn("ui-calendar-range-middle", defaults.range_middle),
+                range_middle: cn("rounded-none", defaults.range_middle),
                 range_end: cn("ui-calendar-range-end", defaults.range_end),
                 today: cn("ui-calendar-today", defaults.today),
                 outside: cn("ui-calendar-outside", defaults.outside),
                 disabled: cn("ui-calendar-disabled", defaults.disabled),
-                hidden: cn("ui-calendar-hidden", defaults.hidden),
+                hidden: cn("invisible", defaults.hidden),
                 ...classNames,
             }}
             components={{

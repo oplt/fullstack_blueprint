@@ -377,6 +377,7 @@ Shared card density follows those roles: standard cards use `{rounded.md}` (12px
 - Header: 64px nominal height, neutral canvas, bottom hairline and the sticky layer. Use canonical gutters; allow actions to wrap or move into the shared overflow menu. Main content offsets track the sidebar width without independent numeric copies.
 - Page header: 24px page title with the page-title role; dense headers may use display-md. Descriptions use readable muted body-md. Status and primary/secondary actions remain aligned and wrap on small screens.
 - Tabs: use shared Base UI tabs and semantic active indicators, not color alone. Use body-md or label-sm; provide keyboard navigation and horizontal scrolling or wrapping where appropriate. Marketing category pills remain a separate shape variant.
+- Sidebar information architecture: group navigation into `Workspace` (overview, projects, calendar, AI Studio, integrations) and `Management` (settings, administration). Sidebar items are presentation for registered module metadata; collapsible parents expose module sub-pages such as AI Studio, while settings and administration use dedicated pages with secondary tab navigation. Visibility may follow capability and role state, but client-side hiding never replaces backend authorization.
 
 ### Dialogs, Drawers and Floating Surfaces
 

@@ -8,7 +8,7 @@ export type ActivityItem = {
 };
 export function ActivityTimeline({ items }: { items: ActivityItem[] }) {
     return (
-        <ol aria-label="Activity timeline" className="ui-muted-captionline">
+        <ol aria-label="Activity timeline" className="space-y-ui-md">
             {items.map((item) => (
                 <li key={item.id} className="ui-activity-item">
                     <span className="ui-activity-icon" data-status={item.status}>
@@ -25,8 +25,8 @@ export function ActivityTimeline({ items }: { items: ActivityItem[] }) {
                     </span>
                     <div className="min-w-0">
                         <p className="text-label-sm">{item.title}</p>
-                        {item.description ? <p className="ui-muted-copy">{item.description}</p> : null}
-                        {item.timestamp ? <time className="ui-muted-caption">{item.timestamp}</time> : null}
+                        {item.description ? <p className="ds-muted-copy">{item.description}</p> : null}
+                        {item.timestamp ? <time className="ds-muted-caption">{item.timestamp}</time> : null}
                     </div>
                 </li>
             ))}

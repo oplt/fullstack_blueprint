@@ -31,7 +31,7 @@ function SheetContent({
 }) {
     return (
         <DialogPrimitive.Portal>
-            <DialogPrimitive.Backdrop className="ui-modal-backdrop ui-sheet-backdrop" />
+            <DialogPrimitive.Backdrop className="ui-modal-backdrop md:hidden" />
             <DialogPrimitive.Popup data-side={side} className={cn("ui-sheet", className)}>
                 <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
                 <DialogPrimitive.Description className="sr-only">{description}</DialogPrimitive.Description>

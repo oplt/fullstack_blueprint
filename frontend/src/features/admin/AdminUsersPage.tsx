@@ -1,7 +1,7 @@
 import { Search, Users } from "lucide-react";
 import { ADMIN_USERS_PAGE_SIZE, useAdminUsers } from "./useAdminUsers";
 import { useIsMobile } from "../../lib/use-mobile";
-import { SettingsTabs } from "../../app/SettingsTabs";
+import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { EmptyState } from "../../components/Feedback";
 import { Input } from "../../components/ui/input";
 import { PageShell } from "../../components/PageLayout";
@@ -19,7 +19,7 @@ export default function AdminUsersPage() {
 
     return (
         <PageShell width="wide">
-            <SettingsTabs />
+            <AdministrationTabs />
             <div className="mb-ui-md flex justify-end">
                 <div className="relative">
                     <Search

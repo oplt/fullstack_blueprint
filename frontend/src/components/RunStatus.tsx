@@ -128,9 +128,9 @@ function RunProgress({ progress }: Pick<RunStatusPanelProps, "progress">) {
             <Progress
                 value={value === undefined ? undefined : Math.max(0, Math.min(100, value))}
                 aria-label={label}
-                className={value === undefined ? "ui-run-indeterminate" : undefined}
+                className={value === undefined ? "animate-pulse" : undefined}
             />
-            {value !== undefined && <span className="ui-muted-caption">{Math.round(value)}%</span>}
+            {value !== undefined && <span className="ds-muted-caption">{Math.round(value)}%</span>}
         </div>
     );
 }
@@ -155,7 +155,7 @@ function RunFeedback({ errorMessage, replayReason, onReplay, replayDisabled }: R
     return (
         <>
             {errorMessage ? <ErrorState description={errorMessage} /> : null}
-            {replayReason && onReplay && replayDisabled ? <p className="ui-muted-caption">{replayReason}</p> : null}
+            {replayReason && onReplay && replayDisabled ? <p className="ds-muted-caption">{replayReason}</p> : null}
         </>
     );
 }
@@ -174,9 +174,9 @@ export function RunStatusPanel(props: RunStatusPanelProps) {
         >
             <div className="ui-run-header">
                 <div className="ui-run-title-row">
-                    <h3 className="ui-run-title">{title}</h3>
+                    <h3 className={cn("text-display-sm", dense && "text-button-md")}>{title}</h3>
                     <RunStatusBadge status={status} />
-                    {runId ? <span className="ui-muted-caption">{runId}</span> : null}
+                    {runId ? <span className="ds-muted-caption">{runId}</span> : null}
                 </div>
                 <RunActions {...props} active={active} />
             </div>

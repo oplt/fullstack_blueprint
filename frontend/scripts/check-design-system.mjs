@@ -82,6 +82,9 @@ const rawButtonExceptions = new Set([
     "components/ui/AdvancedDataTable.tsx",
 ]);
 const arbitraryClassExceptions = new Set();
+// FullCalendar owns these adapter hooks; exact utility values mirror the removed
+// one-rule aliases and are intentionally scoped to this third-party boundary.
+const genericVisualUtilityExceptions = new Set(["features/calendar/event-calendar-views.tsx"]);
 const nativeElementExceptions = new Map([
     ["components/ui/native-select.tsx", new Set(["select"])],
     ["components/ui/textarea.tsx", new Set(["textarea"])],
@@ -241,7 +244,7 @@ function inspectClass(file, sf, node, value) {
     for (const token of value.trim().split(/\s+/)) {
         if (paletteUtility.test(token)) report(file, sf, node, `DS-005 raw palette utility ${token}`);
         if (namedPaletteUtility.test(token)) report(file, sf, node, `DS-005 raw named palette utility ${token}`);
-        if (genericVisualUtility.test(token))
+        if (genericVisualUtility.test(token) && !genericVisualUtilityExceptions.has(file))
             report(file, sf, node, `DS-006 generic visual utility ${token}; use a semantic token or shared component`);
         if (animationLegacy.test(token)) report(file, sf, node, `DS-015 unsupported legacy animation ${token}`);
         if (/^ui-[\w-]+$/.test(token) && !recipeNames.has(token))

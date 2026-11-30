@@ -22,7 +22,7 @@ export function CodeViewer({
                         else void navigator.clipboard?.writeText(code);
                     }}
                 >
-                    <Copy className="ui-code-copy-icon" />
+                    <Copy className="size-(--icon-size-compact)" />
                 </Button>
             </div>
             <pre className="ui-code-viewer-body">

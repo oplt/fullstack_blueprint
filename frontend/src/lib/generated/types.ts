@@ -225,6 +225,26 @@ export type ApiPaths = {
   "/api/v1/memory/search": {
     post: {"operationId":"search_memories_api_v1_memory_search_post","tags":["memory"]};
   };
+  "/api/v1/messaging/channels": {
+    get: {"operationId":"channels_api_v1_messaging_channels_get","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/channels/{provider}": {
+    delete: {"operationId":"disconnect_api_v1_messaging_channels__provider__delete","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/messages": {
+    get: {"operationId":"messages_api_v1_messaging_messages_get","tags":["messaging","messaging"]};
+    post: {"operationId":"send_api_v1_messaging_messages_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/pair": {
+    post: {"operationId":"pair_api_v1_messaging_pair_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/webhooks/telegram": {
+    post: {"operationId":"telegram_api_v1_messaging_webhooks_telegram_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/webhooks/whatsapp": {
+    get: {"operationId":"whatsapp_challenge_api_v1_messaging_webhooks_whatsapp_get","tags":["messaging","messaging"]};
+    post: {"operationId":"whatsapp_api_v1_messaging_webhooks_whatsapp_post","tags":["messaging","messaging"]};
+  };
   "/api/v1/notes": {
     get: {"operationId":"list_notes_api_v1_notes_get","tags":["notes"]};
     post: {"operationId":"create_note_api_v1_notes_post","tags":["notes"]};
@@ -1076,6 +1096,30 @@ export type AuthUserResponse = {
     "mfa_enabled"?: boolean;
   };
 
+export type backend__modules__messaging__schemas__JobResponse = {
+    "created_at": string;
+    "direction": string;
+    "error": string | null;
+    "id": string;
+    "provider": "telegram" | "whatsapp";
+    "reply": string | null;
+    "status": string;
+    "text": string;
+  };
+
+export type backend__modules__speech__schemas__JobResponse = {
+    "attempts": number;
+    "created_at": string;
+    "error_code"?: string | null;
+    "finished_at"?: string | null;
+    "id": string;
+    "job_type": string;
+    "recording_id": string;
+    "result_json"?: Record<string, unknown>;
+    "started_at"?: string | null;
+    "status": string;
+  };
+
 export type Body_transcribe_audio_api_v1_ai_audio_transcriptions_post = {
     "file": string;
   };
@@ -1152,6 +1196,14 @@ export type CapabilityManifestResponse = {
     "required_permissions": Array<string>;
     "runtime_enabled": boolean;
     "user_visible": boolean;
+  };
+
+export type Channel = {
+    "address_hint"?: string | null;
+    "configured": boolean;
+    "last_inbound_at"?: string | null;
+    "linked": boolean;
+    "provider": "telegram" | "whatsapp";
   };
 
 export type ConfigEntryResponse = {
@@ -1308,19 +1360,6 @@ export type GenericMessageResponse = {
 
 export type HTTPValidationError = {
     "detail"?: Array<ValidationError>;
-  };
-
-export type JobResponse = {
-    "attempts": number;
-    "created_at": string;
-    "error_code"?: string | null;
-    "finished_at"?: string | null;
-    "id": string;
-    "job_type": string;
-    "recording_id": string;
-    "result_json"?: Record<string, unknown>;
-    "started_at"?: string | null;
-    "status": string;
   };
 
 export type LiveSessionCreate = {
@@ -1847,6 +1886,16 @@ export type PaginatedResponse_WebhookEndpointResponse_ = {
     "total": number;
   };
 
+export type PairRequest = {
+    "provider": "telegram" | "whatsapp";
+  };
+
+export type PairResponse = {
+    "command": string;
+    "destination": string;
+    "expires_at": string;
+  };
+
 export type ParticipantCreate = {
     "display_name": string;
     "role"?: string;
@@ -2336,6 +2385,12 @@ export type SegmentUploadResponse = {
     "sequence": number;
     "size_bytes": number;
     "track_id": string;
+  };
+
+export type SendRequest = {
+    "provider": "telegram" | "whatsapp";
+    "request_id": string;
+    "text": string;
   };
 
 export type SessionResponse = {

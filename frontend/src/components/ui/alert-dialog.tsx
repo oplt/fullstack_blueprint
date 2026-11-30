@@ -15,7 +15,7 @@ function AlertDialogContent({ className, ...props }: AlertDialogPrimitive.Popup.
             <AlertDialogPrimitive.Backdrop data-slot="alert-dialog-backdrop" className="ui-modal-backdrop" />
             <AlertDialogPrimitive.Popup
                 data-slot="alert-dialog-content"
-                className={cn("ui-modal ui-alert-dialog", className)}
+                className={cn("ui-modal sm:max-w-md", className)}
                 {...props}
             />
         </AlertDialogPrimitive.Portal>
@@ -25,7 +25,7 @@ function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Pr
     return (
         <AlertDialogPrimitive.Title
             data-slot="alert-dialog-title"
-            className={cn("ui-dialog-title", className)}
+            className={cn("text-display-sm", className)}
             {...props}
         />
     );

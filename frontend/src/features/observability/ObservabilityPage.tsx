@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { ExternalLink } from "lucide-react";
-import { SettingsTabs } from "../../app/SettingsTabs";
+import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { PageShell } from "../../components/PageLayout";
 import { InvestigationContextFields } from "./InvestigationContextFields";
 import { ObservabilityHealthGrid } from "./ObservabilityHealthGrid";
@@ -14,7 +14,7 @@ export default function ObservabilityPage() {
 
     return (
         <PageShell width="wide">
-            <SettingsTabs />
+            <AdministrationTabs />
             <div className="flex flex-row justify-end mb-ui-md">
                 <Button
                     variant="default"

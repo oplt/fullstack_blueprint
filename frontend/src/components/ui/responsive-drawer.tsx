@@ -47,11 +47,11 @@ export function ResponsiveDrawer({
     return (
         <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
             <DialogPrimitive.Portal>
-                <DialogPrimitive.Backdrop className="ui-modal-backdrop ui-responsive-drawer-backdrop" />
+                <DialogPrimitive.Backdrop className="ui-modal-backdrop md:hidden" />
                 <DialogPrimitive.Popup data-side={side} className={cn("ui-responsive-drawer", className)}>
                     <div className="flex shrink-0 items-center justify-between gap-ui-md border-b border-border p-ui-lg">
                         <div className="min-w-0">
-                            <DialogPrimitive.Title className="ui-dialog-title">{title}</DialogPrimitive.Title>
+                            <DialogPrimitive.Title className="text-display-sm">{title}</DialogPrimitive.Title>
                             {description && (
                                 <DialogPrimitive.Description className="ui-dialog-description mt-ui-xxs">
                                     {description}

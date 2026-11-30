@@ -5,7 +5,7 @@ import { RotateCcw, Settings2, HardDrive } from "lucide-react";
 import { getConfigSettings, listDatabaseSettings } from "@/features/admin/settingsApi";
 import type { ConfigSettingsResponse, DatabaseSetting } from "@/features/admin/settingsApi";
 import { queryKeys } from "../../lib/queryKeys";
-import { SettingsTabs } from "../../app/SettingsTabs";
+import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { MetricGrid } from "../../components/Metrics";
 import { PageShell } from "../../components/PageLayout";
 import { StatCard } from "../../components/Metrics";
@@ -31,7 +31,7 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
     const model = useAdminSettingsContent(props.configData, props.databaseSettings, props.activeTab);
     return (
         <PageShell width="wide">
-            <SettingsTabs />
+            <AdministrationTabs />
             <MetricGrid columns={3}>
                 <StatCard
                     label="Config variables"
@@ -137,7 +137,7 @@ export default function AdminSettingsPage() {
     if (!config.data)
         return (
             <PageShell width="wide">
-                <SettingsTabs />
+                <AdministrationTabs />
                 <div className="mt-ui-md flex gap-ui-md">
                     <QueryErrorAlert
                         error={config.error ?? new Error("Failed to load config values.")}

@@ -52,7 +52,7 @@ function ChartTable({
     return (
         <details className="ui-chart-table">
             <summary className="ui-chart-table-summary">View data table</summary>
-            <div className="ui-chart-table-content">
+            <div className="mt-ui-xs">
                 <ReadOnlyTable
                     ariaLabel={label}
                     columns={columns}
@@ -80,7 +80,7 @@ function ChartFrame({
             <CardHeader>
                 <CardTitle as="h3">{title}</CardTitle>
                 {description ? (
-                    <p id={descriptionId} className="ui-chart-description">
+                    <p id={descriptionId} className="ds-muted-copy">
                         {description}
                     </p>
                 ) : null}

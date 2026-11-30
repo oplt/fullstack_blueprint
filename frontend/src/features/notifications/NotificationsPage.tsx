@@ -6,14 +6,15 @@ import { EmptyState } from "../../components/Feedback";
 import { useNotificationPreferences } from "./useNotificationPreferences";
 import { useNotifications } from "./useNotifications";
 import { useNotificationMutations } from "./useNotificationMutations";
-import { PageShell } from "../../components/PageLayout";
 import { MetricGrid } from "../../components/Metrics";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { StatCard } from "../../components/Metrics";
 import { WorkspaceSplit } from "../../components/ui/WorkspaceSplit";
+import { Navigate } from "react-router-dom";
+import { ROUTES } from "../../app/routes";
 
-export default function NotificationsPage() {
+export function NotificationsContent() {
     const { data: notifications, isLoading, isError, error, refetch } = useNotifications();
     const prefsQuery = useNotificationPreferences();
     const prefs = prefsQuery.data;
@@ -29,7 +30,7 @@ export default function NotificationsPage() {
         : 0;
 
     return (
-        <PageShell width="wide">
+        <>
             {unreadCount > 0 ? <MarkAllReadButton mutation={markAllMutation} /> : null}
 
             <MetricGrid columns={3}>
@@ -99,6 +100,10 @@ export default function NotificationsPage() {
                 }
                 side={<NotificationPreferencesForm query={prefsQuery} mutation={prefsMutation} />}
             />
-        </PageShell>
+        </>
     );
+}
+
+export default function NotificationsPage() {
+    return <Navigate to={`${ROUTES.profile}?tab=notifications`} replace />;
 }

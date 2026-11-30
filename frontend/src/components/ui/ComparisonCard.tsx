@@ -16,9 +16,9 @@ export function ComparisonCard({
 }) {
     return (
         <Card>
-            <CardHeader className="ui-comparison-header">
+            <CardHeader className="flex items-start justify-between gap-ui-xs">
                 <div>
-                    <p className="ui-muted-copy">{title}</p>
+                    <p className="ds-muted-copy">{title}</p>
                     <CardTitle className="ui-comparison-value">{value}</CardTitle>
                 </div>
                 {icon}

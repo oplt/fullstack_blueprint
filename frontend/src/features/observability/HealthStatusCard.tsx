@@ -27,7 +27,7 @@ export function HealthStatusCard({ title, status, detail, metric, lastCheckedAt,
     const checkedAt = formatCheckedAt(lastCheckedAt);
     return (
         <Card as="article" size="sm" className="ui-health-card">
-            <CardHeader className="ui-health-header">
+            <CardHeader className="flex items-start justify-between gap-ui-xs">
                 <div className="min-w-0">
                     <CardTitle as="h3">{title}</CardTitle>
                     <Badge className="mt-ui-xs" variant={STATUS_VARIANTS[status]}>
@@ -38,10 +38,10 @@ export function HealthStatusCard({ title, status, detail, metric, lastCheckedAt,
                     {icon}
                 </div>
             </CardHeader>
-            <CardContent className="ui-health-content">
+            <CardContent className="flex flex-1 flex-col gap-ui-xs">
                 {metric && <p className="ui-metric-value">{metric}</p>}
                 <p className="flex-1 text-body-sm text-muted-foreground">{detail}</p>
-                {checkedAt && <span className="ui-metric-label">Checked {checkedAt}</span>}
+                {checkedAt && <span className="ds-muted-caption">Checked {checkedAt}</span>}
             </CardContent>
         </Card>
     );

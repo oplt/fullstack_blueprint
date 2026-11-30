@@ -38,7 +38,7 @@ function CardTitle({
 }
 
 export function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="card-description" className={cn("ui-card-description", className)} {...props} />;
+    return <div data-slot="card-description" className={cn("ds-muted-copy", className)} {...props} />;
 }
 
 export function CardAction({ className, ...props }: React.ComponentProps<"div">) {
@@ -46,7 +46,7 @@ export function CardAction({ className, ...props }: React.ComponentProps<"div">)
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-    return <div data-slot="card-content" className={cn("ui-card-content", className)} {...props} />;
+    return <div data-slot="card-content" className={cn("px-(--card-spacing)", className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.ComponentProps<"div">) {

@@ -24,6 +24,8 @@ from backend.modules.identity import models as identity_models  # noqa: F401
 from backend.modules.identity.organizations import models as organization_models  # noqa: F401
 from backend.modules.meetings import models as meeting_models  # noqa: F401
 from backend.modules.memory import models as memory_models  # noqa: F401
+from backend.modules.mcp import models as mcp_models  # noqa: F401
+from backend.modules.messaging import models as messaging_models  # noqa: F401
 from backend.modules.notes import models as note_models  # noqa: F401
 from backend.modules.notifications import models as notification_models  # noqa: F401
 from backend.modules.platform import models as platform_models  # noqa: F401

@@ -3,28 +3,14 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, matchPath, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import {
-    Bell,
-    Bot,
-    CalendarDays,
-    ChevronLeft,
-    ChevronRight,
-    FolderKanban,
-    LayoutDashboard,
-    Menu,
-    Search,
-    Settings,
-    ShieldCheck,
-    UserRound,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Menu } from "lucide-react";
 import { useAuth } from "../features/identity/useAuth";
 import { usePlatformMetadata } from "../features/platform/hooks";
 import { useIsMobile } from "../lib/use-mobile";
 import { PageSearch } from "./PageSearch";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
-import { NotificationMenu, ProfileMenu } from "./WorkspaceMenus";
+import { NotificationMenu } from "./WorkspaceMenus";
 import { ThemeSelector } from "./ThemeSelector";
-import { useSettingsTabs, getSettingsHubLabel } from "./useSettingsTabs";
 import { layoutContentClass, layoutVariantForPath } from "./layoutVariants";
 import { listProjects, type Project } from "@/features/projects/api";
 import { queryKeys } from "../lib/queryKeys";
@@ -34,28 +20,14 @@ import { Button } from "../components/ui/button";
 import { Sheet, SheetContent } from "../components/ui/sheet";
 import { SkipToContentLink } from "../components/ui/SkipToContentLink";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
-import { getConfiguredNavigation } from "./configuration";
-import { serverStateFromPlatformMetadata, visibleNavigation } from "../lib/capabilities";
 import { useApplicationConfiguration } from "./configuration";
-import type { NavigationIcon } from "@/app/configuration";
+import { useCapabilityEnabled, useNavigation } from "./navigation/useNavigation";
+import { getActiveSectionTab, useSectionTabs } from "./navigation/sections";
 import { AiAssistantProvider } from "@/features/ai/workspace/AiAssistantContext";
 import { AiAssistantHost } from "@/features/ai/workspace/AiAssistantHost";
 
-const NAV_ICONS: Record<NavigationIcon, typeof LayoutDashboard> = {
-    dashboard: LayoutDashboard,
-    projects: FolderKanban,
-    calendar: CalendarDays,
-    ai: Bot,
-    search: Search,
-    memory: Bot,
-    agent: Bot,
-    observability: LayoutDashboard,
-    platform: Settings,
-    profile: UserRound,
-    notifications: Bell,
-    admin: ShieldCheck,
-};
 const SIDEBAR_KEY = "blueprint.sidebar.collapsed";
+
 function ShellPageTitle({ pathname, title }: { pathname: string; title: string }) {
     if (
         matchPath({ path: ROUTES.agent, end: true }, pathname) ||
@@ -82,40 +54,25 @@ function writePreference(key: string, value: string) {
         /* optional persistence */
     }
 }
-function useShellNavigation(pathname: string) {
-    const { t } = useTranslation();
-    const applicationConfiguration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
-    const settingsTabs = useSettingsTabs();
-    const entries = visibleNavigation(
-        getConfiguredNavigation(applicationConfiguration),
-        applicationConfiguration,
-        serverStateFromPlatformMetadata(metadata),
-    ).map((item) => {
-        const label = t(item.translationKey ?? item.label);
-        return {
-            ...item,
-            icon: NAV_ICONS[item.icon],
-            label: item.capability === "projects" ? (metadata?.core_domain_plural ?? label) : label,
-        };
+function uniqueByPath<T extends { path: string }>(items: T[]): T[] {
+    const seen = new Set<string>();
+    return items.filter((item) => {
+        if (seen.has(item.path)) return false;
+        seen.add(item.path);
+        return true;
     });
-    const secondaryTabs = settingsTabs
-        .filter((tab) => !entries.some((entry) => entry.path === tab.path))
-        .map((tab) => ({ ...tab, icon: Settings }));
-    const commands = [...entries, ...secondaryTabs];
-    const activeEntry = commands
-        .filter((item) => matchPath({ path: item.path, end: false }, pathname))
-        .sort((left, right) => right.path.length - left.path.length)[0];
-    const title = getSettingsHubLabel(pathname, settingsTabs) ?? activeEntry?.label ?? t("navigation.workspace");
-    return {
-        entries,
-        secondaryTabs,
-        commands,
-        active: activeEntry?.path,
-        title,
-        name: metadata?.app_name ?? applicationConfiguration.appName,
-    };
 }
+function useShellChrome(pathname: string) {
+    const { t } = useTranslation();
+    const navigation = useNavigation();
+    const settingsTabs = useSectionTabs("settings");
+    const administrationTabs = useSectionTabs("administration");
+    const sectionTab = getActiveSectionTab(pathname, [...settingsTabs, ...administrationTabs]);
+    const commands = uniqueByPath([...settingsTabs, ...administrationTabs, ...navigation.leaves]);
+    const title = sectionTab?.label ?? navigation.activeLabel ?? t("navigation.workspace");
+    return { navigation, commands, title };
+}
+// eslint-disable-next-line complexity
 export function AppLayout() {
     const location = useLocation();
     const navigate = useNavigate();
@@ -123,9 +80,10 @@ export function AppLayout() {
     const { t } = useTranslation();
     const isMobile = useIsMobile();
     const applicationConfiguration = useApplicationConfiguration();
-    const navigation = useShellNavigation(location.pathname);
-    const projectsEnabled = navigation.entries.some((entry) => entry.path === ROUTES.projects);
-    const notificationsEnabled = navigation.commands.some((entry) => entry.path === ROUTES.notifications);
+    const { data: metadata } = usePlatformMetadata();
+    const { navigation, commands, title } = useShellChrome(location.pathname);
+    const projectsEnabled = navigation.visiblePaths.has(ROUTES.projects);
+    const notificationsEnabled = useCapabilityEnabled("notifications");
     const [collapsed, setCollapsed] = useState(() => readPreference(SIDEBAR_KEY) === "true");
     const [selectedProjectId, setSelectedProjectId] = useState(() => readPreference("blueprint.selected-project"));
     const projectQuery = useQuery({
@@ -152,10 +110,9 @@ export function AppLayout() {
         }
     }
     const sidebarProps = {
-        name: navigation.name,
-        pages: navigation.entries,
-        settings: navigation.secondaryTabs,
-        active: navigation.active,
+        name: metadata?.app_name ?? applicationConfiguration.appName,
+        workspace: navigation.workspace,
+        management: navigation.management,
         projectsEnabled,
         projects: projectQuery.data?.items ?? [],
         project: selectedProject,
@@ -201,11 +158,10 @@ export function AppLayout() {
                                     </span>
                                 ))}
                             </nav>
-                            <ShellPageTitle pathname={location.pathname} title={navigation.title} />
+                            <ShellPageTitle pathname={location.pathname} title={title} />
                         </div>
-                        <PageSearch pages={navigation.commands} />
+                        <PageSearch pages={commands} />
                         <OptionalNotificationMenu enabled={notificationsEnabled} />
-                        <ProfileMenu signOut={signOut} />
                         <LanguageSelector compact />
                         <ThemeSelector />
                     </header>

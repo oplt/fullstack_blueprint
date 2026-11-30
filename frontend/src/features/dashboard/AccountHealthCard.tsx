@@ -19,7 +19,7 @@ function AccountCheck({
 }) {
     return (
         <div className="ui-account-check">
-            <div className="ui-health-header">
+            <div className="flex items-start justify-between gap-ui-xs">
                 <p className="text-label-sm">{label}</p>
                 <Badge variant={active ? "success" : "warning"}>{active ? activeValue : inactiveValue}</Badge>
             </div>

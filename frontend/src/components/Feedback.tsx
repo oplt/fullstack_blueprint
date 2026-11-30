@@ -10,9 +10,9 @@ export function EmptyState({ icon, title, description, action }: EmptyStateProps
         <div className="ui-empty-state">
             <div className="ui-empty-content">
                 <div className="ui-empty-icon">{icon}</div>
-                <h2 className="ui-empty-title">{title}</h2>
+                <h2 className="text-display-sm">{title}</h2>
                 <p className="ui-empty-description">{description}</p>
-                {action ? <div className="ui-empty-action">{action}</div> : null}
+                {action ? <div className="pt-ui-xxs">{action}</div> : null}
             </div>
         </div>
     );

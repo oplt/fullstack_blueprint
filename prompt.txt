@@ -1,54 +1,763 @@
-TASK: Consolidate the frontend design system and reduce index.css by migrating component consumers, not by minifying CSS.
-Repository: oplt/fullstack_blueprint. Work on the current checkout. DESIGN.md is the design authority; index.css is the sole first-party stylesheet. Use existing shadcn/ui primitives, the installed Base UI integration where applicable, and Lucide icons. Do not introduce another UI library or styling system.
+# Dashboard UI/UX Refactoring, Layout Standardization and CSS Consolidation
 
-1. Inventory and baseline
-- Locate the actual DESIGN.md, index.css, shared UI/layout components, app shell, AI floating assistant, full-page chat, speech controls, FullCalendar adapters, Storybook stories, tests and the existing design-system checker (search for check-design-system.mjs). Do not guess paths or component APIs. Read the checker and existing component contracts first.
-- Record current line/byte counts, selector counts, unique declaration blocks, built CSS raw/gzip bytes, and references per selector/token. Search TS/TSX/JS/JSX, HTML, tests/stories, CSS, dynamic class maps, variant functions, and third-party class-name adapters. A CSS-only search is not proof of dead code. Keep public/exported contracts unless all consumers are migrated and verified.
-- Build/test current checkout and capture representative screenshots for light/dark, mobile/desktop, sidebar open/collapsed and all chat states. Report pre-existing failures separately.
+## 1. Objective
 
-2. Canonical design system (mandatory)
-- Prefer the same existing React component and variant for the same visual role, not multiple feature-specific class names. Keep HTML semantics correct: use button for actions, a for navigation, textarea for multiline input, headings for headings, and accessible status elements. Identical appearance does not require identical HTML tags.
-- Reuse the existing shared component API (Button, Card/SectionCard, Badge, Alert, Textarea, Skeleton, Spinner/LoadingState, EmptyState, Tooltip, Separator, Avatar, Markdown renderer, layout primitives where present). Verify names/props from source.
-- Reuse existing tokens and utilities: ds-card-base, ds-overlay-surface, floating-surface, modal-surface, ds-bordered-md/lg, ds-muted-copy, ds-muted-caption, ds-danger-tone, ds-information-tone, ds-success-tone, ds-warning-tone, ds-toolbar, ds-fast-colors, control-focus, form-control, content-link, page-gutters, stack, inline and existing Tailwind semantic utilities.
-- Use common layout recipes only when layout semantics match. Otherwise compose a small number of Tailwind utilities in the owning shared React component, using design tokens. Do not create CSS aliases for one-off utilities, huge className strings in each feature, new feature-specific tokens that duplicate semantic tokens, new per-feature CSS files, inline static styles, or needless @apply layers. Keep genuinely dynamic values (e.g. waveform data, chart/calendar geometry) as existing documented exceptions.
-- Use the existing component variant mechanism (e.g. CVA if installed); add a generic variant only if multiple consumers need a real distinct behavior. Do not add both an alias selector and a new component wrapper for the same appearance. Keep state selectors, focus treatment, semantic distinctions and third-party contracts.
-- Never globally restyle HTML tags to force visually different roles into the same treatment. Do not replace a non-modal persistent overlay with a modal solely to save CSS.
+Act as a senior frontend architect, UI/UX designer, and React/TypeScript engineer.
 
-3. AI assistant migration (highest priority; original attached CSS lines 2625–2923)
-Find consumers by these literal selectors rather than guessing file paths. Reuse the exact same chat body, composer, message/history renderer, loading state and speech controls in full-page, inline and floating presentations. Only outer positioning/sizing and intentionally different presentation behavior should vary.
+The dashboard currently suffers from inconsistent layouts, excessive CSS, duplicated components, poor spacing, overflowing content, unnecessary navigation elements, and inconsistent visual hierarchy.
 
-Old selectors -> canonical implementation (verify actual APIs and visual parity):
-- .ui-ai-assistant-launcher -> existing Button icon/circular size variant + minimal fixed positioning, safe-area offsets and z-index. If the 52px launcher is required, retain that unique dimension rather than globally enlarging Button.
-- .ui-ai-assistant-panel -> existing Card/surface or non-modal floating-panel primitive with one surface/elevation recipe. Keep only floating/inline placement, width/height, safe-area and overflow rules that cannot be represented by existing layout props. Avoid nested card borders/shadows when already wrapped by the panel. Do not apply centered modal layout, backdrop or focus trap to a non-modal assistant.
-- .ui-ai-chat -> same reusable conversation component for both routes and the floating panel; reuse Card/SectionCard or shared surface recipe and flex/stack layout. Standalone chat may require its own width; preserve that as a presentation-specific layout constraint.
-- .ui-ai-chat-header, .ui-ai-chat-actions -> existing toolbar/header layouts or inline flex utilities (items-center justify-between gap-ui-sm/xs). Do not reuse ds-toolbar blindly because it changes direction at small breakpoints.
-- .ui-ai-chat-greeting -> shared muted surface/empty-state treatment with semantic body text; keep greeting-specific content/semantics.
-- .ui-ai-chat-composer, .ui-ai-chat-input -> existing Textarea/form-control and shared surface; if needed, add one reusable embedded/borderless textarea variant in the shared component. Preserve multiline autosizing, min/max height, internal scroll, disabled/invalid/placeholder states, IME and keyboard handling. Never remove focus indication without an equivalent visible keyboard focus ring on the textarea or its focus-within container. Do not hide invalid states.
-- .ui-ai-chat-send / .ui-ai-chat-stop -> shared Button with existing icon size and primary/destructive variants. Verify which destructive variant matches DESIGN.md; existing destructive treatment is soft, not automatically equivalent to the current solid red. If a solid danger variant is justified by DESIGN.md and reused, implement it centrally. Preserve disabled/pending/stop behavior and accessible names; do not change chat submission/cancellation logic.
-- .ui-ai-assistant-recording-dot / .ui-ai-assistant-generating-dot / .ui-ai-chat-record-dot -> one shared status-indicator treatment with semantic recording/generating variants; different size only if justified. Reuse global ui-pulse / motion tokens and ensure animation respects prefers-reduced-motion. Preserve accessible live status; do not rely solely on color.
-- .ui-ai-assistant-loading -> existing Skeleton/LoadingState with stack and spacing. .ui-ai-chat-footer -> ds-muted-caption or existing text primitive. Preserve footer visibility rules for each presentation; ensure hidden controls are not focusable.
-- .ui-ai-chat-history -> retain only genuine scroll, wrapping and height constraints not already supplied by shared scroll layout. Floating chat must have a constrained flex column and min-h-0 on appropriate children; long transcripts/code must not push composer out of view.
-- .ui-ai-chat-waveform -> reuse existing speech waveform component; retain only actual dynamic rendering/size constraints. Reuse semantic accent color rather than a new palette.
-- Remove --chat-surface, --chat-message-surface, --chat-border, --chat-accent, --chat-accent-ink, --chat-stop and --chat-stop-ink after migrating all consumers to existing card/muted/border/primary/destructive/foreground tokens, unless DESIGN.md explicitly authorizes a distinct accent or surface. If an intentional product accent is missing from DESIGN.md, report the conflict and do not silently redefine the design. Eliminate the separate dark palette (#252525, #171717, #454545, #14958d) and hardcoded teal/red values only after validating the approved token mapping and contrast. Keep real geometry constraints where needed.
-- Check suspected issues: the generation dot reads --chat-accent but that token is currently scoped to .ui-ai-chat, so a launcher outside it receives fallback rather than dark theme accent; verify DOM. Floating panel and chat body both declare border/background/radius; check double frame. Inline panel inherits z-index from fixed floating rule; verify stacking. Mobile query max-width:767px differs from the 48rem navigation breakpoint; align via the project convention after testing the boundary. Mobile inset must respect left/right/top safe-area, keyboard/visual viewport and narrow screens. Verify desktop width calculation when sidebar collapsed and when a portal changes custom-property inheritance. Preserve launcher/panel reachability with dialogs, menus and toasts. Validate focus return, Escape, close/minimize, recording status, scroll behavior and no hidden focusable controls.
+The objective is to transform the frontend into a modern, minimalist, responsive, maintainable, and production-ready dashboard that can serve as a reusable blueprint for future applications.
 
-4. Consolidate the remainder (original line numbers; locate by selectors in current checkout)
-- 642–655: identical grid selector groups; combine declarations. Reuse shared responsive grid with explicit column/ratio options, preserving container queries at 640/960/1200px; do not replace them with viewport queries.
-- 711–777, 930–969, 2445–2457: reconcile surface-card, ui-card, dashboard-project, dashboard-health__item, metric-tile, trace-step, ui-account-check and ui-feature-surface. Prefer shared Card/SectionCard and density/variant props; keep trace status border or genuine layout deltas. Do not collapse different card semantics just because the current colors match.
-- 843–928: audit Button variants and sizes; default/marketing and xs/sm icon variants share bases but may intentionally differ. Keep public variants if used; consolidate shared recipes and use canonical Button props in consumers rather than manual clones.
-- 1092–1133 and 2473: one drawer base shared by Sheet and ResponsiveDrawer. Reuse side placement, border, transition, entering/exiting translation and backdrop. Preserve mobile-only Sheet behavior, full-width editor drawer on mobile and desktop side width; preserve modal/nonmodal semantics and portal order. Do not blindly merge public component APIs.
-- 1150–1175, 1274–1281: share menu item base for dropdown/combobox only where state semantics match; preserve padding/density, highlight/disabled and keyboard interactions. Keep tooltip arrow and anchor geometry exceptions.
-- 525–530, 615–618, 1792–1801: use control-focus for repeated standard focus rules; keep resize handle's intentional -2px offset and forced-colors/reduced-motion handling.
-- 940–943, 1084–1091, 1611–1614: prefer existing text primitives / semantic typography utilities for duplicate description/title/caption aliases. Preserve link behavior and typography inheritance. Replace one-off icon-size aliases with the existing icon size utility or component prop when appropriate.
-- 2252–2257: ui-layout-content--full and --split have identical declarations; use one existing canonical layout width variant and delete aliases after consumers migrate. Keep settings/conversation distinct. 2485–2577: consolidate header/content/stack wrappers: ui-stat-card-header/ui-comparison-header/ui-health-header, ui-health-content/ui-shortcut-content, ui-field-set/ui-auth-points/ui-task-content, ui-dialog-header/ui-generated-action, ui-run-panel/ui-generated-report; prefer shared layout primitives or utilities rather than keeping several CSS names with identical style. Note that space-y and flex gap are not universally equivalent; preserve margin/cascade behavior.
-- 1821–2218: audit ui-fc-* wrappers in the actual FullCalendar adapter. Use existing shared semantic utilities or an adapter-local static variant map for trivial wrappers with no independent meaning (e.g. icon sizes, margin/padding, border, opacity, hover). Keep necessary event geometry, RTL, print, drag/resize, runtime event color and responsive density selectors. Do not break externally supplied class names or move all CSS to long duplicated TS strings. Test month/week/day/list and print views.
-- Keep Recharts selectors, DayPicker range geometry, safe-area/viewport rules, accessibility/media queries, Base UI state selectors and theme integration if required. Inspect dependencies before removing vendor styles. Remove a theme token only if truly unused across source and runtime and not a public DESIGN.md/utility contract. The Tailwind v4 @theme inline bridge is functional, not dead duplication; preserve it unless changing the contract intentionally.
+Do not simply patch individual pages. Identify the underlying architectural and design problems and resolve them systematically across the entire frontend.
 
-5. Enforce reuse going forward
-- Update DESIGN.md only as needed to document canonical component reuse, supported variants and legitimate exceptions, without changing approved visual decisions. In the existing design-system checker, extend checks rather than adding a parallel script. Reject newly introduced duplicate feature style aliases, unapproved static raw colors, new first-party CSS files, copied component recipes and imports outside shared UI rules. Use a real CSS parser already available (e.g. PostCSS) rather than regex alone; detect identical declaration blocks within comparable contexts, allow documented intentional exceptions and do not flag theme/RTL/print/state rules merely because declarations coincide. Do not fail existing unrelated cases without a migration plan. Add checker tests and wire into existing CI if appropriate.
-- Rule for any new UI: search shared components and CSS first; use existing component/variant, then existing semantic utility, then a generic extension only when necessary, and finally feature-specific CSS only for truly unique behavior. Every new rule must have a named consumer and a justification; never create a separate visual system for a new module.
+---
 
-6. Validation and delivery
-- Run repository-defined design checker, formatter, lint, typecheck, frontend tests, relevant interaction/E2E/visual tests, and production build using the lockfile and package manager already used by CI. No new runtime dependencies unless necessary and justified. Do not regenerate unrelated lockfiles.
-- Compare before/after screenshots at desktop/mobile, both themes, 767/768 boundary, sidebar states, large zoom and reduced motion/forced colors. Test chatbot open/close/minimize, inline/full-page, message streaming/stop, mic permission/recording/transcript, disabled/error, keyboard/focus, long history and composer scroll, dialogs/tooltips/popover layering. Test all affected shared components, calendar and charts. Verify no removed selector/token still referenced (including dynamic references). Preserve existing functionality and ARIA.
-- Report actual original/new source lines, bytes, rule/selector counts, duplicate rules eliminated, built CSS raw/gzip bytes and any visual differences. Source lines alone are not a performance metric; do not minify the source, move duplication to JSX, or set an arbitrary line target that encourages regressions. Delete unnecessary classes/tokens after verified migration, and keep documented exceptions. Make the smallest coherent patch; do not rewrite backend or feature logic. Include exact changed files and tests executed, evidence for each deletion, unresolved issues/blockers, and any deviations from DESIGN.md. Do not claim tests pass if they were not run.
+## 2. Design System — Single Source of Truth
+
+Enforce the following hierarchy:
+
+- `design.md`: Single source of truth for UI/UX design decisions.
+- `index.css`: Single source of truth for global CSS, design tokens, and reusable layout styles.
+- shadcn/ui: Standard UI component library.
+- Lucide React: Standard icon library.
+- Shared React components: Standard implementation of recurring UI patterns.
+
+Review `design.md` before making any changes.
+
+Ensure all frontend pages comply with its requirements.
+
+Remove:
+
+- Remaining MUI components and imports, if any.
+- Legacy UI components.
+- Duplicate component implementations.
+- Custom SVG icons that have Lucide equivalents.
+- Redundant CSS classes.
+- Unnecessary inline styles.
+- Hardcoded colors, spacing, borders, and typography.
+- Page-specific styling that can be replaced by shared styling.
+- Conflicting CSS definitions.
+- Unnecessary component wrappers.
+
+Do not introduce additional CSS files or UI frameworks.
+
+---
+
+## 3. Standardize All Dashboard Pages
+
+Analyze every dashboard page, route, component, modal, form, and tab.
+
+Currently, different modules implement their own layout structures, resulting in inconsistent appearance and unnecessary CSS.
+
+Establish a unified page structure:
+
+```text
+DashboardLayout
+├── Sidebar
+├── Header
+└── MainContent
+    ├── PageHeader
+    │   ├── Breadcrumb
+    │   ├── PageTitle
+    │   ├── PageDescription (optional)
+    │   └── PageActions (optional)
+    ├── PageTabs (optional)
+    └── PageContent
+        ├── Toolbar (optional)
+        └── ContentSection
+            ├── Cards
+            ├── Tables
+            ├── Forms
+            └── EmptyStates
+```
+
+Reuse existing components wherever possible. Introduce shared components only where they provide genuine architectural value.
+
+Potential shared components:
+
+- `PageLayout`
+- `PageHeader`
+- `PageContent`
+- `PageTabs`
+- `PageToolbar`
+- `ContentSection`
+- `SectionHeader`
+- `CardGrid`
+- `DataTable`
+- `FormSection`
+- `EmptyState`
+- `LoadingState`
+- `ErrorState`
+- `ResponsiveGrid`
+- `StatusBadge`
+- `ConfirmDialog`
+
+Ensure consistent:
+
+- Page padding.
+- Content margins.
+- Section spacing.
+- Card dimensions and padding.
+- Heading hierarchy.
+- Font sizes and weights.
+- Icon sizes.
+- Button placement.
+- Form alignment.
+- Table layouts.
+- Tab positioning.
+- Border radius.
+- Background colors.
+- Loading states.
+- Empty states.
+- Error states.
+- Responsive behavior.
+
+Pages with similar functionality must use the same layout components instead of implementing their own.
+
+Avoid unnecessary abstractions and excessive component nesting.
+
+---
+
+## 4. Fix Card Boundaries, Text Overflow and Layout Problems
+
+Inspect the entire application for visual defects, including:
+
+- Text extending beyond card boundaries.
+- Overlapping text and icons.
+- Buttons extending outside containers.
+- Card content overflowing horizontally.
+- Inconsistent card heights.
+- Long titles breaking layouts.
+- Misaligned headers.
+- Incorrect flexbox and grid behavior.
+- Excessive or insufficient whitespace.
+- Unnecessary horizontal scrollbars.
+- Broken layouts on smaller screens.
+- Dropdown menus overlapping unrelated components.
+- Incorrectly positioned tooltips and popovers.
+- Inconsistent padding inside cards.
+- Text touching card borders.
+- Forms extending outside their containers.
+
+Apply reusable CSS solutions where appropriate:
+
+- `min-width: 0`
+- `min-height: 0`
+- `max-width: 100%`
+- `box-sizing: border-box`
+- `overflow-wrap: anywhere`
+- Appropriate flex wrapping.
+- Responsive CSS Grid.
+- Content-aware sizing.
+- Consistent spacing tokens.
+- Controlled overflow.
+- Responsive typography where necessary.
+
+Do not indiscriminately apply `overflow: hidden` to conceal layout defects.
+
+Do not truncate important information merely to fit a container.
+
+Resolve the underlying sizing, alignment, and layout problems.
+
+Ensure that long URLs, email addresses, filenames, AI-generated text, usernames, and translated content do not break the UI.
+
+---
+
+## 5. Consolidate and Minimize `index.css`
+
+The current `index.css` is overpopulated because different modules implement their own layout formats and styling.
+
+Perform a comprehensive CSS architecture audit.
+
+Identify:
+
+- Duplicate selectors.
+- Repeated declarations.
+- Unused CSS classes.
+- Conflicting declarations.
+- Excessive CSS specificity.
+- Repeated media queries.
+- Module-specific layout classes.
+- Unnecessary CSS overrides.
+- Repeated spacing definitions.
+- Duplicate grid and flexbox layouts.
+- Hardcoded design values.
+- Obsolete classes from removed components.
+
+Replace repeated module-specific CSS with shared, semantic layout classes.
+
+For example, instead of maintaining:
+
+```css
+.profile-container {}
+.admin-container {}
+.messaging-container {}
+.settings-container {}
+.agents-container {}
+.projects-container {}
+```
+
+Use a shared structure where the layout requirements are identical:
+
+```css
+.page-container {}
+.page-header {}
+.page-content {}
+.page-section {}
+```
+
+Similarly, consolidate card layouts, toolbars, forms, empty states, tabs, and tables.
+
+Organize `index.css` logically:
+
+```text
+1. Imports and framework directives
+2. Design tokens
+3. Theme definitions
+4. Global base styles
+5. Application shell
+6. Shared page layouts
+7. Shared component styles
+8. Shared form and table styles
+9. Utilities
+10. Responsive rules
+11. Accessibility and motion preferences
+```
+
+Preserve the existing Tailwind and shadcn configuration where appropriate.
+
+Avoid duplicating styles already provided by Tailwind or shadcn/ui.
+
+Use CSS variables for shared design values.
+
+Use modern CSS capabilities where they simplify the implementation:
+
+- CSS Grid.
+- Flexbox.
+- Logical properties.
+- CSS custom properties.
+- `clamp()`.
+- `minmax()`.
+- CSS cascade layers where appropriate.
+
+Do not replace duplicated CSS with equally duplicated JSX class strings.
+
+The objective is to reduce overall frontend complexity, not merely transfer code from CSS files into React components.
+
+Reduce the number of lines in `index.css` as much as reasonably possible without sacrificing readability, functionality, accessibility, or maintainability.
+
+Do not artificially reduce the line count through minification.
+
+---
+
+## 6. Reorganize the Dashboard Navigation
+
+### 6.1 Remove the Calendar Button From the Sidebar
+
+Remove the Calendar navigation button from the left sidebar.
+
+Add a Lucide `CalendarDays` icon button to the top header, next to the Notifications icon, in the top-left header area.
+
+Requirements:
+
+- Reuse the existing Calendar route and functionality.
+- Preserve existing permissions and route protection.
+- Use the same button dimensions and interaction styles as the Notifications button.
+- Provide a tooltip labeled "Calendar".
+- Provide an accessible label.
+- Support keyboard navigation.
+- Show an appropriate active state when the Calendar page is open.
+- Do not introduce a duplicate Calendar implementation.
+
+### 6.2 Remove the Select Project Button
+
+Remove the "Select Project" button from the top of the left sidebar.
+
+Remove its associated:
+
+- Sidebar component.
+- Dropdown trigger.
+- Redundant wrapper elements.
+- Unused imports.
+- Obsolete CSS.
+- Unused state and event handlers.
+
+However, preserve the underlying project context, project permissions, and project-selection functionality required by other modules.
+
+If project selection is essential to a workflow, use the existing Projects page or an appropriate contextual selector within that workflow.
+
+Do not break project-scoped API requests or access control.
+
+---
+
+## 7. Reorganize the Profile Page
+
+Target route:
+
+`http://127.0.0.1:5173/profile`
+
+The current Profile page contains a redundant nested tab structure:
+
+```text
+Profile
+└── Profile | Messaging | Notifications
+```
+
+This creates unnecessary navigation depth and visual clutter, as demonstrated in the supplied screenshot.
+
+Replace the existing structure with a single tab level:
+
+```text
+Profile | Notifications
+```
+
+Requirements:
+
+- Remove the entire redundant lower tab bar.
+- Place the Notifications tab directly next to the upper Profile tab.
+- Preserve all existing profile functionality.
+- Preserve user notification preferences and functionality.
+- Remove Messaging from the Profile page.
+- Remove redundant tab wrappers and containers.
+- Reuse the standardized shared tab component.
+- Ensure proper active-tab state.
+- Ensure tab navigation works correctly after page refresh.
+- Support keyboard navigation and accessibility.
+- Remove obsolete CSS and component imports.
+
+The Profile page must not contain nested tabs unless a future feature has a genuine functional requirement for them.
+
+---
+
+## 8. Move Messaging to the Administration Page
+
+Target route:
+
+`http://127.0.0.1:5173/admin/`
+
+Move the existing Messaging tab from the Profile page to the Administration page.
+
+Position it immediately after the Users tab.
+
+The resulting structure should resemble:
+
+```text
+Users | Messaging | ...remaining existing admin tabs
+```
+
+The Messaging tab should contain the existing messaging integration functionality, including Telegram and WhatsApp capabilities, where applicable.
+
+Requirements:
+
+- Reuse existing messaging components.
+- Avoid duplicating messaging functionality.
+- Preserve API integrations.
+- Preserve connection and configuration states.
+- Preserve loading, error, and empty states.
+- Preserve messaging provider configuration.
+- Apply the standardized dashboard layout.
+- Ensure proper role-based access control.
+- Ensure messaging credentials are never exposed to unauthorized users.
+- Do not expose secrets through frontend state or API responses.
+- Remove obsolete Profile page messaging references.
+
+Audit the distinction between administrator-level provider configuration and user-level messaging account linking.
+
+If user-specific linking functionality must remain accessible to non-administrative users, preserve it through an appropriate authorized workflow without reintroducing the redundant Profile Messaging tab.
+
+Do not inadvertently make personal messaging functionality inaccessible or expose administrative configuration to ordinary users.
+
+---
+
+## 9. Fix the User Avatar Menu
+
+The user avatar is located at the bottom of the left sidebar.
+
+Currently, clicking the avatar opens a menu containing a nonfunctional Profile button.
+
+Remove the nonfunctional Profile menu item.
+
+Additionally:
+
+- Remove associated dead event handlers.
+- Remove unused route references where appropriate.
+- Remove obsolete imports and CSS.
+- Preserve all other functional menu items.
+- Preserve logout functionality.
+- Preserve authentication and user-session behavior.
+- Ensure the `/profile` route remains reachable through another functional navigation entry.
+
+Standardize the avatar menu using an appropriate shadcn/ui component.
+
+---
+
+## 10. Implement Hover-Based Sidebar Menus
+
+The following sidebar elements should display their available selections when the cursor hovers over them:
+
+1. AI Studio.
+2. User avatar at the bottom of the sidebar.
+
+Users should not be required to click these elements to reveal their menus on desktop devices.
+
+Implement a reusable sidebar flyout/menu component rather than duplicating hover logic.
+
+### Desktop behavior
+
+- Open the menu on pointer hover.
+- Keep the menu open while the cursor moves from the trigger to the menu.
+- Close the menu when the pointer leaves both the trigger and the menu.
+- Use a short opening and closing delay to prevent accidental activation and flickering.
+- Allow click activation as an alternative.
+- Ensure menus are correctly positioned beside or above their triggers.
+- Prevent menus from being clipped by sidebar overflow.
+- Prevent menus from extending beyond the viewport.
+- Close menus when a navigation item is selected.
+- Close menus appropriately when the route changes.
+- Avoid unnecessary React rerenders.
+
+### Mobile and touchscreen behavior
+
+- Use click or tap activation.
+- Do not depend on hover.
+- Support the same available navigation options.
+
+### Accessibility requirements
+
+- Support keyboard focus.
+- Support Enter and Space activation.
+- Support Escape to close.
+- Implement appropriate ARIA attributes.
+- Preserve focus management.
+- Respect reduced-motion preferences.
+- Ensure hover-triggered content remains dismissible and accessible.
+
+Use existing shadcn/ui and Radix primitives where suitable.
+
+Do not introduce a separate menu library unnecessarily.
+
+---
+
+## 11. Standardize Visual Hierarchy
+
+Implement a clean, modern, minimalist dashboard design.
+
+Prioritize:
+
+- Clear visual hierarchy.
+- Compact but comfortable spacing.
+- Consistent typography.
+- Subtle borders.
+- Restrained use of shadows.
+- Minimal decorative elements.
+- Predictable navigation.
+- Consistent iconography.
+- Clear separation between page headers and content.
+- High information density without visual clutter.
+- Consistent alignment across all pages.
+
+Avoid:
+
+- Excessive nested cards.
+- Cards inside cards without functional justification.
+- Tabs inside tabs without functional justification.
+- Multiple competing page titles.
+- Excessive badges.
+- Excessive borders.
+- Unnecessary background containers.
+- Redundant descriptions.
+- Oversized buttons.
+- Excessive animations.
+- Decorative icons that provide no functional value.
+- Multiple toolbars performing similar actions.
+
+All design decisions must remain consistent with `design.md`.
+
+---
+
+## 12. Responsive Design
+
+Test and improve the complete dashboard at representative viewport widths:
+
+- 320px.
+- 375px.
+- 768px.
+- 1024px.
+- 1280px.
+- 1440px.
+- 1920px.
+- 2560px.
+
+Ensure:
+
+- Cards resize appropriately.
+- Tables remain usable.
+- Forms do not overflow.
+- Tabs remain accessible.
+- Sidebar behavior is responsive.
+- Header icons remain properly aligned.
+- Dropdowns remain inside the viewport.
+- Dialogs adapt to screen dimensions.
+- Long content does not break layouts.
+- Horizontal page scrolling is avoided.
+- Touch targets are sufficiently large.
+
+Wide tables and other intrinsically wide content may use controlled container-level horizontal scrolling.
+
+Test both expanded and collapsed sidebar modes, if supported.
+
+Test light and dark themes where available.
+
+---
+
+## 13. Frontend Architecture and Code Quality
+
+Analyze the existing frontend architecture before implementing changes.
+
+Separate responsibilities appropriately:
+
+```text
+Application shell
+    → Global navigation and dashboard structure
+
+Shared layout components
+    → Reusable page structures
+
+Shared UI components
+    → Standard visual and interactive elements
+
+Feature modules
+    → Domain-specific functionality
+
+API and state layers
+    → Data fetching and business state
+```
+
+Feature modules should not independently redefine the application's visual language or global page structure.
+
+Enforce:
+
+- Separation of concerns.
+- DRY principles.
+- Clear module boundaries.
+- Reusable layouts.
+- Consistent naming conventions.
+- Minimal component complexity.
+- Strong TypeScript typing.
+- Predictable state management.
+- Consistent imports.
+- Removal of dead code.
+- Appropriate accessibility semantics.
+
+Avoid premature abstraction.
+
+Do not create generic components that are more complicated than the duplication they replace.
+
+Do not introduce new dependencies unless technically necessary.
+
+---
+
+## 14. Performance Optimization
+
+Evaluate frontend performance during the refactoring.
+
+Identify and resolve:
+
+- Unnecessary React rerenders.
+- Duplicate component instances.
+- Redundant DOM nesting.
+- Oversized CSS bundles.
+- Unused imports.
+- Unnecessary dependencies.
+- Duplicate icon libraries.
+- Unnecessary state.
+- Repeated expensive calculations.
+- Unnecessary layout recalculations.
+- Layout shifts.
+- Redundant event listeners.
+
+Preserve existing route-level code splitting and lazy loading where applicable.
+
+Do not introduce unnecessary memoization.
+
+Measure relevant performance and bundle-size changes before and after the refactoring where the environment permits.
+
+---
+
+## 15. Testing and Validation
+
+Do not consider the refactoring complete solely because the application compiles.
+
+Inspect the actual rendered application in a browser.
+
+Use existing browser automation tools, preferably Playwright where available.
+
+Capture before-and-after screenshots of representative dashboard pages.
+
+Validate:
+
+- Every existing dashboard route.
+- Profile and Notifications tabs.
+- Administration Messaging tab.
+- Calendar header button.
+- AI Studio hover menu.
+- User avatar hover menu.
+- Sidebar expanded and collapsed states.
+- Mobile navigation.
+- Responsive card layouts.
+- Long-text behavior.
+- Forms and validation.
+- Tables.
+- Dropdowns.
+- Modals.
+- Loading states.
+- Error states.
+- Empty states.
+- Dark and light themes.
+- Keyboard navigation.
+- Existing authorization boundaries.
+
+Run the applicable repository checks:
+
+- TypeScript type checking.
+- ESLint.
+- Frontend unit tests.
+- Frontend integration tests.
+- Playwright end-to-end tests.
+- Production build.
+- Existing design-system validation scripts.
+- Existing architecture and dependency-boundary checks.
+
+Locate and update `check-design-system.mjs`, if present, to enforce the new standardized design rules without weakening existing checks.
+
+Add regression tests for the reported navigation and layout defects.
+
+Do not disable tests, lint rules, TypeScript checks, or security controls merely to pass validation.
+
+---
+
+## 16. Implementation Strategy
+
+Execute the work in the following order:
+
+### Phase 1 — Audit
+
+- Analyze the complete frontend directory tree.
+- Identify existing shared components.
+- Inspect all dashboard routes.
+- Analyze `design.md` and `index.css`.
+- Identify CSS duplication and conflicting layouts.
+- Identify navigation problems.
+- Inspect rendered pages.
+- Record baseline metrics.
+
+### Phase 2 — Shared Design Architecture
+
+- Consolidate design tokens.
+- Standardize shared layout components.
+- Standardize tabs, cards, tables, forms, and toolbars.
+- Establish reusable responsive layout patterns.
+
+### Phase 3 — CSS Refactoring
+
+- Replace module-specific layouts with shared layouts.
+- Consolidate duplicate CSS declarations.
+- Remove unused and obsolete CSS.
+- Reduce CSS specificity.
+- Consolidate responsive rules.
+
+### Phase 4 — Navigation Refactoring
+
+- Remove Calendar from the sidebar.
+- Add Calendar to the top header.
+- Remove Select Project from the sidebar.
+- Flatten the Profile tabs.
+- Move Messaging to Administration.
+- Remove the nonfunctional avatar Profile menu item.
+- Implement AI Studio and avatar hover menus.
+
+### Phase 5 — Dashboard-Wide Migration
+
+- Migrate all feature pages to the standardized layout.
+- Correct visual defects.
+- Remove legacy component implementations.
+- Remove redundant wrappers and imports.
+
+### Phase 6 — Validation
+
+- Run all applicable checks.
+- Perform browser-based visual inspection.
+- Test responsive layouts.
+- Verify permissions and existing functionality.
+- Fix regressions.
+- Record final metrics.
+
+---
+
+## 17. Acceptance Criteria
+
+The task is complete only when:
+
+- All dashboard pages follow a unified layout structure.
+- No unintended text or component overflow exists in tested layouts.
+- Cards have consistent padding and alignment.
+- Similar pages reuse the same layout components.
+- `index.css` contains significantly less duplication.
+- `index.css` remains the sole global CSS reference.
+- All pages comply with `design.md`.
+- No unnecessary legacy UI components remain.
+- Calendar is accessible from the header.
+- Calendar is removed from the sidebar.
+- Select Project is removed from the sidebar.
+- Profile contains only the required top-level Profile and Notifications tabs.
+- Messaging appears immediately after Users in Administration.
+- The nonfunctional avatar Profile menu item is removed.
+- AI Studio displays its menu on desktop hover.
+- The user avatar displays its menu on desktop hover.
+- Touchscreen and keyboard navigation remain functional.
+- Existing backend integrations remain functional.
+- Existing authentication and authorization remain intact.
+- Applicable tests and production builds pass.
+- The final dashboard is visually consistent, responsive, and maintainable.
+
+---
+
+## 18. Final Deliverables
+
+Implement the actual changes in the repository. Do not provide only recommendations or illustrative code snippets.
+
+At the end, provide a concise implementation report containing:
+
+1. Identified architectural and visual problems.
+2. Implemented solutions.
+3. Modified files.
+4. Newly created files.
+5. Deleted files.
+6. Consolidated components.
+7. Removed CSS selectors.
+8. Remaining issues, if any.
+9. Test and build results.
+10. Before-and-after screenshots, where available.
+11. Decisions and assumptions made during implementation.
+
+Include a before-and-after comparison:
+
+| Metric | Before | After | Improvement |
+|---|---|---|---|
+| `index.css` lines | | | |
+| CSS file size | | | |
+| CSS selector count | | | |
+| Duplicate CSS declarations | | | |
+| Module-specific layout classes | | | |
+| Frontend source lines | | | |
+| Frontend component count | | | |
+| Production CSS bundle size | | | |
+| Production JavaScript bundle size | | | |
+| Failed tests | | | |
+| Identified layout defects | | | |
+
+Use measured values rather than estimated or fabricated metrics.
+
+The final objective is not simply to make the dashboard look better. It is to establish a scalable frontend design architecture that prevents future modules from introducing inconsistent layouts, duplicated CSS, excessive components, and fragmented UI patterns.
+
+Treat this repository as a production-ready, reusable full-stack application blueprint.

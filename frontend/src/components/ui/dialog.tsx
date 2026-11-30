@@ -37,7 +37,7 @@ function DialogContent({
             <DialogOverlay />
             <DialogPrimitive.Popup
                 data-slot="dialog-content"
-                className={cn("ui-modal ui-dialog", className)}
+                className={cn("ui-modal sm:max-w-sm", className)}
                 {...props}
             >
                 {children}
@@ -73,7 +73,7 @@ function DialogFooter({
     );
 }
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
-    return <DialogPrimitive.Title data-slot="dialog-title" className={cn("ui-dialog-title", className)} {...props} />;
+    return <DialogPrimitive.Title data-slot="dialog-title" className={cn("text-display-sm", className)} {...props} />;
 }
 function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
     return (

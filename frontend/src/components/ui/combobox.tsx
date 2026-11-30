@@ -29,11 +29,11 @@ function ComboboxContent({
                 alignOffset={alignOffset}
                 side={side}
                 sideOffset={sideOffset}
-                className="ui-floating-positioner ui-combobox-positioner"
+                className="ui-floating-positioner w-(--anchor-width)"
             >
                 <ComboboxPrimitive.Popup
                     data-slot="combobox-content"
-                    className={cn("ui-floating ui-combobox-content", className)}
+                    className={cn("ui-floating overflow-hidden", className)}
                     {...props}
                 />
             </ComboboxPrimitive.Positioner>

@@ -32,7 +32,7 @@ type HeaderProps = Pick<SectionCardProps, "title" | "description" | "action" | "
 function SectionCardHeader({ title, description, action, titleAs = "h2" }: HeaderProps) {
     if (!title && !description && !action) return null;
     return (
-        <CardHeader className="ui-section-card-header">
+        <CardHeader className="flex shrink-0 flex-col justify-between gap-ui-xs sm:flex-row sm:items-start">
             {(title || description) && (
                 <div className="min-w-0 flex-1">
                     {title && <CardTitle as={titleAs}>{title}</CardTitle>}
@@ -57,9 +57,9 @@ export function SectionCard({
     contentClassName,
 }: SectionCardProps) {
     return (
-        <Card as="section" size={compact ? "sm" : size} variant={variant} className={cn("ui-section-card", className)}>
+        <Card as="section" size={compact ? "sm" : size} variant={variant} className={cn("min-h-0", className)}>
             <SectionCardHeader title={title} description={description} action={action} titleAs={titleAs} />
-            <CardContent className={cn("ui-section-card-content", contentClassName)}>{children}</CardContent>
+            <CardContent className={cn("min-h-0", contentClassName)}>{children}</CardContent>
         </Card>
     );
 }

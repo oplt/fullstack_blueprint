@@ -104,10 +104,11 @@ class RegisteredTool:
     input_model: type[BaseModel]
     output_model: type[BaseModel]
     handler: ToolHandler
+    input_schema_override: dict[str, Any] | None = None
 
     @property
     def input_schema(self) -> dict[str, Any]:
-        return self.input_model.model_json_schema()
+        return self.input_schema_override if self.input_schema_override is not None else self.input_model.model_json_schema()
 
     @property
     def output_schema(self) -> dict[str, Any]:
@@ -133,13 +134,14 @@ class TypedToolRegistry:
         input_model: type[BaseModel],
         output_model: type[BaseModel],
         handler: ToolHandler,
+        input_schema_override: dict[str, Any] | None = None,
     ) -> None:
         key = (definition.identifier, definition.version)
         if key in self._tools:
             raise ValueError(
                 f"Tool already registered: {definition.identifier}@{definition.version}"
             )
-        self._tools[key] = RegisteredTool(definition, input_model, output_model, handler)
+        self._tools[key] = RegisteredTool(definition, input_model, output_model, handler, input_schema_override)
 
     def get(self, identifier: str, version: int | None = None) -> RegisteredTool:
         if version is not None:

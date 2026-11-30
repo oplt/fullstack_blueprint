@@ -231,11 +231,11 @@ export function ChatComposer({
     })();
 
     return (
-        <form className="ui-ai-chat-composer" onSubmit={submit}>
+        <form className="ui-ai-chat-composer min-w-0 ds-bordered-lg bg-card p-ui-sm" onSubmit={submit}>
             <div hidden={recording}>
                 <Textarea
                     ref={inputRef}
-                    className="ui-ai-chat-input"
+                    className="m-0 block w-full min-h-(--control-height) max-h-48 resize-none overflow-y-auto border-0 bg-transparent p-0 text-body-lg shadow-none outline-hidden field-sizing-content focus-visible:outline-none focus-visible:shadow-none"
                     aria-label={t("ai.chat.inputLabel", { defaultValue: "AI message" })}
                     placeholder={t("ai.chat.inputPlaceholder", { defaultValue: "Ask anything or start speaking..." })}
                     rows={1}
@@ -316,11 +316,7 @@ export function ChatComposer({
             <div hidden={!recording}>
                 <div className="flex items-center justify-between gap-ui-xs">
                     <span className="flex items-center gap-ui-xs text-body-md" role="status">
-                        <span
-                            className="ui-ai-status-dot ui-ai-chat-record-dot"
-                            data-tone="recording"
-                            aria-hidden="true"
-                        />
+                        <span className="ui-ai-status-dot size-ui-xs" data-tone="recording" aria-hidden="true" />
                         {recordHint}
                     </span>
                     <span className="tabular-nums text-body-sm">{duration(voiceElapsedMs)}</span>

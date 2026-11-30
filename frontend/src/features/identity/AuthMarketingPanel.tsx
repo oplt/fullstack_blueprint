@@ -30,7 +30,7 @@ export function AuthMarketingPanel({
                             <Card key={item.label} size="sm" className="min-w-0 bg-background/60">
                                 <CardContent>
                                     <dl>
-                                        <dt className="ui-metric-label">{item.label}</dt>
+                                        <dt className="ds-muted-caption">{item.label}</dt>
                                         <dd className="ui-metric-value mt-ui-xxs">{item.value}</dd>
                                     </dl>
                                 </CardContent>

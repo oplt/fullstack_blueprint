@@ -65,7 +65,7 @@ function HelpPopup({
             aria-label={heading ? `About ${heading}` : "About this term"}
             type="button"
         >
-            <Icon aria-hidden="true" className="ui-help-icon" />
+            <Icon aria-hidden="true" className="size-(--icon-size-compact)" />
         </Button>
     );
     if (!details && !forcePopover) return <ShortHelp trigger={trigger}>{summary}</ShortHelp>;

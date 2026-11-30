@@ -8,7 +8,7 @@ import type { FeatureFlag } from "@/features/admin/featureFlagsApi";
 import type { PlatformConfig } from "@/features/platform/api";
 import type { SubscriptionPlan } from "@/features/billing/api";
 import { queryKeys } from "../../lib/queryKeys";
-import { SettingsTabs } from "../../app/SettingsTabs";
+import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { PageShell } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { usePlatformAdminContent } from "./usePlatformAdminContent";
@@ -32,7 +32,7 @@ function AdminPlatformContent({
     const model = usePlatformAdminContent(config, plans, flags, templates);
     return (
         <PageShell width="wide">
-            <SettingsTabs />
+            <AdministrationTabs />
             <AdminPlatformStats config={model.configDraft} plans={plans} flags={flags} templates={templates} />
             <CloneConfigSection source={config} model={model} />
             <PlansSection plans={plans} model={model} />
@@ -99,7 +99,7 @@ function AdminPlatformErrors({
     ];
     return (
         <PageShell width="wide">
-            <SettingsTabs />
+            <AdministrationTabs />
             <div className="mt-ui-md flex gap-ui-md">
                 {entries
                     .filter((entry) => entry.missing)

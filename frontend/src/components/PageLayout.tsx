@@ -84,7 +84,7 @@ export function PageHeader(props: PageHeaderProps) {
                 <div className="min-w-0">
                     <h1 className={dense ? "text-display-md" : "text-page-title"}>{title}</h1>
                     {description && <p className="ui-page-header-description">{description}</p>}
-                    {status && <div className="ui-page-header-status">{status}</div>}
+                    {status && <div className="mt-ui-xs">{status}</div>}
                 </div>
             </div>
             <HeaderActions {...props} />

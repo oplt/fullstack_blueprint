@@ -21,7 +21,7 @@ export function LanguageSelector({ compact = true }: { compact?: boolean }) {
                 aria-label={t("actions.selectLanguage")}
                 title={t("actions.selectLanguage")}
             >
-                <Globe className="ui-language-globe" aria-hidden="true" />
+                <Globe className="size-(--icon-size-lg)" aria-hidden="true" />
                 {!compact && <span>{t("language.label")}</span>}
             </PopoverTrigger>
             <PopoverContent align="end" side="bottom" sideOffset={8} className="ui-language-popover">

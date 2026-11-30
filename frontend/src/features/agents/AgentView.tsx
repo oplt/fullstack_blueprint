@@ -3,7 +3,6 @@ import { usePlatformMetadata } from "../platform/hooks";
 import { PageHeader } from "../../components/PageLayout";
 import { PageShell } from "../../components/PageLayout";
 import { PageTabs, TabsPanel } from "../../components/PageLayout";
-import { SettingsTabs } from "../../app/SettingsTabs";
 import { useTabQueryParam } from "../../app/searchParams";
 import { useAgentWorkspace } from "./useAgentWorkspace";
 import { AgentConfigurationPanel } from "./AgentConfigurationPanel";
@@ -83,7 +82,6 @@ export default function AgentView() {
                 title="AI Agent"
                 description="Transparent agent runs: configure tools and retrieval, watch progress, inspect structured trace and sources, then read the final output separately."
             />
-            <SettingsTabs />
 
             <PageTabs
                 value={tab}

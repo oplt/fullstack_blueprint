@@ -31,7 +31,7 @@ describe("card sizing and heading semantics", () => {
         const standard = screen.getByRole("heading", { level: 2, name: "Standard" }).closest("section");
         expect(standard).toHaveAttribute("data-slot", "card");
         expect(standard).toHaveAttribute("data-size", "default");
-        expect(standard).toHaveClass("ui-card", "ui-section-card");
+        expect(standard).toHaveClass("ui-card", "min-h-0");
 
         rerender(
             <SectionCard title="Pricing" titleAs="h3" size="lg">
@@ -40,7 +40,7 @@ describe("card sizing and heading semantics", () => {
         );
         const large = screen.getByRole("heading", { level: 3, name: "Pricing" }).closest("section");
         expect(large).toHaveAttribute("data-size", "lg");
-        expect(large).toHaveClass("ui-section-card");
+        expect(large).toHaveClass("min-h-0");
 
         rerender(
             <SectionCard title="Dense" compact>
@@ -49,7 +49,7 @@ describe("card sizing and heading semantics", () => {
         );
         const dense = screen.getByRole("heading", { name: "Dense" }).closest("section");
         expect(dense).toHaveAttribute("data-size", "sm");
-        expect(dense).toHaveClass("ui-section-card");
+        expect(dense).toHaveClass("min-h-0");
     });
 
     it("preserves flat section cards and action-only headers", () => {

@@ -3,7 +3,6 @@ import { FormField } from "../../components/ui/form-field";
 import { PageHeader } from "../../components/PageLayout";
 import { PageShell } from "../../components/PageLayout";
 import { PageTabs, TabsPanel } from "../../components/PageLayout";
-import { SettingsTabs } from "../../app/SettingsTabs";
 import { useTabQueryParam } from "../../app/searchParams";
 import { useRagWorkspace } from "./useRagWorkspace";
 import { RagDocumentsPanel } from "./RagDocumentsPanel";
@@ -25,7 +24,6 @@ export default function RagView() {
                 title="RAG workspace"
                 description="Manage documents and inspect indexing, retrieval, and evaluation."
             />
-            <SettingsTabs />
 
             <div className="mt-ui-md flex flex-col gap-ui-md">
                 <div className="flex flex-col sm:flex-row gap-ui-sm sm:items-center justify-between">

@@ -162,10 +162,6 @@ export function createApplicationConfiguration(input: ApplicationConfigurationIn
     };
 }
 
-export function getConfiguredNavigation(configuration: ApplicationConfiguration): NavigationEntry[] {
-    return configuration.navigation.filter((entry) => entry.placement === "primary");
-}
-
 const defaultApplicationConfiguration: ApplicationConfiguration = createApplicationConfiguration();
 
 export const ApplicationConfigurationContext = createContext<ApplicationConfiguration>(defaultApplicationConfiguration);

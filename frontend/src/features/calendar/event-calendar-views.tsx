@@ -4,17 +4,15 @@ import "@fullcalendar/react/skeleton.css";
 import { cn } from "@/lib/utils";
 
 // FullCalendar owns event placement and interaction geometry. Static recipes live in index.css.
-const getShortDayCellBottomClass = (info: DayCellInfo) => cn(!info.isNarrow && "ui-fc-day-bottom-short");
+const getShortDayCellBottomClass = (info: DayCellInfo) => cn(!info.isNarrow && "min-h-px");
 const dayRowCommonClasses: CalendarOptions = {
-    listItemEventClass: (info) =>
-        cn("ui-fc-list-item", info.isNarrow ? "ui-fc-list-item-narrow" : "ui-fc-list-item-wide"),
-    listItemEventBeforeClass: (info) =>
-        cn("ui-fc-list-item-dot", info.isNarrow ? "ui-fc-list-dot-narrow" : "ui-fc-list-dot-wide"),
-    listItemEventInnerClass: (info) => (info.isNarrow ? "ui-fc-list-inner-narrow" : "ui-fc-list-inner-wide"),
+    listItemEventClass: (info) => cn("ui-fc-list-item", info.isNarrow ? "mx-px" : "mx-0.5"),
+    listItemEventBeforeClass: (info) => cn("border-4", info.isNarrow ? "ms-0.5" : "ms-1"),
+    listItemEventInnerClass: (info) => (info.isNarrow ? "ui-fc-list-inner-narrow" : "py-0.5 text-xs"),
     listItemEventTimeClass: (info) => cn("ui-fc-list-time", info.isNarrow ? "ps-0.5" : "ps-1"),
     listItemEventTitleClass: (info) => cn("ui-fc-list-title", info.isNarrow ? "px-0.5" : "px-1"),
     rowEventClass: (info) => cn(info.isStart && "ms-px", info.isEnd && "me-px"),
-    rowEventInnerClass: (info) => (info.isNarrow ? "ui-fc-row-inner-narrow" : "ui-fc-row-inner-wide"),
+    rowEventInnerClass: (info) => (info.isNarrow ? "py-px" : "py-0.5"),
     rowMoreLinkClass: (info) => cn("ui-fc-row-more", info.isNarrow ? "ui-fc-row-more-narrow" : "ui-fc-row-more-wide"),
     rowMoreLinkInnerClass: (info) => (info.isNarrow ? "px-0.5 py-px" : "px-1 py-0.5"),
 };
@@ -37,13 +35,10 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
             eventContrastColor="var(--primary-foreground)"
             eventClass={(info) =>
                 cn(
-                    "ui-fc-event-focus",
+                    "outline-ring/50",
                     info.isSelected
-                        ? [
-                              "ui-fc-event-selected",
-                              info.isDragging ? "ui-fc-event-drag-shadow" : "ui-fc-event-selected-shadow",
-                          ]
-                        : "ui-fc-event-unselected",
+                        ? ["outline-3", info.isDragging ? "shadow-overlay" : "shadow-raised"]
+                        : "focus-visible:outline-3",
                 )
             }
             backgroundEventColor="var(--chart-3)"
@@ -55,14 +50,14 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                 )
             }
             listItemEventClass={(info) =>
-                cn("items-center", info.isSelected ? "ui-fc-list-selected" : "ui-fc-list-hover")
+                cn("items-center", info.isSelected ? "bg-foreground/5" : "hover:bg-foreground/5")
             }
             listItemEventBeforeClass="ui-fc-list-dot"
             listItemEventInnerClass="flex flex-row items-center"
             blockEventClass={(info) =>
                 cn(
                     "group ui-fc-block",
-                    info.isInteractive && "ui-fc-block-interactive",
+                    info.isInteractive && "active:bg-(--calendar-event-active)",
                     !info.isSelected && info.isDragging && "ui-fc-block-dragging",
                 )
             }
@@ -72,15 +67,15 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
             rowEventClass={(info) =>
                 cn(
                     "ui-fc-row-event",
-                    info.isStart ? "ui-fc-row-event-start" : !info.isNarrow && "ui-fc-row-event-continued-start",
-                    info.isEnd ? "ui-fc-row-event-end" : !info.isNarrow && "ui-fc-row-event-continued-end",
+                    info.isStart ? "ui-fc-row-event-start" : !info.isNarrow && "ms-2",
+                    info.isEnd ? "ui-fc-row-event-end" : !info.isNarrow && "me-2",
                 )
             }
             rowEventBeforeClass={(info) =>
                 info.isStartResizable
                     ? cn(info.isSelected ? "ui-fc-row-touch" : "ui-fc-row-pointer", "-start-1")
                     : !info.isStart && !info.isNarrow
-                      ? "ui-fc-row-continuation-start"
+                      ? "absolute w-2 -top-px -bottom-px -start-2"
                       : ""
             }
             rowEventBeforeContent={(info) =>
@@ -90,14 +85,14 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                 info.isEndResizable
                     ? cn(info.isSelected ? "ui-fc-row-touch" : "ui-fc-row-pointer", "-end-1")
                     : !info.isEnd && !info.isNarrow
-                      ? "ui-fc-row-continuation-end"
+                      ? "absolute w-2 -top-px -bottom-px -end-2"
                       : ""
             }
             rowEventAfterContent={(info) =>
                 !info.isEnd && !info.isNarrow ? filledRightTriangle("ui-fc-triangle-end") : <></>
             }
             rowEventInnerClass={(info) =>
-                cn("flex flex-row items-center", info.isNarrow ? "ui-fc-text-compact" : "ui-fc-text-small")
+                cn("flex flex-row items-center", info.isNarrow ? "ui-fc-text-compact" : "text-xs")
             }
             rowEventTimeClass={(info) => cn("ui-fc-row-time", info.isNarrow ? "ps-0.5" : "ps-1")}
             rowEventTitleClass={(info) => cn("shrink-100", info.isNarrow ? "px-0.5" : "px-1")}
@@ -110,18 +105,13 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                 )
             }
             columnEventBeforeClass={(info) =>
-                cn(
-                    info.isStartResizable && [
-                        info.isSelected ? "ui-fc-column-touch" : "ui-fc-column-pointer",
-                        "ui-fc-column-resize-start",
-                    ],
-                )
+                cn(info.isStartResizable && [info.isSelected ? "ui-fc-column-touch" : "ui-fc-column-pointer", "-top-1"])
             }
             columnEventAfterClass={(info) =>
                 cn(
                     info.isEndResizable && [
                         info.isSelected ? "ui-fc-column-touch" : "ui-fc-column-pointer",
-                        "ui-fc-column-resize-end",
+                        "-bottom-1",
                     ],
                 )
             }
@@ -131,27 +121,27 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                     info.isShort
                         ? "ui-fc-column-short"
                         : ["flex-col", info.isNarrow ? "ui-fc-column-narrow" : "ui-fc-column-wide"],
-                    info.isShort || info.isNarrow ? "ui-fc-text-compact" : "ui-fc-text-small",
+                    info.isShort || info.isNarrow ? "ui-fc-text-compact" : "text-xs",
                 )
             }
             columnEventTimeClass={(info) =>
                 cn("order-1 shrink-100", !info.isShort && (info.isNarrow ? "pb-0.5" : "pb-1"))
             }
-            columnEventTitleClass={(info) =>
-                cn("shrink-1", !info.isShort && (info.isNarrow ? "ui-fc-row-inner-wide" : "py-1"))
-            }
+            columnEventTitleClass={(info) => cn("shrink-1", !info.isShort && (info.isNarrow ? "py-0.5" : "py-1"))}
             moreLinkClass="ui-fc-nav-focus"
             moreLinkInnerClass="whitespace-nowrap overflow-hidden"
             columnMoreLinkClass="ui-fc-column-more"
             columnMoreLinkInnerClass={(info) =>
-                info.isNarrow ? "ui-fc-column-more-inner-narrow" : "ui-fc-column-more-inner-wide"
+                info.isNarrow
+                    ? "p-0.5 text-[length:var(--calendar-compact-font-size)] leading-[var(--calendar-compact-line-height)]"
+                    : "ui-fc-column-more-inner-wide"
             }
             dayHeaderAlign="center"
             dayHeaderClass={(info) =>
                 cn(
                     "justify-center",
                     info.isMajor && "ui-fc-header-major",
-                    info.isDisabled && !info.inPopover && "ui-fc-disabled",
+                    info.isDisabled && !info.inPopover && "bg-foreground/3",
                 )
             }
             dayHeaderInnerClass="group ui-fc-day-header-inner"
@@ -164,9 +154,9 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                                 "ui-fc-day-header-number",
                                 info.isNarrow ? "ui-fc-day-header-narrow" : "ui-fc-day-header-wide",
                                 info.isToday
-                                    ? ["ui-fc-today", info.hasNavLink && "ui-fc-today-group-hover"]
-                                    : info.hasNavLink && "ui-fc-group-hover",
-                                info.hasNavLink && "ui-fc-group-focus",
+                                    ? ["bg-chart-1/50", info.hasNavLink && "group-hover:bg-chart-1/60"]
+                                    : info.hasNavLink && "group-hover:bg-foreground/5",
+                                info.hasNavLink && "group-focus-visible:outline-3 outline-ring/50",
                             )}
                         >
                             {info.dayNumberText}
@@ -175,7 +165,7 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                 </>
             )}
             dayCellClass={(info) =>
-                cn("ui-fc-cell-border", info.isMajor && "ui-fc-cell-major", info.isDisabled && "ui-fc-disabled")
+                cn("border", info.isMajor && "border-foreground/20", info.isDisabled && "bg-foreground/3")
             }
             dayCellTopClass={(info) =>
                 cn("flex flex-row", info.isNarrow ? "ui-fc-cell-top-narrow" : "ui-fc-cell-top-wide")
@@ -186,75 +176,76 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                     info.isNarrow ? "ui-fc-cell-inner-narrow" : "ui-fc-cell-inner-wide",
                     info.text === info.dayNumberText
                         ? info.isNarrow
-                            ? "ui-fc-cell-number-narrow"
-                            : "ui-fc-cell-number-wide"
+                            ? "w-5"
+                            : "w-6"
                         : info.isNarrow
-                          ? "ui-fc-cell-label-narrow"
-                          : "ui-fc-cell-label-wide",
+                          ? "px-1"
+                          : "px-2",
                     info.isToday
-                        ? ["ui-fc-today", info.hasNavLink && "ui-fc-today-hover"]
-                        : info.hasNavLink && "ui-fc-hover",
+                        ? [
+                              "bg-chart-1/50",
+                              info.hasNavLink && "hover:bg-chart-1/60 focus-visible:outline-3 outline-ring/50",
+                          ]
+                        : info.hasNavLink && "hover:bg-foreground/5",
                     info.isOther && "text-muted-foreground",
                     info.monthText && "font-semibold",
                 )
             }
-            dayCellInnerClass={(info) => cn(info.inPopover && "ui-fc-cell-in-popover")}
+            dayCellInnerClass={(info) => cn(info.inPopover && "p-2")}
             popoverFormat={{ day: "numeric", weekday: "short" }}
             popoverClass="ui-fc-popover"
             popoverCloseClass="group ui-fc-popover-close"
             dayLaneClass={(info) =>
-                cn("ui-fc-cell-border", info.isMajor && "ui-fc-cell-major", info.isDisabled && "ui-fc-disabled")
+                cn("border", info.isMajor && "border-foreground/20", info.isDisabled && "bg-foreground/3")
             }
-            dayLaneInnerClass={(info) =>
-                info.isStack ? "ui-fc-lane-stack" : info.isNarrow ? "ui-fc-lane-narrow" : "ui-fc-lane-wide"
-            }
-            slotLaneClass={(info) => cn("ui-fc-cell-border", info.isMinor && "ui-fc-cell-minor")}
+            dayLaneInnerClass={(info) => (info.isStack ? "m-1" : info.isNarrow ? "mx-px" : "ui-fc-lane-wide")}
+            slotLaneClass={(info) => cn("border", info.isMinor && "border-dotted")}
             listDayFormat={{ day: "numeric" }}
             listDayAltFormat={{ month: "short", weekday: "short", forceCommas: true }}
-            listDayClass={(info) => cn(!info.isLast && "ui-fc-divider-bottom", "flex flex-row items-start")}
+            listDayClass={(info) => cn(!info.isLast && "border-b", "flex flex-row items-start")}
             listDayHeaderClass="ui-fc-list-day-header"
             listDayHeaderInnerClass={(info) =>
                 cn(
                     !info.level
                         ? [
                               "ui-fc-list-day-header-primary",
-                              info.text === info.dayNumberText ? "ui-fc-list-day-number" : "ui-fc-list-day-text",
+                              info.text === info.dayNumberText ? "ui-fc-list-day-number" : "px-3",
                               info.isToday
-                                  ? ["ui-fc-today", info.hasNavLink && "ui-fc-today-hover"]
-                                  : info.hasNavLink && "ui-fc-hover",
+                                  ? [
+                                        "bg-chart-1/50",
+                                        info.hasNavLink &&
+                                            "hover:bg-chart-1/60 focus-visible:outline-3 outline-ring/50",
+                                    ]
+                                  : info.hasNavLink && "hover:bg-foreground/5",
                           ]
-                        : ["ui-fc-weekday-label", info.hasNavLink && "ui-fc-underline-hover"],
+                        : ["ui-fc-weekday-label", info.hasNavLink && "hover:underline"],
                 )
             }
             listDayBodyClass="ui-fc-list-day-body"
             singleMonthClass={(info) =>
-                cn(
-                    info.multiMonthColumns > 1 && "ui-fc-multi-month",
-                    info.multiMonthColumns === 1 && !info.isLast && "ui-fc-divider-bottom",
-                )
+                cn(info.multiMonthColumns > 1 && "m-4", info.multiMonthColumns === 1 && !info.isLast && "border-b")
             }
             singleMonthHeaderClass={(info) =>
-                cn(
-                    info.multiMonthColumns > 1 ? "ui-fc-multi-month-header" : "ui-fc-single-month-header",
-                    "items-center",
-                )
+                cn(info.multiMonthColumns > 1 ? "pb-2" : "ui-fc-single-month-header", "items-center")
             }
-            singleMonthHeaderInnerClass={(info) => cn("ui-fc-single-month-title", info.hasNavLink && "ui-fc-hover")}
+            singleMonthHeaderInnerClass={(info) =>
+                cn("ui-fc-single-month-title", info.hasNavLink && "hover:bg-foreground/5")
+            }
             tableHeaderClass="bg-background"
-            fillerClass={(info) => cn("ui-fc-filler", info.inTableHeader && "ui-fc-transparent-border")}
+            fillerClass={(info) => cn("ui-fc-filler", info.inTableHeader && "border-transparent")}
             dayNarrowWidth={100}
-            dayHeaderRowClass="ui-fc-cell-border"
-            dayRowClass="ui-fc-cell-border"
+            dayHeaderRowClass="border"
+            dayRowClass="border"
             navLinkClass="ui-fc-nav-focus"
             inlineWeekNumberClass={(info) =>
                 cn(
                     "ui-fc-inline-week-number",
                     info.isNarrow ? "ui-fc-inline-week-narrow" : "ui-fc-inline-week-wide",
-                    info.hasNavLink && "ui-fc-week-number-hover",
+                    info.hasNavLink && "hover:bg-foreground/20 focus-visible:outline-3 outline-ring/50",
                 )
             }
-            nonBusinessHoursClass="ui-fc-disabled"
-            highlightClass="ui-fc-highlight"
+            nonBusinessHoursClass="bg-foreground/3"
+            highlightClass="bg-chart-1/20"
             nowIndicatorLineClass="ui-fc-now-line"
             nowIndicatorDotClass="ui-fc-now-dot"
             views={{
@@ -268,36 +259,36 @@ export function EventCalendarViews({ views: userViews, eventsRevision, ...restOp
                     ...dayRowCommonClasses,
                     dayCellBottomClass: getShortDayCellBottomClass,
                     tableBodyClass: (info) => cn(info.multiMonthColumns > 1 && "ui-fc-multi-month-body"),
-                    dayHeaderInnerClass: (info) => cn(!info.inPopover && "ui-fc-multi-month-header-inner"),
-                    dayHeaderDividerClass: (info) => cn(info.multiMonthColumns === 1 && "ui-fc-divider-bottom"),
+                    dayHeaderInnerClass: (info) => cn(!info.inPopover && "mb-2"),
+                    dayHeaderDividerClass: (info) => cn(info.multiMonthColumns === 1 && "border-b"),
                     ...userViews?.multiMonth,
                 },
                 timeGrid: {
                     ...dayRowCommonClasses,
-                    dayCellBottomClass: "ui-fc-day-bottom-tall",
+                    dayCellBottomClass: "min-h-4",
                     weekNumberHeaderClass: "items-center justify-end",
                     weekNumberHeaderInnerClass: (info) =>
                         cn(
                             "ui-fc-time-week-number",
-                            info.options.dayMinWidth !== undefined && "ui-fc-time-week-end",
+                            info.options.dayMinWidth !== undefined && "me-1",
                             info.isNarrow ? "ui-fc-time-week-narrow" : "ui-fc-time-week-wide",
-                            info.hasNavLink && "ui-fc-week-number-hover",
+                            info.hasNavLink && "hover:bg-foreground/20 focus-visible:outline-3 outline-ring/50",
                         ),
                     allDayHeaderClass: "items-center justify-end",
                     allDayHeaderInnerClass: (info) =>
                         cn("ui-fc-all-day-header", info.isNarrow ? "ui-fc-text-compact" : "text-body-md"),
-                    allDayDividerClass: "ui-fc-divider-bottom",
-                    slotHeaderClass: (info) => cn("ui-fc-slot-header", info.isMinor && "ui-fc-cell-minor"),
+                    allDayDividerClass: "border-b",
+                    slotHeaderClass: (info) => cn("ui-fc-slot-header", info.isMinor && "border-dotted"),
                     slotHeaderInnerClass: (info) =>
                         cn(
                             "ui-fc-slot-header-inner",
-                            info.isNarrow ? "ui-fc-slot-header-narrow" : "ui-fc-slot-header-wide",
+                            info.isNarrow ? "-top-4" : "ui-fc-slot-header-wide",
                             info.isFirst && "hidden",
                         ),
                     slotHeaderDividerClass: (info) =>
                         cn(
-                            "ui-fc-slot-divider",
-                            info.inTableHeader && info.options.dayMinWidth === undefined && "ui-fc-transparent-border",
+                            "border-e",
+                            info.inTableHeader && info.options.dayMinWidth === undefined && "border-transparent",
                         ),
                     ...userViews?.timeGrid,
                 },

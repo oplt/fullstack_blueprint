@@ -228,7 +228,7 @@ function DataTableToolbar<T>({
                             onChange={(event) => table.setGlobalFilter(event.target.value)}
                             placeholder={searchPlaceholder}
                             aria-label={`${ariaLabel} search`}
-                            className="ui-data-table-search-input"
+                            className="pl-ui-xl"
                         />
                     </label>
                 ) : null}
@@ -302,7 +302,7 @@ function DataTableHeader<T>({
     stickyHeader: boolean;
 }) {
     return (
-        <TableHeader className={cn("ui-readonly-table-header", stickyHeader && "ui-data-table-sticky-header")}>
+        <TableHeader className={cn("bg-muted/60", stickyHeader && "ui-data-table-sticky-header")}>
             {table.getHeaderGroups().map((headerGroup, groupIndex) => (
                 <TableRow key={headerGroup.id}>
                     {groupIndex === 0 && enableExpanding ? (
@@ -379,7 +379,7 @@ function DataTableBodyRows<T>({
                         aria-selected={selectedRowId === row.id || row.getIsSelected()}
                     >
                         {enableExpanding ? (
-                            <TableCell className="ui-data-table-control-cell">
+                            <TableCell className="px-ui-xs">
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
@@ -392,7 +392,7 @@ function DataTableBodyRows<T>({
                             </TableCell>
                         ) : null}
                         {enableRowSelection ? (
-                            <TableCell className="ui-data-table-control-cell">
+                            <TableCell className="px-ui-xs">
                                 <Checkbox
                                     aria-label={`Select row ${row.id}`}
                                     checked={row.getIsSelected()}
@@ -439,7 +439,7 @@ function DataTableFooter<T>({
     pageSizeOptions: number[];
 }) {
     return (
-        <div className="ui-data-table-footer">
+        <div className="ui-data-table-footer text-body-md">
             <span className="text-muted-foreground">
                 {resultCount} result{resultCount === 1 ? "" : "s"}
             </span>
@@ -683,7 +683,7 @@ export function AdvancedDataTable<T>({
     const resultCount = props.totalCount ?? table.getFilteredRowModel().rows.length;
 
     return (
-        <section className="ui-data-table" aria-label={ariaLabel}>
+        <section className="space-y-ui-xs" aria-label={ariaLabel}>
             <DataTableToolbar
                 table={table}
                 ariaLabel={ariaLabel}
@@ -708,7 +708,7 @@ export function AdvancedDataTable<T>({
                 </div>
             ) : null}
             {loading ? (
-                <div className="ui-data-table-loading" aria-busy="true">
+                <div className="space-y-ui-xs" aria-busy="true">
                     <Skeleton className="ui-data-table-loading-header" />
                     <Skeleton className="ui-data-table-loading-body" />
                 </div>

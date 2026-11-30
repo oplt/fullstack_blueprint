@@ -280,7 +280,8 @@ class AgentRuntime:
             tenant_id=context.tenant_id,
             run_id=context.run_id,
         )
-        cached = await self.ledger.get(idempotency_key)
+        # External MCP reads must recheck connection consent even on replay.
+        cached = None if tool_identifier.startswith("mcp_") else await self.ledger.get(idempotency_key)
         if cached is not None:
             return cached
         if registered.definition.external:

@@ -11,7 +11,7 @@ export function ReadOnlyTable<Row>({ ariaLabel, columns, rows, renderCell }: Rea
     return (
         <div className="ui-readonly-table">
             <Table aria-label={ariaLabel}>
-                <TableHeader className="ui-readonly-table-header">
+                <TableHeader className="bg-muted/60">
                     <TableRow>
                         {columns.map((column) => (
                             <TableHead key={column.key} scope="col">

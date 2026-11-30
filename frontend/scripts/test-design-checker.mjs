@@ -100,6 +100,27 @@ try {
     fs.copyFileSync(path.join(source, "src/index.css"), cssPath);
     fs.appendFileSync(cssPath, "\n.ui-fixture-duplicate { @apply flex flex-col gap-ui-sm; }\n");
     assert.match((await run()).stderr, /DS-017/);
+
+    const migratedCss = fs.readFileSync(cssPath, "utf8");
+    for (const selector of [
+        "ui-card-description",
+        "ui-chart-description",
+        "ui-alert-title",
+        "ui-alert-description",
+        "ui-page-header-status",
+        "ui-chart-table-content",
+        "ui-progress-track",
+        "ui-combobox-content",
+        "ui-run-indeterminate",
+        "ui-truncated-cell-help",
+        "ui-data-table-search-input",
+        "ui-calendar-hidden",
+        "ui-code-copy-icon",
+        "ui-help-icon",
+        "ui-language-globe",
+    ]) {
+        assert.doesNotMatch(migratedCss, new RegExp(`\\.${selector}\\b`), `obsolete selector remains: ${selector}`);
+    }
     console.log("Design checker regression fixtures passed (valid case + 23 rejection cases).");
 } finally {
     fs.rmSync(temp, { recursive: true, force: true });

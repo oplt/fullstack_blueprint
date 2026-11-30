@@ -65,6 +65,9 @@ class AgentWorkflowService:
     async def create_definition(
         self, user: User, payload: AiAgentDefinitionCreate
     ) -> AiAgentDefinition:
+        external_ids = [item for item in payload.tool_ids if item.startswith("mcp_")]
+        if external_ids and (len(external_ids) != len(payload.tool_ids) or len({item.split("_")[1] for item in external_ids}) != 1):
+            raise HTTPException(status_code=422, detail="MCP workflows must use one personal connection and no native tools")
         limits = {
             "max_steps": settings.AI_AGENT_MAX_STEPS,
             "max_tool_calls": settings.AI_AGENT_MAX_TOOL_CALLS,
@@ -250,9 +253,14 @@ class AgentWorkflowService:
     ) -> None:
         state = _state_from_json(workflow.state_json)
         provider = AiModelGateway()
+        registry = build_default_tool_registry()
+        if any(identifier.startswith("mcp_") for identifier in definition.tool_ids_json):
+            from backend.modules.mcp.tools import register_mcp_tools
+
+            await register_mcp_tools(registry, user.id, allowed_ids=set(definition.tool_ids_json))
         runtime = AgentRuntime(
             provider=provider,
-            tools=self.tools,
+            tools=registry,
             ledger=DatabaseToolExecutionLedger(self.repo, workflow.id),
         )
 

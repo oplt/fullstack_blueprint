@@ -165,6 +165,19 @@ class Settings(BaseSettings):
     NOTIFICATIONS_ENABLED: bool = False
     SETTINGS_API_ENABLED: bool = False
     ADMIN_API_ENABLED: bool = False
+
+    # Messaging bridges (Telegram/WhatsApp). Disabled unless explicitly enabled.
+    MESSAGING_ENABLED: bool = False
+    MESSAGING_TELEGRAM_TOKEN: str = ""
+    MESSAGING_TELEGRAM_WEBHOOK_SECRET: str = ""
+    MESSAGING_TELEGRAM_BOT_USERNAME: str = ""
+    MESSAGING_WHATSAPP_ENABLED: bool = False
+    MESSAGING_WHATSAPP_TOKEN: str = ""
+    MESSAGING_WHATSAPP_PHONE_ID: str = ""
+    MESSAGING_WHATSAPP_APP_SECRET: str = ""
+    MESSAGING_WHATSAPP_VERIFY_TOKEN: str = ""
+    MESSAGING_WHATSAPP_GRAPH_VERSION: str = "v21.0"
+    MESSAGING_WHATSAPP_DISPLAY_NUMBER: str = ""
     PROMETHEUS_METRICS_ENABLED: bool = True
     PROMETHEUS_METRICS_PATH: str = "/metrics"
     OTEL_METRICS_EXPORTER: str = "none"
@@ -239,6 +252,7 @@ class Settings(BaseSettings):
     AI_AGENT_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=3600)
     AI_APPROVAL_TTL_SECONDS: int = Field(default=900, ge=30, le=86_400)
     AI_MCP_ENABLED: bool = False
+    AI_MCP_CREDENTIAL_KEY: SecretStr = SecretStr("")
     AI_MCP_SERVERS_JSON: str = ""
     AI_MCP_ALLOWED_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
     AI_WORKFLOW_BACKEND: str = "database"

@@ -1,0 +1,121 @@
+import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Activity, Settings2, ShieldCheck, UserRound, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+
+import { useAuth } from "@/features/identity/useAuth";
+import { usePlatformMetadata } from "@/features/platform/hooks";
+import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
+
+import { useApplicationConfiguration } from "../configuration";
+import type { ApplicationConfiguration, CapabilityId, ServerCapabilityState } from "../configuration";
+import { ROUTES } from "../routes";
+
+export type SectionId = "settings" | "administration";
+
+export type SectionTabDefinition = {
+    id: string;
+    labelKey: string;
+    path: string;
+    icon: LucideIcon;
+    capability?: CapabilityId;
+    adminOnly?: boolean;
+    order: number;
+};
+
+export type SectionTab = Omit<SectionTabDefinition, "labelKey" | "capability" | "adminOnly" | "order"> & {
+    label: string;
+};
+
+const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
+    settings: [
+        {
+            id: "profile",
+            labelKey: "sidebar.profile",
+            path: ROUTES.profile,
+            icon: UserRound,
+            capability: "profile",
+            order: 10,
+        },
+    ],
+    administration: [
+        {
+            id: "users",
+            labelKey: "sidebar.users",
+            path: ROUTES.adminUsers,
+            icon: Users,
+            capability: "admin",
+            adminOnly: true,
+            order: 10,
+        },
+        {
+            id: "platform-admin",
+            labelKey: "sidebar.platformAdmin",
+            path: ROUTES.adminPlatform,
+            icon: ShieldCheck,
+            capability: "admin",
+            adminOnly: true,
+            order: 20,
+        },
+        {
+            id: "configuration",
+            labelKey: "sidebar.configuration",
+            path: ROUTES.adminSettings,
+            icon: Settings2,
+            capability: "admin",
+            adminOnly: true,
+            order: 30,
+        },
+        {
+            id: "observability",
+            labelKey: "sidebar.observability",
+            path: ROUTES.observability,
+            icon: Activity,
+            capability: "observability",
+            adminOnly: true,
+            order: 40,
+        },
+    ],
+};
+
+type SectionAvailabilityContext = {
+    isAdmin: boolean;
+    configuration: ApplicationConfiguration;
+    server: ServerCapabilityState;
+};
+
+export function getVisibleSectionTabs(section: SectionId, context: SectionAvailabilityContext): SectionTabDefinition[] {
+    return SECTION_TABS[section].filter((tab) => {
+        if (tab.adminOnly && !context.isAdmin) return false;
+        if (!tab.capability) return true;
+        return capabilityAvailability(tab.capability, context.configuration, context.server).available;
+    });
+}
+
+export function useSectionTabs(section: SectionId): SectionTab[] {
+    const { isAdmin } = useAuth();
+    const { t } = useTranslation();
+    const configuration = useApplicationConfiguration();
+    const { data: metadata } = usePlatformMetadata();
+
+    return useMemo(
+        () =>
+            getVisibleSectionTabs(section, {
+                isAdmin,
+                configuration,
+                server: serverStateFromPlatformMetadata(metadata),
+            }).map((tab) => ({
+                id: tab.id,
+                path: tab.path,
+                icon: tab.icon,
+                label: t(tab.labelKey),
+            })),
+        [configuration, isAdmin, metadata, section, t],
+    );
+}
+
+export function getActiveSectionTab(pathname: string, tabs: readonly SectionTab[]): SectionTab | undefined {
+    return [...tabs]
+        .sort((left, right) => right.path.length - left.path.length)
+        .find((tab) => pathname === tab.path || pathname.startsWith(`${tab.path}/`));
+}

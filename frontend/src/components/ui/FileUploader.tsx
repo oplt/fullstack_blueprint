@@ -76,7 +76,7 @@ export function FileUploader({
         onFilesChange(result.files);
     };
     return (
-        <div className="ui-file-uploader">
+        <div className="space-y-ui-xs">
             <Button
                 type="button"
                 variant="outline"
@@ -91,7 +91,7 @@ export function FileUploader({
             >
                 <Upload className="ui-file-dropzone-icon" aria-hidden="true" />
                 <span className="text-label-sm">Choose {multiple ? "files" : "a file"} or drag them here</span>
-                <span className="ui-muted-caption">
+                <span className="ds-muted-caption">
                     {accept ?? "Any supported file"} · up to {sizeLabel}
                 </span>
             </Button>
@@ -113,7 +113,7 @@ export function FileUploader({
                 </p>
             ) : null}
             {files.length ? (
-                <ul className="ui-file-list" aria-label="Selected files">
+                <ul className="space-y-ui-xxs" aria-label="Selected files">
                     {files.map((file, index) => (
                         <li key={`${file.name}-${file.lastModified}-${index}`} className="ui-file-list-item">
                             <span className="min-w-0 truncate">{file.name}</span>

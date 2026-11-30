@@ -32,7 +32,7 @@ export function TaskBoardCard({ task, selected, isDragging, onSelect, onDragStar
     return (
         <Card
             size="sm"
-            className="ui-task-card"
+            className="ui-task-card min-w-0"
             data-selected={selected}
             data-dragging={isDragging}
             draggable
@@ -100,7 +100,7 @@ export function TaskListCard({
     onSelect: () => void;
 }) {
     return (
-        <Card size="sm" className="ui-task-card cursor-pointer" data-selected={selected} onClick={onSelect}>
+        <Card size="sm" className="ui-task-card min-w-0 cursor-pointer" data-selected={selected} onClick={onSelect}>
             <CardContent className="ui-task-content">
                 <div className="flex flex-col justify-between gap-ui-xs md:flex-row">
                     <div>

@@ -39,7 +39,7 @@ export function DatePicker({
                         variant="outline"
                         disabled={disabled}
                         aria-label={ariaLabel}
-                        className={cn("ui-date-picker", !value && "ui-date-picker-placeholder", className)}
+                        className={cn("ui-date-picker", !value && "text-muted-foreground", className)}
                     />
                 }
             >

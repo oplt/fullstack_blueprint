@@ -642,8 +642,7 @@
 @layer components {
     .responsive-card-grid,
     .form-grid,
-    .workspace-split,
-    .calendar-month-grid {
+    .workspace-split {
         display: grid;
         width: 100%;
         min-width: 0;
@@ -766,7 +765,6 @@
             [data-columns="3-9"],
             [data-columns="9-3"]
         ),
-        .calendar-month-grid:is([data-columns="2"], [data-columns="3"]),
         .dashboard-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -779,8 +777,7 @@
     }
     @container page-content (min-width: 960px) {
         .responsive-card-grid:is([data-columns="3"], [data-columns="4"]),
-        .form-grid:is([data-columns="3"], [data-columns="4"], [data-columns="4-4-4"]),
-        .calendar-month-grid[data-columns="3"] {
+        .form-grid:is([data-columns="3"], [data-columns="4"], [data-columns="4-4-4"]) {
             grid-template-columns: repeat(3, minmax(0, 1fr));
         }
         .form-grid[data-columns="8-4"] {
@@ -889,12 +886,6 @@
     .ui-button-size-icon-sm {
         --button-icon-size: var(--icon-size-compact);
     }
-    .ui-button-nav-padding {
-        @apply px-(--button-nav-padding-x);
-    }
-    .ui-button-category-padding {
-        @apply px-(--button-category-padding-x);
-    }
     .ui-button[aria-invalid]:not([aria-invalid="false"]) {
         border-color: var(--destructive);
     }
@@ -912,16 +903,8 @@
     .ui-card-title {
         @apply text-display-md group-data-[size=sm]/card:text-body-sm group-data-[size=sm]/card:font-medium;
     }
-    .ui-card-description,
-    .ui-muted-copy,
-    .ui-chart-description {
-        @apply ds-muted-copy;
-    }
     .ui-card-action {
         @apply col-start-2 row-span-2 row-start-1 self-start justify-self-end;
-    }
-    .ui-card-content {
-        @apply px-(--card-spacing);
     }
     .ui-card-footer {
         @apply flex items-center border-t border-border p-(--card-spacing);
@@ -978,13 +961,6 @@
     .ui-alert-destructive {
         @apply border-destructive/40 ds-danger-surface text-destructive-deep;
     }
-    .ui-alert-title {
-        @apply text-label-sm;
-    }
-    .ui-alert-description,
-    .ui-data-table-footer {
-        @apply text-body-md;
-    }
     .ui-input,
     .ui-native-select {
         @apply form-control h-(--control-height);
@@ -1007,10 +983,6 @@
     .ui-page-header-description {
         @apply mt-ui-xxs max-w-3xl ds-muted-copy;
     }
-    .ui-page-header-status,
-    .ui-chart-table-content {
-        @apply mt-ui-xs;
-    }
     /* Canonical overlay, data display and form-control formats. */
     .ui-modal-backdrop {
         @apply fixed inset-0 isolate z-(--z-portal-stack) modal-backdrop supports-backdrop-filter:backdrop-blur-xs;
@@ -1024,12 +996,6 @@
         transition:
             opacity var(--motion-normal) var(--motion-easing),
             scale var(--motion-normal) var(--motion-easing);
-    }
-    .ui-dialog {
-        @apply sm:max-w-sm;
-    }
-    .ui-alert-dialog {
-        @apply sm:max-w-md;
     }
     .ui-modal-backdrop:is([data-starting-style], [data-ending-style]),
     .ui-modal:is([data-starting-style], [data-ending-style]),
@@ -1056,11 +1022,6 @@
         padding: var(--dialog-padding);
         border-end-start-radius: var(--dialog-radius);
         border-end-end-radius: var(--dialog-radius);
-    }
-    .ui-dialog-title,
-    .ui-empty-title,
-    .ui-run-title {
-        @apply text-display-sm;
     }
     .ui-dialog-description {
         @apply ds-muted-copy *:[a]:content-link;
@@ -1095,10 +1056,6 @@
     .ui-responsive-drawer {
         width: 100%;
     }
-    .ui-sheet-backdrop,
-    .ui-responsive-drawer-backdrop {
-        @apply md:hidden;
-    }
     @media (min-width: 48rem) {
         .ui-responsive-drawer {
             width: var(--editor-drawer-width);
@@ -1121,13 +1078,6 @@
     }
     .ui-popover-header {
         @apply flex flex-col gap-0.5 text-body-md;
-    }
-    .ui-popover-title {
-        @apply font-medium;
-    }
-    .ui-popover-description,
-    .ui-date-picker-placeholder {
-        @apply text-muted-foreground;
     }
     .ui-dropdown-menu {
         @apply min-w-36;
@@ -1152,9 +1102,6 @@
     }
     .ui-progress {
         @apply relative h-ui-xs w-full overflow-hidden rounded-full bg-muted;
-    }
-    .ui-progress-track {
-        @apply size-full;
     }
     .ui-progress-indicator {
         @apply h-full bg-primary transition-[width,transform] duration-(--motion-normal) ease-ui;
@@ -1229,9 +1176,6 @@
     .ui-tabs-list {
         @apply inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-[orientation=horizontal]/tabs:h-8 group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col data-[variant=line]:rounded-none;
     }
-    .ui-tabs-list-default {
-        @apply bg-muted;
-    }
     .ui-tabs-list-line {
         @apply gap-ui-xxs bg-transparent;
     }
@@ -1239,13 +1183,6 @@
         @apply relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-button-md whitespace-nowrap text-muted-foreground ds-fast-colors group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground control-focus disabled:pointer-events-none disabled:opacity-50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 aria-disabled:pointer-events-none aria-disabled:opacity-50 group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-(--icon-size-md);
         @apply group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground;
         @apply after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-5px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100;
-    }
-    .ui-task-card,
-    .ui-tabs-panel {
-        @apply min-w-0;
-    }
-    .ui-combobox-positioner {
-        @apply w-(--anchor-width);
     }
     .ui-combobox-list {
         @apply max-h-[320px] overflow-y-auto p-ui-xxs;
@@ -1327,9 +1264,6 @@
     }
     .ui-empty-description {
         @apply max-w-xl ds-muted-copy;
-    }
-    .ui-empty-action {
-        @apply pt-ui-xxs;
     }
     .ui-error-state {
         @apply flex min-h-32 w-full flex-col items-center justify-center gap-ui-xs rounded-lg ds-danger-surface p-ui-sm text-center;
@@ -1469,9 +1403,6 @@
     .ui-readonly-table {
         @apply overflow-x-auto ds-bordered-md;
     }
-    .ui-readonly-table-header {
-        @apply bg-muted/60;
-    }
     .ui-readonly-table-row {
         @apply border-t border-border;
     }
@@ -1535,17 +1466,8 @@
     .ui-calendar-day {
         @apply relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-r-(--cell-radius);
     }
-    .ui-calendar-day-with-week-number {
-        @apply [&:nth-child(2)[data-selected=true]_button]:rounded-l-(--cell-radius);
-    }
-    .ui-calendar-day-without-week-number {
-        @apply [&:first-child[data-selected=true]_button]:rounded-l-(--cell-radius);
-    }
     .ui-calendar-range-start {
         @apply relative isolate z-0 rounded-l-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:right-0 after:w-4 after:bg-muted;
-    }
-    .ui-calendar-range-middle {
-        @apply rounded-none;
     }
     .ui-calendar-range-end {
         @apply relative isolate z-0 rounded-r-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:left-0 after:w-4 after:bg-muted;
@@ -1558,9 +1480,6 @@
     }
     .ui-calendar-disabled {
         @apply text-muted-foreground opacity-50;
-    }
-    .ui-calendar-hidden {
-        @apply invisible;
     }
     .ui-calendar-week-number-cell {
         @apply flex size-(--cell-size) items-center justify-center text-center;
@@ -1586,10 +1505,6 @@
     .ui-activity-icon {
         @apply mt-0.5 text-muted-foreground;
     }
-    .ui-muted-caption,
-    .ui-metric-label {
-        @apply ds-muted-caption;
-    }
     .ui-advanced-settings {
         @apply ds-bordered-lg bg-transparent;
     }
@@ -1610,10 +1525,6 @@
     }
     .ui-code-viewer-header {
         @apply flex items-center justify-between border-b border-border bg-muted/50 px-ui-sm py-1.5 ds-muted-caption;
-    }
-    .ui-code-copy-icon,
-    .ui-help-icon {
-        @apply size-(--icon-size-compact);
     }
     .ui-code-viewer-body {
         @apply m-0 max-h-[32rem] overflow-auto bg-muted/20 p-ui-md font-mono text-code;
@@ -1661,9 +1572,6 @@
     .ui-key-value-value {
         @apply break-words text-label-sm tabular-nums;
     }
-    .ui-language-globe {
-        @apply size-(--icon-size-lg);
-    }
     .ui-language-popover {
         @apply w-32 gap-ui-xxs p-ui-xxs;
     }
@@ -1700,12 +1608,6 @@
     .ui-data-table-toolbar {
         @apply ds-toolbar;
     }
-    .ui-run-panel[data-dense="true"] .ui-run-title {
-        @apply text-button-md;
-    }
-    .ui-run-indeterminate {
-        @apply animate-pulse;
-    }
     .ui-skip-link {
         @apply fixed start-ui-md top-ui-md -translate-y-[160%] ds-bordered-md bg-background px-ui-sm py-ui-xs text-foreground shadow-overlay transition-transform focus-visible:translate-y-0 control-focus;
         z-index: var(--z-skip-link);
@@ -1720,17 +1622,11 @@
     .ui-truncated-cell {
         @apply block max-w-full truncate text-body-md;
     }
-    .ui-truncated-cell-help {
-        @apply cursor-help;
-    }
     .ui-data-table-search {
         @apply relative min-w-52 flex-1 sm:max-w-sm;
     }
     .ui-data-table-search-icon {
         @apply pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 size-(--icon-size-md) text-muted-foreground;
-    }
-    .ui-data-table-search-input {
-        @apply pl-ui-xl;
     }
     .ui-data-table-density {
         @apply inline-flex ds-bordered-md p-0.5;
@@ -1783,9 +1679,6 @@
     .ui-data-table-row[data-selected="true"] {
         @apply bg-primary/10 hover:bg-primary/10;
     }
-    .ui-data-table-control-cell {
-        @apply px-ui-xs;
-    }
     .ui-data-table-sticky-cell {
         @apply sticky left-0 bg-card;
     }
@@ -1798,61 +1691,23 @@
     /* FullCalendar: compact event geometry and print exceptions are intentional. */
     .ui-fc-text-compact,
     .ui-fc-list-inner-narrow,
-    .ui-fc-row-more-inner-narrow,
     .ui-fc-background-title-narrow,
-    .ui-fc-column-more-inner-narrow,
     .ui-fc-cell-inner-narrow,
-    .ui-fc-inline-week-narrow,
-    .ui-fc-slot-header-narrow {
+    .ui-fc-inline-week-narrow {
         font-size: var(--calendar-compact-font-size);
         line-height: var(--calendar-compact-line-height);
-    }
-    .ui-fc-text-small {
-        @apply text-xs;
-    }
-    .ui-fc-day-bottom-short {
-        @apply min-h-px;
-    }
-    .ui-fc-day-bottom-tall {
-        @apply min-h-4;
     }
     .ui-fc-list-item {
         @apply mb-px p-px rounded-sm;
     }
-    .ui-fc-list-item-narrow,
-    .ui-fc-lane-narrow {
-        @apply mx-px;
-    }
-    .ui-fc-list-item-wide {
-        @apply mx-0.5;
-    }
-    .ui-fc-list-item-dot {
-        @apply border-4;
-    }
-    .ui-fc-list-dot-narrow {
-        @apply ms-0.5;
-    }
-    .ui-fc-list-dot-wide {
-        @apply ms-1;
-    }
-    .ui-fc-list-inner-narrow,
-    .ui-fc-row-inner-narrow {
+    .ui-fc-list-inner-narrow {
         @apply py-px;
-    }
-    .ui-fc-list-inner-wide {
-        @apply py-0.5 text-xs;
     }
     .ui-fc-list-time {
         @apply whitespace-nowrap overflow-hidden shrink-1;
     }
     .ui-fc-list-title {
         @apply font-semibold whitespace-nowrap overflow-hidden shrink-100;
-    }
-    .ui-fc-cell-label-narrow {
-        @apply px-1;
-    }
-    .ui-fc-row-inner-wide {
-        @apply py-0.5;
     }
     .ui-fc-row-more {
         @apply mb-px border rounded-sm hover:bg-foreground/5;
@@ -1862,27 +1717,6 @@
     }
     .ui-fc-row-more-wide {
         @apply mx-0.5 border-transparent;
-    }
-    .ui-fc-row-more-inner-narrow {
-        @apply px-0.5 py-px;
-    }
-    .ui-fc-row-more-inner-wide {
-        @apply px-1 py-0.5 text-xs;
-    }
-    .ui-fc-event-focus {
-        @apply outline-ring/50;
-    }
-    .ui-fc-event-selected {
-        @apply outline-3;
-    }
-    .ui-fc-event-drag-shadow {
-        @apply shadow-overlay;
-    }
-    .ui-fc-event-selected-shadow {
-        @apply shadow-raised;
-    }
-    .ui-fc-event-unselected {
-        @apply focus-visible:outline-3;
     }
     .ui-fc-background-event {
         @apply not-print:bg-(--calendar-event-background) print:bg-(--calendar-print-background) print:border-1 print:border-(--fc-event-color);
@@ -1896,21 +1730,11 @@
     .ui-fc-background-title-wide {
         @apply px-2 py-2.5 text-xs;
     }
-    .ui-fc-list-selected {
-        @apply bg-foreground/5;
-    }
-    .ui-fc-list-hover,
-    .ui-fc-hover {
-        @apply hover:bg-foreground/5;
-    }
     .ui-fc-list-dot {
         @apply rounded-full border-(--fc-event-color);
     }
     .ui-fc-block {
         @apply relative border-transparent print:border-(--fc-event-color) bg-(--fc-event-color) hover:bg-(--calendar-event-hover) print:bg-(--calendar-print-background);
-    }
-    .ui-fc-block-interactive {
-        @apply active:bg-(--calendar-event-active);
     }
     .ui-fc-block-dragging,
     .ui-task-card[data-dragging="true"] {
@@ -1928,14 +1752,8 @@
     .ui-fc-row-event-start {
         @apply border-s rounded-s-sm;
     }
-    .ui-fc-row-event-continued-start {
-        @apply ms-2;
-    }
     .ui-fc-row-event-end {
         @apply border-e rounded-e-sm;
-    }
-    .ui-fc-row-event-continued-end {
-        @apply me-2;
     }
     .ui-fc-row-pointer,
     .ui-fc-column-pointer {
@@ -1957,16 +1775,6 @@
     .ui-fc-column-touch {
         @apply left-1/2 -ml-1;
     }
-    .ui-fc-row-continuation-start,
-    .ui-fc-row-continuation-end {
-        @apply absolute w-2 -top-px -bottom-px;
-    }
-    .ui-fc-row-continuation-start {
-        @apply -start-2;
-    }
-    .ui-fc-row-continuation-end {
-        @apply -end-2;
-    }
     .ui-fc-triangle-start {
         @apply size-full rotate-180 [[dir=rtl]_&]:rotate-0 text-(--fc-event-color);
     }
@@ -1985,12 +1793,6 @@
     .ui-fc-column-event-end {
         @apply mb-px border-b rounded-b-sm;
     }
-    .ui-fc-column-resize-start {
-        @apply -top-1;
-    }
-    .ui-fc-column-resize-end {
-        @apply -bottom-1;
-    }
     .ui-fc-column-short {
         @apply flex-row items-center p-1 gap-1;
     }
@@ -2006,17 +1808,11 @@
     .ui-fc-column-more {
         @apply mb-px border border-transparent print:border-(--calendar-print-foreground) rounded-sm bg-(--calendar-more-link-background) hover:bg-(--calendar-more-link-hover) print:bg-(--calendar-print-background) ring ring-background;
     }
-    .ui-fc-column-more-inner-narrow {
-        @apply p-0.5;
-    }
     .ui-fc-column-more-inner-wide {
         @apply p-1 text-xs;
     }
     .ui-fc-header-major {
         @apply border border-foreground/20;
-    }
-    .ui-fc-disabled {
-        @apply bg-foreground/3;
     }
     .ui-fc-day-header-inner {
         @apply mt-2 mx-2 flex flex-col items-center outline-none;
@@ -2033,24 +1829,6 @@
     .ui-fc-day-header-wide {
         @apply size-8 text-lg;
     }
-    .ui-fc-today {
-        @apply bg-chart-1/50;
-    }
-    .ui-fc-today-group-hover {
-        @apply group-hover:bg-chart-1/60;
-    }
-    .ui-fc-group-hover {
-        @apply group-hover:bg-foreground/5;
-    }
-    .ui-fc-group-focus {
-        @apply group-focus-visible:outline-3 outline-ring/50;
-    }
-    .ui-fc-cell-border {
-        @apply border;
-    }
-    .ui-fc-cell-major {
-        @apply border-foreground/20;
-    }
     .ui-fc-cell-top-narrow {
         @apply justify-end min-h-px;
     }
@@ -2066,21 +1844,6 @@
     .ui-fc-cell-inner-wide {
         @apply m-1.5 h-6 text-sm;
     }
-    .ui-fc-cell-number-narrow {
-        @apply w-5;
-    }
-    .ui-fc-cell-number-wide {
-        @apply w-6;
-    }
-    .ui-fc-cell-label-wide {
-        @apply px-2;
-    }
-    .ui-fc-today-hover {
-        @apply hover:bg-chart-1/60 focus-visible:outline-3 outline-ring/50;
-    }
-    .ui-fc-cell-in-popover {
-        @apply p-2;
-    }
     .ui-fc-popover {
         @apply border rounded-md overflow-hidden shadow-overlay m-1 bg-popover text-popover-foreground pointer-events-auto min-w-60;
         --fc-popover-z: var(--z-popover);
@@ -2088,17 +1851,8 @@
     .ui-fc-popover-close {
         @apply absolute top-2 end-2 size-8 rounded-full items-center justify-center hover:bg-foreground/5 focus-visible:outline-3 outline-ring/50;
     }
-    .ui-fc-lane-stack {
-        @apply m-1;
-    }
     .ui-fc-lane-wide {
         @apply ms-0.5 me-[2.5%];
-    }
-    .ui-fc-cell-minor {
-        @apply border-dotted;
-    }
-    .ui-fc-divider-bottom {
-        @apply border-b;
     }
     .ui-fc-list-day-header {
         @apply p-2 shrink-0 w-1/3 max-w-44 min-h-9 flex flex-row items-center gap-2;
@@ -2109,20 +1863,8 @@
     .ui-fc-list-day-number {
         @apply w-9 justify-center;
     }
-    .ui-fc-list-day-text {
-        @apply px-3;
-    }
-    .ui-fc-underline-hover {
-        @apply hover:underline;
-    }
     .ui-fc-list-day-body {
         @apply grow min-w-0 py-2 gap-1;
-    }
-    .ui-fc-multi-month {
-        @apply m-4;
-    }
-    .ui-fc-multi-month-header {
-        @apply pb-2;
     }
     .ui-fc-single-month-header {
         @apply py-1 border-b bg-background;
@@ -2133,9 +1875,6 @@
     .ui-fc-filler {
         @apply opacity-50 border;
     }
-    .ui-fc-transparent-border {
-        @apply border-transparent;
-    }
     .ui-fc-inline-week-number {
         @apply absolute flex flex-row items-center whitespace-nowrap bg-foreground/10;
     }
@@ -2144,12 +1883,6 @@
     }
     .ui-fc-inline-week-wide {
         @apply top-1.5 start-1 h-6 px-2 rounded-full text-sm;
-    }
-    .ui-fc-week-number-hover {
-        @apply hover:bg-foreground/20 focus-visible:outline-3 outline-ring/50;
-    }
-    .ui-fc-highlight {
-        @apply bg-chart-1/20;
     }
     .ui-fc-now-line {
         @apply -m-px border-1 border-destructive;
@@ -2160,14 +1893,8 @@
     .ui-fc-multi-month-body {
         @apply border rounded-sm overflow-hidden;
     }
-    .ui-fc-multi-month-header-inner {
-        @apply mb-2;
-    }
     .ui-fc-time-week-number {
         @apply ms-1 my-2 flex flex-row items-center rounded-full bg-foreground/10;
-    }
-    .ui-fc-time-week-end {
-        @apply me-1;
     }
     .ui-fc-time-week-narrow {
         @apply h-5 px-1.5 text-xs;
@@ -2184,14 +1911,8 @@
     .ui-fc-slot-header-inner {
         @apply relative ms-2 me-3 my-2;
     }
-    .ui-fc-slot-header-narrow {
-        @apply -top-4;
-    }
     .ui-fc-slot-header-wide {
         @apply -top-5 text-sm;
-    }
-    .ui-fc-slot-divider {
-        @apply border-e;
     }
     /* Application shell and feature surfaces */
     .ui-app-shell {
@@ -2253,6 +1974,31 @@
         @apply shrink-0;
         width: var(--icon-size-lg);
         height: var(--icon-size-lg);
+    }
+    .ui-sidebar-group,
+    .ui-sidebar-parent-group {
+        @apply space-y-ui-xxs;
+    }
+    .ui-sidebar-group + .ui-sidebar-group {
+        @apply mt-ui-lg border-t border-sidebar-border pt-ui-sm;
+    }
+    .ui-sidebar-group-label {
+        @apply px-ui-sm pb-ui-xs text-body-sm font-medium uppercase text-muted-foreground;
+    }
+    .ui-sidebar-parent {
+        @apply w-full justify-start gap-ui-sm px-ui-sm py-ui-xs text-body-md text-sidebar-foreground hover:bg-sidebar-accent;
+        min-height: var(--control-height);
+    }
+    .ui-sidebar-parent svg {
+        @apply shrink-0;
+        width: var(--icon-size-lg);
+        height: var(--icon-size-lg);
+    }
+    .ui-sidebar-chevron {
+        @apply ms-auto size-(--icon-size-compact) shrink-0;
+    }
+    .ui-sidebar-subnav {
+        @apply ms-ui-md space-y-ui-xxs border-s border-sidebar-border ps-ui-xs;
     }
     .ui-auth-shell {
         @apply flex min-h-dvh w-full items-center justify-center bg-background px-ui-md py-ui-lg sm:px-ui-lg lg:px-ui-xl;
@@ -2340,7 +2086,8 @@
     .ui-sidebar-project {
         @apply mt-ui-xxs h-auto w-full justify-start gap-ui-xs px-ui-xs py-ui-xxs ds-muted-caption;
     }
-    .ui-sidebar-project-menu {
+    .ui-sidebar-project-menu,
+    .ui-sidebar-account-menu {
         width: var(--sidebar-width);
     }
     .ui-sidebar-no-projects {
@@ -2349,14 +2096,11 @@
     .ui-sidebar-account {
         @apply border-t border-sidebar-border p-ui-sm;
     }
-    .ui-sidebar-account-link {
-        @apply flex items-center gap-ui-sm rounded-sm p-ui-xs hover:bg-sidebar-accent;
+    .ui-sidebar-account-trigger {
+        @apply flex w-full items-center gap-ui-sm rounded-sm p-ui-xs text-left hover:bg-sidebar-accent;
     }
-    .ui-sidebar-sign-out {
-        @apply mt-ui-xxs h-auto w-full justify-start gap-ui-sm rounded-sm px-ui-sm py-ui-xs ds-muted-copy;
-    }
-    .ui-sidebar-brand-wrap {
-        @apply px-ui-md;
+    .ui-sidebar-account-chevron {
+        @apply size-(--icon-size-compact) shrink-0 text-muted-foreground;
     }
     .ui-sidebar-brand {
         @apply flex min-w-0 items-center gap-ui-xs truncate text-label-sm;
@@ -2364,20 +2108,13 @@
     .ui-sidebar-logo {
         @apply size-7 shrink-0 rounded-sm object-contain;
     }
-    .ui-sidebar-settings {
-        @apply mt-ui-lg border-t border-sidebar-border pt-ui-sm;
-    }
-    .ui-sidebar-settings-label {
-        @apply px-ui-sm pb-ui-xs text-body-sm font-medium uppercase text-muted-foreground;
-    }
     .ui-app-shell[data-collapsed="true"] .ui-app-sidebar .ui-sidebar-link {
         @apply justify-center px-ui-xs;
     }
     .ui-app-shell[data-collapsed="true"] .ui-app-sidebar .ui-sidebar-account {
         @apply px-ui-xs;
     }
-    .ui-app-shell[data-collapsed="true"] .ui-app-sidebar .ui-sidebar-account-link,
-    .ui-app-shell[data-collapsed="true"] .ui-app-sidebar .ui-sidebar-sign-out {
+    .ui-app-shell[data-collapsed="true"] .ui-app-sidebar .ui-sidebar-account-trigger {
         @apply justify-center px-0;
     }
     .ui-health-card,
@@ -2414,13 +2151,6 @@
         @apply rounded-md ds-danger-surface p-ui-sm text-body-md text-destructive-deep;
     }
     /* Structural hooks retained by shared components. Layout ownership stays with the component. */
-    .ui-section-card-header {
-        @apply flex shrink-0 flex-col justify-between gap-ui-xs sm:flex-row sm:items-start;
-    }
-    .ui-section-card,
-    .ui-section-card-content {
-        @apply min-h-0;
-    }
     .ui-page-header-actions {
         @apply flex shrink-0 flex-wrap items-center justify-start gap-ui-xs sm:justify-end;
     }
@@ -2429,31 +2159,6 @@
     }
     .ui-combobox-input-group {
         @apply relative flex w-full items-center;
-    }
-    .ui-combobox-content {
-        @apply overflow-hidden;
-    }
-    .ui-stat-card {
-        @apply min-h-full;
-    }
-    .ui-stat-card-header,
-    .ui-comparison-header,
-    .ui-health-header {
-        @apply flex items-start justify-between gap-ui-xs;
-    }
-    .ui-stat-loading,
-    .ui-file-uploader,
-    .ui-json-block,
-    .ui-data-table-loading,
-    .ui-generated-group,
-    .ui-data-table,
-    .ui-generated-form {
-        @apply space-y-ui-xs;
-    }
-    .ui-stat-body,
-    .ui-file-list,
-    .ui-generated-checklist {
-        @apply space-y-ui-xxs;
     }
     .ui-empty-content {
         @apply flex flex-col items-center gap-ui-xs;
@@ -2467,20 +2172,11 @@
     .ui-pagination-label {
         @apply hidden sm:block;
     }
-    .ui-calendar-root {
-        @apply w-fit;
-    }
     .ui-calendar-months {
         @apply relative flex flex-col gap-ui-md md:flex-row;
     }
     .ui-calendar-month {
         @apply flex w-full flex-col gap-ui-md;
-    }
-    .ui-calendar-weekdays {
-        @apply flex;
-    }
-    .ui-muted-captionline {
-        @apply space-y-ui-md;
     }
     .ui-activity-item {
         @apply relative flex gap-ui-sm;
@@ -2513,10 +2209,6 @@
     }
     .ui-generated-checklist-item {
         @apply flex items-center gap-ui-xs;
-    }
-    .ui-health-content,
-    .ui-shortcut-content {
-        @apply flex flex-1 flex-col gap-ui-xs;
     }
 }
 
@@ -2677,32 +2369,6 @@
         }
     }
 
-    .ui-ai-chat {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-md);
-
-        width: 100%;
-        max-width: var(--container-readable);
-        min-width: 0;
-        min-height: 0;
-
-        margin: var(--space-md) auto;
-        padding: var(--space-md);
-    }
-
-    .ui-ai-chat-history {
-        min-width: 0;
-        max-height: 32rem;
-        overflow-y: auto;
-        overflow-wrap: anywhere;
-    }
-
-    .ui-ai-chat-composer {
-        @apply ds-bordered-lg bg-card p-ui-sm;
-        min-width: 0;
-    }
-
     .ui-ai-chat-composer:focus-within {
         border-color: var(--ring);
         outline: var(--focus-ring-width) solid color-mix(in srgb, var(--ring) 45%, transparent);
@@ -2711,23 +2377,6 @@
 
     .ui-ai-chat-composer [hidden] {
         display: none;
-    }
-
-    .ui-ai-chat .ui-ai-chat-input {
-        @apply m-0 block w-full min-h-(--control-height) max-h-48 border-0 bg-transparent p-0 text-body-lg shadow-none outline-hidden;
-
-        resize: none;
-        field-sizing: content;
-        overflow-y: auto;
-    }
-
-    .ui-ai-chat .ui-ai-chat-input:focus-visible {
-        outline: none;
-        box-shadow: none;
-    }
-
-    .ui-ai-chat-record-dot {
-        @apply size-ui-xs;
     }
 
     .ui-ai-chat-waveform {

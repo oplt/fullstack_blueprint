@@ -33,11 +33,11 @@ function Alert({
 }
 
 function AlertTitle({ className, ...props }: ComponentProps<"div">) {
-    return <div data-slot="alert-title" className={cn("ui-alert-title", className)} {...props} />;
+    return <div data-slot="alert-title" className={cn("text-label-sm", className)} {...props} />;
 }
 
 function AlertDescription({ className, ...props }: ComponentProps<"div">) {
-    return <div data-slot="alert-description" className={cn("ui-alert-description", className)} {...props} />;
+    return <div data-slot="alert-description" className={cn("text-body-md", className)} {...props} />;
 }
 
 export { Alert, AlertDescription, AlertTitle };

@@ -26,11 +26,11 @@ export function ObservabilityShortcutCard({
     const disabledReason = !allowed ? "Admin only" : !configured || !url ? "Not configured" : null;
     return (
         <Card className="ui-shortcut-card">
-            <CardHeader className="ui-health-header">
+            <CardHeader className="flex items-start justify-between gap-ui-xs">
                 <CardTitle as="h3">{title}</CardTitle>
                 {icon}
             </CardHeader>
-            <CardContent className="ui-shortcut-content">
+            <CardContent className="flex flex-1 flex-col gap-ui-xs">
                 <p className="flex-1 text-body-md text-muted-foreground">{description}</p>
                 <div className="flex flex-wrap items-center justify-between gap-ui-sm">
                     {disabledReason ? <Badge variant="outline">{disabledReason}</Badge> : <span />}

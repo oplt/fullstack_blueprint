@@ -19,7 +19,6 @@ vi.mock("@/features/agents/api", () => ({
 vi.mock("@/features/ai/overviewApi", () => ({ getAiOverview: vi.fn() }));
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn() }));
 vi.mock("@/features/rag/api", () => ({ listRagDocuments: vi.fn() }));
-vi.mock("../../app/SettingsTabs", () => ({ SettingsTabs: () => null }));
 
 const run: AgentRun = {
     id: "run-12345678",

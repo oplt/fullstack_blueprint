@@ -1,9 +1,10 @@
 import { Zap, Flag, KeyRound, Webhook } from "lucide-react";
-import { SettingsTabs } from "../../app/SettingsTabs";
+import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
 import { PageShell } from "../../components/PageLayout";
 import { MetricGrid } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { StatCard } from "../../components/Metrics";
+import { SectionCard } from "../../components/Section";
 import { ApiKeysSection, BillingSection, FlagsSection, WebhooksSection } from "./PlatformSections";
 import { usePlatformView, type PlatformModel } from "./usePlatformView";
 
@@ -53,6 +54,18 @@ function PlatformSectionsList({ m }: { m: PlatformModel }) {
     );
 }
 
+function McpSection({ enabled }: { enabled: boolean }) {
+    if (enabled) return <McpConnectionsPanel />;
+    return (
+        <SectionCard title="AI connections (MCP)" description="Manage trusted external AI tools and permissions.">
+            <p role="status">
+                MCP is currently disabled. Enable AI_MCP_ENABLED and configure AI_MCP_CREDENTIAL_KEY in the backend
+                environment to use it.
+            </p>
+        </SectionCard>
+    );
+}
+
 export default function IntegrationsPage() {
     const m = usePlatformView();
     const metadata = m.metadataQuery.data;
@@ -65,7 +78,6 @@ export default function IntegrationsPage() {
     if (!metadata)
         return (
             <PageShell width="wide">
-                <SettingsTabs />
                 <QueryErrorAlert
                     error={m.metadataQuery.error ?? new Error("Failed to load platform metadata.")}
                     fallback="Failed to load platform metadata."
@@ -76,7 +88,6 @@ export default function IntegrationsPage() {
     const visible = metadata.module_catalog.filter((item) => item.user_visible && item.enabled);
     return (
         <PageShell width="wide">
-            <SettingsTabs />
             <PlatformMetrics m={m} />
             {visible.length === 0 && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
@@ -84,6 +95,7 @@ export default function IntegrationsPage() {
                 </div>
             )}
             <PlatformSectionsList m={m} />
+            <McpSection enabled={metadata.available_features.includes("mcp")} />
         </PageShell>
     );
 }

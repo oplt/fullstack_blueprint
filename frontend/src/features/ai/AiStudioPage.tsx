@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { CircleCheck, Database, FileText, Sparkles } from "lucide-react";
 import { usePlatformMetadata } from "../platform/hooks";
-import { SettingsTabs } from "../../app/SettingsTabs";
 import { PageShell } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { StatCard } from "../../components/Metrics";
@@ -82,7 +81,6 @@ function AiStudioPanels({ model, ragEnabled }: { model: AiStudioModel; ragEnable
     );
 }
 
-// eslint-disable-next-line complexity
 export default function AiStudioPage() {
     const m = useAiStudioView();
     const { data: platform } = usePlatformMetadata();
@@ -90,7 +88,6 @@ export default function AiStudioPage() {
     if (m.isLoading)
         return (
             <PageShell width="wide">
-                <SettingsTabs />
                 <StatCardSkeletonGrid />
                 <ResponsiveCardGrid columns={2}>
                     <Skeleton className="ui-ai-studio-skeleton" />
@@ -103,7 +100,6 @@ export default function AiStudioPage() {
     if (m.isError || !m.overview)
         return (
             <PageShell width="wide">
-                <SettingsTabs />
                 <QueryErrorAlert
                     error={m.error ?? new Error("Failed to load AI studio overview.")}
                     fallback="Failed to load AI studio overview."
@@ -120,7 +116,6 @@ export default function AiStudioPage() {
     ] as const;
     return (
         <PageShell width="wide">
-            <SettingsTabs />
             <AiStudioMetrics model={m} ragEnabled={ragEnabled} />
             <nav aria-label="AI Studio sections" className="mt-ui-md flex gap-ui-xs overflow-x-auto pb-1">
                 {sections.map(([id, label]) => (

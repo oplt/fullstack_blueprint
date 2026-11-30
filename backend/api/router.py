@@ -35,6 +35,7 @@ def build_api_router(capability_settings: Settings = settings) -> APIRouter:
         dependencies=[Depends(require_ai_module)],
     )
     for identifier, prefix, tag in (
+        ("mcp", "/mcp", "mcp"),
         ("memory", "/memory", "memory"),
         ("rag", "/rag", "rag"),
         ("speech", "/speech", "speech"),
@@ -44,6 +45,7 @@ def build_api_router(capability_settings: Settings = settings) -> APIRouter:
         ("organizations", "/organizations", "organizations"),
         ("projects", "/projects", "projects"),
         ("notifications", "/notifications", "notifications"),
+        ("messaging", "/messaging", "messaging"),
         ("observability", "/observability", "observability"),
         ("platform", "/platform", "platform"),
         ("settings_api", "/settings", "settings"),

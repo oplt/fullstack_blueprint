@@ -18,7 +18,7 @@ export function KeyValueList({
     showHelp = true,
     className,
 }: KeyValueListProps) {
-    if (!items.length) return <p className={cn("ui-muted-copy", className)}>{emptyLabel}</p>;
+    if (!items.length) return <p className={cn("ds-muted-copy", className)}>{emptyLabel}</p>;
     return (
         <dl data-dense={dense} className={cn("ui-key-value-list", className)}>
             {items.map((item) => {
@@ -36,7 +36,7 @@ export function KeyValueList({
                         </dt>
                         <dd className="ui-key-value-content">
                             <div className="ui-key-value-value">{item.value}</div>
-                            {item.description ? <div className="ui-muted-caption">{item.description}</div> : null}
+                            {item.description ? <div className="ds-muted-caption">{item.description}</div> : null}
                         </dd>
                     </div>
                 );

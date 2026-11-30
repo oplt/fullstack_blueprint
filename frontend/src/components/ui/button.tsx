@@ -30,8 +30,8 @@ const buttonVariants = cva("group/button ui-button", {
         },
     },
     compoundVariants: [
-        { variant: "nav-ghost", size: "default", class: "ui-button-nav-padding" },
-        { variant: "category", size: "default", class: "ui-button-category-padding" },
+        { variant: "nav-ghost", size: "default", class: "px-(--button-nav-padding-x)" },
+        { variant: "category", size: "default", class: "px-(--button-category-padding-x)" },
     ],
     defaultVariants: {
         variant: "default",

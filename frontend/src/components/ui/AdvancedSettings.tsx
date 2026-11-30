@@ -33,7 +33,7 @@ export function AdvancedSettings({
                 className="ui-advanced-settings-trigger"
             >
                 <span>{title}</span>
-                {description ? <span className="ui-muted-copy">{description}</span> : null}
+                {description ? <span className="ds-muted-copy">{description}</span> : null}
                 <ChevronDown className="ui-advanced-settings-chevron" data-expanded={expanded} aria-hidden="true" />
             </Button>
             <div

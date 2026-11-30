@@ -23,23 +23,23 @@ export function StatCard({
     color = "primary",
 }: StatCardProps) {
     return (
-        <Card size={dense ? "sm" : "default"} className="ui-stat-card">
-            <CardHeader className="ui-stat-card-header">
-                <span className="ui-muted-copy">{label}</span>
+        <Card size={dense ? "sm" : "default"} className="min-h-full">
+            <CardHeader className="flex items-start justify-between gap-ui-xs">
+                <span className="ds-muted-copy">{label}</span>
                 <span data-tone={color} className="ui-stat-icon">
                     {icon}
                 </span>
             </CardHeader>
             <CardContent>
                 {loading ? (
-                    <div className="ui-stat-loading">
+                    <div className="space-y-ui-xs">
                         <Skeleton className="ui-stat-value-skeleton" />
                         <Skeleton className="ui-stat-description-skeleton" />
                     </div>
                 ) : (
-                    <div className="ui-stat-body">
+                    <div className="space-y-ui-xxs">
                         <div className="ui-stat-value">{value}</div>
-                        {description ? <p className="ui-muted-copy">{description}</p> : null}
+                        {description ? <p className="ds-muted-copy">{description}</p> : null}
                     </div>
                 )}
             </CardContent>

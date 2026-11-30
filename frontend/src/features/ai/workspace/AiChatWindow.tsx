@@ -398,7 +398,11 @@ function ChatWorkspace({
     }
 
     return (
-        <section id="ai-chat" className="ui-ai-chat" aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}>
+        <section
+            id="ai-chat"
+            className="ui-ai-chat flex min-w-0 min-h-0 w-full max-w-(--container-readable) flex-col gap-ui-md my-ui-md mx-auto p-ui-md"
+            aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}
+        >
             <header className="flex items-center justify-between gap-ui-sm">
                 <div className="flex items-center gap-ui-sm">
                     <Bot aria-hidden="true" />
@@ -522,7 +526,7 @@ function ChatWorkspace({
             ) : (
                 <div
                     ref={history}
-                    className="ui-ai-chat-history"
+                    className="ui-ai-chat-history min-w-0 max-h-[32rem] overflow-y-auto overflow-wrap-anywhere"
                     onScroll={(event) => {
                         const element = event.currentTarget;
                         stickToBottom.current =
