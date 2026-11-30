@@ -10,6 +10,7 @@ DEV_OPEN ?= 1
 # Local development only: reclaim occupied API/Vite ports before startup.
 DEV_KILL_PORTS ?= 1
 DEV_WORKER ?= 0
+DEV_MESSAGING_WORKER ?= 0
 DEV_READY_TIMEOUT ?= 90
 BACKEND_RELOAD ?= 1
 # uv installs into the same environment used by Make.
@@ -44,7 +45,7 @@ E2E_FRONTEND_PORT ?= 15173
 PWA_PORT ?= 14173
 ARTIFACTS ?= .audit-artifacts
 ARTIFACT_DIR := $(abspath $(ARTIFACTS))
-export BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS
+export BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_WORKER DEV_MESSAGING_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS
 export PREVIOUS_DB_REVISION PREVIOUS_OPENAPI PRODUCTION_BASE_URL PRODUCTION_API_URL PRODUCTION_E2E_CONFIRM RAG_RECALL_MIN RAG_MRR_MIN RAG_NDCG_MIN
 
 # Public selectors are only for genuinely different operational actions.
@@ -177,8 +178,16 @@ update: ## Refresh lockfiles and requirements; UPGRADE=1 upgrades allowed versio
 	@cd frontend; if [[ $$UPGRADE = 1 ]]; then npm update --package-lock-only --ignore-scripts; else npm install --package-lock-only --ignore-scripts; fi
 	@echo 'Review lockfile changes, then run make install and make check.'
 
-dev: _ports _db-check ## Start API/Vite, reclaim ports (DEV_KILL_PORTS=0 to disable), optionally Celery (DEV_WORKER=1).
-	@case "$$DEV_WORKER" in 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend ;; 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker ;; *) echo 'DEV_WORKER=0|1' >&2; exit 2;; esac
+dev: _ports _db-check ## Start API/Vite, reclaim ports (DEV_KILL_PORTS=0 to disable), optionally Celery (DEV_WORKER=1) and messaging (DEV_MESSAGING_WORKER=1).
+	@case "$$DEV_WORKER:$$DEV_MESSAGING_WORKER" in \
+	 0:0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend ;; \
+	 1:0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker ;; \
+	 0:1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend messaging-worker ;; \
+	 1:1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker messaging-worker ;; \
+	 *) echo 'DEV_WORKER and DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
+
+messaging-worker: ## Run the optional messaging delivery worker (MESSAGING_ENABLED=true).
+	@exec "$(BACKEND_PYTHON)" -m backend.modules.messaging.worker
 
 infra: ## ACTION=up|down|check|status|logs; down preserves volumes.
 	@case "$$ACTION" in \
@@ -238,7 +247,7 @@ _local-ready:
 	@test -x frontend/node_modules/.bin/vite || { echo 'ERROR: Run make install first' >&2; exit 2; }
 
 _ports: _versions _local-ready _dev-config
-	@[[ $$DEV_OPEN = 0 || $$DEV_OPEN = 1 ]] && [[ $$DEV_WORKER = 0 || $$DEV_WORKER = 1 ]] && [[ $$BACKEND_RELOAD = 0 || $$BACKEND_RELOAD = 1 ]] || { echo "DEV_OPEN, DEV_WORKER and BACKEND_RELOAD must be 0 or 1" >&2; exit 2; }
+	@[[ $$DEV_OPEN = 0 || $$DEV_OPEN = 1 ]] && [[ $$DEV_WORKER = 0 || $$DEV_WORKER = 1 ]] && [[ $$DEV_MESSAGING_WORKER = 0 || $$DEV_MESSAGING_WORKER = 1 ]] && [[ $$BACKEND_RELOAD = 0 || $$BACKEND_RELOAD = 1 ]] || { echo "DEV_OPEN, DEV_WORKER, DEV_MESSAGING_WORKER and BACKEND_RELOAD must be 0 or 1" >&2; exit 2; }
 	@[[ $$DEV_READY_TIMEOUT =~ ^[1-9][0-9]{0,2}$$ ]] && ((DEV_READY_TIMEOUT<=600)) || { echo "DEV_READY_TIMEOUT must be 1..600 seconds" >&2; exit 2; }
 	@[[ $$DEV_KILL_PORTS = 0 || $$DEV_KILL_PORTS = 1 ]] || { echo 'DEV_KILL_PORTS must be 0 or 1' >&2; exit 2; }
 	@"$(BACKEND_PYTHON)" -c 'import os,sys; from backend.core.config import settings; sys.exit("Enable DEV_WORKER=1 or disable WORKER_HEALTH_REQUIRED in development") if settings.WORKER_HEALTH_REQUIRED and os.environ["DEV_WORKER"] != "1" else None'

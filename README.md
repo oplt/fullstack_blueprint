@@ -54,6 +54,7 @@ The baseline starts a new schema. To carry data from an earlier application, pro
 | RAG | Run `make backend-sync`, set `RAG_ENABLED=true`, configure private S3 storage, and choose an embedding provider. Keep dimensions at 1536 for the baseline unless you migrate and rebuild the index. RAG owns document ingestion for both its API and the AI document UI. |
 | Memory | Run `make backend-sync`, set `MEMORY_ENABLED=true`, and supply the intended hosted, self-hosted, or OSS configuration. |
 | Calendar | Enabled by default. Set `CALENDAR_ENABLED=false` to remove it from API and UI. |
+| Messaging | Set `MESSAGING_ENABLED=true`, `MESSAGING_CREDENTIAL_KEY`, and provider credentials; run `make dev DEV_MESSAGING_WORKER=1` or the Compose `worker` profile. See [backend/modules/messaging/README.md](backend/modules/messaging/README.md). |
 | Email and worker | Add `mail` to `COMPOSE_PROFILES`, set `SMTP_HOST=localhost`, `SMTP_PORT=1025`, and `SMTP_TLS=false` for Mailpit. Use `make dev DEV_WORKER=1` with `CELERY_TASK_ALWAYS_EAGER=false` for queued email, ingestion, evaluation, and memory extraction. |
 | Object storage | Add `storage` to `COMPOSE_PROFILES`, install the `storage` extra, and run `make infra ACTION=up`. Set the bucket, endpoint, and credentials in `backend/.env`. The example Compose profile uses `http://localhost:9000`. |
 | PDF extensions | Optional `pdf` and `pdf-ocr` extras add PyMuPDF and OCR adapters. OCR also requires the Tesseract executable. |

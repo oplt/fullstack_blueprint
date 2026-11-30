@@ -220,6 +220,7 @@ class AiStreamRequest(RequestModel):
     voice_sources: list[AiVoiceSource] = Field(default_factory=list, max_length=16)
     page_context: AiPageContext | None = None
     retrieval_mode: Literal["auto", "required", "disabled"] = "auto"
+    mcp_connection_id: str | None = Field(default=None, max_length=64)
 
 
 class AiAgentDefinitionCreate(RequestModel):

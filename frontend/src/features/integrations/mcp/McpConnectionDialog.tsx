@@ -1,39 +1,132 @@
 import { useState, type FormEvent } from "react";
+import { Eye, EyeOff, ExternalLink, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { connect, type McpServer } from "./api";
+import { ApiError } from "@/lib/api";
+import { connect, rotateCredentials, type McpServer } from "./api";
 
-export function McpConnectionDialog({ server, onConnected, onCancel }: { server: McpServer; onConnected: () => void; onCancel: () => void }) {
+type Props = {
+    server: McpServer;
+    connectionId?: string;
+    mode?: "connect" | "rotate";
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onCompleted: () => void;
+};
+
+function safeError(error: unknown): string {
+    if (error instanceof ApiError && error.status === 422) return "Check the credential and try again.";
+    return "The connection could not be verified. Existing credentials were kept.";
+}
+
+// This form intentionally keeps the security states together: auth mode, verification,
+// ephemeral secret cleanup, and safe error copy are one interaction boundary.
+// eslint-disable-next-line complexity
+export function McpConnectionDialog({
+    server,
+    connectionId,
+    mode = "connect",
+    open,
+    onOpenChange,
+    onCompleted,
+}: Props) {
     const [token, setToken] = useState("");
+    const [showToken, setShowToken] = useState(false);
     const [pending, setPending] = useState(false);
-    const [error, setError] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (pending) return;
+        if (pending || (mode === "rotate" && !connectionId)) return;
         setPending(true);
-        setError(false);
+        setError(null);
         try {
-            await connect(server.name, token);
+            if (mode === "rotate" && connectionId) await rotateCredentials(connectionId, { bearer_token: token || null });
+            else await connect(server.name, token || null);
             setToken("");
-            onConnected();
-        } catch {
-            setError(true);
+            onOpenChange(false);
+            onCompleted();
+        } catch (submitError) {
+            setError(safeError(submitError));
         } finally {
             setPending(false);
         }
     }
-    return <form onSubmit={submit} className="flex flex-col gap-ui-sm rounded-lg border border-border p-ui-md">
-        <h3>Connect {server.name}</h3>
-        <p>Remote host: {server.host}. Use a dedicated, least-privilege read-only token. Approved tool arguments will be sent to this service.</p>
-        {server.auth === "bearer" && <div className="flex flex-col gap-ui-xs">
-            <Label htmlFor="mcp-bearer">Bearer token</Label>
-            <Input id="mcp-bearer" type="password" autoComplete="off" value={token} maxLength={8192} required onChange={e => setToken(e.target.value)} />
-        </div>}
-        {error && <p role="alert">Connection could not be saved. Check configuration or credentials.</p>}
-        <div className="flex flex-wrap gap-ui-sm">
-            <Button type="submit" disabled={pending}>{pending ? "Connecting…" : "Connect"}</Button>
-            <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
-        </div>
-    </form>;
+
+    const isBearer = server.auth === "bearer";
+    const title = mode === "rotate" ? `Rotate ${server.display_name ?? server.name}` : `Connect ${server.display_name ?? server.name}`;
+    return (
+        <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
+            <DialogContent className="sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle>{title}</DialogTitle>
+                    <DialogDescription>
+                        {server.description || "Connect a personal account to the administrator-curated MCP service."}
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={submit} className="flex flex-col gap-ui-md">
+                    <div className="rounded-md border border-border bg-muted/30 p-ui-sm text-body-sm">
+                        <p className="font-medium">Personal, read-only access</p>
+                        <p className="mt-ui-2xs text-muted-foreground">
+                            Only administrator-approved read-only tools can be used. Credentials are sent to {server.host} and are never shown again.
+                        </p>
+                    </div>
+                    {server.setup_url && (
+                        <a className="inline-flex items-center gap-ui-2xs text-body-sm underline underline-offset-4" href={server.setup_url} target="_blank" rel="noreferrer">
+                            View setup documentation <ExternalLink aria-hidden="true" className="size-(--icon-size-compact)" />
+                        </a>
+                    )}
+                    {isBearer ? (
+                        <div className="flex flex-col gap-ui-xs">
+                            <Label htmlFor="mcp-bearer-token">Bearer token</Label>
+                            <div className="relative">
+                                <KeyRound aria-hidden="true" className="pointer-events-none absolute left-ui-sm top-1/2 size-(--icon-size-md) -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    id="mcp-bearer-token"
+                                    className="pr-10 pl-9"
+                                    type={showToken ? "text" : "password"}
+                                    autoComplete="new-password"
+                                    value={token}
+                                    maxLength={8192}
+                                    required
+                                    aria-describedby="mcp-bearer-help"
+                                    onChange={(event) => setToken(event.target.value)}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="absolute right-ui-xs top-1/2 -translate-y-1/2 text-muted-foreground"
+                                    aria-label={showToken ? "Hide bearer token" : "Show bearer token"}
+                                    onClick={() => setShowToken((visible) => !visible)}
+                                >
+                                    {showToken ? <EyeOff aria-hidden="true" className="size-(--icon-size-md)" /> : <Eye aria-hidden="true" className="size-(--icon-size-md)" />}
+                                </Button>
+                            </div>
+                            <p id="mcp-bearer-help" className="text-body-sm text-muted-foreground">Use a dedicated least-privilege token. Do not use your account password.</p>
+                        </div>
+                    ) : (
+                        <p className="text-body-sm text-muted-foreground">This service does not require a credential. The server handshake will verify access.</p>
+                    )}
+                    {error && <p role="alert" className="text-body-sm text-destructive">{error}</p>}
+                    <DialogFooter>
+                        <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>Cancel</DialogClose>
+                        <Button type="submit" disabled={pending || (isBearer && !token)}>
+                            {pending ? "Verifying…" : mode === "rotate" ? "Verify and replace" : "Verify and connect"}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
 }

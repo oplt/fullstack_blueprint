@@ -6,15 +6,27 @@ from jsonschema import ValidationError
 from backend.modules.mcp.client import check_schema, descriptor, validate_arguments
 from backend.modules.mcp.registry import Server, tool_id
 
-
-SCHEMA = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}
-SERVER = Server(name="test", endpoint="https://example.com/mcp", read_only_tools={"search", "shell.exec"})
+SCHEMA = {
+    "type": "object",
+    "properties": {"query": {"type": "string"}},
+    "required": ["query"],
+    "additionalProperties": False,
+}
+SERVER = Server(
+    name="test", endpoint="https://example.com/mcp", read_only_tools={"search", "shell.exec"}
+)
 
 
 def test_explicit_read_only_allowlist_and_blocklist():
     for name in ("send_email", "shell.exec"):
-        assert descriptor(SERVER, SimpleNamespace(name=name, description="", inputSchema=SCHEMA)) is None
-    assert descriptor(SERVER, SimpleNamespace(name="search", description="", inputSchema=SCHEMA)) is not None
+        assert (
+            descriptor(SERVER, SimpleNamespace(name=name, description="", inputSchema=SCHEMA))
+            is None
+        )
+    assert (
+        descriptor(SERVER, SimpleNamespace(name="search", description="", inputSchema=SCHEMA))
+        is not None
+    )
 
 
 def test_json_schema_and_argument_validation():
@@ -22,7 +34,32 @@ def test_json_schema_and_argument_validation():
     with pytest.raises(ValidationError):
         validate_arguments({"query": 123}, SCHEMA)
     with pytest.raises(ValueError):
-        check_schema({"type": "object", "properties": {"x": {"$ref": "https://evil.invalid/schema"}}})
+        check_schema(
+            {"type": "object", "properties": {"x": {"$ref": "https://evil.invalid/schema"}}}
+        )
+
+
+def test_local_schema_reference_is_supported_without_remote_resolution():
+    schema = {
+        "type": "object",
+        "$defs": {"query": {"type": "string", "minLength": 1}},
+        "properties": {"query": {"$ref": "#/$defs/query"}},
+        "required": ["query"],
+    }
+    validate_arguments({"query": "hello"}, schema)
+    with pytest.raises(ValidationError):
+        validate_arguments({"query": ""}, schema)
+
+
+def test_schema_reference_cycles_are_rejected():
+    with pytest.raises(ValueError, match="Cyclic"):
+        check_schema(
+            {
+                "type": "object",
+                "$defs": {"loop": {"$ref": "#/$defs/loop"}},
+                "properties": {"value": {"$ref": "#/$defs/loop"}},
+            }
+        )
 
 
 def test_identifier_binds_connection_and_metadata():
@@ -36,4 +73,7 @@ def test_identifier_binds_connection_and_metadata():
 
 def test_legacy_allowlist_is_not_an_approval():
     server = Server(name="old", endpoint="https://example.com/mcp", tool_allowlist={"search"})
-    assert descriptor(server, SimpleNamespace(name="search", description="", inputSchema=SCHEMA)) is None
+    assert (
+        descriptor(server, SimpleNamespace(name="search", description="", inputSchema=SCHEMA))
+        is None
+    )

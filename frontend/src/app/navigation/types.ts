@@ -19,6 +19,8 @@ export type NavigationItem = {
     order: number;
     path?: string;
     capability?: CapabilityId;
+    /** Any-of feature names from platform metadata that also reveal this item. */
+    featureAny?: readonly string[];
     adminOnly?: boolean;
     requiresProject?: boolean;
     /** Additional prefixes used to keep a section active on nested pages. */

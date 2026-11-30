@@ -92,6 +92,7 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         icon: Plug,
         group: "workspace",
         capability: "platform",
+        featureAny: ["messaging", "mcp"],
         order: 50,
     },
     {

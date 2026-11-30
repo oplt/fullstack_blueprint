@@ -1,9 +1,14 @@
-"""Provider-specific wire protocol. No AI, persistence or authorization here."""
+"""Provider wire protocol, authenticity and delivery semantics.
+
+This module intentionally contains no persistence, authorization or AI logic.
+Installations pass explicit credentials in; environment-managed singletons are
+only a compatibility adapter for existing deployments.
+"""
 
 import hashlib
 import hmac
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -12,11 +17,29 @@ import httpx
 from backend.core.config import settings
 
 Provider = Literal["telegram", "whatsapp"]
+ReceiptStatus = Literal["accepted", "delivered", "read", "failed"]
 
 TELEGRAM_UPDATE_ID_MAX_LENGTH = 32
 WHATSAPP_MESSAGE_KEY_MAX_LENGTH = 200
+WHATSAPP_NAME_MAX_LENGTH = 120
+MAX_PROVIDER_ID_LENGTH = 255
 HTTP_SERVER_ERROR = 500
 HTTP_REQUEST_TIMEOUT = 408
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+HTTP_BAD_REQUEST = 400
+HTTP_CONFLICT = 409
+TELEGRAM_OK = 200
+
+# WhatsApp Cloud API Graph versions are operator-controlled and validated by
+# settings; this module only consumes the configured value.
+_GRAPH_VERSION_PATTERN = re.compile(r"v\d{1,3}\.\d{1,3}")
+_TELEGRAM_TOKEN_PATTERN = re.compile(r"\d{5,20}:[A-Za-z0-9_-]{20,}")
+_WHATSAPP_PHONE_ID_PATTERN = re.compile(r"\d{5,20}")
+_TELEGRAM_ADDRESS_PATTERN = re.compile(r"[1-9]\d{0,19}")
+_WHATSAPP_ADDRESS_PATTERN = re.compile(r"[1-9]\d{6,14}")
+_WEBHOOK_SECRET_PATTERN = re.compile(r"[A-Za-z0-9_-]{8,128}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,29 +49,118 @@ class Incoming:
     event_key: str
     text: str
     timestamp: datetime
+    remote_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Receipt:
+    provider: Provider
+    provider_message_id: str
+    status: ReceiptStatus
+    timestamp: datetime
+
+
+@dataclass(slots=True)
+class NormalizedBatch:
+    events: list[Incoming] = field(default_factory=list)
+    receipts: list[Receipt] = field(default_factory=list)
+    ignored: int = 0
+    invalid: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderCredentials:
+    telegram_token: str = ""
+    telegram_webhook_secret: str = ""
+    telegram_bot_username: str = ""
+    whatsapp_token: str = ""
+    whatsapp_phone_id: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_graph_version: str = "v21.0"
+    whatsapp_display_number: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryResult:
+    provider_message_id: str
+    accepted_at: datetime
 
 
 class DeliveryError(Exception):
-    def __init__(self, code: str, *, uncertain: bool = False):
+    """Safe provider failure.
+
+    ``retryable`` means the provider demonstrably did not accept the message.
+    ``uncertain`` means a crash/timeout/5xx makes a resend unsafe.
+    """
+
+    def __init__(
+        self,
+        code: str,
+        *,
+        retryable: bool = False,
+        uncertain: bool = False,
+        retry_after_seconds: int | None = None,
+    ):
         super().__init__(code)
         self.code = code
+        self.retryable = retryable
         self.uncertain = uncertain
+        self.retry_after_seconds = retry_after_seconds
+
+
+def telegram_credentials() -> ProviderCredentials:
+    return ProviderCredentials(
+        telegram_token=settings.MESSAGING_TELEGRAM_TOKEN,
+        telegram_webhook_secret=settings.MESSAGING_TELEGRAM_WEBHOOK_SECRET,
+        telegram_bot_username=settings.MESSAGING_TELEGRAM_BOT_USERNAME,
+    )
+
+
+def whatsapp_credentials() -> ProviderCredentials:
+    return ProviderCredentials(
+        whatsapp_token=settings.MESSAGING_WHATSAPP_TOKEN,
+        whatsapp_phone_id=settings.MESSAGING_WHATSAPP_PHONE_ID,
+        whatsapp_app_secret=settings.MESSAGING_WHATSAPP_APP_SECRET,
+        whatsapp_verify_token=settings.MESSAGING_WHATSAPP_VERIFY_TOKEN,
+        whatsapp_graph_version=settings.MESSAGING_WHATSAPP_GRAPH_VERSION,
+        whatsapp_display_number=settings.MESSAGING_WHATSAPP_DISPLAY_NUMBER,
+    )
+
+
+def env_credentials(provider: Provider) -> ProviderCredentials:
+    return telegram_credentials() if provider == "telegram" else whatsapp_credentials()
 
 
 def configured(provider: Provider) -> bool:
     if not settings.MESSAGING_ENABLED:
         return False
     if provider == "telegram":
-        return bool(
-            settings.MESSAGING_TELEGRAM_TOKEN and settings.MESSAGING_TELEGRAM_WEBHOOK_SECRET
-        )
+        credentials = telegram_credentials()
+        return bool(credentials.telegram_token and credentials.telegram_webhook_secret)
+    credentials = whatsapp_credentials()
     return bool(
         settings.MESSAGING_WHATSAPP_ENABLED
-        and settings.MESSAGING_WHATSAPP_TOKEN
-        and settings.MESSAGING_WHATSAPP_PHONE_ID
-        and settings.MESSAGING_WHATSAPP_APP_SECRET
-        and settings.MESSAGING_WHATSAPP_VERIFY_TOKEN
-        and re.fullmatch(r"v\d+\.\d+", settings.MESSAGING_WHATSAPP_GRAPH_VERSION)
+        and credentials.whatsapp_token
+        and credentials.whatsapp_phone_id
+        and credentials.whatsapp_app_secret
+        and credentials.whatsapp_verify_token
+        and _GRAPH_VERSION_PATTERN.fullmatch(credentials.whatsapp_graph_version)
+    )
+
+
+def credentials_configured(provider: Provider, credentials: ProviderCredentials) -> bool:
+    if provider == "telegram":
+        return bool(
+            _TELEGRAM_TOKEN_PATTERN.fullmatch(credentials.telegram_token or "")
+            and _WEBHOOK_SECRET_PATTERN.fullmatch(credentials.telegram_webhook_secret or "")
+        )
+    return bool(
+        credentials.whatsapp_token
+        and _WHATSAPP_PHONE_ID_PATTERN.fullmatch(credentials.whatsapp_phone_id or "")
+        and credentials.whatsapp_app_secret
+        and _WEBHOOK_SECRET_PATTERN.fullmatch(credentials.whatsapp_verify_token or "")
+        and _GRAPH_VERSION_PATTERN.fullmatch(credentials.whatsapp_graph_version or "")
     )
 
 
@@ -56,81 +168,261 @@ def equals(actual: str, expected: str) -> bool:
     return bool(expected) and hmac.compare_digest(actual.encode(), expected.encode())
 
 
+def digest_secret(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
 def verify_whatsapp(raw: bytes, signature: str, secret: str) -> bool:
     expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     return bool(secret) and equals(signature, expected)
 
 
-def normalize_telegram(payload: dict) -> list[Incoming]:
+def graph_url(credentials: ProviderCredentials) -> str:
+    version = credentials.whatsapp_graph_version
+    if not _GRAPH_VERSION_PATTERN.fullmatch(version):
+        raise DeliveryError("invalid_provider_config")
+    phone = credentials.whatsapp_phone_id
+    if not _WHATSAPP_PHONE_ID_PATTERN.fullmatch(phone or ""):
+        raise DeliveryError("invalid_provider_config")
+    return f"https://graph.facebook.com/{version}/{phone}/messages"
+
+
+def _timestamp(value) -> datetime:
+    if isinstance(value, bool):
+        raise ValueError("boolean timestamp")
+    seconds = int(value)
+    return datetime.fromtimestamp(seconds, UTC)
+
+
+def normalize_telegram(payload: dict, *, max_events: int | None = None) -> list[Incoming]:
+    return normalize_telegram_batch(payload, max_events=max_events).events
+
+
+def normalize_telegram_batch(payload: dict, *, max_events: int | None = None) -> NormalizedBatch:
+    batch = NormalizedBatch()
     try:
         message = payload["message"]
         chat, sender = message["chat"], message["from"]
         if chat["type"] != "private" or sender.get("is_bot") or sender["id"] != chat["id"]:
-            return []
+            batch.ignored += 1
+            return batch
         address = str(sender["id"])
-        text, key = message["text"], str(payload["update_id"])
-        if not re.fullmatch(r"[1-9]\d{0,19}", address) or not isinstance(text, str):
-            return []
+        text = message["text"]
+        key = str(payload["update_id"])
+        if not _TELEGRAM_ADDRESS_PATTERN.fullmatch(address) or not isinstance(text, str):
+            batch.invalid += 1
+            return batch
         if not key.isdigit() or len(key) > TELEGRAM_UPDATE_ID_MAX_LENGTH:
-            return []
-        return [
-            Incoming("telegram", address, key, text, datetime.fromtimestamp(message["date"], UTC))
-        ]
+            batch.invalid += 1
+            return batch
+        name = sender.get("first_name") or sender.get("username")
+        batch.events.append(
+            Incoming(
+                "telegram",
+                address,
+                key,
+                text,
+                _timestamp(message["date"]),
+                str(name)[:WHATSAPP_NAME_MAX_LENGTH] if name else None,
+            )
+        )
     except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
-        return []
+        batch.invalid += 1
+    if max_events is not None and len(batch.events) > max_events:
+        return NormalizedBatch(invalid=batch.invalid + len(batch.events), ignored=batch.ignored)
+    return batch
 
 
-def normalize_whatsapp(payload: dict, phone_id: str) -> list[Incoming]:
-    events = []
+def normalize_whatsapp(
+    payload: dict, phone_id: str, *, max_events: int | None = None
+) -> list[Incoming]:
+    return normalize_whatsapp_batch(payload, phone_id, max_events=max_events).events
+
+
+def _normalize_whatsapp_statuses(batch: NormalizedBatch, statuses: list) -> None:
+    for item in statuses:
+        try:
+            key = str(item["id"])
+            status = str(item["status"]).lower()
+            if (
+                status not in {"sent", "delivered", "read", "failed"}
+                or not key
+                or len(key) > MAX_PROVIDER_ID_LENGTH
+            ):
+                batch.invalid += 1
+                continue
+            batch.receipts.append(
+                Receipt(
+                    "whatsapp",
+                    key,
+                    "accepted" if status == "sent" else status,  # type: ignore[arg-type]
+                    _timestamp(item["timestamp"]),
+                )
+            )
+        except (KeyError, TypeError, ValueError, OverflowError, AttributeError):
+            batch.invalid += 1
+
+
+def normalize_whatsapp_batch(  # noqa: C901, PLR0912
+    payload: dict, phone_id: str, *, max_events: int | None = None
+) -> NormalizedBatch:
+    batch = NormalizedBatch()
     if payload.get("object") != "whatsapp_business_account":
-        return events
-    for entry in payload.get("entry", []):
-        for change in entry.get("changes", []):
-            value = change.get("value", {})
+        batch.ignored += 1
+        return batch
+    for entry in payload.get("entry", []) or []:
+        changes = entry.get("changes", []) if isinstance(entry, dict) else []
+        for change in changes or []:
+            if not isinstance(change, dict):
+                batch.invalid += 1
+                continue
+            value = change.get("value", {}) or {}
             if (
                 change.get("field") != "messages"
                 or value.get("metadata", {}).get("phone_number_id") != phone_id
             ):
+                batch.ignored += 1
                 continue
-            for msg in value.get("messages", []):
+            statuses = value.get("statuses")
+            if isinstance(statuses, list):
+                _normalize_whatsapp_statuses(batch, statuses)
+            messages = value.get("messages", []) or []
+            if not isinstance(messages, list):
+                batch.invalid += 1
+                continue
+            for msg in messages:
                 try:
-                    if msg["type"] != "text":
+                    if not isinstance(msg, dict):
+                        batch.invalid += 1
+                        continue
+                    if msg.get("type") != "text":
+                        batch.ignored += 1
                         continue
                     address, key, text = msg["from"], msg["id"], msg["text"]["body"]
                     if (
-                        not re.fullmatch(r"[1-9]\d{6,14}", address)
+                        not isinstance(address, str)
+                        or not _WHATSAPP_ADDRESS_PATTERN.fullmatch(address)
                         or not isinstance(key, str)
                         or not 1 <= len(key) <= WHATSAPP_MESSAGE_KEY_MAX_LENGTH
                         or not isinstance(text, str)
                     ):
+                        batch.invalid += 1
                         continue
-                    events.append(
+                    name = (msg.get("profile") or {}).get("name")
+                    batch.events.append(
                         Incoming(
                             "whatsapp",
                             address,
                             key,
                             text,
-                            datetime.fromtimestamp(int(msg["timestamp"]), UTC),
+                            _timestamp(msg["timestamp"]),
+                            str(name)[:WHATSAPP_NAME_MAX_LENGTH] if name else None,
                         )
                     )
                 except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
-                    continue
-    return events
+                    batch.invalid += 1
+    if max_events is not None and len(batch.events) > max_events:
+        return NormalizedBatch(invalid=batch.invalid + len(batch.events), ignored=batch.ignored)
+    return batch
 
 
-async def deliver(client: httpx.AsyncClient, provider: Provider, address: str, text: str) -> str:
-    if not configured(provider):
+def _retry_after(response: httpx.Response) -> int | None:
+    raw = response.headers.get("Retry-After")
+    if not raw:
+        return None
+    try:
+        seconds = int(raw)
+    except ValueError:
+        return None
+    return max(1, min(seconds, 86_400))
+
+
+def _telegram_error(response: httpx.Response) -> DeliveryError:
+    retry_after = _retry_after(response)
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    parameters = body.get("parameters") if isinstance(body, dict) else None
+    if retry_after is None and isinstance(parameters, dict):
+        retry_value = parameters.get("retry_after")
+        if isinstance(retry_value, int) and retry_value > 0:
+            retry_after = min(retry_value, 86_400)
+    status = response.status_code
+    if status == HTTP_TOO_MANY_REQUESTS:
+        return DeliveryError(
+            "provider_rate_limited", retryable=True, retry_after_seconds=retry_after
+        )
+    if status in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
+        return DeliveryError("provider_auth_failed")
+    if status >= HTTP_SERVER_ERROR:
+        return DeliveryError("provider_unavailable", uncertain=True)
+    if status == HTTP_REQUEST_TIMEOUT:
+        return DeliveryError("provider_timeout", uncertain=True)
+    return DeliveryError("provider_rejected")
+
+
+def _whatsapp_error(response: httpx.Response) -> DeliveryError:
+    retry_after = _retry_after(response)
+    status = response.status_code
+    if status == HTTP_TOO_MANY_REQUESTS:
+        return DeliveryError(
+            "provider_rate_limited", retryable=True, retry_after_seconds=retry_after
+        )
+    if status in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
+        return DeliveryError("provider_auth_failed")
+    if status >= HTTP_SERVER_ERROR:
+        return DeliveryError("provider_unavailable", uncertain=True)
+    if status == HTTP_REQUEST_TIMEOUT:
+        return DeliveryError("provider_timeout", uncertain=True)
+    if status in {HTTP_BAD_REQUEST, HTTP_CONFLICT}:
+        return DeliveryError("provider_rejected")
+    return DeliveryError("provider_rejected")
+
+
+def _telegram_message_id(body: dict) -> str:
+    try:
+        if not body.get("ok"):
+            raise DeliveryError("provider_rejected")
+        message_id = body["result"]["message_id"]
+        value = str(message_id)
+        if not value or len(value) > MAX_PROVIDER_ID_LENGTH:
+            raise DeliveryError("invalid_provider_response")
+        return value
+    except (KeyError, TypeError, AttributeError):
+        raise DeliveryError("invalid_provider_response", uncertain=True) from None
+
+
+def _whatsapp_message_id(body: dict) -> str:
+    try:
+        value = str(body["messages"][0]["id"])
+        if not value or len(value) > MAX_PROVIDER_ID_LENGTH:
+            raise DeliveryError("invalid_provider_response")
+        return value
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise DeliveryError("invalid_provider_response", uncertain=True) from None
+
+
+async def deliver(
+    client: httpx.AsyncClient,
+    provider: Provider,
+    address: str,
+    text: str,
+    credentials: ProviderCredentials | None = None,
+) -> DeliveryResult:
+    credentials = credentials or env_credentials(provider)
+    if not credentials_configured(provider, credentials):
         raise DeliveryError("provider_disabled")
     if provider == "telegram":
-        url = f"https://api.telegram.org/bot{settings.MESSAGING_TELEGRAM_TOKEN}/sendMessage"
+        if not _TELEGRAM_ADDRESS_PATTERN.fullmatch(address):
+            raise DeliveryError("invalid_recipient")
+        url = f"https://api.telegram.org/bot{credentials.telegram_token}/sendMessage"
         payload = {"chat_id": address, "text": text, "link_preview_options": {"is_disabled": True}}
         headers = {}
     else:
-        version = settings.MESSAGING_WHATSAPP_GRAPH_VERSION
-        phone = settings.MESSAGING_WHATSAPP_PHONE_ID
-        if not phone.isdigit():
-            raise DeliveryError("invalid_provider_config")
-        url = f"https://graph.facebook.com/{version}/{phone}/messages"
+        if not _WHATSAPP_ADDRESS_PATTERN.fullmatch(address):
+            raise DeliveryError("invalid_recipient")
+        url = graph_url(credentials)
         payload = {
             "messaging_product": "whatsapp",
             "recipient_type": "individual",
@@ -138,22 +430,94 @@ async def deliver(client: httpx.AsyncClient, provider: Provider, address: str, t
             "type": "text",
             "text": {"body": text, "preview_url": False},
         }
-        headers = {"Authorization": f"Bearer {settings.MESSAGING_WHATSAPP_TOKEN}"}
+        headers = {"Authorization": f"Bearer {credentials.whatsapp_token}"}
     try:
         response = await client.post(url, json=payload, headers=headers)
-        if (
-            response.status_code >= HTTP_SERVER_ERROR
-            or response.status_code == HTTP_REQUEST_TIMEOUT
-        ):
-            raise DeliveryError("provider_unavailable", uncertain=True)
-        if not response.is_success:
-            raise DeliveryError("provider_rejected")
-        body = response.json()
-        if provider == "telegram":
-            if not body.get("ok"):
-                raise DeliveryError("provider_rejected")
-            return str(body["result"]["message_id"])
-        return str(body["messages"][0]["id"])
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
-        # Do not log raw HTTP exceptions: Telegram URLs contain bot tokens.
+    except httpx.HTTPError:
+        # Never log raw HTTP exceptions: Telegram URLs contain bot tokens.
         raise DeliveryError("delivery_unconfirmed", uncertain=True) from None
+    if not response.is_success:
+        raise _telegram_error(response) if provider == "telegram" else _whatsapp_error(response)
+    try:
+        body = response.json()
+    except ValueError:
+        raise DeliveryError("invalid_provider_response", uncertain=True) from None
+    value = _telegram_message_id(body) if provider == "telegram" else _whatsapp_message_id(body)
+    return DeliveryResult(provider_message_id=value, accepted_at=datetime.now(UTC))
+
+
+async def probe(
+    client: httpx.AsyncClient, provider: Provider, credentials: ProviderCredentials
+) -> bool:
+    """Read-only provider identity probe used by credential tests."""
+    if not credentials_configured(provider, credentials):
+        return False
+    try:
+        if provider == "telegram":
+            response = await client.get(
+                f"https://api.telegram.org/bot{credentials.telegram_token}/getMe"
+            )
+        else:
+            response = await client.get(
+                graph_url(credentials).removesuffix("/messages"),
+                headers={"Authorization": f"Bearer {credentials.whatsapp_token}"},
+            )
+        return response.status_code == TELEGRAM_OK and bool(response.json().get("ok", True))
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        return False
+
+
+async def discover_telegram_identity(
+    client: httpx.AsyncClient, credentials: ProviderCredentials
+) -> tuple[str | None, str | None, str | None]:
+    """Return (remote_account_id, username, error_code) without exposing the token."""
+    if not credentials.telegram_token:
+        return None, None, "provider_disabled"
+    try:
+        response = await client.get(
+            f"https://api.telegram.org/bot{credentials.telegram_token}/getMe"
+        )
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None, None, "provider_unreachable"
+    if response.status_code != TELEGRAM_OK or not body.get("ok"):
+        return None, None, "provider_rejected"
+    result = body.get("result") or {}
+    account_id = result.get("id")
+    username = result.get("username")
+    return (
+        str(account_id) if account_id is not None else None,
+        str(username) if username else None,
+        None,
+    )
+
+
+async def register_telegram_webhook(
+    client: httpx.AsyncClient, credentials: ProviderCredentials, url: str, secret: str
+) -> tuple[bool, str | None]:
+    try:
+        response = await client.post(
+            f"https://api.telegram.org/bot{credentials.telegram_token}/setWebhook",
+            json={"url": url, "secret_token": secret, "allowed_updates": ["message"]},
+        )
+        body = response.json()
+    except (httpx.HTTPError, ValueError):
+        return False, "provider_unreachable"
+    if response.status_code == TELEGRAM_OK and body.get("ok"):
+        return True, None
+    return False, "provider_rejected"
+
+
+async def read_telegram_webhook(
+    client: httpx.AsyncClient, credentials: ProviderCredentials
+) -> dict | None:
+    try:
+        response = await client.get(
+            f"https://api.telegram.org/bot{credentials.telegram_token}/getWebhookInfo"
+        )
+        if response.status_code != TELEGRAM_OK:
+            return None
+        body = response.json()
+        return body if body.get("ok") else None
+    except (httpx.HTTPError, ValueError):
+        return None

@@ -108,6 +108,9 @@ async def stream_ai_run(
     except AiProviderError as exc:
         raise HTTPException(status_code=422, detail="Invalid conversation context") from exc
     page_context = await _validate_page_context(db, current_user, payload.page_context)
+    if payload.mcp_connection_id:
+        # An explicitly selected external turn is isolated from page/RAG context.
+        page_context = None
     policy = await context_policy(
         db,
         current_user.id,
@@ -144,12 +147,16 @@ async def stream_ai_run(
             detail="This context requires local AI processing",
         )
     with use_policy(policy):
-        context = await _resolve_assistant_context(
-            db,
-            current_user,
-            payload.user_prompt,
-            page_context,
-            mode=payload.retrieval_mode,
+        context = (
+            None
+            if payload.mcp_connection_id
+            else await _resolve_assistant_context(
+                db,
+                current_user,
+                payload.user_prompt,
+                page_context,
+                mode=payload.retrieval_mode,
+            )
         )
     grounded_answer = None
     validated_sources: list[dict] = []
@@ -323,7 +330,7 @@ async def stream_ai_run(
         if sources or context is not None
         else None
     )
-    if needs_tools(payload.user_prompt):
+    if payload.mcp_connection_id or needs_tools(payload.user_prompt):
         assistant_messages = [
             *[
                 AiMessage(
@@ -349,6 +356,7 @@ async def stream_ai_run(
                 provider_key=provider.key,
                 user=current_user,
                 policy=policy,
+                mcp_connection_id=payload.mcp_connection_id,
             ),
             media_type="text/event-stream",
             headers={
@@ -606,6 +614,7 @@ async def _generate_agent_stream(
     provider_key: str,
     user: User,
     policy,
+    mcp_connection_id: str | None = None,
 ) -> AsyncIterator[str]:
     """Stream agent progress instead of blocking before the response starts."""
     sequence = 0
@@ -631,6 +640,7 @@ async def _generate_agent_stream(
             run_id=run.id,
             user=user,
             policy=policy,
+            mcp_connection_id=mcp_connection_id,
         )
     )
     try:

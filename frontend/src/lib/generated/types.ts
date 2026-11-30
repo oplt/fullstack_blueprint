@@ -175,8 +175,14 @@ export type ApiPaths = {
   "/api/v1/mcp/connections/{cid}/activity": {
     get: {"operationId":"activity_api_v1_mcp_connections__cid__activity_get","tags":["mcp"]};
   };
+  "/api/v1/mcp/connections/{cid}/credentials": {
+    patch: {"operationId":"rotate_credentials_api_v1_mcp_connections__cid__credentials_patch","tags":["mcp"]};
+  };
   "/api/v1/mcp/connections/{cid}/discover": {
     post: {"operationId":"discover_api_v1_mcp_connections__cid__discover_post","tags":["mcp"]};
+  };
+  "/api/v1/mcp/connections/{cid}/test": {
+    post: {"operationId":"test_connection_api_v1_mcp_connections__cid__test_post","tags":["mcp"]};
   };
   "/api/v1/mcp/connections/{cid}/tools": {
     put: {"operationId":"consent_api_v1_mcp_connections__cid__tools_put","tags":["mcp"]};
@@ -250,6 +256,22 @@ export type ApiPaths = {
   "/api/v1/messaging/channels/{provider}": {
     delete: {"operationId":"disconnect_api_v1_messaging_channels__provider__delete","tags":["messaging","messaging"]};
   };
+  "/api/v1/messaging/health": {
+    get: {"operationId":"messaging_health_api_v1_messaging_health_get","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/installations": {
+    get: {"operationId":"installations_api_v1_messaging_installations_get","tags":["messaging","messaging"]};
+    post: {"operationId":"create_installation_route_api_v1_messaging_installations_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/installations/{installation_id}": {
+    delete: {"operationId":"revoke_installation_route_api_v1_messaging_installations__installation_id__delete","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/installations/{installation_id}/rotate": {
+    post: {"operationId":"rotate_installation_route_api_v1_messaging_installations__installation_id__rotate_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/installations/{installation_id}/test": {
+    post: {"operationId":"test_installation_route_api_v1_messaging_installations__installation_id__test_post","tags":["messaging","messaging"]};
+  };
   "/api/v1/messaging/messages": {
     get: {"operationId":"messages_api_v1_messaging_messages_get","tags":["messaging","messaging"]};
     post: {"operationId":"send_api_v1_messaging_messages_post","tags":["messaging","messaging"]};
@@ -257,12 +279,26 @@ export type ApiPaths = {
   "/api/v1/messaging/pair": {
     post: {"operationId":"pair_api_v1_messaging_pair_post","tags":["messaging","messaging"]};
   };
+  "/api/v1/messaging/pair/{pair_id}": {
+    delete: {"operationId":"pair_cancel_api_v1_messaging_pair__pair_id__delete","tags":["messaging","messaging"]};
+    get: {"operationId":"pair_view_api_v1_messaging_pair__pair_id__get","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/pair/{pair_id}/confirm": {
+    post: {"operationId":"pair_confirm_api_v1_messaging_pair__pair_id__confirm_post","tags":["messaging","messaging"]};
+  };
   "/api/v1/messaging/webhooks/telegram": {
     post: {"operationId":"telegram_api_v1_messaging_webhooks_telegram_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/webhooks/telegram/{installation_id}": {
+    post: {"operationId":"telegram_installation_api_v1_messaging_webhooks_telegram__installation_id__post","tags":["messaging","messaging"]};
   };
   "/api/v1/messaging/webhooks/whatsapp": {
     get: {"operationId":"whatsapp_challenge_api_v1_messaging_webhooks_whatsapp_get","tags":["messaging","messaging"]};
     post: {"operationId":"whatsapp_api_v1_messaging_webhooks_whatsapp_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/webhooks/whatsapp/{installation_id}": {
+    get: {"operationId":"whatsapp_challenge_installation_api_v1_messaging_webhooks_whatsapp__installation_id__get","tags":["messaging","messaging"]};
+    post: {"operationId":"whatsapp_installation_api_v1_messaging_webhooks_whatsapp__installation_id__post","tags":["messaging","messaging"]};
   };
   "/api/v1/notes": {
     get: {"operationId":"list_notes_api_v1_notes_get","tags":["notes"]};
@@ -963,6 +999,7 @@ export type AiStreamRequest = {
     "conversation_id"?: string | null;
     "history"?: Array<AiStreamHistoryMessage>;
     "max_output_tokens"?: number | null;
+    "mcp_connection_id"?: string | null;
     "model"?: string | null;
     "page_context"?: AiPageContext | null;
     "provider_key"?: string | null;
@@ -1123,10 +1160,14 @@ export type AuthUserResponse = {
 
 export type backend__modules__messaging__schemas__JobResponse = {
     "created_at": string;
+    "delivered_at"?: string | null;
+    "delivery_status"?: string | null;
     "direction": string;
     "error": string | null;
     "id": string;
     "provider": "telegram" | "whatsapp";
+    "provider_accepted_at"?: string | null;
+    "provider_message_id"?: string | null;
     "reply": string | null;
     "status": string;
     "text": string;
@@ -1226,9 +1267,11 @@ export type CapabilityManifestResponse = {
 export type Channel = {
     "address_hint"?: string | null;
     "configured": boolean;
+    "installation_hint"?: string | null;
     "last_inbound_at"?: string | null;
     "linked": boolean;
     "provider": "telegram" | "whatsapp";
+    "window_open"?: boolean | null;
   };
 
 export type ConfigEntryResponse = {
@@ -1258,14 +1301,22 @@ export type ConfigSettingsUpdateRequest = {
 export type ConnectionView = {
     "available": boolean;
     "discovered_at": string | null;
+    "error_code"?: string | null;
+    "generation": number;
     "id": string;
+    "last_checked_at": string | null;
     "server_name": string;
+    "status": string;
     "tools": Array<ToolView>;
   };
 
 export type ConnectRequest = {
     "bearer_token"?: string | null;
     "server_name": string;
+  };
+
+export type CredentialUpdateRequest = {
+    "bearer_token"?: string | null;
   };
 
 export type DatabaseSettingCreate = {
@@ -1398,6 +1449,60 @@ export type GenericMessageResponse = {
 
 export type HTTPValidationError = {
     "detail"?: Array<ValidationError>;
+  };
+
+export type IngestionResult = {
+    "accepted": number;
+    "duplicates": number;
+    "ignored": number;
+    "invalid": number;
+    "receipts": number;
+    "throttled": number;
+  };
+
+export type InstallationCreate = {
+    "label"?: string;
+    "provider": "telegram" | "whatsapp";
+    "telegram_bot_username"?: string | null;
+    "telegram_token"?: string | null;
+    "telegram_webhook_secret"?: string | null;
+    "whatsapp_app_secret"?: string | null;
+    "whatsapp_display_number"?: string | null;
+    "whatsapp_graph_version"?: string | null;
+    "whatsapp_phone_id"?: string | null;
+    "whatsapp_token"?: string | null;
+    "whatsapp_verify_token"?: string | null;
+  };
+
+export type InstallationRotate = {
+    "telegram_token"?: string | null;
+    "telegram_webhook_secret"?: string | null;
+    "whatsapp_app_secret"?: string | null;
+    "whatsapp_display_number"?: string | null;
+    "whatsapp_graph_version"?: string | null;
+    "whatsapp_phone_id"?: string | null;
+    "whatsapp_token"?: string | null;
+    "whatsapp_verify_token"?: string | null;
+  };
+
+export type InstallationTestResult = {
+    "error_code"?: string | null;
+    "healthy": boolean;
+  };
+
+export type InstallationView = {
+    "created_at": string;
+    "error_code"?: string | null;
+    "generation": number;
+    "health_status": string;
+    "id": string;
+    "label": string;
+    "last_checked_at"?: string | null;
+    "provider": "telegram" | "whatsapp";
+    "remote_account_hint"?: string | null;
+    "status": string;
+    "webhook_path": string;
+    "webhook_secret_configured": boolean;
   };
 
 export type LiveSessionCreate = {
@@ -1538,6 +1643,18 @@ export type MemoryWriteResponse = {
     "memory_level": string;
     "memory_type": string;
     "rejection_reason"?: string | null;
+  };
+
+export type MessagePage = {
+    "items": Array<backend__modules__messaging__schemas__JobResponse>;
+    "next_cursor"?: string | null;
+  };
+
+export type MessagingHealth = {
+    "degraded_reasons"?: Array<string>;
+    "enabled": boolean;
+    "installations": number;
+    "worker_healthy": boolean;
   };
 
 export type MetricsResponse = {
@@ -1932,6 +2049,16 @@ export type PairResponse = {
     "command": string;
     "destination": string;
     "expires_at": string;
+    "pair_id": string;
+  };
+
+export type PairView = {
+    "expires_at": string;
+    "pair_id": string;
+    "provider": "telegram" | "whatsapp";
+    "remote_address_hint"?: string | null;
+    "remote_name"?: string | null;
+    "status": string;
   };
 
 export type ParticipantCreate = {
@@ -2433,8 +2560,12 @@ export type SendRequest = {
 
 export type ServerView = {
     "auth": string;
+    "capabilities"?: Array<string>;
+    "description"?: string;
+    "display_name"?: string | null;
     "host": string;
     "name": string;
+    "setup_url"?: string | null;
   };
 
 export type SessionResponse = {
@@ -2502,6 +2633,7 @@ export type SubscriptionSelectionRequest = {
 
 export type ToolConsent = {
     "tool_ids": Array<string>;
+    "version"?: number | null;
   };
 
 export type ToolView = {

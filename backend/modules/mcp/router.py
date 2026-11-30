@@ -5,7 +5,14 @@ from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 from backend.modules.mcp.registry import enabled
-from backend.modules.mcp.schemas import AuditView, ConnectionView, ConnectRequest, ServerView, ToolConsent
+from backend.modules.mcp.schemas import (
+    AuditView,
+    ConnectionView,
+    ConnectRequest,
+    CredentialUpdateRequest,
+    ServerView,
+    ToolConsent,
+)
 from backend.modules.mcp.service import McpService
 from backend.modules.platform.service import PlatformConfigService
 
@@ -20,36 +27,73 @@ async def service(db: AsyncSession = Depends(get_db)) -> McpService:
 
 
 @router.get("/servers", response_model=list[ServerView])
-async def list_servers(user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def list_servers(_user: User = Depends(get_current_user), svc: McpService = Depends(service)):
     return svc.server_views()
 
 
 @router.get("/connections", response_model=list[ConnectionView])
-async def list_connections(user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def list_connections(
+    user: User = Depends(get_current_user), svc: McpService = Depends(service)
+):
     return [svc.view(row) for row in await svc.repo.list(user.id)]
 
 
 @router.post("/connections", response_model=ConnectionView, status_code=201)
-async def connect(payload: ConnectRequest, user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def connect(
+    payload: ConnectRequest,
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+):
     return await svc.connect(user.id, payload)
 
 
 @router.post("/connections/{cid}/discover", response_model=ConnectionView)
-async def discover(cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def discover(
+    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+):
     return await svc.discover(user.id, cid)
 
 
+@router.post("/connections/{cid}/test", response_model=ConnectionView)
+async def test_connection(
+    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+):
+    return await svc.test(user.id, cid)
+
+
+@router.patch("/connections/{cid}/credentials", response_model=ConnectionView)
+async def rotate_credentials(
+    cid: str,
+    payload: CredentialUpdateRequest,
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+):
+    return await svc.rotate_credentials(user.id, cid, payload)
+
+
 @router.put("/connections/{cid}/tools", response_model=ConnectionView)
-async def consent(cid: str, payload: ToolConsent, user: User = Depends(get_current_user), svc: McpService = Depends(service)):
-    return await svc.consent(user.id, cid, payload.tool_ids)
+async def consent(
+    cid: str,
+    payload: ToolConsent,
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+):
+    return await svc.consent(user.id, cid, payload.tool_ids, payload.version)
 
 
 @router.delete("/connections/{cid}", status_code=204)
-async def disconnect(cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def disconnect(
+    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+):
     await svc.disconnect(user.id, cid)
 
 
 @router.get("/connections/{cid}/activity", response_model=list[AuditView])
-async def activity(cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def activity(
+    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+):
     row = await svc.owned(user.id, cid)
-    return [AuditView(action=e.action, created_at=e.created_at, metadata=e.metadata_json) for e in await svc.repo.activity(user.id, row.integration_id)]
+    return [
+        AuditView(action=e.action, created_at=e.created_at, metadata=e.metadata_json)
+        for e in await svc.repo.activity(user.id, row.integration_id)
+    ]

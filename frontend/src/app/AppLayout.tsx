@@ -28,6 +28,7 @@ import { AiAssistantHost } from "@/features/ai/workspace/AiAssistantHost";
 
 const SIDEBAR_KEY = "blueprint.sidebar.collapsed";
 
+// eslint-disable-next-line complexity
 function ShellPageTitle({ pathname, title }: { pathname: string; title: string }) {
     if (
         matchPath({ path: ROUTES.dashboard, end: true }, pathname) ||
@@ -83,7 +84,6 @@ function useShellChrome(pathname: string, search: string) {
     const title = sectionTab?.label ?? navigation.activeLabel ?? t("navigation.workspace");
     return { navigation, commands, title };
 }
-// eslint-disable-next-line complexity
 export function AppLayout() {
     const location = useLocation();
     const navigate = useNavigate();

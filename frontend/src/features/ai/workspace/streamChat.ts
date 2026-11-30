@@ -33,6 +33,7 @@ export type ChatContext = Readonly<{
     conversationId?: string | null;
     pageContext?: AssistantPageContext;
     retrievalMode?: "auto" | "required" | "disabled";
+    mcpConnectionId?: string | null;
 }>;
 
 export type RetrievalFlags = Readonly<{
@@ -118,6 +119,7 @@ export async function streamChat(
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
                     : {}),
                 retrieval_mode: context?.retrievalMode ?? "auto",
+                ...(context?.mcpConnectionId ? { mcp_connection_id: context.mcpConnectionId } : {}),
                 ...(context?.pageContext
                     ? {
                           page_context: {

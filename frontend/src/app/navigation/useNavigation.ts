@@ -15,12 +15,18 @@ type AvailabilityContext = {
     isAdmin: boolean;
     configuration: ApplicationConfiguration;
     server: ServerCapabilityState;
+    features: readonly string[];
 };
 
 function isItemAvailable(item: NavigationItem, context: AvailabilityContext): boolean {
     if (item.adminOnly && !context.isAdmin) return false;
-    if (!item.capability) return true;
-    return capabilityAvailability(item.capability, context.configuration, context.server).available;
+    const capabilityAvailable = item.capability
+        ? capabilityAvailability(item.capability, context.configuration, context.server).available
+        : true;
+    if (item.featureAny) {
+        return capabilityAvailable || item.featureAny.some((feature) => context.features.includes(feature));
+    }
+    return capabilityAvailable;
 }
 
 function matchesPrefixes(pathname: string, item: NavigationItem): boolean {
@@ -93,6 +99,7 @@ export function useNavigation(): ResolvedNavigation {
             isAdmin,
             configuration,
             server: serverStateFromPlatformMetadata(metadata),
+            features: metadata?.available_features ?? [],
         };
         const workspace = navigationByGroup("workspace")
             .map((item) => resolveItem(item, context, pathname, t))

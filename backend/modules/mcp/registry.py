@@ -1,13 +1,17 @@
 """Administrator-curated server catalog. No user-provided URLs or headers."""
+
 import hashlib
 import json
+from functools import lru_cache
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
-from typing import Literal
 
 from backend.core.config import settings
 from backend.core.safe_http import validate_url
+
+MAX_SERVERS = 32
 
 
 class Server(BaseModel):
@@ -17,6 +21,10 @@ class Server(BaseModel):
     enabled: bool = False
     transport: Literal["streamable_http"] = "streamable_http"
     auth: Literal["none", "bearer"] = "bearer"
+    display_name: str | None = Field(default=None, max_length=120)
+    description: str = Field(default="", max_length=500)
+    setup_url: str | None = Field(default=None, max_length=2048)
+    capabilities: frozenset[str] = Field(default_factory=frozenset, max_length=16)
     read_only_tools: frozenset[str] = Field(default_factory=frozenset, max_length=32)
     # Legacy configuration remains accepted but does not authorize any operation.
     tool_allowlist: frozenset[str] = frozenset()
@@ -31,11 +39,16 @@ def enabled() -> bool:
     return bool(settings.AI_ENABLED and settings.AI_MCP_ENABLED and settings.INTEGRATIONS_ENABLED)
 
 
-def servers() -> dict[str, Server]:
-    if not enabled():
-        return {}
-    values = TypeAdapter(list[Server]).validate_json(settings.AI_MCP_SERVERS_JSON or "[]")
-    if len(values) > 32 or len({v.name for v in values}) != len(values):
+@lru_cache(maxsize=8)
+def _cached_servers(
+    enabled_flag: bool,
+    payload: str,
+    allowed_hosts: tuple[str, ...],
+) -> tuple[tuple[str, Server], ...]:
+    if not enabled_flag:
+        return ()
+    values = TypeAdapter(list[Server]).validate_json(payload or "[]")
+    if len(values) > MAX_SERVERS or len({v.name for v in values}) != len(values):
         raise ValueError("Invalid MCP server catalog")
     result = {}
     for value in values:
@@ -46,13 +59,34 @@ def servers() -> dict[str, Server]:
         url = urlsplit(value.endpoint)
         if url.query or url.fragment:
             raise ValueError("MCP endpoints must not contain query strings or fragments")
-        validate_url(value.endpoint, allowed_hosts=set(settings.AI_MCP_ALLOWED_HOSTS), require_allowlist=True)
+        validate_url(value.endpoint, allowed_hosts=set(allowed_hosts), require_allowlist=True)
+        if value.setup_url:
+            setup = urlsplit(value.setup_url)
+            if setup.scheme != "https" or not setup.netloc or setup.username or setup.password:
+                raise ValueError("MCP setup URLs must be HTTPS without credentials")
         result[value.name] = value
-    return result
+    return tuple(result.items())
+
+
+def servers() -> dict[str, Server]:
+    return dict(
+        _cached_servers(
+            enabled(),
+            settings.AI_MCP_SERVERS_JSON or "",
+            tuple(settings.AI_MCP_ALLOWED_HOSTS),
+        )
+    )
+
+
+def clear_cache() -> None:
+    """Clear the bounded process-local catalog cache after config reloads/tests."""
+    _cached_servers.cache_clear()
 
 
 def digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    ).hexdigest()
 
 
 def tool_id(connection_id: str, descriptor: dict) -> str:

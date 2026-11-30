@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
@@ -12,7 +13,10 @@ export type VoiceSource = { recordingId: string; transcriptId: string };
 type Props = {
     value: string;
     onChange: (value: string) => void;
-    onSend: (text: string, voiceSources?: VoiceSource[]) => void;
+    onSend: (text: string, voiceSources?: VoiceSource[], mcpConnectionId?: string) => void;
+    mcpSources?: ReadonlyArray<{ id: string; label: string; toolCount: number }>;
+    mcpConnectionId?: string;
+    onMcpConnectionChange?: (connectionId: string) => void;
     recoveryScope?: string;
     initialVoiceSources?: VoiceSource[];
     onVoiceStatusChange?: (status: SpeechStatus) => void;
@@ -47,6 +51,9 @@ export function ChatComposer({
     value,
     onChange,
     onSend,
+    mcpSources = [],
+    mcpConnectionId = "",
+    onMcpConnectionChange,
     onStop,
     generating,
     speechEnabled,
@@ -204,7 +211,7 @@ export function ChatComposer({
         if (recording || generating || pendingTranscript !== null || !value.trim() || value.length > MAX_PROMPT) return;
         const voiceSources = voiceSourcesRef.current;
         voiceSourcesRef.current = [];
-        onSend(value.trim(), voiceSources.length ? voiceSources : undefined);
+        onSend(value.trim(), voiceSources.length ? voiceSources : undefined, mcpConnectionId || undefined);
         anchorRef.current = null;
         focusPosition.current = null;
         draft.current = "";
@@ -233,6 +240,21 @@ export function ChatComposer({
     return (
         <form className="ui-ai-chat-composer min-w-0 ds-bordered-lg bg-card p-ui-sm" onSubmit={submit}>
             <div hidden={recording}>
+                {mcpSources.length > 0 && (
+                    <div className="mb-ui-sm flex flex-col gap-ui-xs rounded-md border border-border bg-muted/20 p-ui-sm">
+                        <label htmlFor="ai-mcp-source" className="text-body-sm font-medium">External source</label>
+                        <NativeSelect
+                            id="ai-mcp-source"
+                            value={mcpConnectionId}
+                            disabled={generating}
+                            onChange={(event) => onMcpConnectionChange?.(event.target.value)}
+                        >
+                            <option value="">Local assistant only</option>
+                            {mcpSources.map((source) => <option key={source.id} value={source.id}>{source.label} · {source.toolCount} approved tools</option>)}
+                        </NativeSelect>
+                        {mcpConnectionId && <p className="text-body-sm text-warning-foreground" role="status">External data will be sent to the selected service for this turn. RAG and page context are disabled.</p>}
+                    </div>
+                )}
                 <Textarea
                     ref={inputRef}
                     className="m-0 block w-full min-h-(--control-height) max-h-48 resize-none overflow-y-auto border-0 bg-transparent p-0 text-body-lg shadow-none outline-hidden field-sizing-content focus-visible:outline-none focus-visible:shadow-none"

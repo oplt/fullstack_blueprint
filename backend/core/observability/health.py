@@ -46,7 +46,21 @@ async def ready():
         except Exception:
             checks["workers"] = "error"
 
-    all_ok = all(v == "ok" for v in checks.values())
+    # Messaging readiness is informational unless its worker is explicitly
+    # required; it must not mark unrelated modules unavailable.
+    if settings.MESSAGING_ENABLED:
+        try:
+            async with asyncio.timeout(_HEALTH_CHECK_TIMEOUT_SECONDS):
+                messaging_worker = False
+                async for _key in redis_client.scan_iter(match="ga:messaging:worker:health:*"):
+                    messaging_worker = True
+                    break
+            checks["messaging"] = "ok" if messaging_worker else "degraded"
+        except Exception:
+            checks["messaging"] = "error"
+
+    required_checks = {key: value for key, value in checks.items() if key != "messaging"}
+    all_ok = all(v == "ok" for v in required_checks.values())
     return JSONResponse(
         {"status": "ok" if all_ok else "degraded", "checks": checks},
         status_code=200 if all_ok else 503,

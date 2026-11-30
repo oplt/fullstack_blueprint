@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/queryKeys";
 import { listActivity } from "./api";
 
 export function McpActivityLog({ owner, id }: { owner: string; id: string }) {
-    const query = useQuery({ queryKey: ["mcp", owner, "activity", id], queryFn: ({ signal }) => listActivity(id, signal), staleTime: 0 });
+    const query = useQuery({ queryKey: queryKeys.mcp.activity(owner, id), queryFn: ({ signal }) => listActivity(id, signal), staleTime: 0 });
     if (query.isPending) return <p role="status">Loading activity…</p>;
     if (query.isError) return <p role="alert">Activity could not be loaded.</p>;
     return <div className="flex flex-col gap-ui-xs">

@@ -15,6 +15,8 @@ from weakref import WeakValueDictionary
 
 import httpx
 
+from backend.core.config import settings
+
 DNS_TIMEOUT = 3.0
 CONNECT_TIMEOUT = 3.0
 HTTP_TIMEOUT = 5.0
@@ -79,6 +81,22 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self.transport.aclose()
+
+
+def secure_http_client_factory(
+    headers: dict[str, str] | None = None,
+    timeout: httpx.Timeout | None = None,
+    auth: httpx.Auth | None = None,
+) -> httpx.AsyncClient:
+    """Create the restricted HTTPX client used by optional outbound adapters."""
+    return httpx.AsyncClient(
+        headers=headers,
+        timeout=timeout or httpx.Timeout(30, read=300),
+        auth=auth,
+        transport=PinnedHttpsTransport(allowed_hosts=set(settings.AI_MCP_ALLOWED_HOSTS)),
+        trust_env=False,
+        follow_redirects=False,
+    )
 
 
 def _outbound_limit() -> asyncio.Semaphore:

@@ -11,6 +11,9 @@ import { ConversationHistory } from "./components";
 import { streamChat, type ChatContextMessage } from "./streamChat.ts";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import type { AiMessage } from "./types";
+import { useQuery } from "@tanstack/react-query";
+import { listConnections } from "@/features/integrations/mcp/api";
+import { queryKeys } from "@/lib/queryKeys";
 
 const MAX_CHATS = 10;
 const MAX_MESSAGES = 40;
@@ -119,7 +122,7 @@ export function AiChatWindow(props: Props) {
     // The current /ai/stream endpoint is personal (tenant_id = user.id).
     const storageKey =
         isAuthenticated && currentUser?.id ? `${STORAGE_PREFIX}${encodeURIComponent(currentUser.id)}` : null;
-    return <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} {...props} />;
+    return <ChatWorkspace key={storageKey ?? "ephemeral"} storageKey={storageKey} mcpUserId={currentUser?.id} {...props} />;
 }
 
 // eslint-disable-next-line complexity
@@ -127,6 +130,7 @@ function ChatWorkspace({
     speechEnabled = false,
     speechLimits,
     storageKey,
+    mcpUserId,
     pageContext,
     contextEnabled = true,
     onToggleContext,
@@ -135,7 +139,7 @@ function ChatWorkspace({
     onActivityChange,
     retrievalMode = "auto",
     onRetrievalModeChange,
-}: Props & { storageKey: string | null }) {
+}: Props & { storageKey: string | null; mcpUserId?: string }) {
     const { t } = useTranslation();
     const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
     const workspaceRef = useRef(workspace);
@@ -154,6 +158,21 @@ function ChatWorkspace({
     const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
     const generating = turn !== null;
     const [voiceStatus, setVoiceStatus] = useState("idle");
+    const [mcpConnectionId, setMcpConnectionId] = useState("");
+    const mcpConnections = useQuery({
+        queryKey: queryKeys.mcp.connections(mcpUserId ?? "anonymous"),
+        queryFn: ({ signal }) => listConnections(signal),
+        enabled: Boolean(mcpUserId),
+        retry: false,
+        staleTime: 15_000,
+    });
+    const mcpSources = (mcpConnections.data ?? [])
+        .filter((connection) => connection.available && connection.status === "connected" && connection.tools.some((tool) => tool.approved))
+        .map((connection) => ({
+            id: connection.id,
+            label: connection.server_name,
+            toolCount: connection.tools.filter((tool) => tool.approved).length,
+        }));
 
     useEffect(() => {
         onActivityChange?.({ generating, speechStatus: voiceStatus });
@@ -303,7 +322,7 @@ function ChatWorkspace({
     }
 
     // eslint-disable-next-line complexity
-    async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[]) {
+    async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[], selectedMcpConnectionId?: string) {
         const voiceSource = voiceSources?.[0];
         const contextForRun = contextEnabled ? pageContext : undefined;
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
@@ -354,6 +373,7 @@ function ChatWorkspace({
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
                     retrievalMode,
+                    mcpConnectionId: selectedMcpConnectionId,
                 },
             );
             if (request.current !== controller || controller.signal.aborted) return;
@@ -393,6 +413,7 @@ function ChatWorkspace({
                 request.current = null;
                 clearPending();
                 setTurn(null);
+                if (selectedMcpConnectionId) setMcpConnectionId("");
             }
         }
     }
@@ -554,9 +575,12 @@ function ChatWorkspace({
                 recoveryScope={storageKey ?? undefined}
                 value={generating ? "" : chat.draft}
                 onChange={(draft) => updateChat(chat.id, (value) => ({ ...value, draft }))}
-                onSend={(text, voiceSources) => {
-                    void send(text, voiceSources);
+                onSend={(text, voiceSources, selectedSource) => {
+                    void send(text, voiceSources, selectedSource);
                 }}
+                mcpSources={mcpSources}
+                mcpConnectionId={mcpConnectionId}
+                onMcpConnectionChange={setMcpConnectionId}
                 initialVoiceSources={chat.draftVoiceSources ?? []}
                 onVoiceSourcesChange={(sources) =>
                     updateChat(chat.id, (value) => ({

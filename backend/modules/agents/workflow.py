@@ -66,8 +66,14 @@ class AgentWorkflowService:
         self, user: User, payload: AiAgentDefinitionCreate
     ) -> AiAgentDefinition:
         external_ids = [item for item in payload.tool_ids if item.startswith("mcp_")]
-        if external_ids and (len(external_ids) != len(payload.tool_ids) or len({item.split("_")[1] for item in external_ids}) != 1):
-            raise HTTPException(status_code=422, detail="MCP workflows must use one personal connection and no native tools")
+        if external_ids:
+            if len(external_ids) != len(payload.tool_ids):
+                raise HTTPException(
+                    status_code=422, detail="MCP workflows cannot mix native and external tools"
+                )
+            from backend.modules.mcp.tools import validate_mcp_tool_ids  # noqa: PLC0415
+
+            await validate_mcp_tool_ids(self.db, user.id, external_ids)
         limits = {
             "max_steps": settings.AI_AGENT_MAX_STEPS,
             "max_tool_calls": settings.AI_AGENT_MAX_TOOL_CALLS,
@@ -255,9 +261,15 @@ class AgentWorkflowService:
         provider = AiModelGateway()
         registry = build_default_tool_registry()
         if any(identifier.startswith("mcp_") for identifier in definition.tool_ids_json):
-            from backend.modules.mcp.tools import register_mcp_tools
+            from backend.modules.mcp.tools import register_mcp_tools  # noqa: PLC0415
 
-            await register_mcp_tools(registry, user.id, allowed_ids=set(definition.tool_ids_json))
+            try:
+                await register_mcp_tools(
+                    registry, user.id, allowed_ids=set(definition.tool_ids_json)
+                )
+            except Exception as exc:
+                await self._fail_setup(workflow)
+                raise exc
         runtime = AgentRuntime(
             provider=provider,
             tools=registry,
@@ -352,6 +364,16 @@ class AgentWorkflowService:
             WorkflowStatus.FAILED.value,
             WorkflowStatus.CANCELLED.value,
         }:
+            workflow.completed_at = datetime.now(UTC)
+            await self.db.commit()
+
+    async def _fail_setup(self, workflow: AiWorkflowRun) -> None:
+        """Persist tool-registry failures instead of leaving runs pending."""
+        await self.db.rollback()
+        await self.db.refresh(workflow)
+        if workflow.status != WorkflowStatus.CANCELLED.value:
+            workflow.status = WorkflowStatus.FAILED.value
+            workflow.last_error = "Agent workflow tool setup failed"
             workflow.completed_at = datetime.now(UTC)
             await self.db.commit()
 

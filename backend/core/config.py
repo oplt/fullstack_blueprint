@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -9,6 +10,7 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 MAX_LOG_RETENTION_DAYS = 365
 MIN_JWT_SECRET_LENGTH = 32
 MIN_JWT_SECRET_UNIQUE_CHARACTERS = 8
+MIN_MESSAGING_CREDENTIAL_KEY_LENGTH = 32
 MAX_ACCESS_TOKEN_EXPIRE_MINUTES = 30
 MAX_REFRESH_TOKEN_EXPIRE_DAYS = 30
 
@@ -178,6 +180,29 @@ class Settings(BaseSettings):
     MESSAGING_WHATSAPP_VERIFY_TOKEN: str = ""
     MESSAGING_WHATSAPP_GRAPH_VERSION: str = "v21.0"
     MESSAGING_WHATSAPP_DISPLAY_NUMBER: str = ""
+    # Dedicated key for encrypting provider credentials. Never falls back to
+    # JWT_SECRET in production.
+    MESSAGING_CREDENTIAL_KEY: SecretStr = SecretStr("")
+    MESSAGING_MAX_BODY_BYTES: int = Field(default=256 * 1024, ge=1024, le=2 * 1024 * 1024)
+    MESSAGING_MAX_EVENTS: int = Field(default=200, ge=1, le=1000)
+    MESSAGING_EVENT_MAX_AGE_SECONDS: int = Field(default=86_400, ge=60, le=7 * 86_400)
+    MESSAGING_EVENT_FUTURE_SKEW_SECONDS: int = Field(default=30, ge=0, le=600)
+    MESSAGING_PAIR_TTL_SECONDS: int = Field(default=300, ge=60, le=3600)
+    MESSAGING_WHATSAPP_SESSION_HOURS: int = Field(default=24, ge=1, le=24)
+    MESSAGING_WHATSAPP_SESSION_GRACE_MINUTES: int = Field(default=2, ge=0, le=60)
+    MESSAGING_SEND_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0, le=60)
+    MESSAGING_LEASE_SECONDS: int = Field(default=120, ge=10, le=3600)
+    MESSAGING_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=20)
+    MESSAGING_RETRY_BASE_SECONDS: int = Field(default=5, ge=1, le=300)
+    MESSAGING_RETRY_MAX_SECONDS: int = Field(default=900, ge=1, le=86_400)
+    MESSAGING_WORKER_CONCURRENCY: int = Field(default=4, ge=1, le=64)
+    MESSAGING_WORKER_POLL_SECONDS: float = Field(default=1.0, gt=0, le=60)
+    MESSAGING_PER_LINK_PENDING_LIMIT: int = Field(default=20, ge=1, le=1000)
+    MESSAGING_PER_LINK_RATE_LIMIT: int = Field(default=10, ge=1, le=1000)
+    MESSAGING_PER_OWNER_DAILY_LIMIT: int = Field(default=200, ge=1, le=100_000)
+    MESSAGING_DEDUPE_RETENTION_DAYS: int = Field(default=7, ge=1, le=90)
+    MESSAGING_CONTENT_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
+    MESSAGING_WORKER_HEARTBEAT_SECONDS: int = Field(default=20, ge=5, le=300)
     PROMETHEUS_METRICS_ENABLED: bool = True
     PROMETHEUS_METRICS_PATH: str = "/metrics"
     OTEL_METRICS_EXPORTER: str = "none"
@@ -255,6 +280,13 @@ class Settings(BaseSettings):
     AI_MCP_CREDENTIAL_KEY: SecretStr = SecretStr("")
     AI_MCP_SERVERS_JSON: str = ""
     AI_MCP_ALLOWED_HOSTS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    AI_MCP_CONNECT_TIMEOUT_SECONDS: float = Field(default=3.0, gt=0, le=30)
+    AI_MCP_DISCOVERY_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
+    AI_MCP_CALL_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
+    AI_MCP_MAX_RESPONSE_BYTES: int = Field(default=1_048_576, ge=1024, le=16 * 1024 * 1024)
+    AI_MCP_MAX_ARGUMENT_BYTES: int = Field(default=65_536, ge=1024, le=1 * 1024 * 1024)
+    AI_MCP_MAX_SCHEMA_BYTES: int = Field(default=65_536, ge=1024, le=1 * 1024 * 1024)
+    AI_MCP_MAX_CONCURRENT_CALLS: int = Field(default=5, ge=1, le=256)
     AI_WORKFLOW_BACKEND: str = "database"
     AI_COMPATIBLE_BASE_URL: str = ""
     AI_COMPATIBLE_API_KEY: str = ""
@@ -606,6 +638,14 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be a high-entropy secret with at least 32 characters")
         return stripped
 
+    @field_validator("MESSAGING_WHATSAPP_GRAPH_VERSION")
+    @classmethod
+    def validate_messaging_graph_version(cls, value: str) -> str:
+        normalized = value.strip()
+        if not re.fullmatch(r"v\d{1,3}\.\d{1,3}", normalized):
+            raise ValueError("MESSAGING_WHATSAPP_GRAPH_VERSION must look like v<major>.<minor>")
+        return normalized
+
     @field_validator("JWT_ALGORITHM")
     @classmethod
     def validate_jwt_algorithm(cls, value: str) -> str:
@@ -695,6 +735,13 @@ class Settings(BaseSettings):
             return
         if self.JWT_SECRET == "local-dev-only-change-me-not-for-production-use":  # noqa: S105
             raise ValueError("Set a unique JWT_SECRET in production")
+        if self.MESSAGING_ENABLED and (
+            len(self.MESSAGING_CREDENTIAL_KEY.get_secret_value())
+            < MIN_MESSAGING_CREDENTIAL_KEY_LENGTH
+        ):
+            raise ValueError(
+                "MESSAGING_CREDENTIAL_KEY must be at least 32 characters when messaging is enabled"
+            )
         if self.REQUIRE_EMAIL_VERIFICATION and not self.SMTP_HOST:
             raise ValueError("Configure SMTP before requiring email verification")
         if not self.COOKIE_SECURE:

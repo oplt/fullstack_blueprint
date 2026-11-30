@@ -1,10 +1,12 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const streamMock = vi.hoisted(() => ({ streamChat: vi.fn() }));
 
 vi.mock("./streamChat.ts", () => ({ streamChat: streamMock.streamChat }));
+vi.mock("@/features/integrations/mcp/api", () => ({ listConnections: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/shared/speech/useInlineVoice", () => ({
     useInlineVoice: () => ({
         waveformRef: { current: null },
@@ -22,13 +24,22 @@ vi.mock("@/shared/speech/useInlineVoice", () => ({
 
 import { AiChatWindow } from "./AiChatWindow";
 
+function renderWindow() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+        <QueryClientProvider client={client}>
+            <AiChatWindow />
+        </QueryClientProvider>,
+    );
+}
+
 describe("AiChatWindow new chat", () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
     it("keeps New chat available before any message exists", () => {
-        render(<AiChatWindow />);
+        renderWindow();
         expect(screen.getByRole("button", { name: /new chat/i })).toBeInTheDocument();
     });
 
@@ -43,7 +54,7 @@ describe("AiChatWindow new chat", () => {
             });
         });
 
-        render(<AiChatWindow />);
+        renderWindow();
 
         await user.type(screen.getByLabelText("AI message"), "hello{Enter}");
         await waitFor(() => expect(streamMock.streamChat).toHaveBeenCalledTimes(1));

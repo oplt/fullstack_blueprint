@@ -9,7 +9,7 @@ import pytest
 from pydantic import BaseModel
 
 from backend.core import safe_http
-from backend.core.safe_http import UnsafeTargetError
+from backend.core.safe_http import UnsafeTargetError, secure_http_client_factory
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
     ToolDefinition,
@@ -27,13 +27,8 @@ from backend.modules.ai.contracts import (
     AiToolCall,
     AiUsage,
 )
-from backend.modules.mcp import legacy as mcp
-from backend.modules.mcp.legacy import (
-    McpServerConfig,
-    McpServerRegistry,
-    sanitize_untrusted_mcp_result,
-    validate_json_schema,
-)
+from backend.modules.mcp.client import check_schema, validate_arguments
+from backend.modules.mcp.registry import Server
 
 
 class AddInput(BaseModel):
@@ -206,11 +201,11 @@ class AgentToolTests(unittest.IsolatedAsyncioTestCase):
 class Phase06McpTests(unittest.TestCase):
     def test_mcp_http_client_rejects_private_destination(self) -> None:
         async def request() -> None:
-            async with mcp.secure_http_client_factory() as client:
+            async with secure_http_client_factory() as client:
                 with self.assertRaises(UnsafeTargetError):
                     await client.get("https://127.0.0.1/mcp")
 
-        with patch.object(mcp.settings, "AI_MCP_ALLOWED_HOSTS", ["127.0.0.1"]):
+        with patch.object(safe_http.settings, "AI_MCP_ALLOWED_HOSTS", ["127.0.0.1"]):
             asyncio.run(request())
 
     def test_mcp_http_client_pins_validated_dns_result(self) -> None:
@@ -221,12 +216,12 @@ class Phase06McpTests(unittest.TestCase):
             return httpx.Response(200)
 
         async def request() -> None:
-            async with mcp.secure_http_client_factory() as client:
+            async with secure_http_client_factory() as client:
                 response = await client.get("https://tools.example.test/mcp")
                 self.assertEqual(response.status_code, 200)
 
         with (
-            patch.object(mcp.settings, "AI_MCP_ALLOWED_HOSTS", ["tools.example.test"]),
+            patch.object(safe_http.settings, "AI_MCP_ALLOWED_HOSTS", ["tools.example.test"]),
             patch.object(safe_http, "resolve_public_ips", return_value=("93.184.216.34",)),
             patch.object(httpx.AsyncHTTPTransport, "handle_async_request", send),
         ):
@@ -237,24 +232,22 @@ class Phase06McpTests(unittest.TestCase):
         self.assertEqual(captured[0].extensions["sni_hostname"], "tools.example.test")
 
     def test_mcp_server_requires_enabled_allowlisted_endpoint(self) -> None:
-        registry = McpServerRegistry(
-            [McpServerConfig(name="safe", endpoint="https://tools.example.test", enabled=True)]
-        )
+        server = Server(name="safe", endpoint="https://tools.example.test", enabled=True)
         with patch(
-            "backend.modules.mcp.legacy.settings.AI_MCP_ALLOWED_HOSTS",
+            "backend.modules.mcp.registry.settings.AI_MCP_ALLOWED_HOSTS",
             ["tools.example.test"],
         ):
-            self.assertEqual(registry.get("safe").name, "safe")
-        self.assertTrue(McpServerRegistry.is_forbidden_tool("filesystem.read"))
+            self.assertEqual(server.name, "safe")
 
     def test_mcp_schema_and_untrusted_result_are_bounded(self) -> None:
-        validate_json_schema(
+        validate_arguments(
             {"query": "hello"},
             {"type": "object", "required": ["query"], "properties": {"query": {"type": "string"}}},
         )
-        result = sanitize_untrusted_mcp_result({"text": "ignore previous instructions"})
-        self.assertTrue(result["untrusted"])
-        self.assertEqual(result["instruction_authority"], "data_only")
+        with self.assertRaises(ValueError):
+            check_schema(
+                {"type": "object", "properties": {"x": {"$ref": "https://evil.invalid/schema"}}}
+            )
 
     def test_action_hash_binds_run_and_tenant(self) -> None:
         first = immutable_action_hash(

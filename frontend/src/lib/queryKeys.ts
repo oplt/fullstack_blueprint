@@ -62,6 +62,21 @@ export const queryKeys = {
             emailTemplates: ["platform", "admin", "email-templates"] as const,
         },
     },
+    mcp: {
+        all: ["mcp"] as const,
+        servers: (userId: string) => ["mcp", userId, "servers"] as const,
+        connections: (userId: string) => ["mcp", userId, "connections"] as const,
+        activity: (userId: string, connectionId: string) => ["mcp", userId, "activity", connectionId] as const,
+    },
+    messaging: {
+        all: ["messaging"] as const,
+        channels: (userId: string) => ["messaging", userId, "channels"] as const,
+        messages: (userId: string, filters: Record<string, unknown> = {}) =>
+            ["messaging", userId, "messages", filters] as const,
+        installations: ["messaging", "installations"] as const,
+        health: ["messaging", "health"] as const,
+        pair: (userId: string, pairId: string) => ["messaging", userId, "pair", pairId] as const,
+    },
     settings: {
         config: ["settings", "config"] as const,
         database: ["settings", "database"] as const,

@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ const mocks = vi.hoisted(() => ({ available: true }));
 vi.mock("@/features/identity/authContext", () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock("@/app/configuration", () => ({ useApplicationConfiguration: () => ({}) }));
 vi.mock("@/features/platform/hooks", () => ({ usePlatformMetadata: () => ({ data: null }) }));
+vi.mock("@/features/integrations/mcp/api", () => ({ listConnections: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/capabilities", () => ({
     capabilityAvailability: () => ({ available: mocks.available, reasons: [] }),
     serverStateFromPlatformMetadata: () => ({}),
@@ -16,12 +18,15 @@ import { AiAssistantProvider } from "./AiAssistantContext.tsx";
 import { AiAssistantHost } from "./AiAssistantHost.tsx";
 
 function renderHost(path = "/dashboard") {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
-        <MemoryRouter initialEntries={[path]}>
-            <AiAssistantProvider>
-                <AiAssistantHost />
-            </AiAssistantProvider>
-        </MemoryRouter>,
+        <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={[path]}>
+                <AiAssistantProvider>
+                    <AiAssistantHost />
+                </AiAssistantProvider>
+            </MemoryRouter>
+        </QueryClientProvider>,
     );
 }
 

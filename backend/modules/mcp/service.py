@@ -1,4 +1,6 @@
 """Personal MCP connection lifecycle; no external writes are exposed."""
+
+import asyncio
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -17,7 +19,17 @@ from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.policy import require_remote
 from backend.modules.mcp.registry import Server, servers, tool_id
 from backend.modules.mcp.repository import McpRepository
-from backend.modules.mcp.schemas import ConnectionView, ConnectRequest, ServerView, ToolView
+from backend.modules.mcp.schemas import (
+    ConnectionView,
+    ConnectRequest,
+    CredentialUpdateRequest,
+    ServerView,
+    ToolView,
+)
+
+MIN_MCP_KEY_LENGTH = 32
+TOKEN_ASCII_MIN = 33
+TOKEN_ASCII_MAX = 126
 
 
 class McpService:
@@ -27,7 +39,7 @@ class McpService:
 
     def integrations(self) -> IntegrationRegistry:
         key = settings.AI_MCP_CREDENTIAL_KEY.get_secret_value()
-        if len(key) < 32:
+        if len(key) < MIN_MCP_KEY_LENGTH:
             raise HTTPException(503, "MCP credential encryption is not configured")
         return IntegrationRegistry(self.db, IntegrationSecretCipher(key))
 
@@ -45,14 +57,98 @@ class McpService:
         return server
 
     def server_views(self) -> list[ServerView]:
-        return [ServerView(name=s.name, host=urlsplit(s.endpoint).netloc, auth=s.auth) for s in self.catalog().values()]
+        return [
+            ServerView(
+                name=s.name,
+                host=urlsplit(s.endpoint).netloc,
+                auth=s.auth,
+                display_name=s.display_name,
+                description=s.description,
+                setup_url=s.setup_url,
+                capabilities=sorted(s.capabilities),
+            )
+            for s in self.catalog().values()
+        ]
+
+    async def rotate_credentials(
+        self, owner: str, cid: str, payload: CredentialUpdateRequest
+    ) -> ConnectionView:
+        require_remote()
+        row = await self.owned(owner, cid)
+        server = self.server_for(row)
+        generation = row.generation
+        token = payload.bearer_token.get_secret_value() if payload.bearer_token else ""
+        if (server.auth == "bearer") != bool(token) or any(
+            ord(c) < TOKEN_ASCII_MIN or ord(c) > TOKEN_ASCII_MAX for c in token
+        ):
+            raise HTTPException(
+                422, "Supply a valid bearer token only for bearer-authenticated servers"
+            )
+        registry = self.integrations()
+        candidate = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            catalog = await client.discover(
+                server, candidate, timeout_seconds=settings.AI_MCP_CONNECT_TIMEOUT_SECONDS
+            )
+        except Exception as exc:
+            await self.db.rollback()
+            raise HTTPException(502, "New MCP credentials failed verification") from exc
+        await self.db.rollback()
+        integration = await self.db.scalar(
+            select(TenantIntegration)
+            .where(TenantIntegration.id == row.integration_id, TenantIntegration.tenant_id == owner)
+            .with_for_update()
+        )
+        current = await self.repo.get(owner, cid, lock=True)
+        if (
+            integration is None
+            or current is None
+            or current.generation != generation
+            or integration.status != "active"
+        ):
+            await self.db.rollback()
+            raise HTTPException(409, "MCP connection changed; retry")
+        integration.encrypted_credentials = registry.cipher.encrypt(
+            {"bearer_token": token} if token else {}
+        )
+        integration.health_status = "healthy"
+        integration.last_checked_at = datetime.now(UTC)
+        current.catalog = catalog
+        current.approved = []
+        current.generation += 1
+        current.status = "connected"
+        current.error_code = None
+        current.discovered_at = datetime.now(UTC)
+        current.last_checked_at = datetime.now(UTC)
+        await registry.audit(owner, integration.id, owner, "mcp.credentials_rotated", {})
+        result = self.view(current)
+        await self.db.commit()
+        return result
 
     def view(self, row: McpConnection) -> ConnectionView:
         server = self.catalog().get(row.server_name)
         available = bool(server and server.endpoint_hash == row.endpoint_hash)
-        tools = [ToolView(id=tool_id(row.id, item), name=item["name"], description=item["description"], approved=tool_id(row.id, item) in row.approved)
-                 for item in row.catalog if available and server and item["name"] in server.read_only_tools]
-        return ConnectionView(id=row.id, server_name=row.server_name, available=available, discovered_at=row.discovered_at, tools=tools)
+        tools = [
+            ToolView(
+                id=tool_id(row.id, item),
+                name=item["name"],
+                description=item["description"],
+                approved=tool_id(row.id, item) in row.approved,
+            )
+            for item in row.catalog
+            if available and server and item["name"] in server.read_only_tools
+        ]
+        return ConnectionView(
+            id=row.id,
+            server_name=row.server_name,
+            available=available,
+            status=row.status,
+            generation=row.generation,
+            discovered_at=row.discovered_at,
+            last_checked_at=row.last_checked_at,
+            error_code=row.error_code,
+            tools=tools,
+        )
 
     async def owned(self, owner: str, cid: str, *, lock: bool = False) -> McpConnection:
         row = await self.repo.get(owner, cid, lock=lock)
@@ -66,26 +162,57 @@ class McpService:
         if not server:
             raise HTTPException(404, "MCP server is not available")
         token = payload.bearer_token.get_secret_value() if payload.bearer_token else ""
-        if (server.auth == "bearer") != bool(token) or any(ord(c) < 33 or ord(c) > 126 for c in token):
-            raise HTTPException(422, "Supply a valid bearer token only for bearer-authenticated servers")
+        if (server.auth == "bearer") != bool(token) or any(
+            ord(c) < TOKEN_ASCII_MIN or ord(c) > TOKEN_ASCII_MAX for c in token
+        ):
+            raise HTTPException(
+                422, "Supply a valid bearer token only for bearer-authenticated servers"
+            )
+        registry = self.integrations()
+        # Verify before persistence. A saved MCP connection is never presented as
+        # healthy merely because its local credentials passed validation.
+        try:
+            catalog = await client.discover(
+                server,
+                {"Authorization": f"Bearer {token}"} if token else {},
+                timeout_seconds=settings.AI_MCP_CONNECT_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            await self.db.rollback()
+            raise HTTPException(502, "MCP server verification failed") from exc
+        await self.db.rollback()
         if any(row.server_name == server.name for row in await self.repo.list(owner)):
             raise HTTPException(409, "Disconnect the existing connection first")
-        registry = self.integrations()
         key = f"mcp:{server.name}"
         # Concurrency-safe shared definition; connection credentials are personal.
-        await self.db.execute(insert(IntegrationDefinition).values(
-            id=str(uuid4()), key=key, name=server.name, provider="mcp", enabled=True,
-            required_scopes_json=[], allowed_hosts_json=[urlsplit(server.endpoint).hostname],
-            created_at=datetime.now(UTC),
-        ).on_conflict_do_nothing(index_elements=["key"]))
-        definition = await self.db.scalar(select(IntegrationDefinition).where(IntegrationDefinition.key == key))
+        await self.db.execute(
+            insert(IntegrationDefinition)
+            .values(
+                id=str(uuid4()),
+                key=key,
+                name=server.name,
+                provider="mcp",
+                enabled=True,
+                required_scopes_json=[],
+                allowed_hosts_json=[urlsplit(server.endpoint).hostname],
+                created_at=datetime.now(UTC),
+            )
+            .on_conflict_do_nothing(index_elements=["key"])
+        )
+        definition = await self.db.scalar(
+            select(IntegrationDefinition).where(IntegrationDefinition.key == key)
+        )
         if definition is None or definition.provider != "mcp" or not definition.enabled:
             raise HTTPException(409, "Integration definition is unavailable")
         credentials = {"bearer_token": token} if token else {}
-        existing = await self.db.scalar(select(TenantIntegration).where(
-            TenantIntegration.tenant_id == owner,
-            TenantIntegration.integration_definition_id == definition.id,
-        ).with_for_update())
+        existing = await self.db.scalar(
+            select(TenantIntegration)
+            .where(
+                TenantIntegration.tenant_id == owner,
+                TenantIntegration.integration_definition_id == definition.id,
+            )
+            .with_for_update()
+        )
         if existing:
             if existing.status != "revoked" or existing.installed_by_user_id != owner:
                 raise HTTPException(409, "Integration already exists")
@@ -96,19 +223,37 @@ class McpService:
             await registry.audit(owner, existing.id, owner, "mcp.reconnected", {})
             integration = existing
         else:
-            integration = await registry.install(tenant_id=owner, user_id=owner, definition=definition, credentials=credentials, scopes=[])
-        row = McpConnection(id=str(uuid4()), owner_id=owner, integration_id=integration.id,
-                            server_name=server.name, endpoint_hash=server.endpoint_hash, catalog=[], approved=[])
+            integration = await registry.install(
+                tenant_id=owner,
+                user_id=owner,
+                definition=definition,
+                credentials=credentials,
+                scopes=[],
+            )
+        row = McpConnection(
+            id=str(uuid4()),
+            owner_id=owner,
+            integration_id=integration.id,
+            server_name=server.name,
+            endpoint_hash=server.endpoint_hash,
+            catalog=catalog,
+            approved=[],
+            status="connected",
+            discovered_at=datetime.now(UTC),
+            last_checked_at=datetime.now(UTC),
+        )
         self.db.add(row)
         try:
             await self.db.commit()
         except IntegrityError as exc:
             await self.db.rollback()
             raise HTTPException(409, "Connection already exists") from exc
-        return ConnectionView(id=row.id, server_name=server.name, available=True, discovered_at=None, tools=[])
+        return self.view(row)
 
     async def headers(self, owner: str, row: McpConnection, server: Server) -> dict[str, str]:
-        credentials = await self.integrations().credentials(tenant_id=owner, integration_id=row.integration_id)
+        credentials = await self.integrations().credentials(
+            tenant_id=owner, integration_id=row.integration_id
+        )
         token = credentials.get("bearer_token")
         if server.auth == "bearer" and not token:
             raise HTTPException(409, "Connection credentials missing")
@@ -116,32 +261,99 @@ class McpService:
 
     async def discover(self, owner: str, cid: str) -> ConnectionView:
         require_remote()
-        row = await self.owned(owner, cid, lock=True)
+        row = await self.owned(owner, cid)
         server = self.server_for(row)
         registry = self.integrations()
+        generation = row.generation
+        approved = list(row.approved)
+        headers = await self.headers(owner, row, server)
+        await self.db.rollback()
         try:
-            catalog = await client.discover(server, await self.headers(owner, row, server))
+            catalog = await client.discover(server, headers)
         except Exception as exc:
-            await registry.audit(owner, row.integration_id, owner, "mcp.discovery_failed", {})
-            await self.db.commit()
+            current = await self.repo.refresh(owner, cid)
+            if current is not None and current.generation == generation:
+                current.status = "unhealthy"
+                current.error_code = "discovery_failed"
+                current.last_checked_at = datetime.now(UTC)
+                await self.db.commit()
+            await self._audit_safely(
+                registry, owner, row.integration_id, "mcp.discovery_failed", {}
+            )
             raise HTTPException(502, "MCP discovery failed; check server and credentials") from exc
-        row.catalog = catalog
-        row.approved = [x for x in row.approved if x in {tool_id(cid, item) for item in catalog}]
-        row.discovered_at = datetime.now(UTC)
-        await registry.audit(owner, row.integration_id, owner, "mcp.discovered", {"count": len(catalog)})
-        result = self.view(row)
+        approved = [x for x in approved if x in {tool_id(cid, item) for item in catalog}]
+        now = datetime.now(UTC)
+        if not await self.repo.update_catalog_if_current(
+            owner_id=owner,
+            connection_id=cid,
+            generation=generation,
+            catalog=catalog,
+            approved=approved,
+            now=now,
+        ):
+            await self.db.rollback()
+            raise HTTPException(409, "MCP connection changed during discovery; retry")
+        await registry.audit(
+            owner, row.integration_id, owner, "mcp.discovered", {"count": len(catalog)}
+        )
         await self.db.commit()
-        return result
+        current = await self.repo.refresh(owner, cid)
+        if current is None:
+            raise HTTPException(409, "MCP connection was revoked during discovery")
+        return self.view(current)
 
-    async def consent(self, owner: str, cid: str, ids: list[str]) -> ConnectionView:
+    async def test(self, owner: str, cid: str) -> ConnectionView:
+        """Verify credentials and initialize/list tools without changing consent."""
+        require_remote()
+        row = await self.owned(owner, cid)
+        server = self.server_for(row)
+        registry = self.integrations()
+        headers = await self.headers(owner, row, server)
+        generation = row.generation
+        integration_id = row.integration_id
+        await self.db.rollback()
+        try:
+            await client.discover(server, headers)
+        except Exception as exc:
+            current = await self.repo.refresh(owner, cid)
+            if current is not None and current.generation == generation:
+                current.status = "unhealthy"
+                current.error_code = "verification_failed"
+                current.last_checked_at = datetime.now(UTC)
+                await self.db.commit()
+            await self._audit_safely(
+                registry, owner, integration_id, "mcp.connection_test_failed", {}
+            )
+            raise HTTPException(502, "MCP server verification failed") from exc
+        current = await self.repo.refresh(owner, cid)
+        if current is None or current.generation != generation:
+            raise HTTPException(409, "MCP connection changed during verification; retry")
+        current.status = "connected"
+        current.error_code = None
+        current.last_checked_at = datetime.now(UTC)
+        await registry.audit(owner, integration_id, owner, "mcp.connection_tested", {})
+        await self.db.commit()
+        return self.view(current)
+
+    async def consent(
+        self, owner: str, cid: str, ids: list[str], version: int | None = None
+    ) -> ConnectionView:
         require_remote()
         row = await self.owned(owner, cid, lock=True)
+        if version is not None and row.generation != version:
+            await self.db.rollback()
+            raise HTTPException(409, "Tool catalog changed; refresh before saving approvals")
         server = self.server_for(row)
-        valid = {tool_id(cid, item) for item in row.catalog if item["name"] in server.read_only_tools}
+        valid = {
+            tool_id(cid, item) for item in row.catalog if item["name"] in server.read_only_tools
+        }
         if not set(ids) <= valid:
             raise HTTPException(422, "Unknown or unavailable tool")
         row.approved = sorted(set(ids))
-        await self.integrations().audit(owner, row.integration_id, owner, "mcp.consent_changed", {"count": len(row.approved)})
+        row.generation += 1
+        await self.integrations().audit(
+            owner, row.integration_id, owner, "mcp.consent_changed", {"count": len(row.approved)}
+        )
         result = self.view(row)
         await self.db.commit()
         return result
@@ -149,34 +361,88 @@ class McpService:
     async def disconnect(self, owner: str, cid: str) -> None:
         row = await self.owned(owner, cid, lock=True)
         # Revocation never needs the encryption key or a remote connection.
-        await IntegrationRegistry(self.db).revoke(tenant_id=owner, integration_id=row.integration_id, user_id=owner)
+        await IntegrationRegistry(self.db).revoke(
+            tenant_id=owner, integration_id=row.integration_id, user_id=owner
+        )
         await self.db.delete(row)
         await self.db.commit()
 
-    async def execute(self, owner: str, cid: str, identifier: str, arguments: dict, run_id: str) -> dict:
+    async def execute(
+        self, owner: str, cid: str, identifier: str, arguments: dict, run_id: str
+    ) -> dict:
         require_remote()
-        row = await self.owned(owner, cid, lock=True)
+        row = await self.owned(owner, cid)
         server = self.server_for(row)
-        expected = next((item for item in row.catalog if tool_id(cid, item) == identifier and item["name"] in server.read_only_tools), None)
+        expected = next(
+            (
+                item
+                for item in row.catalog
+                if tool_id(cid, item) == identifier and item["name"] in server.read_only_tools
+            ),
+            None,
+        )
         if expected is None or identifier not in row.approved:
             raise HTTPException(403, "MCP tool is not approved")
         registry = self.integrations()
         metadata = {"tool_id": identifier, "run_id": run_id}
         integration_id = row.integration_id
+        generation = row.generation
+        headers = await self.headers(owner, row, server)
+        await self.db.rollback()
         try:
-            # Persist an attempt before transmitting anything. Lock is reacquired and
-            # authorization checked again after this commit.
+            # Persist the attempt in a short transaction; no row lock survives into
+            # the remote call. The generation check is the dispatch linearization point.
             await registry.audit(owner, row.integration_id, owner, "mcp.call_attempt", metadata)
             await self.db.commit()
-            row = await self.owned(owner, cid, lock=True)
-            if identifier not in row.approved or expected not in row.catalog or row.integration_id != integration_id:
+            row = await self.repo.refresh(owner, cid)
+            if (
+                row is None
+                or row.generation != generation
+                or identifier not in row.approved
+                or row.integration_id != integration_id
+            ):
                 raise HTTPException(403, "MCP approval was revoked")
             server = self.server_for(row)
-            result = await client.invoke(server, await self.headers(owner, row, server), expected, arguments)
+            result = await client.invoke(server, headers, expected, arguments)
+        except HTTPException:
+            await self._audit_safely(
+                registry, owner, integration_id, "mcp.call_cancelled", metadata
+            )
+            raise
+        except asyncio.CancelledError:
+            await self._audit_safely(
+                registry, owner, integration_id, "mcp.call_cancelled", metadata
+            )
+            raise
         except Exception as exc:
-            await registry.audit(owner, integration_id, owner, "mcp.call_failed", metadata)
-            await self.db.commit()
+            await self._audit_safely(registry, owner, integration_id, "mcp.call_failed", metadata)
             raise HTTPException(502, "MCP call failed or approval changed") from exc
-        await registry.audit(owner, row.integration_id, owner, "mcp.call_succeeded", metadata)
+        await self.db.rollback()
+        current = await self.repo.refresh(owner, cid)
+        if (
+            current is None
+            or current.generation != generation
+            or identifier not in current.approved
+        ):
+            await self._audit_safely(
+                registry, owner, integration_id, "mcp.call_cancelled", metadata
+            )
+            raise HTTPException(409, "MCP approval was revoked during execution")
+        await registry.audit(owner, current.integration_id, owner, "mcp.call_succeeded", metadata)
         await self.db.commit()
         return result
+
+    async def _audit_safely(
+        self,
+        registry: IntegrationRegistry,
+        owner: str,
+        integration_id: str,
+        action: str,
+        metadata: dict,
+    ) -> None:
+        try:
+            await registry.audit(owner, integration_id, owner, action, metadata)
+            await self.db.commit()
+        except Exception:
+            # Audit failure must not replace the original remote/cancellation error.
+            await self.db.rollback()

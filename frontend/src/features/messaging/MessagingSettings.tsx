@@ -1,229 +1,83 @@
-import { useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, MessageCircle, Send, Unlink } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Textarea } from "@/components/ui/textarea";
-import { messagingApi, type Channel, type Pair, type Provider } from "@/api/messaging";
+import { useQuery } from "@tanstack/react-query";
+import { MessageCircle, ShieldCheck } from "lucide-react";
 
-const labels: Record<Provider, string> = { telegram: "Telegram", whatsapp: "WhatsApp" };
-const channelQueryKey = (userId: string) => ["messaging", userId, "channels"] as const;
-const messageQueryKey = (userId: string) => ["messaging", userId, "messages"] as const;
-const errorText = (error: unknown) => (error instanceof Error ? error.message : "Request failed");
+import { messagingApi } from "@/api/messaging";
+import { Badge } from "@/components/ui/badge";
+import { SectionCard } from "@/components/Section";
+import { queryKeys } from "@/lib/queryKeys";
+import { useAuth } from "@/features/identity/useAuth";
 
-// eslint-disable-next-line complexity
-function ChannelCard({ channel, userId }: { channel: Channel; userId: string }) {
-    const channelKey = channelQueryKey(userId);
-    const messageKey = messageQueryKey(userId);
-    const queryClient = useQueryClient();
-    const [pair, setPair] = useState<Pair | null>(null);
-    const [text, setText] = useState("");
-    const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-    const attempt = useRef<{ text: string; id: string } | null>(null);
-    const refresh = async () => {
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: channelKey }),
-            queryClient.invalidateQueries({ queryKey: messageKey }),
-        ]);
-    };
-    const pairing = useMutation({ mutationFn: () => messagingApi.pair(channel.provider), onSuccess: setPair });
-    const disconnect = useMutation({
-        mutationFn: () => messagingApi.disconnect(channel.provider),
-        onSuccess: async () => {
-            setPair(null);
-            setText("");
-            attempt.current = null;
-            setConfirmDisconnect(false);
-            await refresh();
-        },
+import { MessagingChannels } from "./MessagingChannels";
+import { MessagingHistory } from "./MessagingHistory";
+import { MessagingInstallations } from "./MessagingInstallations";
+import { errorText, safeCode } from "./messagingModel";
+
+function HealthSummary({ userId }: { userId: string }) {
+    const health = useQuery({
+        queryKey: queryKeys.messaging.health,
+        queryFn: ({ signal }) => messagingApi.health(signal),
+        refetchInterval: 30_000,
     });
-    const send = useMutation({
-        mutationFn: (value: { text: string; id: string }) => messagingApi.send(channel.provider, value.text, value.id),
-        onSuccess: async () => {
-            setText("");
-            attempt.current = null;
-            await refresh();
-        },
-    });
-    const submit = () => {
-        const value = text.trim();
-        if (!value || send.isPending) return;
-        if (attempt.current?.text !== value) attempt.current = { text: value, id: crypto.randomUUID() };
-        send.mutate(attempt.current);
-    };
-    const busy = pairing.isPending || disconnect.isPending || send.isPending;
-    const error = pairing.error || disconnect.error || send.error;
+    if (health.isPending) return <p role="status">Checking messaging readiness…</p>;
+    if (health.isError) {
+        return (
+            <p role="alert" className="ds-muted-copy">
+                Messaging readiness could not be loaded: {errorText(health.error)}
+            </p>
+        );
+    }
     return (
-        <Card>
-            <CardHeader>
-                <CardTitle as="h3">{labels[channel.provider]}</CardTitle>
-                <CardDescription>
-                    {!channel.configured
-                        ? "Provider not configured"
-                        : channel.linked
-                          ? `Connected ${channel.address_hint ?? ""}`
-                          : "Not connected"}
-                </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-ui-md">
-                {!channel.linked && channel.configured && (
-                    <>
-                        <Button disabled={busy} onClick={() => pairing.mutate()}>
-                            <Link2 /> Generate pairing command
-                        </Button>
-                        {pair && (
-                            <div className="grid gap-ui-sm">
-                                <p>
-                                    Open {labels[channel.provider]} and send this exact command to {pair.destination}.
-                                    It expires at {new Date(pair.expires_at).toLocaleTimeString()}. Keep it private.
-                                </p>
-                                <p className="break-all font-mono">{pair.command}</p>
-                                <Button variant="outline" onClick={() => void refresh()}>
-                                    Check connection
-                                </Button>
-                                <Button variant="ghost" onClick={() => setPair(null)}>
-                                    Hide command
-                                </Button>
-                            </div>
-                        )}
-                    </>
-                )}
-                {channel.linked && (
-                    <>
-                        {channel.configured && (
-                            <form
-                                className="grid gap-ui-sm"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    submit();
-                                }}
-                            >
-                                <label htmlFor={`message-${channel.provider}`}>
-                                    Send a message to your linked account
-                                </label>
-                                <Textarea
-                                    id={`message-${channel.provider}`}
-                                    value={text}
-                                    maxLength={1800}
-                                    disabled={busy}
-                                    onChange={(event) => setText(event.target.value)}
-                                />
-                                {channel.provider === "whatsapp" && (
-                                    <p>Free-form messages require an open WhatsApp customer service window.</p>
-                                )}
-                                <Button type="submit" disabled={busy || !text.trim()}>
-                                    <Send /> Send message
-                                </Button>
-                            </form>
-                        )}
-                        {!confirmDisconnect ? (
-                            <Button variant="outline" disabled={busy} onClick={() => setConfirmDisconnect(true)}>
-                                <Unlink /> Disconnect
-                            </Button>
-                        ) : (
-                            <div className="grid gap-ui-sm">
-                                <p>
-                                    Disconnecting removes the link and its messaging history. In-flight delivery may
-                                    already have been accepted.
-                                </p>
-                                <Button variant="destructive" disabled={busy} onClick={() => disconnect.mutate()}>
-                                    Confirm disconnect
-                                </Button>
-                                <Button variant="ghost" disabled={busy} onClick={() => setConfirmDisconnect(false)}>
-                                    Cancel
-                                </Button>
-                            </div>
-                        )}
-                    </>
-                )}
-                {error && <p role="alert">{errorText(error)}</p>}
-                {send.isSuccess && <p role="status">Message queued. Check activity for the result.</p>}
-            </CardContent>
-        </Card>
+        <div className="grid gap-ui-sm">
+            <div className="flex flex-wrap items-center gap-ui-xs">
+                <Badge variant={health.data.enabled ? "success" : "outline"}>
+                    {health.data.enabled ? "Enabled" : "Disabled"}
+                </Badge>
+                <Badge variant={health.data.worker_healthy ? "success" : "warning"}>
+                    Worker {health.data.worker_healthy ? "healthy" : "not reporting"}
+                </Badge>
+                <Badge variant="outline">{health.data.installations} installation(s)</Badge>
+            </div>
+            {health.data.degraded_reasons.length > 0 && (
+                <p className="ds-muted-copy">
+                    Degraded: {health.data.degraded_reasons.map(safeCode).join(", ")}
+                </p>
+            )}
+            <p className="ds-muted-caption">Scope: {userId.slice(0, 8)}…</p>
+        </div>
     );
 }
 
-// eslint-disable-next-line complexity
-export function MessagingSettings({ userId }: { userId: string }) {
-    const channelKey = channelQueryKey(userId);
-    const messageKey = messageQueryKey(userId);
-    const channels = useQuery({
-        queryKey: channelKey,
-        gcTime: 0,
-        queryFn: ({ signal }) => messagingApi.channels(signal),
-        refetchInterval: 5000,
-    });
-    const messages = useQuery({
-        queryKey: messageKey,
-        gcTime: 0,
-        queryFn: ({ signal }) => messagingApi.messages(signal),
-        enabled: channels.isSuccess && channels.data.some((c) => c.linked),
-        refetchInterval: 5000,
-    });
-    if (channels.isPending) return <p role="status">Loading messaging channels…</p>;
-    if (channels.isError)
-        return (
-            <div role="alert">
-                <p>{errorText(channels.error)}</p>
-                <Button onClick={() => void channels.refetch()}>Retry</Button>
-            </div>
-        );
-    if (!channels.data.some((c) => c.configured || c.linked))
-        return (
-            <section className="grid gap-ui-md" aria-label="Messaging integrations">
-                <h2 className="flex items-center gap-ui-sm">
-                    <MessageCircle /> Messaging integrations
-                </h2>
-                <Card>
-                    <CardHeader>
-                        <CardTitle as="h3">No messaging provider configured</CardTitle>
-                        <CardDescription>
-                            Add Telegram or WhatsApp credentials and enable messaging to link an account.
-                        </CardDescription>
-                    </CardHeader>
-                </Card>
-            </section>
-        );
+export function MessagingSettings() {
+    const { currentUser, isAdmin } = useAuth();
+    if (!currentUser) {
+        return <p role="status">Sign in to manage messaging integrations.</p>;
+    }
     return (
-        <section className="grid gap-ui-md" aria-label="Messaging integrations">
-            <h2 className="flex items-center gap-ui-sm">
-                <MessageCircle /> Messaging integrations
-            </h2>
-            {channels.data.map((channel) => (
-                <ChannelCard
-                    key={`${userId}-${channel.provider}-${channel.linked}`}
-                    channel={channel}
-                    userId={userId}
-                />
-            ))}
-            {channels.data.some((c) => c.linked) && (
-                <Card>
-                    <CardHeader>
-                        <CardTitle as="h3">Recent activity</CardTitle>
-                        <CardDescription>
-                            Sent means accepted by the provider; uncertain messages are not automatically retried.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="grid gap-ui-sm">
-                        {messages.isPending && <p>Loading activity…</p>}
-                        {messages.isError && <p role="alert">{errorText(messages.error)}</p>}
-                        {messages.data?.length === 0 && <p>No messages yet.</p>}
-                        {messages.data?.map((message) => (
-                            <article key={message.id} className="grid gap-ui-sm border-b pb-ui-sm">
-                                <p>
-                                    {labels[message.provider]} · {message.direction} · {message.status} ·{" "}
-                                    {new Date(message.created_at).toLocaleString()}
-                                </p>
-                                <p className="whitespace-pre-wrap break-words">{message.text}</p>
-                                {message.reply && (
-                                    <p className="whitespace-pre-wrap break-words">AI: {message.reply}</p>
-                                )}
-                                {message.error && <p>{message.error}</p>}
-                            </article>
-                        ))}
-                    </CardContent>
-                </Card>
+        <section aria-label="Messaging integrations" className="grid gap-ui-md">
+            <SectionCard
+                title={
+                    <span className="flex items-center gap-ui-sm">
+                        <MessageCircle /> Messaging bridges
+                    </span>
+                }
+                description="Link a phone to the workspace assistant, manage provider installations and review activity."
+            >
+                <HealthSummary userId={currentUser.id} />
+            </SectionCard>
+            {isAdmin && (
+                <SectionCard
+                    title={
+                        <span className="flex items-center gap-ui-sm">
+                            <ShieldCheck /> Administration
+                        </span>
+                    }
+                    description="Provider credentials are encrypted, write-only and scoped to this deployment."
+                >
+                    <MessagingInstallations />
+                </SectionCard>
             )}
+            <MessagingChannels userId={currentUser.id} />
+            <MessagingHistory userId={currentUser.id} />
         </section>
     );
 }

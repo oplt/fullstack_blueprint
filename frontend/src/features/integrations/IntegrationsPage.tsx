@@ -1,5 +1,6 @@
 import { Zap, Flag, KeyRound, Webhook } from "lucide-react";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
+import { MessagingSettings } from "@/features/messaging";
 import { PageHeader, PageShell } from "../../components/PageLayout";
 import { MetricGrid } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
@@ -66,6 +67,18 @@ function McpSection({ enabled }: { enabled: boolean }) {
     );
 }
 
+function MessagingSection({ enabled }: { enabled: boolean }) {
+    if (enabled) return <MessagingSettings />;
+    return (
+        <SectionCard title="Messaging bridges" description="Connect Telegram or WhatsApp to the workspace assistant.">
+            <p role="status">
+                Messaging is currently disabled. Enable MESSAGING_ENABLED and configure provider credentials to use
+                it.
+            </p>
+        </SectionCard>
+    );
+}
+
 export default function IntegrationsPage() {
     const m = usePlatformView();
     const metadata = m.metadataQuery.data;
@@ -86,16 +99,18 @@ export default function IntegrationsPage() {
             </PageShell>
         );
     const visible = metadata.module_catalog.filter((item) => item.user_visible && item.enabled);
+    const hasPlatformModules = Object.values(m.enabled).some(Boolean);
     return (
         <PageShell width="wide">
             <PageHeader title="Integrations" description="Connect workspace services and manage platform capabilities." />
-            <PlatformMetrics m={m} />
-            {visible.length === 0 && (
+            {hasPlatformModules && <PlatformMetrics m={m} />}
+            {hasPlatformModules && visible.length === 0 && (
                 <div role="alert" className="rounded-lg border border-border p-ui-sm text-body-md">
                     The active module pack does not expose any end-user platform modules right now.
                 </div>
             )}
-            <PlatformSectionsList m={m} />
+            {hasPlatformModules && <PlatformSectionsList m={m} />}
+            <MessagingSection enabled={metadata.available_features.includes("messaging")} />
             <McpSection enabled={metadata.available_features.includes("mcp")} />
         </PageShell>
     );

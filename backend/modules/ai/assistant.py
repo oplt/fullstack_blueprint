@@ -90,17 +90,27 @@ async def run_read_tool_turn(
     run_id: str,
     user: User,
     policy: ProcessingPolicy,
+    mcp_connection_id: str | None = None,
 ) -> AgentRunState:
     registry = build_default_tool_registry()
-    explicit_mcp = bool(messages and isinstance(messages[-1].content, str) and messages[-1].content.lstrip().lower().startswith("mcp:"))
+    explicit_mcp = bool(mcp_connection_id) or bool(
+        messages
+        and isinstance(messages[-1].content, str)
+        and messages[-1].content.lstrip().lower().startswith("mcp:")
+    )
     if explicit_mcp:
         # Explicit external mode does not inherit project/RAG context or history.
-        from backend.modules.mcp.tools import register_mcp_tools
+        from backend.modules.mcp.tools import register_mcp_tools  # noqa: PLC0415 - optional capability
 
         with use_policy(policy):
             # Restrict each explicit turn to exactly one server.
             server_name = messages[-1].content.lstrip()[4:].strip().split(maxsplit=1)
-            tool_ids = await register_mcp_tools(registry, user.id, server_name=server_name[0] if server_name else "")
+            tool_ids = await register_mcp_tools(
+                registry,
+                user.id,
+                server_name=server_name[0] if server_name and not mcp_connection_id else None,
+                connection_id=mcp_connection_id,
+            )
         messages = [messages[-1]]
         system_prompt = (
             "Use only approved remote read-only tools to answer the user's explicit request. "
