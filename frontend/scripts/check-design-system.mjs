@@ -89,8 +89,16 @@ const nativeElementExceptions = new Map([
     ["components/ui/textarea.tsx", new Set(["textarea"])],
 ]);
 const bitmapColorExceptions = new Map([["features/profile/components/MfaQrCode.tsx", new Set(["#000000", "#ffffff"])]]);
-const report = (file, sf, node, message) =>
+// Nodes resolved through imported recipes are reported against their owning file.
+const nodeOrigin = new WeakMap();
+const report = (file, sf, node, message) => {
+    const origin = nodeOrigin.get(node);
+    if (origin) {
+        file = origin.file;
+        sf = origin.sf;
+    }
     errors.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1} ${message}`);
+};
 bitmapColorExceptions.set("features/identity/MfaQrCode.tsx", new Set(["#000000", "#ffffff"]));
 
 function walk(dir, onFile) {
@@ -123,6 +131,46 @@ walk(frontend, (file) => {
     if (file.startsWith(sourceRoot) && /\.[jt]sx?$/.test(file) && !/\.(?:test|spec)\.[jt]sx?$/.test(file))
         files.push(file);
 });
+// Parse every authored module once so imported static recipes can be resolved.
+const parsedFiles = new Map();
+const exportedConstants = new Map();
+for (const absolute of files) {
+    const file = relative(absolute);
+    const sourceText = fs.readFileSync(absolute, "utf8");
+    const sf = ts.createSourceFile(
+        absolute,
+        sourceText,
+        ts.ScriptTarget.Latest,
+        true,
+        absolute.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    parsedFiles.set(absolute, { file, sourceText, sf });
+    const exported = new Map();
+    const collect = (node) => {
+        nodeOrigin.set(node, { file, sf });
+        if (ts.isVariableStatement(node) && node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) {
+            for (const declaration of node.declarationList.declarations) {
+                if (ts.isIdentifier(declaration.name) && declaration.initializer)
+                    exported.set(declaration.name.text, declaration.initializer);
+            }
+        }
+        ts.forEachChild(node, collect);
+    };
+    collect(sf);
+    exportedConstants.set(absolute, exported);
+}
+function resolveModulePath(fromAbsolute, specifier) {
+    const base = specifier.startsWith("@/")
+        ? path.join(sourceRoot, specifier.slice(2))
+        : specifier.startsWith(".")
+          ? path.resolve(path.dirname(fromAbsolute), specifier)
+          : null;
+    if (!base) return null;
+    if (parsedFiles.has(base)) return base;
+    for (const extension of [".ts", ".tsx", ".js", ".jsx"])
+        if (parsedFiles.has(base + extension)) return base + extension;
+    return null;
+}
 const manifest = JSON.parse(fs.readFileSync(path.join(frontend, "package.json"), "utf8"));
 const lock = JSON.parse(fs.readFileSync(path.join(frontend, "package-lock.json"), "utf8"));
 for (const section of [
@@ -278,6 +326,7 @@ const paletteUtility =
 const namedPaletteUtility =
     /(?:^|:)(?:bg|text|border|ring|outline|fill|stroke|from|via|to|decoration)-(?:black|white)(?:\/\d+)?!?$/;
 const legacySpacingUtility = /-ui-(?:xxs|xs|sm|md|lg|xl|xxl|3xl|4xl|section|2xs)\b/;
+const legacyDsUtility = /(?:^|:)ds-[a-z][\w-]*\b/;
 const legacyTypographyUtility =
     /(?:^|:)(?:text)-(?:display-(?:xl|lg|md|sm)|page-title|body-(?:lg|md|sm)|label-sm|button-(?:lg|md)|mono-eyebrow|code)\b/;
 const legacyColorAlias =
@@ -295,6 +344,9 @@ const localRuntimeVariables = new Set([
     "--cell-radius",
     "--table-cell-padding",
     "--card-padding",
+    // Component-local geometry inherited through the React tree.
+    "--layout-gap",
+    "--button-icon-size",
 ]);
 const rawColor =
     /(?:^|\s)(?:text|bg|border|ring|fill|stroke)-\[\s*#|(?:^|\s)\[(?:color|background-color|border-color):\s*(?:#|rgb\()/i;
@@ -331,6 +383,7 @@ function inspectClass(file, sf, node, value) {
         if (paletteUtility.test(token)) report(file, sf, node, `DS-005 raw palette utility ${token}`);
         if (namedPaletteUtility.test(token)) report(file, sf, node, `DS-005 raw named palette utility ${token}`);
         if (legacySpacingUtility.test(token)) report(file, sf, node, `DS-018 legacy spacing utility ${token}`);
+        if (legacyDsUtility.test(token)) report(file, sf, node, `DS-024 retired ds-* utility ${token}`);
         if (legacyTypographyUtility.test(token)) report(file, sf, node, `DS-019 legacy typography role ${token}`);
         if (legacyColorAlias.test(token)) report(file, sf, node, `DS-020 removed color alias ${token}`);
         if (legacyRadiusUtility.test(token)) report(file, sf, node, `DS-022 invalid radius token ${token}`);
@@ -397,6 +450,30 @@ function classLiterals(node, callback, constants = new Map(), resolving = new Se
         }
     }
     if (ts.isParenthesizedExpression(node)) classLiterals(node.expression, callback, constants, resolving);
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        const resolved = resolveConstant(node.expression, constants, resolving);
+        const key = ts.isPropertyAccessExpression(node)
+            ? node.name.text
+            : node.argumentExpression && ts.isStringLiteralLike(node.argumentExpression)
+              ? node.argumentExpression.text
+              : undefined;
+        if (resolved && ts.isObjectLiteralExpression(resolved) && key !== undefined) {
+            for (const prop of resolved.properties) {
+                if (ts.isPropertyAssignment(prop) && prop.name.getText().replace(/["']/g, "") === key)
+                    classLiterals(prop.initializer, callback, constants, resolving);
+            }
+        } else if (
+            resolved &&
+            ts.isArrayLiteralExpression(resolved) &&
+            ts.isElementAccessExpression(node) &&
+            node.argumentExpression &&
+            ts.isNumericLiteral(node.argumentExpression)
+        ) {
+            const item = resolved.elements[Number(node.argumentExpression.text)];
+            if (item) classLiterals(item, callback, constants, resolving);
+        }
+        return;
+    }
     if (ts.isIdentifier(node) && constants.has(node.text) && !resolving.has(node.text)) {
         const next = new Set(resolving).add(node.text);
         classLiterals(constants.get(node.text), callback, constants, next);
@@ -410,15 +487,7 @@ function resolveConstant(node, constants, resolving = new Set()) {
 }
 
 for (const absolute of files) {
-    const file = relative(absolute);
-    const sourceText = fs.readFileSync(absolute, "utf8");
-    const sf = ts.createSourceFile(
-        absolute,
-        sourceText,
-        ts.ScriptTarget.Latest,
-        true,
-        absolute.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
+    const { file, sourceText, sf } = parsedFiles.get(absolute);
     if (sf.parseDiagnostics.length) errors.push(`${file}: invalid source syntax`);
     for (const match of sourceText.matchAll(/#(?:[\da-f]{3,8})\b|rgba?\(/gi)) {
         if (!bitmapColorExceptions.get(file)?.has(match[0].toLowerCase()))
@@ -431,13 +500,23 @@ for (const absolute of files) {
     function collect(node) {
         if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer)
             constants.set(node.name.text, node.initializer);
-        if (
-            ts.isImportDeclaration(node) &&
-            node.moduleSpecifier.text === "lucide-react" &&
-            node.importClause?.namedBindings &&
-            ts.isNamedImports(node.importClause.namedBindings)
-        ) {
-            for (const icon of node.importClause.namedBindings.elements) lucideIcons.add(icon.name.text);
+        if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
+            const specifier = node.moduleSpecifier.text;
+            if (
+                specifier === "lucide-react" &&
+                node.importClause?.namedBindings &&
+                ts.isNamedImports(node.importClause.namedBindings)
+            ) {
+                for (const icon of node.importClause.namedBindings.elements) lucideIcons.add(icon.name.text);
+            }
+            const target = resolveModulePath(absolute, specifier);
+            const exported = target ? exportedConstants.get(target) : undefined;
+            if (exported && node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)) {
+                for (const element of node.importClause.namedBindings.elements) {
+                    const importedName = element.propertyName?.text ?? element.name.text;
+                    if (exported.has(importedName)) constants.set(element.name.text, exported.get(importedName));
+                }
+            }
         }
         ts.forEachChild(node, collect);
     }

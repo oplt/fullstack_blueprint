@@ -5,6 +5,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { MessageSquareMore } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusDot } from "@/components/ui/StatusDot";
+import { cn } from "@/lib/utils";
 import { useApplicationConfiguration } from "@/app/configuration";
 import { ROUTES } from "@/app/routes";
 import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
@@ -67,7 +69,7 @@ export function AiAssistantHost() {
         <>
             <Button
                 type="button"
-                className="ui-ai-assistant-launcher"
+                className="fixed right-[calc(1rem+env(safe-area-inset-right,0px))] bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-auto z-(--z-overlay) size-13 shadow-overlay isolate max-sm:right-[calc(0.75rem+env(safe-area-inset-right,0px))]"
                 size="icon"
                 aria-label={
                     recordingActive
@@ -103,19 +105,19 @@ export function AiAssistantHost() {
             >
                 <MessageSquareMore aria-hidden="true" />
                 {(recordingActive || activity.generating) && (
-                    <span
-                        className={
-                            recordingActive
-                                ? "absolute size-2 rounded-full bg-destructive"
-                                : "absolute size-2 rounded-full bg-link animate-pulse"
-                        }
-                        data-tone={recordingActive ? "recording" : "generating"}
-                        aria-hidden="true"
+                    <StatusDot
+                        tone={recordingActive ? "recording" : "generating"}
+                        className="absolute -top-0.5 -right-0.5 ring-2 ring-background"
                     />
                 )}
             </Button>
             <div
-                className="ui-ai-assistant-panel"
+                className={cn(
+                    "overlay-surface flex rounded-xl [&[hidden]]:hidden",
+                    presentation === "inline"
+                        ? "relative inset-auto z-auto mb-4 h-auto w-full max-w-none shadow-none"
+                        : "fixed right-[calc(1rem+env(safe-area-inset-right,0px))] bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-auto z-(--z-overlay) h-[min(600px,calc(100dvh-7rem))] w-[min(420px,calc(100vw-var(--shell-sidebar-width,var(--sidebar-width))-2rem))] overflow-hidden max-sm:inset-[calc(var(--header-height)+env(safe-area-inset-top,0px)+0.5rem)_calc(0.5rem+env(safe-area-inset-right,0px))_calc(0.5rem+env(safe-area-inset-bottom,0px))_calc(0.5rem+env(safe-area-inset-left,0px))] max-sm:h-auto max-sm:w-auto max-sm:rounded-lg",
+                )}
                 data-presentation={presentation === "inline" ? "inline" : "floating"}
                 hidden={!showPanel}
                 aria-label={t("ai.assistant.panel", { defaultValue: "AI Assistant panel" })}
@@ -131,6 +133,7 @@ export function AiAssistantHost() {
                         }
                     >
                         <AiChatWindow
+                            presentation={presentation === "inline" ? "inline" : "floating"}
                             speechEnabled={speechEnabled}
                             speechLimits={speechLimits}
                             pageContext={pageContext}

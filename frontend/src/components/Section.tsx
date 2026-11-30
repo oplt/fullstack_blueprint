@@ -10,7 +10,11 @@ type ResponsiveCardGridProps = { children: ReactNode; columns?: ResponsiveCardCo
 export function ResponsiveCardGrid({ children, columns = 3, className }: ResponsiveCardGridProps) {
     return (
         <div
-            className={cn("grid w-full min-w-0 items-stretch gap-3", cardGridClass[columns], className)}
+            className={cn(
+                "grid w-full min-w-0 items-stretch gap-[var(--layout-gap,0.75rem)]",
+                cardGridClass[columns],
+                className,
+            )}
             data-columns={columns}
         >
             {children}

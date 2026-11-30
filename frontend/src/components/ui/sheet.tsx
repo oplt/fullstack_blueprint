@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import {
+    directionalDrawerClass,
+    directionalDrawerSideClass,
+    overlayBackdropClass,
+} from "@/components/ui/overlayStyles";
 import { cn } from "@/lib/utils";
 function Sheet({
     open,
@@ -31,14 +36,14 @@ function SheetContent({
 }) {
     return (
         <DialogPrimitive.Portal>
-            <DialogPrimitive.Backdrop className="fixed inset-0 isolate z-(--z-portal-stack) bg-overlay-background transition-opacity duration-(--motion-normal) ease-ui data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 supports-backdrop-filter:backdrop-blur-xs md:hidden" />
+            <DialogPrimitive.Backdrop className={cn(overlayBackdropClass, "md:hidden")} />
             <DialogPrimitive.Popup
                 data-side={side}
                 className={cn(
-                    "ui-modal fixed inset-y-0 z-(--z-portal-stack) flex w-72 max-w-full flex-col border-border bg-card shadow-overlay outline-none transition-transform duration-(--motion-slow) ease-ui md:hidden",
-                    side === "left"
-                        ? "left-0 border-r data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full"
-                        : "right-0 border-l data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full",
+                    "ui-modal",
+                    directionalDrawerClass,
+                    "w-72 max-w-full md:hidden",
+                    directionalDrawerSideClass[side],
                     className,
                 )}
             >

@@ -1,10 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const story = "blueprint-design-contracts--gallery";
+const extendedStory = "blueprint-design-contracts--extended";
 
-async function openStory(page: Page, viewport = { width: 1280, height: 900 }) {
+async function openStory(page: Page, viewport = { width: 1280, height: 900 }, storyId = story) {
     await page.setViewportSize(viewport);
-    await page.goto(`/iframe.html?id=${story}&viewMode=story&globals=theme:light`);
+    await page.goto(`/iframe.html?id=${storyId}&viewMode=story&globals=theme:light`);
     await page.locator("#storybook-root").waitFor();
     await page.evaluate(() => document.fonts.ready);
 }
@@ -34,9 +35,7 @@ test("responsive grids switch at content widths 640, 960 and 1200", async ({ pag
         [1200, 4],
     ] as const) {
         await setContainerWidth(page, "container-card-4", width);
-        await expect
-            .poll(() => gridColumnCount(page, "container-card-4"), `card-4 at ${width}px`)
-            .toBe(expected);
+        await expect.poll(() => gridColumnCount(page, "container-card-4"), `card-4 at ${width}px`).toBe(expected);
     }
     for (const [width, expected] of [
         [639, 1],
@@ -44,9 +43,7 @@ test("responsive grids switch at content widths 640, 960 and 1200", async ({ pag
         [960, 2],
     ] as const) {
         await setContainerWidth(page, "container-form-8-4", width);
-        await expect
-            .poll(() => gridColumnCount(page, "container-form-8-4"), `form-8-4 at ${width}px`)
-            .toBe(expected);
+        await expect.poll(() => gridColumnCount(page, "container-form-8-4"), `form-8-4 at ${width}px`).toBe(expected);
     }
     await setContainerWidth(page, "container-split-8-4", 959);
     await expect.poll(() => gridColumnCount(page, "container-split-8-4")).toBe(1);
@@ -104,7 +101,9 @@ test("overlays preserve viewport constraints, widths and transitions", async ({ 
     expect(dialogStyles.transition).toContain("opacity");
     expect(dialogStyles.transition).toContain("scale");
     expect(
-        await page.locator('[data-testid="dialog-header"]').evaluate((element) => getComputedStyle(element).paddingRight),
+        await page
+            .locator('[data-testid="dialog-header"]')
+            .evaluate((element) => getComputedStyle(element).paddingRight),
     ).toBe("44px");
     const footer = await page.locator('[data-testid="dialog-footer"]').evaluate((element) => {
         const style = getComputedStyle(element);
@@ -157,7 +156,7 @@ test("compact controls and vertical tabs match the design contract", async ({ pa
 
 test("stat icons use semantic tone surfaces", async ({ page }) => {
     await openStory(page);
-    const tones = await page.locator('[data-tone]').evaluateAll((elements) =>
+    const tones = await page.locator("[data-tone]").evaluateAll((elements) =>
         elements.map((element) => {
             const style = getComputedStyle(element);
             return `${style.backgroundColor}|${style.color}`;
@@ -176,4 +175,99 @@ test("calendar and chart integrations render with retained hooks", async ({ page
     expect(parseFloat(daySize)).toBeGreaterThanOrEqual(28);
     await expect(page.locator('[data-testid="chart-wrap"] .ui-chart-plot')).toBeVisible();
     await expect(page.locator('[data-testid="chart-wrap"] .recharts-surface').first()).toBeVisible();
+});
+
+test("charts use the default height token and theme-aware series colors", async ({ page }) => {
+    await openStory(page, undefined, extendedStory);
+    const plot = page.locator('[data-testid="chart-default-height-wrap"] .ui-chart-plot');
+    await expect(plot).toBeVisible();
+    await expect.poll(async () => (await plot.boundingBox())?.height).toBe(260);
+    const stroke = () =>
+        page
+            .locator('[data-testid="chart-default-height-wrap"] .recharts-line-curve')
+            .first()
+            .evaluate((element) => getComputedStyle(element).stroke);
+    await expect.poll(stroke).not.toBe("none");
+    const light = await stroke();
+    await page.evaluate(() => {
+        document.documentElement.classList.add("dark");
+        document.documentElement.setAttribute("data-theme", "dark");
+    });
+    await expect.poll(stroke).not.toBe(light);
+    await expect(page.locator('[data-testid="chart-default-height-wrap"] .recharts-legend-item-text')).toBeVisible();
+});
+
+test("all twelve workspace split combinations switch at their sideFrom breakpoint", async ({ page }) => {
+    await openStory(page, undefined, extendedStory);
+    const breakpoints = { md: 640, lg: 960, xl: 1200 } as const;
+    for (const ratio of ["8-4", "9-3", "3-9", "4-8"] as const) {
+        for (const sideFrom of ["md", "lg", "xl"] as const) {
+            const testId = `container-split-${ratio}-${sideFrom}`;
+            const threshold = breakpoints[sideFrom];
+            await setContainerWidth(page, testId, threshold - 1);
+            await expect.poll(() => gridColumnCount(page, testId), `${ratio}/${sideFrom} below`).toBe(1);
+            await setContainerWidth(page, testId, threshold);
+            await expect.poll(() => gridColumnCount(page, testId), `${ratio}/${sideFrom} at breakpoint`).toBe(2);
+        }
+    }
+});
+
+test("page density is inherited through the component-local layout gap", async ({ page }) => {
+    await openStory(page, undefined, extendedStory);
+    const gap = (testId: string) =>
+        page
+            .locator(`[data-testid="${testId}"] [data-slot="page-content"]`)
+            .evaluate((element) => getComputedStyle(element).rowGap);
+    expect(await gap("density-default")).toBe("12px");
+    expect(await gap("density-dense")).toBe("8px");
+});
+
+test("text button sizes restore 12px and 14px icon dimensions", async ({ page }) => {
+    await openStory(page, undefined, extendedStory);
+    const iconWidth = (testId: string) =>
+        page.locator(`[data-testid="${testId}"] svg`).evaluate((element) => getComputedStyle(element).width);
+    expect(await iconWidth("button-size-xs")).toBe("12px");
+    expect(await iconWidth("button-size-sm")).toBe("14px");
+    expect(await iconWidth("button-size-default")).toBe("16px");
+    expect(await iconWidth("button-size-lg")).toBe("16px");
+});
+
+test("status dot tones are semantic and transient states animate", async ({ page }) => {
+    await openStory(page, undefined, extendedStory);
+    const color = (testId: string) =>
+        page.locator(`[data-testid="${testId}"]`).evaluate((element) => getComputedStyle(element).backgroundColor);
+    const tones = new Set([
+        await color("status-dot-success"),
+        await color("status-dot-warning"),
+        await color("status-dot-danger"),
+    ]);
+    expect(tones.size).toBe(3);
+    const animation = (testId: string) =>
+        page.locator(`[data-testid="${testId}"]`).evaluate((element) => getComputedStyle(element).animationName);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await animation("status-dot-recording")).toContain("pulse");
+    expect(await animation("status-dot-generating")).toContain("pulse");
+    expect(await animation("status-dot-success")).toBe("none");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await animation("status-dot-recording")).toBe("none");
+    expect(await animation("status-dot-generating")).toBe("none");
+});
+
+test("mobile dialog keeps viewport margins with caller max-width overrides", async ({ page }) => {
+    await openStory(page, { width: 360, height: 640 });
+    for (const testId of ["dialog-default", "alert-dialog-default"]) {
+        const box = await page.locator(`[data-testid="${testId}"]`).boundingBox();
+        expect(box?.width).toBeLessThanOrEqual(328);
+        expect(box?.x).toBeGreaterThanOrEqual(15);
+        const overflow = await page
+            .locator(`[data-testid="${testId}"]`)
+            .evaluate((element) => getComputedStyle(element).overflowY);
+        expect(overflow).toBe("auto");
+    }
+});
+
+test("wide popover is capped by the viewport", async ({ page }) => {
+    await openStory(page, { width: 360, height: 640 }, extendedStory);
+    const box = await page.locator('[data-testid="popover-wide"]').boundingBox();
+    expect(box?.width).toBeLessThanOrEqual(328);
 });

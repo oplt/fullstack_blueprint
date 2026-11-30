@@ -71,10 +71,40 @@ try {
     await reject('export const Example = () => <div className="data-open:animate-in"/>;', /DS-015/);
     await reject('export const Example = () => <div className="ui-no-such-format"/>;', /DS-014/);
     await reject('export const Example = () => <div className="p-ui-md"/>;', /DS-018/);
+    await reject('export const Example = () => <div className="ds-panel"/>;', /DS-024/);
+    await reject('export const Example = () => <div className="md:ds-stack"/>;', /DS-024/);
+    await reject(
+        'const recipes = { panel: "ds-panel" }; export const Example = () => <div className={recipes.panel}/>;',
+        /DS-024/,
+    );
+    await reject(
+        'const recipes = ["bg-red-500"]; export const Example = () => <div className={recipes[0]}/>;',
+        /DS-005/,
+    );
+    fs.writeFileSync(
+        path.join(src, "recipes.ts"),
+        'export const importedRetired = "ds-panel"; export const importedAllowed = "flex gap-3";',
+    );
+    await reject(
+        'import { importedRetired } from "./recipes"; export const Example = () => <div className={importedRetired}/>;',
+        /DS-024/,
+    );
+    fs.writeFileSync(
+        entry,
+        'import { importedAllowed } from "./recipes"; export const Example = () => <div className={importedAllowed}/>;',
+    );
+    const importedRecipe = await run();
+    assert.equal(importedRecipe.status, 0, importedRecipe.stdout + importedRecipe.stderr);
     await reject('export const Example = () => <div className="text-body-md"/>;', /DS-019/);
     await reject('export const Example = () => <div className="text-ink"/>;', /DS-020/);
     await reject('export const Example = () => <div className="rounded-pill"/>;', /DS-022/);
     await reject('export const Example = () => <div className="w-(--missing-token)"/>;', /DS-021/);
+    fs.writeFileSync(
+        entry,
+        'export const Example = () => <div className="[--layout-gap:0.5rem] gap-[var(--layout-gap,0.75rem)]"/>;',
+    );
+    const componentLocalVariable = await run();
+    assert.equal(componentLocalVariable.status, 0, componentLocalVariable.stdout + componentLocalVariable.stderr);
     await reject("export const Example = ({ size }) => <div className={`gap-${size}`}/>;", /DS-023/);
     await reject('export const Example = ({ tone }) => <div className={"text-" + tone}/>;', /DS-023/);
     await reject("export const Example = () => <div style={({padding: 11})}/>;", /DS-008/);
@@ -137,7 +167,7 @@ try {
     ]) {
         assert.doesNotMatch(migratedCss, new RegExp(`\\.${selector}\\b`), `obsolete selector remains: ${selector}`);
     }
-    console.log("Design checker regression fixtures passed (valid case + 23 rejection cases).");
+    console.log("Design checker regression fixtures passed (valid cases + 28 rejection cases).");
 } finally {
     fs.rmSync(temp, { recursive: true, force: true });
 }

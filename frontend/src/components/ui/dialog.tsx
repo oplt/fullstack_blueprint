@@ -3,6 +3,7 @@ import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { modalPopupTransitionClass, overlayBackdropClass } from "@/components/ui/overlayStyles";
 import { cn } from "@/lib/utils";
 
 function Dialog(props: DialogPrimitive.Root.Props) {
@@ -21,10 +22,7 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
     return (
         <DialogPrimitive.Backdrop
             data-slot="dialog-overlay"
-            className={cn(
-                "fixed inset-0 isolate z-(--z-portal-stack) bg-overlay-background transition-opacity duration-(--motion-normal) ease-ui data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 supports-backdrop-filter:backdrop-blur-xs",
-                className,
-            )}
+            className={cn(overlayBackdropClass, className)}
             {...props}
         />
     );
@@ -41,7 +39,8 @@ function DialogContent({
             <DialogPrimitive.Popup
                 data-slot="dialog-content"
                 className={cn(
-                    "ui-modal group/dialog fixed top-1/2 left-1/2 z-(--z-portal-stack) grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto overlay-surface rounded-lg p-6 text-sm/5 outline-none transition-[opacity,scale] duration-(--motion-normal) ease-ui data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 sm:max-w-sm",
+                    "ui-modal group/dialog fixed top-1/2 left-1/2 z-(--z-portal-stack) grid max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 gap-4 overflow-auto overlay-surface rounded-lg p-6 text-sm/5 outline-none",
+                    modalPopupTransitionClass,
                     className,
                 )}
                 {...props}

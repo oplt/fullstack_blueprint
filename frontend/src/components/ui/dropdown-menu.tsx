@@ -1,4 +1,5 @@
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { floatingPopupTransitionClass } from "@/components/ui/overlayStyles";
 import { cn } from "@/lib/utils";
 function DropdownMenu(props: MenuPrimitive.Root.Props) {
     return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -26,7 +27,8 @@ function DropdownMenuContent({
                 <MenuPrimitive.Popup
                     data-slot="dropdown-menu-content"
                     className={cn(
-                        "ui-floating overlay-surface min-w-36 origin-(--transform-origin) rounded-md p-1 text-sm/5 outline-hidden transition-[opacity,scale] duration-(--motion-fast) ease-ui data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
+                        "ui-floating overlay-surface min-w-36 rounded-md p-1",
+                        floatingPopupTransitionClass,
                         className,
                     )}
                     {...props}

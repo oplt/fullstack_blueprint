@@ -32,11 +32,12 @@ export function PageShell({ children, width = "default", dense = false, classNam
         <div className={cn("relative w-full", className)}>
             <div
                 className={cn(
-                    "@container/page-content mx-auto flex w-full min-w-0 flex-col",
-                    dense ? "gap-2" : "gap-3",
+                    "@container/page-content mx-auto flex w-full min-w-0 flex-col gap-[var(--layout-gap,0.75rem)]",
+                    dense ? "[--layout-gap:0.5rem]" : "[--layout-gap:0.75rem]",
                     shellWidthClass[width],
                 )}
                 data-width={width}
+                data-density={dense ? "dense" : "default"}
                 data-slot="page-content"
             >
                 {children}

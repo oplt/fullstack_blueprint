@@ -3,6 +3,7 @@ import { Check, Copy, ExternalLink, RefreshCw, TriangleAlert } from "lucide-reac
 import { Button } from "../../../components/ui/button";
 import { CodeViewer } from "../../../components/ui/CodeViewer";
 import { MarkdownRenderer } from "../../../components/ui/MarkdownRenderer";
+import { StatusDot } from "../../../components/ui/StatusDot";
 import { cn } from "../../../lib/utils";
 import type { AiArtifact, AiCitation, AiMessage, AiToolCall } from "./types";
 
@@ -140,9 +141,7 @@ function MessageContent({ message }: { message: AiMessage }) {
                     Assistant is still responding
                 </span>
             ) : null}
-            {message.streaming ? (
-                <span className="mt-2 inline-block size-2 animate-pulse rounded-full bg-primary" aria-hidden="true" />
-            ) : null}
+            {message.streaming ? <StatusDot tone="generating" className="mt-2" /> : null}
         </>
     );
 }

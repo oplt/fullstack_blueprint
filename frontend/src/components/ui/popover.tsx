@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { floatingPopupTransitionClass } from "@/components/ui/overlayStyles";
 import { cn } from "@/lib/utils";
 function Popover(props: PopoverPrimitive.Root.Props) {
     return <PopoverPrimitive.Root data-slot="popover" {...props} />;
@@ -28,7 +29,8 @@ function PopoverContent({
                 <PopoverPrimitive.Popup
                     data-slot="popover-content"
                     className={cn(
-                        "ui-floating overlay-surface w-72 origin-(--transform-origin) rounded-md p-3 text-sm/5 outline-hidden flex flex-col gap-3 transition-[opacity,scale] duration-(--motion-fast) ease-ui data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
+                        "ui-floating overlay-surface w-72 max-w-[calc(100vw-2rem)] rounded-md p-3 flex flex-col gap-3",
+                        floatingPopupTransitionClass,
                         className,
                     )}
                     {...props}

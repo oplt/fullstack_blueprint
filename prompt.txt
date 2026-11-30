@@ -1,162 +1,77 @@
-You are a senior React, TypeScript, Tailwind CSS v4, shadcn/ui and frontend architecture engineer.
+Refactor the AI Studio navigation, frontend architecture and global AI assistant in `fullstack_blueprint`.
 
-The global index.css has successfully been reduced from approximately 2,301 lines to 439 lines.
-However, several original CSS behaviors were deleted without being correctly transferred to their owning React components.
+### 1. Sidebar simplification
 
-Complete the migration without restoring the previous oversized stylesheet.
+- Remove Playground, Knowledge & RAG, Memory and Agents submenu items from the main sidebar.
+- Replace the expandable AI Studio menu with a single navigation item pointing to `/ai`.
+- Correct active route detection for `/ai` and all nested AI routes.
+- Respect feature flags and user permissions.
 
-## P0 — Critical corrections
+### 2. AI Studio layout
 
-CSS-01:
-Replace dynamically constructed Tailwind container-query classes in WorkspaceSplit.tsx with complete static class maps covering all four ratios and all three breakpoints. Verify generated production CSS.
+Create a shared AI Studio layout containing route-aware horizontal navigation tabs:
 
-CSS-02:
-Restore ResponsiveDrawer left/right anchoring, borders, mobile full width, desktop 28rem width and directional transitions.
+- Overview
+- Models
+- Knowledge & RAG
+- Memory
+- Agents
+- MCP
+- Conversations
+- Usage
 
-CSS-03:
-Restore SheetContent mobile geometry, 288px width, left/right positioning, responsive visibility and transitions. Verify mobile sidebar navigation.
+Display only implemented, enabled and authorized features.
 
-CSS-04:
-Restore Dialog and AlertDialog viewport constraints, mobile margins, maximum dynamic viewport height and internal scrolling. Verify long forms and keyboard navigation.
+Use nested routes under `/ai/*` rather than local tab state alone. Preserve browser history, direct URLs, lazy loading and deep linking.
 
-## P1 — Component corrections
+Add backward-compatible redirects from existing routes.
 
-CSS-05:
-Restore Card default, compact and large density variants and default, subtle, outlined and flat surface variants. Share component-local padding values across CardHeader, CardContent and CardFooter.
+### 3. Architectural boundaries
 
-CSS-06:
-Correct Button rounded-full-category, restore transparent default borders, size-dependent descendant SVG dimensions and invalid-state styling. Preserve explicit icon-size overrides.
+- Preserve independent feature modules for RAG, memory, agents, MCP and model management.
+- Use AI Studio as a composition and navigation layer.
+- Do not merge independent feature logic into a monolithic AI module.
+- Avoid circular dependencies, unnecessary abstractions and duplicate API clients.
+- Reuse existing components, hooks, types and services.
 
-CSS-07:
-Restore Popover default width and padding, allowing consumer overrides.
+### 4. Global AI assistant
 
-CSS-08:
-Restore Base UI starting-style and ending-style transitions across dialogs, alert dialogs, popovers, dropdown menus, comboboxes, tooltips, sheets and drawers. Preserve reduced-motion support.
+- Remove the embedded chat interface from the AI Studio page.
+- Preserve its unique capabilities in the global AI assistant.
+- Support collapsed, expanded, docked and fullscreen modes.
+- Fix viewport overflow, clipping, positioning and responsive behaviour.
+- Preserve conversation state and streaming across route navigation.
+- Allow users to resume conversations from AI Studio directly in the global assistant.
+- Ensure only one active chat interface and one authoritative conversation state.
 
-CSS-09:
-Restore compact Switch container and thumb dimensions.
+### 5. Memory page improvements
 
-CSS-10:
-Restore horizontal and vertical Tabs root layout behavior.
+- Redesign the filters into a compact responsive layout.
+- Improve memory list sizing and empty states.
+- Move destructive memory operations into an accessible confirmation dialog.
+- Disable destructive actions when no memory is selected.
+- Improve audit history presentation.
+- Eliminate horizontal overflow and unnecessary whitespace.
 
-CSS-11:
-Restore semantic StatCard icon treatments for all supported color variants.
+### 6. Design system compliance
 
-CSS-12:
-Restore DialogFooter geometry and conditional DialogHeader padding when a close button exists.
+- Treat `design.md` as the authoritative design specification.
+- Treat `index.css` as the centralized CSS reference.
+- Use existing shadcn/ui components and Lucide icons.
+- Remove redundant styling, obsolete components and unused imports.
+- Do not introduce additional CSS files or competing component libraries.
+- Ensure light mode, dark mode, keyboard navigation, accessibility and responsive behaviour.
 
-## P2 — Architecture improvements
+### 7. Verification
 
-CSS-13:
-Consolidate repeated responsive grid definitions into a small static TypeScript layout configuration module. Preserve existing layout component APIs.
+- Verify route redirects and direct navigation.
+- Verify feature flags and permission enforcement.
+- Test conversation persistence and streaming across routes.
+- Test mobile, tablet and desktop layouts.
+- Update unit, integration and end-to-end tests.
+- Run linting, type checking, production build and relevant tests.
+- Update architecture documentation.
 
-CSS-14:
-Verify and restore inherited page density where required by the original design contract.
+First inspect the actual repository structure and identify the existing implementation files. Adapt the proposed architecture to the established project conventions rather than creating duplicate modules.
 
-CSS-15:
-Simplify excessively long Tailwind recipes using static constants, shared component variants and CVA where justified.
-
-CSS-16:
-Audit overlapping Button variants and consolidate only after migrating their consumers. Preserve compatibility during migration.
-
-CSS-19:
-Remove the unnecessary index.css Prettier exclusion unless a verified tooling incompatibility requires it.
-
-CSS-20:
-Complete DESIGN.md consistency checks. Document actual approved tokens, layouts, variants, accessibility contracts and third-party exceptions.
-
-## Validation tooling
-
-CSS-17:
-Improve check-design-system.mjs to detect all removed legacy CSS utilities, invalid Tailwind candidates and unresolved CSS variable references. Distinguish component-local variables and third-party runtime variables.
-
-CSS-18:
-Reject dynamically assembled Tailwind utility names while allowing complete static strings, static lookup maps and conditional class selection.
-
-Add positive and negative checker fixtures for these cases.
-
-## Regression testing
-
-CSS-21:
-Replace ineffective responsive QA assertions with actual browser layout tests. Verify computed grid columns at content widths of 640px, 960px and 1200px, including values immediately below and above thresholds.
-
-CSS-22:
-Add Card computed-style tests for all density and surface variants.
-
-CSS-23:
-Add browser regression tests for all corrected components, including nested dialogs, mobile navigation, overlay scrolling, compact controls, vertical tabs, calendar and chart rendering.
-
-Verify all integrations affected by the original CSS migration:
-- FullCalendar
-- DayPicker
-- Recharts
-- AI assistant
-- AdvancedDataTable
-- Authentication
-- Sidebar
-- Toast
-
-## Mandatory repository-wide audit
-
-Compare every removed CSS selector and declaration in the previous commit with the corresponding current React implementation.
-
-Identify additional omitted declarations, states, responsive variants, inherited variables and integration behavior not covered by the findings above.
-
-Inspect all frontend source files, tests, stories, configuration files and runtime class-name mappings for retired styling contracts.
-
-Do not assume that a data attribute or component prop implements visual behavior.
-
-Do not assume that a successful TypeScript or Vite build proves Tailwind generated every necessary utility.
-
-## Constraints
-
-- DESIGN.md remains the design specification.
-- index.css remains the only authored global stylesheet.
-- Keep index.css close to its current minimalist size without sacrificing readability or correctness.
-- Do not restore hundreds of ui-* selectors.
-- Use Tailwind CSS v4 native utilities.
-- Use existing shadcn/ui and Base UI components.
-- Use Lucide React icons.
-- No Bootstrap or MUI.
-- No duplicate layout systems.
-- No dynamically constructed utility names.
-- No unnecessary global tokens.
-- Preserve business logic, component APIs and accessibility.
-- Do not weaken existing tests or validators to make checks pass.
-
-
-## Verification
-
-Run the repository's available commands:
-
-npm ci
-npm run design:check
-npm run lint
-npm run format:check
-npm run typecheck
-npm run test
-npm run build
-npm run test:e2e
-npm run storybook:build
-
-Also run the existing design-checker fixture tests and relevant performance checks.
-
-Inspect actual production-generated CSS and test rendered components in light and dark modes.
-
-If any command cannot run, report the exact blocker. Do not claim tests passed without execution evidence.
-
-## Final deliverables
-
-Implement all corrections directly in the repository.
-
-Provide a report containing:
-1. Every issue ID and resolution status.
-2. Exact files modified.
-3. Additional issues discovered.
-4. Before-and-after design-system metrics.
-5. Remaining legacy references and justified exceptions.
-6. Test commands executed and actual results.
-7. Remaining blockers or regressions.
-8. Production-readiness assessment.
-
-Do not merely describe the necessary changes. Complete the implementation.
+Report all modified, created and deleted files, architectural decisions, test results and unresolved issues.

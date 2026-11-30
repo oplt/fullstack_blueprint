@@ -4,6 +4,7 @@ import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect } from "@/components/ui/native-select";
+import { StatusDot } from "@/components/ui/StatusDot";
 import { Textarea } from "@/components/ui/textarea";
 import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
@@ -238,7 +239,10 @@ export function ChatComposer({
     })();
 
     return (
-        <form className="ui-ai-chat-composer min-w-0 rounded-lg border border-border bg-card p-3" onSubmit={submit}>
+        <form
+            className="min-w-0 rounded-lg border border-border bg-card p-3 focus-within:border-ring focus-within:outline-[length:var(--focus-ring-width)] focus-within:outline-offset-(--focus-ring-offset) focus-within:outline-ring/45"
+            onSubmit={submit}
+        >
             <div hidden={recording}>
                 {mcpSources.length > 0 && (
                     <div className="mb-3 flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
@@ -349,7 +353,7 @@ export function ChatComposer({
             <div hidden={!recording}>
                 <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-sm/5" role="status">
-                        <span className="rounded-full size-2" data-tone="recording" aria-hidden="true" />
+                        <StatusDot tone="recording" />
                         {recordHint}
                     </span>
                     <span className="tabular-nums text-xs/4">{duration(voiceElapsedMs)}</span>

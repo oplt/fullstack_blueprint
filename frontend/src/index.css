@@ -1,6 +1,6 @@
 /* Fullstack Blueprint — minimalist global design system.
  * DESIGN.md governs design. React owns component appearance and layouts.
- * Migration baseline, NOT a backwards-compatible drop-in for legacy ui-* classes.
+ * Apply with the companion consumer migration; not a standalone drop-in.
  */
 @import "tailwindcss";
 @import "@fontsource/ibm-plex-mono/latin-400.css";
@@ -26,9 +26,6 @@
     --shadow-raised: 0 1px 1px rgb(0 0 0 / 4%);
     --shadow-overlay: 0 2px 2px rgb(0 0 0 / 4%), 0 8px 16px -4px rgb(0 0 0 / 8%);
     --ease-ui: cubic-bezier(0.2, 0, 0, 1);
-    --animate-spin: ui-spin 1s linear infinite;
-    --animate-pulse: ui-pulse 2s var(--ease-ui) infinite;
-    --animate-ui-fade: ui-fade-in 220ms var(--ease-ui) both;
 }
 
 /* Semantic color bridge for shadcn/ui and native Tailwind utilities. */
@@ -170,14 +167,9 @@
     --motion-fast: 100ms;
     --motion-normal: 220ms;
     --motion-slow: 320ms;
-    --motion-scale-enter: 0.96;
 
-    /* Chart adapter numeric contracts and FullCalendar rendering contracts. */
+    /* Chart adapter geometry and FullCalendar rendering contracts. */
     --chart-height: 260px;
-    --chart-line-width: 2;
-    --chart-area-opacity: 0.2;
-    --chart-grid-opacity: 0.65;
-    --chart-axis-font-size: 0.75rem;
     --calendar-date-cell-size: 28px;
     --calendar-compact-font-size: 0.6875rem;
     --calendar-compact-line-height: 0.75rem;
@@ -351,7 +343,7 @@
     @apply border border-border bg-popover text-popover-foreground shadow-overlay;
 }
 
-/* External DOM and complex placement exceptions. Retain these class hooks. */
+/* Library-rendered DOM exceptions; chart geometry belongs to the adapter. */
 .toaster {
     --normal-bg: var(--popover);
     --normal-text: var(--popover-foreground);
@@ -359,20 +351,6 @@
     --border-radius: var(--radius);
 }
 @layer components {
-    .ui-chart-plot .recharts-cartesian-grid {
-        opacity: var(--chart-grid-opacity);
-    }
-    .ui-chart-plot .recharts-line-curve,
-    .ui-chart-plot .recharts-area-curve {
-        stroke-width: var(--chart-line-width);
-    }
-    .ui-chart-plot .recharts-area-area {
-        fill-opacity: var(--chart-area-opacity);
-    }
-    .ui-chart-plot .recharts-cartesian-axis-tick-value {
-        fill: var(--chart-axis-color);
-        font-size: var(--chart-axis-font-size);
-    }
     .ui-chart-plot .recharts-legend-item-text {
         color: var(--foreground) !important;
     }
@@ -387,9 +365,6 @@
     .ui-chart-plot .recharts-tooltip-item {
         color: var(--chart-tooltip-foreground) !important;
     }
-    .ui-chart-plot .recharts-tooltip-cursor {
-        stroke: var(--chart-grid-color);
-    }
     .ui-calendar:dir(rtl) :is(.rdp-button_next, .rdp-button_previous) > svg {
         rotate: 180deg;
     }
@@ -400,106 +375,9 @@
         --calendar-event-hover: color-mix(in oklab, var(--fc-event-color) 92%, var(--fc-event-contrast-color));
         --calendar-event-active: color-mix(in oklab, var(--fc-event-color) 85%, var(--fc-event-contrast-color));
     }
-
-    /* AI assistant placement, safe areas and inline/floating behavior. */
-    .ui-ai-assistant-launcher {
-        position: fixed;
-        right: calc(1rem + env(safe-area-inset-right, 0px));
-        left: auto;
-        bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
-        z-index: var(--z-overlay);
-        width: 3.25rem;
-        height: 3.25rem;
-        box-shadow: var(--shadow-overlay);
-        isolation: isolate;
-    }
-    .ui-ai-assistant-panel {
-        @apply overlay-surface rounded-xl;
-        position: fixed;
-        right: calc(1rem + env(safe-area-inset-right, 0px));
-        left: auto;
-        bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
-        z-index: var(--z-overlay);
-        display: flex;
-        width: min(420px, calc(100vw - var(--shell-sidebar-width, var(--sidebar-width)) - 2rem));
-        height: min(600px, calc(100dvh - 7rem));
-        overflow: hidden;
-    }
-    .ui-ai-assistant-panel[hidden],
-    .ui-ai-chat-composer [hidden] {
-        display: none !important;
-    }
-    .ui-ai-assistant-panel[data-presentation="inline"] {
-        position: relative;
-        inset: auto;
-        z-index: auto;
-        width: 100%;
-        height: auto;
-        max-width: none;
-        margin-block-end: 1rem;
-        box-shadow: none;
-    }
-    .ui-ai-assistant-panel .ui-ai-chat {
-        width: 100%;
-        max-width: none;
-        height: 100%;
-        margin: 0;
-        padding: 0.75rem;
-        overflow: hidden;
-    }
-    .ui-ai-assistant-panel .ui-ai-chat-history {
-        flex: 1;
-        min-height: 0;
-        max-height: none;
-    }
-    .ui-ai-assistant-panel .ui-ai-chat-footer {
-        display: none;
-    }
-    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat {
-        height: auto;
-    }
-    .ui-ai-assistant-panel[data-presentation="inline"] .ui-ai-chat-footer {
-        display: block;
-    }
-    .ui-ai-chat-composer:focus-within {
-        border-color: var(--ring);
-        outline: var(--focus-ring-width) solid color-mix(in srgb, var(--ring) 45%, transparent);
-        outline-offset: var(--focus-ring-offset);
-    }
-    @media (width < 48rem) {
-        .ui-ai-assistant-launcher {
-            right: calc(0.75rem + env(safe-area-inset-right, 0px));
-        }
-        .ui-ai-assistant-panel[data-presentation="floating"] {
-            inset: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 0.5rem)
-                calc(0.5rem + env(safe-area-inset-right, 0px)) calc(0.5rem + env(safe-area-inset-bottom, 0px))
-                calc(0.5rem + env(safe-area-inset-left, 0px));
-            width: auto;
-            height: auto;
-            border-radius: var(--radius-lg);
-        }
-    }
 }
 
-/* Preserve animation names and accessibility contracts. */
-@keyframes ui-spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-@keyframes ui-pulse {
-    50% {
-        opacity: 0.5;
-    }
-}
-@keyframes ui-fade-in {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
-}
+/* Tailwind supplies spin and pulse; only the accessibility contracts remain. */
 @media (forced-colors: active) {
     :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible,
     .form-control:focus-visible {

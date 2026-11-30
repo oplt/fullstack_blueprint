@@ -1,18 +1,26 @@
 /** Static Tailwind class maps for shared responsive layout primitives. */
 
-export const cardGridClass = {
+/** Canonical column-count map; every grid count derives from this single source. */
+export const columnGridClass = {
+    1: "grid-cols-1",
     2: "grid-cols-1 @min-[640px]/page-content:grid-cols-2",
     3: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3",
     4: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3 @min-[1200px]/page-content:grid-cols-4",
 } as const;
 
+export const cardGridClass = {
+    2: columnGridClass[2],
+    3: columnGridClass[3],
+    4: columnGridClass[4],
+} as const;
+
 export const formGridClass = {
-    "1": "grid-cols-1",
-    "2": "grid-cols-1 @min-[640px]/page-content:grid-cols-2",
-    "3": "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3",
-    "4": "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3 @min-[1200px]/page-content:grid-cols-4",
-    "6-6": "grid-cols-1 @min-[640px]/page-content:grid-cols-2",
-    "4-4-4": "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3",
+    "1": columnGridClass[1],
+    "2": columnGridClass[2],
+    "3": columnGridClass[3],
+    "4": columnGridClass[4],
+    "6-6": columnGridClass[2],
+    "4-4-4": columnGridClass[3],
     "8-4": "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:[grid-template-columns:minmax(0,2fr)_minmax(0,1fr)]",
     "4-8": "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:[grid-template-columns:minmax(0,1fr)_minmax(0,2fr)]",
     "3-9": "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:[grid-template-columns:minmax(0,1fr)_minmax(0,3fr)]",

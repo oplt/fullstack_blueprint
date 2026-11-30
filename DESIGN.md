@@ -9,19 +9,19 @@ This document is the authoritative UI design specification for Fullstack Bluepri
 | Layer | Responsibility |
 | --- | --- |
 | `DESIGN.md` | Normative design intent, token values, component roles, responsive behavior and accessibility requirements. |
-| `frontend/src/index.css` | Sole application-authored stylesheet and executable source of reusable static design tokens, theme palettes, shared visual utilities and reusable component recipes. |
-| `frontend/src/components/ui/` and shared layouts | shadcn/ui and Base UI primitives, semantic HTML, typed component variants, CSS recipe names and accessible interactions. |
+| `frontend/src/index.css` | Sole application-authored stylesheet: global tokens, theme palettes, essential semantic utilities, document defaults, accessibility and documented library-DOM exceptions. |
+| `frontend/src/components/ui/` and shared layouts | shadcn/ui and Base UI primitives, semantic HTML, typed Tailwind/CVA variants, component-owned appearance, layout and accessible interactions. |
 | `frontend/src/features/` and `frontend/src/pages/` | Compose shared components and own domain behavior and component-specific structural layout. |
 
-Resolve inconsistencies in this order: **DESIGN.md → index.css → shared components → features and pages**. When changing design intent, update this document first and implement the corresponding CSS and component changes together. Values in this document are target requirements; the implementation may temporarily differ during a staged migration.
+Resolve inconsistencies against **DESIGN.md**, then implement the change in the owning layer. `index.css` owns global design values; shared React components own appearance, variants and layout. Neither duplicates the other. Update this document and the relevant implementation and tests together. The target requirements below are not evidence that a staged migration is complete.
 
 ### Implementation Rules
 
 - Use React, TypeScript, Tailwind CSS v4, the existing shadcn/ui Base UI configuration and direct named Lucide React icons. Reuse existing primitives and local customizations.
 - Do not introduce MUI, Material UI, Emotion, Bootstrap, styled-components, CSS modules, Sass, independent static theme objects, duplicate token files or additional application stylesheets.
-- Define reusable static colors, typography, spacing, density, radii, shadows, overlays, z-index, motion, layout dimensions and chart tokens in `index.css`. Define reusable component appearance (including variant, size, state, hover and focus rules) in the same stylesheet, using named `.ui-*` recipes in `@layer components`. Components select recipes with typed props, `cn()`, CVA or data attributes. Semantic Tailwind utilities and CSS variable references remain available for one-off composition. Do not duplicate reusable design values or visual recipes in JSX or TypeScript.
+- Define semantic colors, theme mappings, font stacks, shared radii, elevation, motion and cross-component runtime tokens in `index.css`. Use native Tailwind spacing, typography, breakpoints and flex/grid; do not recreate their scales. Shared React components own appearance, density, variant, size, interaction-state and responsive recipes using static Tailwind classes, typed props, CVA and `cn()`. Use component-local CSS properties for inherited geometry. Reserve global selectors for documented library DOM, accessibility or behavior that cannot be expressed cleanly in the owning component.
 - Structural utilities such as `flex`, `grid`, `items-center`, `min-w-0`, `w-full` and `overflow-hidden` remain appropriate in React components. Keep local structure near the component; do not move every utility into CSS.
-- Use `cn()` and existing CVA variants to select CSS recipes rather than long visual utility strings. Keep caller-supplied utility overrides in the utilities layer; verify state and variant precedence in browser tests. Do not construct arbitrary dynamic Tailwind classes, hardcode static palettes or use static inline visual styles as a second styling system.
+- Use `cn()` and CVA with complete static class strings. Extract genuinely shared recipes (such as overlay transitions) into small typed modules; split long recipes by responsibility when it improves readability. Verify caller override precedence without allowing essential viewport, focus or accessibility constraints to be removed. Never construct utility names from runtime fragments, hardcode static palettes, or introduce a second styling system.
 - Essential framework, local font and third-party styles are allowed. Runtime-computed geometry, numeric properties required by third-party rendering APIs (such as Recharts bar radii), safely validated dynamic branding values, and library-required visual primitives are allowed when narrowly scoped and documented. Dynamic values must not override the canonical design system indiscriminately.
 - Theme preference logic, application providers, Storybook decorators and pre-paint initialization may manage theme state; they must not define independent static palettes. PWA metadata should derive from canonical CSS tokens.
 - Preserve semantic HTML, accessible names, keyboard operation, focus management, reduced motion, responsive behavior and internationalization. Target WCAG 2.2 AA in both themes.
@@ -29,18 +29,18 @@ Resolve inconsistencies in this order: **DESIGN.md → index.css → shared comp
 
 ## Overview
 
-Vercel's Geist system is an exercise in subtraction. In light mode, the page is a near-white sheet (`{colors.canvas}` — #fafafa) carrying near-black ink (`{colors.ink}` — #171717), and almost nothing else competes. Headings, body copy, primary buttons, and the thin 1px borders that define every card all draw from the same ink-and-grey ladder. The only large decorative use of color is the hero, where a soft multi-stop **mesh gradient** — cyan, blue, violet, magenta, amber — blooms behind or beside the headline. Application color is reserved for semantic feedback, links, focus, data visualization and necessary event distinctions. Everywhere else, restraint.
+Vercel's Geist system is an exercise in subtraction. In light mode, the page is a near-white sheet (`{colors.canvas}` — #fafafa) carrying near-black ink (`--foreground` — #171717), and almost nothing else competes. Headings, body copy, primary buttons, and the thin 1px borders that define every card all draw from the same ink-and-grey ladder. The only large decorative use of color is the hero, where a soft multi-stop **mesh gradient** — cyan, blue, violet, magenta, amber — blooms behind or beside the headline. Application color is reserved for semantic feedback, links, focus, data visualization and necessary event distinctions. Everywhere else, restraint.
 
-Typography does the heavy lifting. **Inter**, when locally available, or the platform UI sans-serif fallback sets the display headline in tightly-tracked weight-600 (the hero h1 runs -2.4px letter-spacing), and **IBM Plex Mono** appears as small uppercase eyebrows labeling sections like a technical spec sheet. Buttons split into two shapes by context: the marketing CTAs are fully rounded primary **pills** (`{rounded.pill}` — 100px, "Start Deploying" / "Get a Demo"), while nav and in-app controls use a tight 6px square (`{rounded.sm}`, "Sign Up" / "Log In"). The contrast between the rounded marketing pill and the square app button is itself a deliberate signal of which surface you're on.
+Typography does the heavy lifting. **Inter**, when locally available, or the platform UI sans-serif fallback sets the display headline in tightly-tracked weight-600 (the hero h1 runs -2.4px letter-spacing), and **IBM Plex Mono** appears as small uppercase eyebrows labeling sections like a technical spec sheet. Buttons split into two shapes by context: the marketing CTAs are fully rounded primary **pills** (`rounded-full`, "Start Deploying" / "Get a Demo"), while nav and in-app controls use a tight 6px square (`{rounded.sm}`, "Sign Up" / "Log In"). The contrast between the rounded marketing pill and the square app button is itself a deliberate signal of which surface you're on.
 
-Surfaces barely lift. In light mode, cards are white (`{colors.canvas-elevated}`) on the #fafafa canvas, separated by a 1px hairline (`{colors.hairline}` — #ebebeb) and, at most, a whisper-soft layered shadow. Feature sections are built from precise grids of these hairline cards, often holding thin node-graph or code-editor illustrations rendered in the same ink-on-white palette. The page reads like documentation that happens to be selling something — engineered, exact, and confident enough to let a single gradient be the only flourish.
+Surfaces barely lift. In light mode, cards are white (`{colors.canvas-elevated}`) on the #fafafa canvas, separated by a 1px hairline (`--border` — #ebebeb) and, at most, a whisper-soft layered shadow. Feature sections are built from precise grids of these hairline cards, often holding thin node-graph or code-editor illustrations rendered in the same ink-on-white palette. The page reads like documentation that happens to be selling something — engineered, exact, and confident enough to let a single gradient be the only flourish.
 
 **Key Characteristics:**
 - A near-black ink and neutral grey ladder carry headings, body, primary CTAs and hairline borders on a near-white canvas in light mode; dark mode uses the same semantic roles with inverted neutral surfaces and text.
 - The multi-stop mesh gradient (cyan → blue → violet → magenta → amber) is the entire decorative system, confined to the hero.
-- Two button shapes by context: rounded primary **pills** (`{rounded.pill}`) for marketing CTAs, tight 6px squares (`{rounded.sm}`) for nav/app controls.
+- Two button shapes by context: rounded primary **pills** (`rounded-full`) for marketing CTAs, tight 6px squares (`{rounded.sm}`) for nav/app controls.
 - Inter or system UI sans-serif for tightly-tracked display type (`{typography.display-xl}` at -2.4px), IBM Plex Mono for uppercase technical eyebrows (`{typography.mono-eyebrow}`).
-- Hairline-bordered white cards (`{colors.hairline}` on `{colors.canvas-elevated}`) in precise grids; depth via 1px border + whisper shadow, never heavy elevation.
+- Hairline-bordered white cards (`--border` on `{colors.canvas-elevated}`) in precise grids; depth via 1px border + whisper shadow, never heavy elevation.
 - The classic Vercel gradient trio (develop/preview/ship) survives as a named accent system: `{colors.gradient-develop-start}`→end, preview, ship.
 - Optional marketing page rhythm: neutral hero with mesh gradient → logo strip → hairline feature-card grid → code-editor band → template cards → CTA band → muted footer. Application workspaces use tighter, functional spacing.
 
@@ -49,28 +49,28 @@ Surfaces barely lift. In light mode, cards are white (`{colors.canvas-elevated}`
 > Visual references from the original specification: Vercel’s home page, AI Gateway page, customers page and pricing page. Values below define the blueprint’s own design contract, including light and dark application themes.
 
 ### Brand & Accent
-- **Ink** (`{colors.primary}` / `{colors.ink}` — #171717): the brand's defining near-black. Headings, primary CTA fill, logo, and the darkest text tier. Paired with `{colors.on-primary}` (white).
+- **Ink** (`{colors.primary}` / `--foreground` — #171717): the brand's defining near-black. Headings, primary CTA fill, logo, and the darkest text tier. Paired with `{colors.on-primary}` (white).
 - **Vercel Blue** (`{colors.link}` — #0070f3): the link and accent blue — inline links, pricing highlights, focus signals. Darker press tone `{colors.link-deep}` (#0761d1), pale wash `{colors.link-soft}` (#d3e5ff).
 - **Violet** (`{colors.violet}` — #7928ca), **Cyan** (`{colors.cyan}` — #50e3c2), **Pink** (`{colors.pink}` — #ff0080), **Magenta** (`{colors.magenta}` — #eb367f): the chromatic accent family, used sparingly for illustration accents and as mesh-gradient stops, never as chrome fills.
 
 ### Surface
 - **Canvas** (`{colors.canvas}` — #fafafa): the default page background — the near-white sheet everything sits on.
 - **Elevated** (`{colors.canvas-elevated}` — #ffffff): pure white for cards, buttons, inputs, and code blocks lifted off the canvas.
-- **Hairline-Soft Surface** (`{colors.hairline-soft}` — #f2f2f2): the faintest grey fill for subtle alternating panels and inset wells.
+- **Hairline-Soft Surface** (`--muted` — #f2f2f2): the faintest grey fill for subtle alternating panels and inset wells.
 
 ### Text
-- **Ink** (`{colors.ink}` — #171717): primary headings and high-emphasis text.
-- **Body** (`{colors.body}` — #4d4d4d): standard paragraph and secondary copy, nav links.
-- **Readable muted content** (`--content-muted`, `--muted-foreground` — #6b6b6b): captions, metadata, placeholders and secondary descriptions that users need to read.
-- **Mute** (`{colors.mute}` — #8f8f8f) and **Faint** (`{colors.faint}` — #a1a1a1): decorative or genuinely inactive content only where contrast exemptions apply. Do not use these light-mode tones for essential normal-size text.
+- **Ink** (`--foreground` — #171717): primary headings and high-emphasis text.
+- **Body** (`--foreground`): standard paragraph text.
+- **Readable muted content** (`--muted-foreground` — #6b6b6b in light mode): captions, metadata, placeholders, secondary descriptions and secondary navigation.
+- Do not introduce separate decorative text shades; use existing semantic roles and apply opacity only to genuinely inactive or decorative elements where contrast requirements permit it.
 
 ### Borders
-- **Hairline** (`{colors.hairline}` — #ebebeb): the decorative 1px border on cards and dividers. Controls whose boundaries are necessary to identify them use the accessible `--input` color, not the decorative hairline.
+- **Hairline** (`--border` — #ebebeb): the decorative 1px border on cards and dividers. Controls whose boundaries are necessary to identify them use the accessible `--input` color, not the decorative hairline.
 
 ### Semantic
 - **Error** (`{colors.error}` — #ee0000): validation / destructive, with a deep press tier `{colors.error-deep}` (#c50000).
 - **Warning** (`{colors.warning}` — #f5a623): caution states, with soft `{colors.warning-soft}` and deep `{colors.warning-deep}` tiers.
-- **Success** maps to `{colors.link}` (#0070f3 in light mode) — blue doubles as the positive signal. Use text and icons to distinguish success from information.
+- **Success** (`--success`) is an independent semantic role using the existing blue palette (#0070f3 in light mode). Use text and icons to distinguish success from information.
 - **Information** uses the deeper blue link family and a readable foreground. Never use color alone to communicate a state.
 
 ### Brand Gradient
@@ -160,7 +160,7 @@ Charts are an explicit exception to the neutral application chrome. Use the exis
 | `--chart-4` | `#cc0066` | `#ff5ca8` |
 | `--chart-5` | `#8a6200` | `#f9cb28` |
 
-Use readable muted foreground for axes and labels, decorative border for nonessential grid lines, and popover tokens for chart tooltips. Distinguish series with labels, shapes, patterns or line styles when color is insufficient. Provide an accessible summary or data table. Recharts and necessary SVG geometry remain permitted; reusable visual properties belong in `index.css`.
+Use readable muted foreground for axes and labels, decorative border for nonessential grid lines, and popover tokens for chart tooltips. Distinguish series with labels, shapes, patterns or line styles when color is insufficient. Provide an accessible summary or data table. Recharts and necessary SVG geometry remain permitted. The shared chart adapter owns chart geometry and supported visual props; canonical colors come from CSS. Keep only necessary library-rendered tooltip and legend exceptions globally.
 
 ## Typography
 
@@ -198,15 +198,15 @@ Local font availability can vary by operating system; pixel-identical cross-plat
 - IBM Plex Mono is reserved for two roles only — code, and the small uppercase eyebrow labels that introduce technical sections.
 
 ### Note on Font Substitutes
-Use the canonical font stacks above. Preserve negative display tracking and avoid independent component-level type scales. Implement typography roles through semantic Tailwind utilities (`text-page-title`, `text-display-md`, `text-body-md`, etc.) mapped in `index.css`. Compact card titles use the body-sm size and line height with label weight 500. Mobile form inputs use 16px text to prevent unwanted focus zoom; desktop form inputs use the default 14px body role.
+Use the canonical font stacks above. Preserve negative display tracking and avoid independent component-level type scales. Implement these documented roles through native Tailwind typography utilities in shared components, not retired `text-page-title`, `text-display-*` or `text-body-*` utilities. For example: page title `text-2xl/8 font-semibold tracking-[-0.48px]`; section/card title `text-xl/7 font-semibold tracking-[-0.4px]`; body `text-sm/5`; caption `text-xs/4`; label `text-sm/5 font-medium`; code `font-mono text-sm/5`. Display sizes and tracking remain as specified above. The role names in the table are descriptive, not CSS variables or utility names. Compact card titles use the body-sm size and line height with label weight 500. Mobile form inputs use 16px text to prevent unwanted focus zoom; desktop form inputs use the default 14px body role.
 
 ## Layout
 
 ### Spacing System
 - **Base unit**: 4px. The scale steps 4 → 8 → 12 → 16 → 24 → 32 → 40 → 64 → 96 → 128px.
-- **Tokens**: `{spacing.xxs}` 4px · `{spacing.xs}` 8px · `{spacing.sm}` 12px · `{spacing.md}` 16px · `{spacing.lg}` 24px · `{spacing.xl}` 32px · `{spacing.2xl}` 40px · `{spacing.3xl}` 64px · `{spacing.4xl}` 96px · `{spacing.section}` 128px.
-- **Card interiors** use 16px by default, 12px for dense cards and 24px for large cards; **section bands** run `{spacing.4xl}`–`{spacing.section}` (96–128px) of vertical rhythm.
-- Standard card content uses a 12px internal gap; dense cards use 8px. Metric values use the 24px page-title scale so dashboard grids stay compact.
+- **Native Tailwind scale**: `1` (4px), `2` (8px), `3` (12px), `4` (16px), `6` (24px), `8` (32px), `10` (40px), `16` (64px), `24` (96px), `32` (128px), at a 16px root. The descriptive `{spacing.*}` names elsewhere in this document correspond to these values; do not create global aliases.
+- **Card interiors** follow the single Card density contract in Cards & Containers below. Section bands use `py-24`–`py-32` (96–128px at a 16px root).
+- `PageShell` sets inherited layout gap to 12px (default) or 8px (dense). Shared grids and workspace splits consume `--layout-gap` with a 12px fallback; card-internal spacing is independent. Metric values use the 24px page-title scale.
 - Primary and mobile interactive controls keep a 44px target. Desktop secondary controls may use a 32px compact variant, while dense calendar actions may use 28–32px when their accessible name and keyboard target remain intact.
 - **Button padding** is horizontal-only — marketing pills run `0px 14px`, nav buttons `0px 6px` — with a 44px target height for primary application and marketing controls. The line height defines the label typography, not the full touch target.
 
@@ -297,7 +297,7 @@ Keep fundamentally different interfaces out of an inappropriate template. Market
 
 | Level        | Treatment                                                                                  | Use                                                 |
 | ------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| 0 — Flat     | 1px hairline (`{colors.hairline}`), no shadow                                              | Default feature cards, dividers, the canvas |
+| 0 — Flat     | 1px hairline (`--border`), no shadow                                              | Default feature cards, dividers, the canvas |
 | 1 — Whisper  | Border + `0px 1px 1px rgba(0,0,0,0.04)` micro-shadow                                       | Lightly-raised cards                                |
 | 2 — Floating | Layered soft shadow (`0px 2px 2px` + `0px 8px 16px -4px` low-alpha black) + inset hairline | Menus, modals, tooltips                             |
 
@@ -305,7 +305,7 @@ Depth is deliberately minimal. The system prefers a crisp 1px hairline plus the 
 
 ### Overlays and Stacking
 
-The common overlay surface uses popover background/foreground, a hairline and Level-2 shadow. Standard dialogs and alert dialogs use a 16px radius and 24px padding. Menus and popovers use 12px radius, with padding appropriate to their content (4px menus, 12px general popovers). Drawers retain edge-attached geometry and a nominal 288px width, constrained to the viewport. The canonical modal backdrop is black at 40% opacity in both modes; use a semantic `--overlay-background` token, not foreground-dependent or hardcoded component colors. In dark mode, use the surface and border to maintain depth when black shadows are visually subtle.
+The common overlay surface uses popover background/foreground, a hairline and Level-2 shadow. Standard dialogs and alert dialogs use a 16px radius and 24px padding. Menus and popovers use 12px radius, with padding appropriate to their content (4px menus, 12px general popovers). Mobile navigation sheets are edge-attached and 288px wide (capped by the viewport); ResponsiveDrawer is full-width on mobile and 448px on desktop. Both support left/right placement. The canonical modal backdrop is black at 40% opacity in both modes; use a semantic `--overlay-background` token, not foreground-dependent or hardcoded component colors. In dark mode, use the surface and border to maintain depth when black shadows are visually subtle.
 
 | Layer | CSS token | Base value |
 | --- | --- | --- |
@@ -321,7 +321,7 @@ These are base layers, not an instruction to place a child popover underneath it
 
 ### Motion
 
-Motion supports feedback and continuity, not decoration. Use centralized durations of 100ms (fast hover and feedback), 220ms (normal transitions and modal entry), and 320ms (larger drawer transitions, when needed), with the existing `cubic-bezier(0.2, 0, 0, 1)` easing as the default. Use only defined animation utilities and state transitions supported by the existing UI primitives. Preserve positioning transforms and exit lifecycles. Respect `prefers-reduced-motion` for CSS and library-managed animations; avoid unnecessary animation and continuous movement.
+Motion supports feedback and continuity, not decoration. Use centralized durations of 100ms (fast hover and feedback), 220ms (normal transitions and modal entry), and 320ms (larger drawer transitions, when needed), with the existing `cubic-bezier(0.2, 0, 0, 1)` easing as the default. Use only defined animation utilities and state transitions supported by the existing UI primitives. Preserve positioning transforms and exit lifecycles. Use Tailwind native `animate-spin`; preserve the existing custom pulse easing and fade only while their consumers require them. Respect `prefers-reduced-motion` for CSS and library-managed animations; avoid unnecessary animation and continuous movement.
 
 ### Decorative Depth
 The hero **mesh gradient** is the only atmospheric element — a soft multi-stop bloom of the brand accent colors against the white canvas. Feature illustrations (ink node-graphs, code editors) add a sense of product depth without color. No glows, no heavy gradients elsewhere.
@@ -336,15 +336,15 @@ The hero **mesh gradient** is the only atmospheric element — a soft multi-stop
 | `{rounded.sm}`            | 6px    | Nav / app buttons, inputs                       |
 | `{rounded.md}`            | 12px   | Feature cards, code blocks                      |
 | `{rounded.lg}`            | 16px   | Pricing cards, larger panels                    |
-| `{rounded.pill-category}` | 64px   | Category-tab pills (AI Apps / Web Apps)         |
-| `{rounded.pill}`          | 100px  | Marketing CTA pills                             |
+| `rounded-[64px]`          | 64px   | Category-tab pills (AI Apps / Web Apps)         |
+| `rounded-full`            | Full   | Marketing CTA pills                             |
 | `{rounded.full}`          | 9999px | Circular icon buttons, avatars, marketing nav ghost links |
 
 The radius language is bimodal: tight 6px squares for functional chrome, full pills for marketing CTAs and category tabs, with 12–16px on content cards in between.
 
 ### Calendar Interaction Exceptions
 
-Calendar date markers, week-number labels, event color dots, and selected-event resize handles retain circular geometry because those shapes communicate date and interaction states. FullCalendar render hooks remain in place for event placement, dragging, resizing, and narrow touch targets. Calendar print output intentionally uses white paper and black text/borders for contrast, regardless of the active theme. Event and overflow-link color mixes, popover elevation, and stacking use the calendar and shared overlay tokens in `frontend/src/index.css`.
+Calendar date markers, week-number labels, event color dots, and selected-event resize handles retain circular geometry because those shapes communicate date and interaction states. FullCalendar render hooks remain in place for event placement, dragging, resizing, and narrow touch targets. Calendar print output intentionally uses white paper and black text/borders for contrast, regardless of the active theme. Event and overflow-link color mixes use existing scoped calendar and shared semantic tokens; popover elevation and stacking use the common overlay system. Keep dynamic FullCalendar event variables scoped to library-rendered elements.
 
 ### Geometry
 Cards are rectangles at 12–16px radius; marketing buttons and category tabs are full pills; icon buttons and avatars are circular. Illustrations are line-weight vector graphics using the active theme’s ink and surface.
@@ -356,53 +356,61 @@ Cards are rectangles at 12–16px radius; marketing buttons and category tabs ar
 ### Navigation
 
 **`nav-bar`** — top navigation
-- Background `{colors.canvas}`, bottom hairline `{colors.hairline}`, text `{colors.body}`, type `{typography.body-md}`, padding `{spacing.sm} {spacing.lg}`. Holds the theme-aware wordmark, ghost nav links, and the Sign Up / Log In buttons at right.
+- Background `{colors.canvas}`, bottom hairline `--border`, text `--foreground`, type `{typography.body-md}`, padding `{spacing.sm} {spacing.lg}`. Holds the theme-aware wordmark, ghost nav links, and the Sign Up / Log In buttons at right.
 
 **`nav-link`** — individual nav item
-- Body-grey text `{colors.body}`, type `{typography.body-md}`, fully rounded hit area `{rounded.full}`, padding `{spacing.xs} {spacing.sm}`. Transparent until interacted.
+- Body-grey text `--foreground`, type `{typography.body-md}`, fully rounded hit area `{rounded.full}`, padding `{spacing.xs} {spacing.sm}`. Transparent until interacted.
 
 ### Buttons
 
 **`button-primary`** — the primary marketing pill (black in light mode, white in dark mode) ("Start Deploying", "Deploy")
-- Background `{colors.primary}`, text `{colors.on-primary}`, type `{typography.button-lg}`, fully rounded `{rounded.pill}` (100px), padding `0px 14px`.
+- Background `{colors.primary}`, text `{colors.on-primary}`, type `{typography.button-lg}`, fully rounded `rounded-full`, padding `0px 14px`.
 
 **`button-secondary`** — the neutral elevated marketing pill ("Get a Demo")
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, type `{typography.button-lg}`, rounded `{rounded.pill}`, padding `0px 14px`. Same pill shape as primary, inverted fill.
+- Background `{colors.canvas-elevated}`, text `--foreground`, type `{typography.button-lg}`, rounded `rounded-full`, padding `0px 14px`. Same pill shape as primary, inverted fill.
 
 **`button-primary-sm`** — the compact primary nav CTA ("Sign Up")
 - Background `{colors.primary}`, text `{colors.on-primary}`, type `{typography.button-md}`, tight square `{rounded.sm}` (6px), padding `0px 6px`.
 
 **`button-ghost-sm`** — the neutral outlined nav/app button ("Log In", "Ask AI")
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, 1px hairline `{colors.hairline}`, type `{typography.button-md}`, rounded `{rounded.sm}`, padding `0px 6px`.
+- Background `{colors.canvas-elevated}`, text `--foreground`, 1px hairline `--border`, type `{typography.button-md}`, rounded `{rounded.sm}`, padding `0px 6px`.
 
 **`button-category-pill`** — the category-tab pill ("AI Apps", "Web Apps", "Ecommerce")
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, type `{typography.button-md}`, rounded `{rounded.pill-category}` (64px), padding `0px 16px`.
+- Background `{colors.canvas-elevated}`, text `--foreground`, type `{typography.button-md}`, rounded `rounded-[64px]` (64px), padding `0px 16px`.
 
 **`button-icon-circular`** — circular icon / carousel control
-- Background `{colors.canvas-elevated}`, text `{colors.ink}`, 1px hairline `{colors.hairline}`, type `{typography.body-lg}`, rounded `{rounded.full}`, no padding.
+- Background `{colors.canvas-elevated}`, text `--foreground`, 1px hairline `--border`, type `{typography.body-lg}`, rounded `{rounded.full}`, no padding.
 
-The shared `Button` API uses `variant="default"` for the filled app action; navigation uses the same filled variant with `size="nav"`. `nav-ghost` remains distinct because it owns the outlined navigation treatment. Marketing, category, destructive and link variants retain separate semantic roles. Icon sizes distinguish compact (`icon-xs`, `icon-sm`) from standard (`icon`) controls; aliases with identical appearance and dimensions are not public variants.
+The shared `Button` API uses `variant="default"` for the filled app action; navigation uses the same filled variant with `size="nav"`. `nav-ghost` remains distinct because it owns the outlined navigation treatment. Marketing, category, destructive and link variants retain separate semantic roles. Icon artwork defaults to 16px; `xs` and `icon-xs` use 12px, `sm` and `icon-sm` use 14px. Explicit icon dimensions take precedence. Existing ten visual variants and nine size variants are compatibility APIs; consolidate overlapping marketing/nav/compact variants into standard semantic variants and separate shape/size options only after migrating consumers and testing behavior. Do not remove public variants prematurely.
 
 ### Inputs & Forms
 
 **`text-input`** — default form field
-- Background `{colors.canvas-elevated}`, ink text `{colors.ink}`, 1px accessible `--input` boundary, type `{typography.body-md}` (16px on mobile), rounded `{rounded.sm}`, padding `{spacing.xs} {spacing.sm}`. Primary single-line controls target a minimum height of 44px; textareas may grow as needed.
+- Background `{colors.canvas-elevated}`, ink text `--foreground`, 1px accessible `--input` boundary, type `{typography.body-md}` (16px on mobile), rounded `{rounded.sm}`, padding `{spacing.xs} {spacing.sm}`. Primary single-line controls target a minimum height of 44px; textareas may grow as needed.
 
 ### Cards & Containers
 
 **`feature-card`** — flat hairline content card
-- Background `{colors.canvas-elevated}`, 1px hairline `{colors.hairline}`, ink text `{colors.ink}`, type `{typography.body-md}`, rounded `{rounded.md}`, padding `{spacing.lg}`. The workhorse grid tile, often holding a node-graph or code illustration.
+- Background `{colors.canvas-elevated}`, 1px hairline `--border`, ink text `--foreground`, type `{typography.body-md}`, rounded `{rounded.md}`, standard Card padding. The workhorse grid tile, often holding a node-graph or code illustration.
 
 **`feature-card-elevated`** — lifted card variant
 - Same chrome as `feature-card` with the Level-2 floating shadow for menus / featured tiles.
 
 **`pricing-card`** — pricing tier card
-- Background `{colors.canvas-elevated}`, 1px hairline `{colors.hairline}`, ink text `{colors.ink}`, type `{typography.body-md}`, rounded `{rounded.lg}`, padding `{spacing.xl}`.
+- Background `{colors.canvas-elevated}`, 1px hairline `--border`, ink text `--foreground`, type `{typography.body-md}`, rounded `{rounded.lg}`, large Card padding.
 
-Shared card density follows those roles: standard cards use `{rounded.md}` (12px) and `{spacing.lg}` (24px); large cards use `{rounded.lg}` (16px) and `{spacing.xl}` (32px). Dense cards use a 12px radius and 12px padding for compact summaries such as recent-run lists. Card headings use the `{typography.display-md}` role (20px/600/28px/-0.4px); dense card headings use the body-sm size (12px/16px) with label weight 500. All card wrappers share the canonical Card surface and density definitions rather than duplicating them. Choose the heading level to fit the surrounding page outline.
+The shared Card owns the only density and surface contract. All slots inherit its component-local `--card-padding`; do not recreate it globally or repeat padding per slot.
+
+| Size | Padding | Internal gap | Radius |
+| --- | --- | --- | --- |
+| `default` | 12px | 8px | 12px |
+| `sm` | 8px | 4px | 12px |
+| `lg` | 16px | 8px | 16px |
+
+Surfaces: `default` uses the card palette and border; `subtle` uses a muted surface; `outlined` has a transparent background and border; `flat` has transparent background, no outer border or card padding, regardless of size. Footer dividers, if meaningful, must be intentional. Card headings use `text-xl/7 font-semibold tracking-[-0.4px]`; compact headings use `text-xs/4 font-medium`. Choose the heading level to fit the page outline.
 
 **`code-block`** — code / terminal surface
-- Background `{colors.canvas-elevated}`, ink text `{colors.ink}`, 1px hairline `{colors.hairline}`, monospace `{typography.code}`, rounded `{rounded.md}`, padding `{spacing.md}`. Syntax rendered in the ink-and-accent palette.
+- Background `{colors.canvas-elevated}`, ink text `--foreground`, 1px hairline `--border`, monospace `{typography.code}`, rounded `{rounded.md}`, padding `{spacing.md}`. Syntax rendered in the ink-and-accent palette.
 
 ### Application Shell and Navigation
 
@@ -418,12 +426,13 @@ Shared card density follows those roles: standard cards use `{rounded.md}` (12px
 | --- | --- |
 | Dialog | Common backdrop, popover surface, 16px radius, 24px padding, Level-2 shadow, readable title and description; constrain size to viewport. |
 | Alert dialog | Same visual foundation; preserve Base UI alert-dialog semantics, safe initial focus and clearly labeled destructive actions. |
-| Drawer / sheet | Edge-attached surface, nominal 288px width constrained by viewport, common backdrop and elevation; preserve scroll and focus behavior. |
-| Popover | Popover surface, hairline, 12px radius, 12px padding and Level-2 shadow. |
+| Sheet | Mobile navigation only; edge-attached 288px width capped by viewport; both sides, borders, shared backdrop and directional transitions. |
+| ResponsiveDrawer | Edge-attached full viewport width on mobile, 448px on desktop; both sides, borders, directional transitions and scrollable body. |
+| Popover | Popover surface, hairline, 12px radius, default 288px width and 12px padding, Level-2 shadow; constrain to available viewport/positioner width. |
 | Dropdown menu | Same floating surface, 4px outer padding, 6px item radius, keyboard and pointer states. |
 | Tooltip | High-contrast foreground/background inversion, compact body-sm, appropriate delay and short descriptive text. Arrow geometry may follow the library. Never place essential interactive content exclusively in a tooltip. |
 
-Use Base UI primitives and preserve focus trapping for modal content, focus restoration, Escape handling, accessible names and nested portal stacking. Avoid clipping lengthy or translated content.
+Use Base UI primitives and preserve focus trapping for modal content, focus restoration, Escape handling, accessible names and nested portal stacking. Dialogs and alert dialogs keep 16px viewport margins and a maximum height of `calc(100dvh - 2rem)` independently of caller width variants; content scrolls internally. Avoid clipping lengthy or translated content. Share static opacity/scale entry and exit recipes for floating surfaces (including Combobox); share directional translate recipes for drawers and sheets. Preserve reduced motion.
 
 ### Tables and Data Density
 
@@ -441,7 +450,7 @@ Use existing shared empty, error, loading, skeleton, query-boundary, file-upload
 
 ### Charts and Metrics
 
-Use the existing shared chart and metric primitives. Charts use the five canonical chart tokens in the Data Visualization Palette; a caller selects a permitted token, not a raw color. Chart frames use the standard Card, with a nominal 260px plot height where appropriate, responsive width, theme-aware axes/grid/legend/tooltip and accessible tabular fallback. Use a shared chart configuration for line width, area opacity, grid opacity and other reusable styling. Runtime data geometry remains in the chart library. The shared Recharts adapter disables nonessential chart animation by default; callers may pass a canonical token name or `var(--token)`; unknown values use the five-color categorical palette. Numeric metric values remain easy to compare and are accompanied by text labels; trend indicators use Lucide icons and explicit values.
+Use the existing shared chart and metric primitives. Charts use the five canonical chart tokens in the Data Visualization Palette; a caller selects a permitted token, not a raw color. Chart frames use the standard Card, with a nominal 260px plot height where appropriate, responsive width, theme-aware axes/grid/legend/tooltip and accessible tabular fallback. The shared chart adapter must provide default plot height even when the caller omits height, line width, area opacity, grid opacity, axis typography and tooltip cursor through supported Recharts props. Retain the global tooltip and legend hooks only where library-generated markup requires them; use the existing semantic tokens. Runtime data geometry remains in the chart library. The shared Recharts adapter disables nonessential chart animation by default; callers may pass a canonical token name or `var(--token)`; unknown values use the five-color categorical palette. Numeric metric values remain easy to compare and are accompanied by text labels; trend indicators use Lucide icons and explicit values.
 
 ### AI, Agent and RAG Workspaces
 
@@ -461,18 +470,18 @@ Use existing auth shell and form primitives, card surfaces, canonical radius and
 ### Bands
 
 **`logo-strip`** — customer logo band
-- Background `{colors.canvas}`, readable muted text `--content-muted`, type `{typography.body-md}`, padding `{spacing.xl} {spacing.lg}`. A greyscale row of customer wordmarks.
+- Background `{colors.canvas}`, readable muted text `--muted-foreground`, type `{typography.body-md}`, padding `{spacing.xl} {spacing.lg}`. A greyscale row of customer wordmarks.
 
 **`hero-band`** — full-width hero section
-- Background `{colors.canvas}` with the mesh gradient, ink text `{colors.ink}`, display type `{typography.display-xl}`, padding `{spacing.section} {spacing.lg}`.
+- Background `{colors.canvas}` with the mesh gradient, ink text `--foreground`, display type `{typography.display-xl}`, padding `{spacing.section} {spacing.lg}`.
 
 **`cta-band`** — end-of-page call-to-action band ("Start Deploying")
-- Background `{colors.canvas}`, ink text `{colors.ink}`, display type `{typography.display-xl}`, padding `{spacing.4xl} {spacing.lg}`, with a `{components.button-primary}` pill.
+- Background `{colors.canvas}`, ink text `--foreground`, display type `{typography.display-xl}`, padding `{spacing.4xl} {spacing.lg}`, with a `{components.button-primary}` pill.
 
 ### Footer
 
 **`footer`** — site footer
-- Background `{colors.canvas}`, top hairline `{colors.hairline}`, theme-aware body text `{colors.body}`, type `{typography.body-md}`, padding `{spacing.3xl} {spacing.lg}`. Multi-column link groups under the wordmark.
+- Background `{colors.canvas}`, top hairline `--border`, theme-aware body text `--foreground`, type `{typography.body-md}`, padding `{spacing.3xl} {spacing.lg}`. Multi-column link groups under the wordmark.
 
 ## Accessibility and Validation
 
@@ -481,8 +490,8 @@ Use existing auth shell and form primitives, card surfaces, canonical radius and
 - Ensure usable reflow at 320 CSS px, support text enlargement, and test content with long English, Dutch and French labels. Data tables and other inherently two-dimensional content may scroll within their own region.
 - Validate touch targets and reduced-motion preferences, including third-party charts and calendar interactions.
 - Storybook imports the same `index.css` and uses the same theme application mechanism. Cover foundations, shared controls, layout, overlays, feedback, data components and representative workspaces in both themes and responsive sizes.
-- Run the existing design checker, lint, type checking, focused component tests, production build and relevant Storybook/browser accessibility checks for design changes. Add targeted visual regression coverage for high-risk surfaces. Automated accessibility checks are not a substitute for manual keyboard, contrast and assistive-technology checks.
-- The design checker should enforce the stylesheet boundary, prohibited imports, token ownership and documented exceptions, including Storybook. Make the relevant check a required CI gate; do not weaken it to pass a migration.
+- Run the existing design checker, lint, type checking, focused component tests, production build and relevant Storybook/browser accessibility checks for design changes. Add targeted computed-style and interaction tests: all twelve split combinations, grid breakpoint boundaries and inherited density; Card surfaces, all Button sizes, both Sheet/Drawer sides, long mobile dialogs and overrides, Popover/Combobox available space, nested focus, charts and calendar behavior, AI presentation/recording and forced colors/reduced motion. Run both themes. Do not approve a regression by simply updating snapshots. Automated accessibility checks are not a substitute for manual keyboard, contrast and assistive-technology checks.
+- The design checker should enforce the stylesheet boundary, prohibited imports, token ownership and documented exceptions, including Storybook. Make the relevant check a required CI gate; do not weaken it to pass a migration. Keep Prettier enabled. A formatted stylesheet around 350–425 lines is a soft target, not a reason to compress declarations or delete active contracts. Measure declarations, unique tokens, global selectors, generated CSS size and total styling duplication.
 
 ### Automated Design Enforcement
 
@@ -496,7 +505,7 @@ Use CSS parsing and TypeScript AST analysis rather than regex alone. Account for
 2. Use a canonical page template when the page fits one.
 3. Prefer semantic Tailwind structural utilities for local composition.
 4. Extract genuinely repeated structure; do not create premature wrappers.
-5. Add global CSS only for shared appearance, complex library integration or documented exceptions.
+5. Add global CSS only for global foundations, truly shared semantic utilities, accessibility or documented library-DOM exceptions. Keep feature geometry and component variants in React.
 6. Keep static design tokens in `index.css`; never introduce another application-authored stylesheet.
 7. Update this specification before changing design intent.
 8. Never duplicate component appearance or introduce another UI framework.
@@ -504,22 +513,17 @@ Use CSS parsing and TypeScript AST analysis rather than regex alone. Account for
 10. Document every necessary exception and avoid increasing design complexity without a concrete reason.
 
 
-### Canonical Component Variants
+### Component Contract Enforcement
 
-- Card density: `default` (12px internal padding), `sm`/compact (8px), `lg` (16px). CardHeader, CardContent and CardFooter inherit the same component-local `--card-padding`; do not repeat padding per slot. Surfaces: `default`, `subtle`, `outlined` and `flat`; flat removes the border and padding.
-- Button: preserve `default`, `outline`, `secondary`, `ghost`, `nav-ghost`, `marketing`, `marketing-secondary`, `category`, `destructive` and `link`. Marketing variants are pill-shaped with `text-base/5`; category uses a 64px radius; `marketing` and `default` intentionally share color treatment but not shape/typography. Icon buttons use a component-local icon size so explicit `size-*` overrides still win.
-- Overlays: dialogs and alert dialogs constrain width/height to the viewport minus 2rem and scroll internally. Sheets are mobile-only, 288px wide, anchored left/right with directional translate transitions. ResponsiveDrawer is full-width on mobile and 28rem on desktop with side borders and directional transitions. Popover defaults to 288px width and 12px padding; consumers may override.
-- Starting/ending styles: Base UI `data-starting-style`/`data-ending-style` use opacity and scale transitions for floating surfaces and directional translate for drawers/sheets. Respect reduced motion.
-- Switch: default 36×20 with a 16px thumb; compact 28×16 with a 12px thumb.
-- Tabs: horizontal root stacks content vertically; vertical root uses a row layout with a column list and full-width triggers.
+Card density is specified once in Cards & Containers; overlay geometry and transitions are specified in Dialogs, Drawers and Floating Surfaces. Keep those sections authoritative. Switch defaults to 36×20 with a 16px thumb; compact is 28×16 with a 12px thumb. Horizontal Tabs stack content vertically; vertical Tabs use a row layout with a column list and full-width triggers.
 
 ### Layout Configuration and Enforcement
 
-Shared responsive grids and split ratios live in `frontend/src/components/layoutConfig.ts` as complete static class maps. Do not interpolate utility fragments; select a complete class string from a static map. Card grids switch at content-container widths 640/960/1200px; form ratios switch at 640/960px; workspace splits use the same container thresholds with ratio-specific track expressions.
+Shared responsive grids and split ratios live in `frontend/src/components/layoutConfig.ts` as complete static class maps. One equal-column map is reused by card and form grids; only asymmetric layouts have separate recipes. All four workspace ratios (`8-4`, `9-3`, `3-9`, `4-8`) are supported at all three content breakpoints with their existing minimum panel widths. Do not interpolate utility fragments; select a complete class string from a static map. Card grids switch at content-container widths 640/960/1200px; form ratios switch at 640/960px; workspace splits use the same container thresholds with ratio-specific track expressions.
 
-The design checker enforces: no legacy `ui-*` spacing/typography/color aliases, no retired `rounded-pill` tokens, no unresolved CSS variables (component-local `[--var:value]` and a narrow third-party runtime allowlist are permitted), and no dynamically assembled Tailwind utility fragments. Complete static strings, static lookup maps and conditional class selection remain valid.
+The design checker must reject all retired utilities (including `ds-*`, legacy spacing and typography, removed color aliases and radius names), unresolved CSS variables and dynamically assembled utilities. Resolve static maps and imported recipes with AST analysis; allow complete static strings, conditional selection and locally defined properties. Supplement static checking with actual Tailwind compilation and computed-style browser tests; a successful Vite build alone does not prove every utility exists.
 
-Third-party runtime variables such as `--anchor-width`, `--transform-origin`, `--fc-event-color`, `--fc-event-contrast-color`, `--available-height` and `--available-width` are documented exceptions. Component-local variables such as `--card-padding`, `--cell-size`, `--cell-radius`, `--table-cell-padding` and `--shell-sidebar-width` are owned by their component or shell. FullCalendar, DayPicker, Recharts, Base UI portals, Sonner and the AI assistant retain their documented hooks and geometry.
+Third-party runtime variables such as `--anchor-width`, `--transform-origin`, `--fc-event-color`, `--fc-event-contrast-color`, `--available-height` and `--available-width` are documented exceptions. Component-local variables such as `--card-padding`, `--cell-size`, `--cell-radius`, `--table-cell-padding`, `--shell-sidebar-width`, `--layout-gap` and `--button-icon-size` are owned by their component or shell. FullCalendar, DayPicker, Recharts, Base UI portals and Sonner retain necessary documented library hooks. AI presentation geometry belongs to React, not global feature selectors.
 
 ### Approved Implementation Exceptions
 
@@ -527,7 +531,7 @@ Third-party runtime variables such as `--anchor-width`, `--transform-origin`, `-
 | --- | --- |
 | Tailwind, Fontsource and FullCalendar skeleton CSS | Essential dependency imports only; do not add competing application stylesheets. |
 | FullCalendar continuation marker and event positioning | Required SVG geometry, runtime coordinates, drag/resize handles and event colors; not a general icon exception. |
-| Recharts | Library-rendered SVG and runtime chart geometry; static palettes and reusable styling still come from `index.css`. |
+| Recharts | Library-rendered SVG and runtime chart geometry; use adapter props for visual geometry, CSS tokens for the palette and narrow tooltip/legend hooks only as required. |
 | QR code | Bitmap encoding colors required for scan reliability; not application palette values. |
 | Base UI and native controls | Library-required native render targets, tooltip arrow geometry and accessible native select/textarea elements. |
 | Runtime branding | Validated server-provided values limited to documented branding slots; preserve contrast and theme behavior. |
@@ -557,7 +561,7 @@ Keep exceptions narrow and review them when the affected implementation changes.
 
 ## AI assistant composer
 
-The assistant uses one conversation surface for full-page, inline and floating presentations. The same `AiChatWindow`, `ChatComposer`, message/history renderer, loading skeleton and speech controls render in every presentation; only outer placement, sizing and the footer/visibility rules vary. The floating panel owns placement, surface, elevation and clipping; the chat owns layout, and must not add a nested frame. The launcher keeps its unique 52px circular dimension on the shared icon `Button`. Recording, generating and composing status reuse one `.ui-ai-status-dot` treatment with semantic tones and the global `ui-pulse` motion token, which the shared reduced-motion rule disables. Composer submit/stop reuse the shared `Button` icon sizes and variant semantics.
+The assistant uses one conversation surface for full-page, inline and floating presentations. The same `AiChatWindow`, `ChatComposer`, message/history renderer, loading skeleton and speech controls render in every presentation; only outer placement, sizing and the footer/visibility rules vary. The floating panel owns placement, surface, elevation and clipping; the chat owns layout, and must not add a nested frame. The launcher keeps its unique 52px circular dimension on the shared icon `Button`. Recording, generating and composing status use one shared StatusDot component with semantic colors and explicit anchoring when overlaid on the launcher; use `animate-pulse` only where appropriate and respect reduced motion. `AiChatWindow` accepts explicit `page`, `inline` and `floating` presentation variants; `AiAssistantHost` owns the panel and safe-area positioning. Floating history flexes and scrolls, inline/page content reflows normally, and the footer is hidden only in floating mode. Preserve hidden controls and mounted conversation state. `ChatComposer` owns its focus-within appearance. Do not restore global `ui-ai-*` rules. Composer submit/stop reuse the shared `Button` icon sizes and variant semantics.
 
 The assistant uses the application card, muted, border, link and destructive tokens rather than a feature-specific palette. The recorder replaces the input temporarily and never sends a chat prompt automatically. Reuse existing typography, spacing, radii and shared buttons.
 

@@ -14,7 +14,17 @@ import { ResponsiveCardGrid } from "./Section";
 import { StatCard } from "./Metrics";
 import { Calendar } from "./ui/calendar";
 import { LineChartCard } from "./ui/charts";
+import { StatusDot } from "./ui/StatusDot";
+import { PageShell } from "./PageLayout";
 import { Plus } from "lucide-react";
+
+const splitRatios = ["8-4", "9-3", "3-9", "4-8"] as const;
+const splitSideFrom = ["md", "lg", "xl"] as const;
+const chartData = [
+    { month: "Jan", count: 3 },
+    { month: "Feb", count: 5 },
+];
+const chartSeries = [{ dataKey: "count", label: "Count" }];
 
 const meta = {
     title: "Blueprint/Design contracts",
@@ -130,15 +140,82 @@ export const Gallery: Story = {
                 <LineChartCard
                     title="Chart contract"
                     description="Chart rendering"
-                    data={[
-                        { month: "Jan", count: 3 },
-                        { month: "Feb", count: 5 },
-                    ]}
+                    data={chartData}
                     xKey="month"
-                    series={[{ dataKey: "count", label: "Count" }]}
+                    series={chartSeries}
                     height={240}
                 />
             </div>
+        </div>
+    ),
+};
+
+export const Extended: Story = {
+    render: () => (
+        <div className="grid gap-6 p-4">
+            {splitRatios.flatMap((ratio) =>
+                splitSideFrom.map((sideFrom) => (
+                    <div
+                        key={`${ratio}-${sideFrom}`}
+                        data-testid={`container-split-${ratio}-${sideFrom}`}
+                        className="@container/page-content w-full"
+                    >
+                        <WorkspaceSplit
+                            ratio={ratio}
+                            sideFrom={sideFrom}
+                            main={<div>main</div>}
+                            side={<div>side</div>}
+                        />
+                    </div>
+                )),
+            )}
+            <div data-testid="density-default">
+                <PageShell>
+                    <div>Default density</div>
+                </PageShell>
+            </div>
+            <div data-testid="density-dense">
+                <PageShell dense>
+                    <div>Dense density</div>
+                </PageShell>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+                <Button data-testid="button-size-xs" size="xs">
+                    <Plus aria-hidden="true" /> Extra small
+                </Button>
+                <Button data-testid="button-size-sm" size="sm">
+                    <Plus aria-hidden="true" /> Small
+                </Button>
+                <Button data-testid="button-size-default" size="default">
+                    <Plus aria-hidden="true" /> Default
+                </Button>
+                <Button data-testid="button-size-lg" size="lg">
+                    <Plus aria-hidden="true" /> Large
+                </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+                <StatusDot data-testid="status-dot-neutral" tone="neutral" />
+                <StatusDot data-testid="status-dot-success" tone="success" />
+                <StatusDot data-testid="status-dot-warning" tone="warning" />
+                <StatusDot data-testid="status-dot-danger" tone="danger" />
+                <StatusDot data-testid="status-dot-recording" tone="recording" />
+                <StatusDot data-testid="status-dot-generating" tone="generating" />
+            </div>
+            <div data-testid="chart-default-height-wrap">
+                <LineChartCard
+                    title="Chart default height"
+                    description="Chart rendering"
+                    data={chartData}
+                    xKey="month"
+                    series={chartSeries}
+                />
+            </div>
+            <Popover open>
+                <PopoverTrigger>Open wide</PopoverTrigger>
+                <PopoverContent data-testid="popover-wide" className="w-[40rem]">
+                    Wide popover
+                </PopoverContent>
+            </Popover>
         </div>
     ),
 };

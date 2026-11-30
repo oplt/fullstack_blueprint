@@ -2,6 +2,7 @@ import * as React from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { cn } from "@/lib/utils";
 import { inputClassName } from "@/components/ui/input";
+import { floatingPopupTransitionClass } from "@/components/ui/overlayStyles";
 function Combobox<Value, Multiple extends boolean | undefined = false, Item = Value>(
     props: ComboboxPrimitive.Root.Props<Value, Multiple, Item>,
 ) {
@@ -40,7 +41,8 @@ function ComboboxContent({
                 <ComboboxPrimitive.Popup
                     data-slot="combobox-content"
                     className={cn(
-                        "overlay-surface rounded-md origin-(--transform-origin) text-sm/5 outline-hidden overflow-hidden",
+                        "overlay-surface rounded-md max-h-[calc(100dvh-2rem)] overflow-hidden",
+                        floatingPopupTransitionClass,
                         className,
                     )}
                     {...props}

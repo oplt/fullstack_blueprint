@@ -91,7 +91,7 @@ function ChartFrame({
                         role="group"
                         aria-label={title}
                         aria-describedby={description ? descriptionId : undefined}
-                        className="ui-chart-plot w-full min-w-0"
+                        className={cn("ui-chart-plot w-full min-w-0", height === undefined && "h-(--chart-height)")}
                         style={height === undefined ? undefined : { height }}
                     >
                         <ResponsiveContainer width="100%" height="100%">
@@ -128,6 +128,15 @@ const semanticColors = new Set([
 const chartGridDash = "3 3";
 const barTopRadius: [number, number, number, number] = [4, 4, 0, 0];
 const donutGeometry = { innerRadius: "55%", outerRadius: "80%", paddingAngle: 2 } as const;
+// Shared adapter defaults implemented through supported Recharts props rather than
+// library-DOM CSS. Colors remain semantic tokens so both themes resolve correctly.
+const chartAdapter = {
+    grid: { stroke: "var(--chart-grid-color)", strokeDasharray: chartGridDash, strokeOpacity: 0.65 },
+    axis: { stroke: "var(--chart-axis-color)", tick: { fill: "var(--chart-axis-color)", fontSize: 12 } },
+    line: { strokeWidth: 2 },
+    area: { fillOpacity: 0.2, strokeWidth: 2 },
+    tooltip: { cursor: { stroke: "var(--chart-grid-color)", strokeWidth: 1 } },
+} as const;
 function chartColor(color: string | undefined, index: number) {
     const role = color?.replace(/^var\(--([a-z0-9-]+)\)$/, "$1");
     return role && semanticColors.has(role) ? `var(--${role})` : defaultColors[index % defaultColors.length];
@@ -137,10 +146,10 @@ export function LineChartCard(props: ChartFrameProps) {
     return (
         <ChartFrame {...props}>
             <LineChart data={props.data} accessibilityLayer>
-                <CartesianGrid stroke="var(--chart-grid-color)" strokeDasharray={chartGridDash} />
-                <XAxis dataKey={props.xKey} stroke="var(--chart-axis-color)" />
-                <YAxis stroke="var(--chart-axis-color)" />
-                <Tooltip isAnimationActive={false} />
+                <CartesianGrid {...chartAdapter.grid} />
+                <XAxis dataKey={props.xKey} stroke={chartAdapter.axis.stroke} tick={chartAdapter.axis.tick} />
+                <YAxis stroke={chartAdapter.axis.stroke} tick={chartAdapter.axis.tick} />
+                <Tooltip isAnimationActive={false} cursor={chartAdapter.tooltip.cursor} />
                 <Legend />
                 {props.series.map((item, index) => (
                     <Line
@@ -149,6 +158,7 @@ export function LineChartCard(props: ChartFrameProps) {
                         dataKey={item.dataKey}
                         name={item.label ?? item.dataKey}
                         stroke={colorAt(item, index)}
+                        strokeWidth={chartAdapter.line.strokeWidth}
                         dot={false}
                         isAnimationActive={false}
                     />
@@ -161,10 +171,10 @@ export function AreaChartCard(props: ChartFrameProps) {
     return (
         <ChartFrame {...props}>
             <AreaChart data={props.data} accessibilityLayer>
-                <CartesianGrid stroke="var(--chart-grid-color)" strokeDasharray={chartGridDash} />
-                <XAxis dataKey={props.xKey} stroke="var(--chart-axis-color)" />
-                <YAxis stroke="var(--chart-axis-color)" />
-                <Tooltip isAnimationActive={false} />
+                <CartesianGrid {...chartAdapter.grid} />
+                <XAxis dataKey={props.xKey} stroke={chartAdapter.axis.stroke} tick={chartAdapter.axis.tick} />
+                <YAxis stroke={chartAdapter.axis.stroke} tick={chartAdapter.axis.tick} />
+                <Tooltip isAnimationActive={false} cursor={chartAdapter.tooltip.cursor} />
                 <Legend />
                 {props.series.map((item, index) => (
                     <Area
@@ -174,6 +184,8 @@ export function AreaChartCard(props: ChartFrameProps) {
                         name={item.label ?? item.dataKey}
                         stroke={colorAt(item, index)}
                         fill={colorAt(item, index)}
+                        fillOpacity={chartAdapter.area.fillOpacity}
+                        strokeWidth={chartAdapter.area.strokeWidth}
                         stackId={item.stackId}
                         isAnimationActive={false}
                     />
@@ -186,10 +198,10 @@ export function BarChartCard(props: ChartFrameProps) {
     return (
         <ChartFrame {...props}>
             <BarChart data={props.data} accessibilityLayer>
-                <CartesianGrid stroke="var(--chart-grid-color)" strokeDasharray={chartGridDash} />
-                <XAxis dataKey={props.xKey} stroke="var(--chart-axis-color)" />
-                <YAxis stroke="var(--chart-axis-color)" />
-                <Tooltip isAnimationActive={false} />
+                <CartesianGrid {...chartAdapter.grid} />
+                <XAxis dataKey={props.xKey} stroke={chartAdapter.axis.stroke} tick={chartAdapter.axis.tick} />
+                <YAxis stroke={chartAdapter.axis.stroke} tick={chartAdapter.axis.tick} />
+                <Tooltip isAnimationActive={false} cursor={chartAdapter.tooltip.cursor} />
                 <Legend />
                 {props.series.map((item, index) => (
                     <Bar
@@ -234,7 +246,7 @@ export function DonutChartCard({
             className={className}
         >
             <PieChart accessibilityLayer>
-                <Tooltip isAnimationActive={false} />
+                <Tooltip isAnimationActive={false} cursor={chartAdapter.tooltip.cursor} />
                 <Legend />
                 <Pie data={data} dataKey={valueKey} nameKey={nameKey} {...donutGeometry} isAnimationActive={false}>
                     {data.map((_item, index) => (

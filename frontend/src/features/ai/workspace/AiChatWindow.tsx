@@ -4,6 +4,7 @@ import { Bot, Globe2, History, Maximize2, Minimize2, Plus, Trash2 } from "lucide
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/features/identity/authContext";
 import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
@@ -66,6 +67,7 @@ type StoredMessage = z.infer<typeof storedMessage>;
 type Chat = z.infer<typeof storedChat>;
 type Workspace = z.infer<typeof storedWorkspace>;
 type Props = {
+    presentation?: "page" | "inline" | "floating";
     speechEnabled?: boolean;
     speechLimits?: SpeechLimits;
     pageContext?: AssistantPageContext;
@@ -130,6 +132,7 @@ export function AiChatWindow(props: Props) {
 
 // eslint-disable-next-line complexity
 function ChatWorkspace({
+    presentation = "page",
     speechEnabled = false,
     speechLimits,
     storageKey,
@@ -435,7 +438,15 @@ function ChatWorkspace({
     return (
         <section
             id="ai-chat"
-            className="ui-ai-chat flex min-w-0 min-h-0 w-full max-w-(--container-readable) flex-col gap-4 my-4 mx-auto p-4"
+            data-presentation={presentation}
+            className={cn(
+                "flex min-w-0 min-h-0 w-full flex-col gap-4 overflow-wrap-anywhere",
+                presentation === "page"
+                    ? "my-4 mx-auto max-w-(--container-readable) p-4"
+                    : presentation === "inline"
+                      ? "m-0 h-auto w-full max-w-none p-3"
+                      : "m-0 h-full w-full max-w-none overflow-hidden p-3",
+            )}
             aria-label={t("ai.chat.title", { defaultValue: "AI Assistant" })}
         >
             <header className="flex items-center justify-between gap-3">
@@ -561,7 +572,10 @@ function ChatWorkspace({
             ) : (
                 <div
                     ref={history}
-                    className="ui-ai-chat-history min-w-0 max-h-[32rem] overflow-y-auto overflow-wrap-anywhere"
+                    className={cn(
+                        "min-w-0 min-h-0 overflow-y-auto overflow-wrap-anywhere",
+                        presentation === "page" ? "max-h-[32rem]" : "flex-1",
+                    )}
                     onScroll={(event) => {
                         const element = event.currentTarget;
                         stickToBottom.current =
@@ -613,7 +627,7 @@ function ChatWorkspace({
                 speechLimits={speechLimits}
                 onVoiceStatusChange={setVoiceStatus}
             />
-            <p className="text-xs text-muted-foreground ui-ai-chat-footer">
+            <p className={cn("text-xs text-muted-foreground", presentation === "floating" && "hidden")}>
                 {storageKey
                     ? t("ai.chat.localPersistence", {
                           defaultValue:
