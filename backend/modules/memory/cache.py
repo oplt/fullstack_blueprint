@@ -34,7 +34,12 @@ def memory_search_cache_key(
         agent_id,
         _scope_token(run_id),
         _scope_token(project_id),
-        _stable_digest(query, ",".join(sorted(memory_levels)), str(limit)),
+        _stable_digest(
+            query,
+            ",".join(sorted(memory_levels)),
+            str(limit),
+            f"rank:{settings.MEMORY_DEDUP_THRESHOLD}:{settings.MEMORY_HYBRID_SEARCH_ENABLED}",
+        ),
     )
 
 

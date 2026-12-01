@@ -281,8 +281,14 @@ export type ApiPaths = {
   "/api/v1/memory/{memory_id}/correct": {
     post: {"operationId":"correct_memory_api_v1_memory__memory_id__correct_post","tags":["memory"]};
   };
+  "/api/v1/memory/{memory_id}/history": {
+    get: {"operationId":"get_memory_history_api_v1_memory__memory_id__history_get","tags":["memory"]};
+  };
   "/api/v1/memory/audit": {
     get: {"operationId":"list_audit_logs_api_v1_memory_audit_get","tags":["memory"]};
+  };
+  "/api/v1/memory/delete-all": {
+    post: {"operationId":"delete_all_memories_api_v1_memory_delete_all_post","tags":["memory"]};
   };
   "/api/v1/memory/export": {
     get: {"operationId":"export_memories_api_v1_memory_export_get","tags":["memory"]};
@@ -1742,6 +1748,14 @@ export type MemoryCorrectionRequest = {
     "reason": string;
   };
 
+export type MemoryDeleteAllRequest = {
+    "reason"?: string;
+  };
+
+export type MemoryDeleteAllResponse = {
+    "deleted": number;
+  };
+
 export type MemoryForgetRequest = {
     "reason": string;
   };
@@ -1760,7 +1774,9 @@ export type MemoryMetadataResponse = {
     "confidence"?: number;
     "consent_status"?: string | null;
     "created_at"?: string | null;
+    "entities"?: Array<string>;
     "expires_at"?: string | null;
+    "importance"?: number;
     "last_confirmed_at"?: string | null;
     "last_seen_at"?: string | null;
     "memory_level": string;

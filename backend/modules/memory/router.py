@@ -15,6 +15,8 @@ from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemorySearchR
 from backend.modules.memory.schemas import (
     MemoryAuditLogResponse,
     MemoryCorrectionRequest,
+    MemoryDeleteAllRequest,
+    MemoryDeleteAllResponse,
     MemoryForgetRequest,
     MemoryItemResponse,
     MemoryMetadataResponse,
@@ -42,6 +44,8 @@ def _memory_to_response(item: MemoryItem) -> MemoryItemResponse:
             source=meta.source.value,
             source_ref=meta.source_ref,
             confidence=meta.confidence,
+            importance=meta.importance,
+            entities=list(meta.entities),
             privacy=meta.privacy.value,
             scope=meta.scope.value if meta.scope else None,
             expires_at=meta.expires_at,
@@ -227,6 +231,48 @@ async def forget_memory(
         memory_id=memory_id,
         reason=payload.reason,
         is_admin=current_user.is_admin,
+    )
+
+
+@router.post("/delete-all", response_model=MemoryDeleteAllResponse)
+async def delete_all_memories(
+    payload: MemoryDeleteAllRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_memory_enabled()
+    service = MemoryService(db)
+    deleted = await service.forget_all(
+        user_id=current_user.id,
+        reason=payload.reason,
+    )
+    return MemoryDeleteAllResponse(deleted=deleted)
+
+
+@router.get(
+    "/{memory_id}/history",
+    response_model=PaginatedResponse[MemoryAuditLogResponse],
+)
+async def get_memory_history(
+    memory_id: str,
+    pagination: PaginationParams = Depends(pagination_params),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_memory_enabled()
+    service = MemoryService(db)
+    logs, total = await service.get_memory_history(
+        user_id=current_user.id,
+        memory_id=memory_id,
+        is_admin=current_user.is_admin,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
+    return paginated_response(
+        [MemoryAuditLogResponse.model_validate(log) for log in logs],
+        total=total,
+        limit=pagination.limit,
+        offset=pagination.offset,
     )
 
 

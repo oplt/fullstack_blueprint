@@ -6819,6 +6819,33 @@
         "title": "MemoryCorrectionRequest",
         "type": "object"
       },
+      "MemoryDeleteAllRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "user_deleted_all",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "MemoryDeleteAllRequest",
+        "type": "object"
+      },
+      "MemoryDeleteAllResponse": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "MemoryDeleteAllResponse",
+        "type": "object"
+      },
       "MemoryForgetRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6926,6 +6953,13 @@
             ],
             "title": "Created At"
           },
+          "entities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -6937,6 +6971,11 @@
               }
             ],
             "title": "Expires At"
+          },
+          "importance": {
+            "default": 0.5,
+            "title": "Importance",
+            "type": "number"
           },
           "last_confirmed_at": {
             "anyOf": [
@@ -21594,6 +21633,65 @@
         ]
       }
     },
+    "/api/v1/memory/delete-all": {
+      "post": {
+        "operationId": "delete_all_memories_api_v1_memory_delete_all_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryDeleteAllRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDeleteAllResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete All Memories",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
     "/api/v1/memory/export": {
       "get": {
         "operationId": "export_memories_api_v1_memory_export_get",
@@ -21951,6 +22049,87 @@
           }
         },
         "summary": "Correct Memory",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/{memory_id}/history": {
+      "get": {
+        "operationId": "get_memory_history_api_v1_memory__memory_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_MemoryAuditLogResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Memory History",
         "tags": [
           "memory"
         ]

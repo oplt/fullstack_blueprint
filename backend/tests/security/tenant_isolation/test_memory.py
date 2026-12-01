@@ -54,8 +54,12 @@ async def test_agent_memory_metadata_cannot_change_owner_or_global_scope(
         privacy=MemoryPrivacy.NORMAL,
     )
     service.mem0 = SimpleNamespace(add=AsyncMock(return_value={"id": "memory-1"}))
-    service.registry_repo = SimpleNamespace(register=AsyncMock())
+    service.registry_repo = SimpleNamespace(
+        register=AsyncMock(),
+        find_active_by_content_hash=AsyncMock(return_value=None),
+    )
     service.audit_repo = MagicMock()
+    service.db = SimpleNamespace(commit=AsyncMock())
     monkeypatch.setattr(
         memory_service_module,
         "invalidate_memory_search_cache",

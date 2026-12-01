@@ -31,6 +31,19 @@ class MemoryConfig:
     mem0_oss_collection_name: str
     mem0_oss_embedding_dimensions: int
     app_id: str
+    extraction_enabled: bool
+    extraction_model: str
+    extraction_timeout_seconds: float
+    extraction_max_attempts: int
+    extraction_fallback_enabled: bool
+    hybrid_search_enabled: bool
+    entity_extraction_enabled: bool
+    consolidation_enabled: bool
+    consolidation_candidate_limit: int
+    top_k: int
+    context_token_budget: int
+    dedup_threshold: float
+    max_concurrency: int
 
     @classmethod
     def from_settings(cls) -> MemoryConfig:
@@ -59,6 +72,19 @@ class MemoryConfig:
             mem0_oss_embedding_dimensions=settings.MEM0_OSS_EMBEDDING_DIMENSIONS
             or settings.RAG_EMBEDDING_DIMENSIONS,
             app_id=settings.APP_NAME,
+            extraction_enabled=settings.MEMORY_EXTRACTION_ENABLED,
+            extraction_model=settings.MEMORY_EXTRACTION_MODEL,
+            extraction_timeout_seconds=settings.MEMORY_EXTRACTION_TIMEOUT_SECONDS,
+            extraction_max_attempts=settings.MEMORY_EXTRACTION_MAX_ATTEMPTS,
+            extraction_fallback_enabled=settings.MEMORY_EXTRACTION_FALLBACK_ENABLED,
+            hybrid_search_enabled=settings.MEMORY_HYBRID_SEARCH_ENABLED,
+            entity_extraction_enabled=settings.MEMORY_ENTITY_EXTRACTION_ENABLED,
+            consolidation_enabled=settings.MEMORY_CONSOLIDATION_ENABLED,
+            consolidation_candidate_limit=settings.MEMORY_CONSOLIDATION_CANDIDATE_LIMIT,
+            top_k=settings.MEMORY_TOP_K,
+            context_token_budget=settings.MEMORY_CONTEXT_TOKEN_BUDGET,
+            dedup_threshold=settings.MEMORY_DEDUP_THRESHOLD,
+            max_concurrency=settings.MEMORY_MAX_CONCURRENCY,
         )
 
     @property
@@ -113,3 +139,15 @@ def validate_memory_config(  # noqa: C901 - explicit startup validation
         raise RuntimeError("MEMORY_MIN_CONFIDENCE must be between 0 and 1")
     if resolved.session_ttl_days < 1:
         raise RuntimeError("MEMORY_SESSION_TTL_DAYS must be at least 1")
+    if resolved.top_k < 1:
+        raise RuntimeError("MEMORY_TOP_K must be at least 1")
+    if not 0 <= resolved.dedup_threshold <= 1:
+        raise RuntimeError("MEMORY_DEDUP_THRESHOLD must be between 0 and 1")
+    if resolved.context_token_budget < 1:
+        raise RuntimeError("MEMORY_CONTEXT_TOKEN_BUDGET must be at least 1")
+    if resolved.max_concurrency < 1:
+        raise RuntimeError("MEMORY_MAX_CONCURRENCY must be at least 1")
+    if resolved.extraction_timeout_seconds <= 0:
+        raise RuntimeError("MEMORY_EXTRACTION_TIMEOUT_SECONDS must be positive")
+    if resolved.extraction_max_attempts < 1:
+        raise RuntimeError("MEMORY_EXTRACTION_MAX_ATTEMPTS must be at least 1")

@@ -12,6 +12,8 @@ type MemoryMetadata = {
     source: string;
     source_ref: string | null;
     confidence: number;
+    importance: number;
+    entities: string[];
     privacy: string;
     version: number;
     created_at: string | null;
@@ -105,4 +107,18 @@ export async function listMemoryAuditLogs(
 ): Promise<Paginated<MemoryAuditLog>> {
     const search = paginationParams(options);
     return apiFetch(`${BASE}/audit?${search}`, { signal: options.signal });
+}
+
+export async function listMemoryHistory(
+    memoryId: string,
+    options: {
+        limit?: number;
+        offset?: number;
+        signal?: AbortSignal;
+    } = {},
+): Promise<Paginated<MemoryAuditLog>> {
+    const search = paginationParams(options);
+    return apiFetch(`${BASE}/${encodeURIComponent(memoryId)}/history?${search}`, {
+        signal: options.signal,
+    });
 }

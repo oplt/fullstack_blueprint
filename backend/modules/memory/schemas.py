@@ -18,6 +18,8 @@ class MemoryMetadataResponse(BaseModel):
     source: str
     source_ref: str | None = None
     confidence: float = 0.0
+    importance: float = 0.5
+    entities: list[str] = Field(default_factory=list)
     privacy: str = "normal"
     scope: str | None = None
     expires_at: datetime | None = None
@@ -73,6 +75,14 @@ class MemorySearchRequestBody(RequestModel):
 
 class MemoryForgetRequest(RequestModel):
     reason: str = Field(min_length=3, max_length=500)
+
+
+class MemoryDeleteAllRequest(RequestModel):
+    reason: str = Field(default="user_deleted_all", min_length=3, max_length=500)
+
+
+class MemoryDeleteAllResponse(BaseModel):
+    deleted: int
 
 
 class MemoryCorrectionRequest(RequestModel):

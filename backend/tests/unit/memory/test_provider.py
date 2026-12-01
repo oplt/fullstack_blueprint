@@ -10,6 +10,7 @@ from backend.modules.memory.provider import (
     MemoryProviderUnavailableError,
     NullMem0Adapter,
     _oss_mem0_config,
+    _parse_memory_item,
 )
 
 
@@ -66,3 +67,21 @@ def test_oss_mem0_config_is_valid_for_installed_mem0() -> None:
     assert resolved.embedder.config["embedding_dims"] == 1024
     assert resolved.vector_store.config.collection_name
     assert resolved.vector_store.config.embedding_model_dims == 1024
+
+
+def test_invalid_provider_metadata_is_coerced_not_crashing() -> None:
+    item = _parse_memory_item(
+        {
+            "id": "memory-1",
+            "memory": "The user prefers FastAPI.",
+            "metadata": {
+                "memory_level": "unknown-level",
+                "memory_type": "unknown-type",
+                "user_id": "user-1",
+            },
+        }
+    )
+
+    assert item is not None
+    assert item.metadata.memory_level.value == "user"
+    assert item.metadata.memory_type.value == "semantic"

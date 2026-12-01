@@ -6,6 +6,7 @@ import {
     getMemory,
     listMemories,
     listMemoryAuditLogs,
+    listMemoryHistory,
     searchMemories,
     type MemoryItem,
 } from "@/features/memory/api";
@@ -15,7 +16,7 @@ import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { useProjectsQuery } from "../projects/hooks";
 
 const PAGE_SIZE = 20;
-export const MEMORY_LEVELS = ["working", "episodic", "semantic", "procedural"] as const;
+export const MEMORY_LEVELS = ["session", "user", "agent", "project", "episodic"] as const;
 
 type MemorySearchCriteria = {
     query: string;
@@ -92,6 +93,11 @@ export function useMemoryWorkspace() {
         queryFn: ({ signal }) => listMemoryAuditLogs({ limit: PAGE_SIZE, offset: auditOffset, signal }),
         enabled: auditOpen,
     });
+    const historyQuery = useQuery({
+        queryKey: queryKeys.memory.history(selectedId ?? "", 0),
+        queryFn: ({ signal }) => listMemoryHistory(selectedId!, { limit: 10, signal }),
+        enabled: Boolean(selectedId),
+    });
     const { searchQuery, setSearchQuery, searchCriteria, searchResultsQuery, submitSearch, clearSearch, isSearching } =
         useMemorySearch({ agentId, projectId, memoryLevel });
     const deleteMutation = useMutation({
@@ -147,6 +153,7 @@ export function useMemoryWorkspace() {
         listQuery,
         detailQuery,
         auditQuery,
+        historyQuery,
         deleteMutation,
         pageSize: PAGE_SIZE,
     };

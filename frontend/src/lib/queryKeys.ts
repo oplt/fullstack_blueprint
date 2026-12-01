@@ -119,6 +119,7 @@ export const queryKeys = {
         list: (params?: Record<string, unknown>) => ["memory", "list", params ?? {}] as const,
         detail: (memoryId: string) => ["memory", "detail", memoryId] as const,
         audit: (offset = 0) => ["memory", "audit", offset] as const,
+        history: (memoryId: string, offset = 0) => ["memory", "history", memoryId, offset] as const,
         search: (query: string, params?: Record<string, unknown>) => ["memory", "search", query, params ?? {}] as const,
     },
     agent: {

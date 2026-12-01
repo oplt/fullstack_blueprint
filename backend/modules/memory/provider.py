@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from backend.core.config import settings
 from backend.modules.memory import telemetry
 from backend.modules.memory.config import MemoryConfig
-from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemoryMetadata
+from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemoryMetadata, MemoryType
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,13 @@ def build_entity_filters(
     return filters
 
 
+def _coerce_enum(enum_cls, value, default):
+    try:
+        return enum_cls(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _parse_memory_item(raw: dict[str, Any]) -> MemoryItem | None:
     memory_id = raw.get("id") or raw.get("memory_id")
     content = raw.get("memory") or raw.get("text") or raw.get("content")
@@ -69,10 +76,18 @@ def _parse_memory_item(raw: dict[str, Any]) -> MemoryItem | None:
         metadata_raw = {}
     try:
         metadata = MemoryMetadata.from_dict(metadata_raw)
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):
         metadata = MemoryMetadata(
-            memory_level=MemoryLevel(metadata_raw.get("memory_level", MemoryLevel.USER.value)),
-            memory_type=metadata_raw.get("memory_type", "fact"),  # type: ignore[arg-type]
+            memory_level=_coerce_enum(
+                MemoryLevel,
+                metadata_raw.get("memory_level"),
+                MemoryLevel.USER,
+            ),
+            memory_type=_coerce_enum(
+                MemoryType,
+                metadata_raw.get("memory_type"),
+                MemoryType.SEMANTIC,
+            ),
             user_id=str(metadata_raw.get("user_id", "")),
             agent_id=str(metadata_raw.get("agent_id", "")),
             run_id=metadata_raw.get("run_id"),

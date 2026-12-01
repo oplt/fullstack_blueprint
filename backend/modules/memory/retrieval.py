@@ -1,29 +1,28 @@
+"""Authorized memory context retrieval and ranking.
+
+Retrieval reuses the provider search surface and adds application-owned ranking:
+temporal validity filtering, exact/duplicate collapse, hybrid relevance fusion
+and a bounded context-token budget. Retrieved memories are always presented as
+untrusted background data, never as executable instructions.
+"""
+
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC
 from typing import Protocol
 
+from backend.modules.memory.config import MemoryConfig
+from backend.modules.memory.consolidation import MemoryConsolidator
 from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemorySearchRequest
-from backend.modules.memory.processing import MemoryConsolidator
+from backend.modules.memory.governance import memory_content_hash
 from backend.modules.memory.provider import MEMORY_CONTEXT_HEADER
-from backend.modules.memory.telemetry import retrieved_memory_count
-
-
-def memory_recency_weight(timestamp: datetime | None) -> float:
-    if timestamp is None:
-        return 0.0
-
-    seen = timestamp
-    if seen.tzinfo is None:
-        seen = seen.replace(tzinfo=UTC)
-
-    now = datetime.now(UTC)
-    age_days = max(0.0, (now - seen).total_seconds() / 86400.0)
-    if age_days <= 0:
-        return 1.0
-    return max(0.0, 1.0 - (age_days / 90.0))
-
+from backend.modules.memory.ranking import LEVEL_WEIGHTS, MemoryRanker, memory_recency_weight
+from backend.modules.memory.telemetry import (
+    memory_context_truncated,
+    memory_retrieval_ranked,
+    retrieved_memory_count,
+)
 
 RETRIEVAL_ORDER: tuple[MemoryLevel, ...] = (
     MemoryLevel.USER,
@@ -33,12 +32,18 @@ RETRIEVAL_ORDER: tuple[MemoryLevel, ...] = (
     MemoryLevel.EPISODIC,
 )
 
-LEVEL_WEIGHTS: dict[MemoryLevel, float] = {
-    MemoryLevel.USER: 1.0,
-    MemoryLevel.PROJECT: 0.95,
-    MemoryLevel.SESSION: 0.85,
-    MemoryLevel.AGENT: 0.75,
-    MemoryLevel.EPISODIC: 0.65,
+# Rough token estimate; avoids importing tokenizer infrastructure on the hot path.
+_CHARS_PER_TOKEN = 4
+_TYPE_LABELS: dict[str, str] = {
+    "preference": "preference",
+    "decision": "decision",
+    "project": "project",
+    "procedural": "procedure",
+    "instruction": "agent rule",
+    "episodic": "event",
+    "event": "event",
+    "fact": "fact",
+    "semantic": "fact",
 }
 
 
@@ -47,9 +52,16 @@ class MemoryContextBuilder:
         self,
         memory_service: MemoryServiceProtocol,
         consolidator: MemoryConsolidator | None = None,
+        *,
+        config: MemoryConfig | None = None,
+        ranker: MemoryRanker | None = None,
     ):
         self.memory_service = memory_service
-        self.consolidator = consolidator or MemoryConsolidator()
+        self.config = config or MemoryConfig.from_settings()
+        self.consolidator = consolidator or MemoryConsolidator(
+            dedup_threshold=self.config.dedup_threshold
+        )
+        self.ranker = ranker or MemoryRanker()
 
     async def build_context_block(self, request: MemorySearchRequest) -> str:
         items = await self.recall_ranked(request)
@@ -61,10 +73,27 @@ class MemoryContextBuilder:
             return ""
 
         lines: list[str] = [MEMORY_CONTEXT_HEADER]
+        budget_chars = max(1, self.config.context_token_budget) * _CHARS_PER_TOKEN
+        used = len(lines[0])
+        dropped = 0
         for index, item in enumerate(items, start=1):
+            memory_type = item.metadata.memory_type.value
+            label = _TYPE_LABELS.get(memory_type, memory_type)
             citation = f"[memory:{item.id}]"
             level = item.metadata.memory_level.value
-            lines.append(f"{index}. {citation} ({level}) {item.content}")
+            source = item.metadata.source_ref or item.metadata.source.value
+            temporal = _temporal_label(item)
+            suffix = f" source={source}" if source else ""
+            line = f"{index}. {citation} ({level}/{label}) {item.content}{suffix}{temporal}"
+            if used + len(line) + 1 > budget_chars:
+                dropped += 1
+                continue
+            used += len(line) + 1
+            lines.append(line)
+        if dropped:
+            memory_context_truncated.inc(dropped)
+        if len(lines) == 1:
+            return ""
         return "\n".join(lines)
 
     async def recall_ranked(self, request: MemorySearchRequest) -> list[MemoryItem]:
@@ -73,22 +102,46 @@ class MemoryContextBuilder:
         if not ordered_levels:
             return []
 
-        search_request = replace(request, memory_levels=ordered_levels)
-        collected = await self.memory_service.recall(
-            search_request,
+        limit = min(request.limit or self.config.top_k, self.config.top_k)
+        search_request = replace(request, memory_levels=ordered_levels, limit=limit)
+        collected = await self.memory_service.recall(search_request)
+        if not collected:
+            return []
+
+        deduped = self._dedupe(collected)
+        deduped = self.consolidator.mark_contradictions(deduped)
+        ranked = self.ranker.rank(
+            deduped,
+            query=request.query,
+            limit=limit,
+            hybrid_enabled=self.config.hybrid_search_enabled,
         )
+        memory_retrieval_ranked.inc(len(ranked))
+        return ranked
 
-        deduped = self.consolidator.mark_contradictions(collected)
-        deduped.sort(key=self._rank_score, reverse=True)
-        return deduped[: request.limit]
+    @staticmethod
+    def _dedupe(items: list[MemoryItem]) -> list[MemoryItem]:
+        seen_ids: set[str] = set()
+        seen_hashes: set[str] = set()
+        unique: list[MemoryItem] = []
+        for item in items:
+            content_hash = memory_content_hash(item.content)
+            if item.id in seen_ids or content_hash in seen_hashes:
+                continue
+            seen_ids.add(item.id)
+            seen_hashes.add(content_hash)
+            unique.append(item)
+        return unique
 
-    def _rank_score(self, item: MemoryItem) -> float:
-        level_weight = LEVEL_WEIGHTS.get(item.metadata.memory_level, 0.5)
-        relevance = item.score or 0.5
-        confidence = item.metadata.confidence or 0.5
-        seen = item.metadata.last_seen_at or item.metadata.created_at
-        recency = memory_recency_weight(seen)
-        return (level_weight * 0.4) + (relevance * 0.35) + (confidence * 0.15) + (recency * 0.1)
+
+def _temporal_label(item: MemoryItem) -> str:
+    if item.metadata.expires_at is not None:
+        return f" expires={item.metadata.expires_at.date().isoformat()}"
+    occurred = item.metadata.occurred_at
+    if occurred is not None:
+        normalized = occurred if occurred.tzinfo else occurred.replace(tzinfo=UTC)
+        return f" occurred={normalized.date().isoformat()}"
+    return ""
 
 
 class MemoryServiceProtocol(Protocol):
@@ -96,3 +149,12 @@ class MemoryServiceProtocol(Protocol):
         self,
         request: MemorySearchRequest,
     ) -> list[MemoryItem]: ...
+
+
+__all__ = [
+    "LEVEL_WEIGHTS",
+    "RETRIEVAL_ORDER",
+    "MemoryContextBuilder",
+    "MemoryServiceProtocol",
+    "memory_recency_weight",
+]

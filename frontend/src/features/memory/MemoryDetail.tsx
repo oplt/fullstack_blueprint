@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { SectionCard } from "@/components/Section";
-import type { MemoryItem } from "@/features/memory/api";
+import type { MemoryAuditLog, MemoryItem } from "@/features/memory/api";
 
 type MemoryDetailProps = {
     item: MemoryItem | null;
@@ -12,6 +12,9 @@ type MemoryDetailProps = {
     error: unknown;
     onRetry: () => void;
     onForget: () => void;
+    history: MemoryAuditLog[];
+    isHistoryLoading: boolean;
+    isHistoryError: boolean;
 };
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
@@ -23,7 +26,54 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
     );
 }
 
-export function MemoryDetail({ item, isLoading, isError, error, onRetry, onForget }: MemoryDetailProps) {
+function MemoryHistory({
+    history,
+    isLoading,
+    isError,
+}: {
+    history: MemoryAuditLog[];
+    isLoading: boolean;
+    isError: boolean;
+}) {
+    if (isLoading) {
+        return <p className="text-sm text-muted-foreground">Loading history…</p>;
+    }
+    if (isError) {
+        return <p className="text-sm text-muted-foreground">History could not be loaded.</p>;
+    }
+    if (history.length === 0) {
+        return <p className="text-sm text-muted-foreground">No recorded history yet.</p>;
+    }
+    return (
+        <ul className="flex flex-col gap-1 text-sm/5">
+            {history.map((entry) => (
+                <li key={entry.id} className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">{entry.operation}</Badge>
+                    <span className="text-muted-foreground">
+                        {new Date(entry.created_at).toLocaleString()}
+                    </span>
+                    {entry.source_ref ? (
+                        <span className="min-w-0 break-words text-muted-foreground">
+                            · {entry.source_ref}
+                        </span>
+                    ) : null}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+export function MemoryDetail({
+    item,
+    isLoading,
+    isError,
+    error,
+    onRetry,
+    onForget,
+    history,
+    isHistoryLoading,
+    isHistoryError,
+}: MemoryDetailProps) {
     return (
         <SectionCard
             title="Memory detail"
@@ -46,6 +96,7 @@ export function MemoryDetail({ item, isLoading, isError, error, onRetry, onForge
                             <Badge variant="outline">{item.metadata.memory_type}</Badge>
                             <Badge variant="outline">{item.metadata.privacy}</Badge>
                             <Badge variant="outline">confidence {item.metadata.confidence.toFixed(2)}</Badge>
+                            <Badge variant="outline">importance {item.metadata.importance.toFixed(2)}</Badge>
                             {item.score != null && <Badge variant="information">score {item.score.toFixed(3)}</Badge>}
                         </div>
                         <dl className="flex flex-col gap-1.5">
@@ -53,6 +104,9 @@ export function MemoryDetail({ item, isLoading, isError, error, onRetry, onForge
                                 {item.metadata.source}
                                 {item.metadata.source_ref ? ` · ${item.metadata.source_ref}` : ""}
                             </DetailRow>
+                            {item.metadata.entities.length > 0 && (
+                                <DetailRow label="Entities">{item.metadata.entities.join(", ")}</DetailRow>
+                            )}
                             <DetailRow label="Agent">
                                 {item.metadata.agent_id}
                                 {item.metadata.project_id ? ` · project ${item.metadata.project_id}` : ""}
@@ -72,6 +126,14 @@ export function MemoryDetail({ item, isLoading, isError, error, onRetry, onForge
                                     : "—"}
                             </DetailRow>
                         </dl>
+                        <div className="flex flex-col gap-1.5">
+                            <h3 className="text-sm font-medium">History</h3>
+                            <MemoryHistory
+                                history={history}
+                                isLoading={isHistoryLoading}
+                                isError={isHistoryError}
+                            />
+                        </div>
                     </div>
                 )}
             </QueryBoundary>

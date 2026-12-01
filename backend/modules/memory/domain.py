@@ -5,6 +5,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 
 class MemoryLevel(StrEnum):
     SESSION = "session"
@@ -15,7 +17,15 @@ class MemoryLevel(StrEnum):
 
 
 class MemoryType(StrEnum):
+    # Durable semantic categories (application-owned extraction taxonomy).
+    SEMANTIC = "semantic"
+    EPISODIC = "episodic"
+    PROCEDURAL = "procedural"
     PREFERENCE = "preference"
+    DECISION = "decision"
+    PROJECT = "project"
+
+    # Legacy/compatibility categories retained for existing stored metadata.
     FACT = "fact"
     GOAL = "goal"
     SKILL_LEVEL = "skill_level"
@@ -23,8 +33,52 @@ class MemoryType(StrEnum):
     WARNING = "warning"
     TASK_STATE = "task_state"
     PROJECT_CONTEXT = "project_context"
-    DECISION = "decision"
     EVENT = "event"
+
+
+class MemoryStatus(StrEnum):
+    CANDIDATE = "candidate"
+    PENDING_CONFIRMATION = "pending_confirmation"
+    ACTIVE = "active"
+    SUPERSEDED = "superseded"
+    ARCHIVED = "archived"
+    EXPIRED = "expired"
+    DELETED = "deleted"
+
+
+class ConsolidationOperation(StrEnum):
+    ADD = "add"
+    UPDATE = "update"
+    MERGE = "merge"
+    SUPERSEDE = "supersede"
+    DELETE = "delete"
+    NONE = "none"
+
+
+# The LLM may propose a memory type but must never propose its own scope, owner
+# or permissions. This mapping is the only authoritative type -> level routing.
+_TYPE_LEVEL: dict[MemoryType, MemoryLevel] = {
+    MemoryType.PREFERENCE: MemoryLevel.USER,
+    MemoryType.SEMANTIC: MemoryLevel.USER,
+    MemoryType.FACT: MemoryLevel.USER,
+    MemoryType.GOAL: MemoryLevel.USER,
+    MemoryType.SKILL_LEVEL: MemoryLevel.USER,
+    MemoryType.WARNING: MemoryLevel.USER,
+    MemoryType.PROCEDURAL: MemoryLevel.AGENT,
+    MemoryType.INSTRUCTION: MemoryLevel.AGENT,
+    MemoryType.DECISION: MemoryLevel.PROJECT,
+    MemoryType.PROJECT: MemoryLevel.PROJECT,
+    MemoryType.PROJECT_CONTEXT: MemoryLevel.PROJECT,
+    MemoryType.EPISODIC: MemoryLevel.EPISODIC,
+    MemoryType.EVENT: MemoryLevel.EPISODIC,
+    MemoryType.TASK_STATE: MemoryLevel.SESSION,
+}
+
+
+def default_level_for_type(memory_type: MemoryType) -> MemoryLevel:
+    """Resolve the durable memory layer from an application-owned category."""
+
+    return _TYPE_LEVEL.get(memory_type, MemoryLevel.USER)
 
 
 class MemorySource(StrEnum):
@@ -68,6 +122,8 @@ class MemoryMetadata:
     source: MemorySource = MemorySource.CHAT
     source_ref: str | None = None
     confidence: float = 0.0
+    importance: float = 0.5
+    entities: list[str] = field(default_factory=list)
     created_at: datetime | None = None
     last_seen_at: datetime | None = None
     last_confirmed_at: datetime | None = None
@@ -87,9 +143,12 @@ class MemoryMetadata:
             "agent_id": self.agent_id,
             "source": self.source.value,
             "confidence": self.confidence,
+            "importance": self.importance,
             "privacy": self.privacy.value,
             "version": self.version,
         }
+        if self.entities:
+            payload["entities"] = list(self.entities)
         if self.run_id:
             payload["run_id"] = self.run_id
         if self.project_id:
@@ -136,6 +195,8 @@ class MemoryMetadata:
             source=MemorySource(data.get("source", MemorySource.CHAT.value)),
             source_ref=data.get("source_ref"),
             confidence=float(data.get("confidence", 0.0)),
+            importance=float(data.get("importance", 0.5)),
+            entities=[str(value) for value in (data.get("entities") or []) if value],
             privacy=MemoryPrivacy(data.get("privacy", MemoryPrivacy.NORMAL.value)),
             version=int(data.get("version", 1)),
             scope=AgentScope(data["scope"]) if data.get("scope") else None,
@@ -188,3 +249,51 @@ class WorkingMemoryContext:
     retrieved_memories: list[MemoryItem] = field(default_factory=list)
     run_id: str | None = None
     project_id: str | None = None
+
+
+class MemoryCandidate(BaseModel):
+    """Validated, server-neutral memory candidate produced by extraction.
+
+    Tenant, user, agent, project and permission identifiers are intentionally
+    absent: they are always resolved server-side from authenticated context.
+    LLM confidence/importance values are heuristic signals, not calibrated
+    probabilities, and are treated accordingly by policy.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    content: str = Field(min_length=3, max_length=2000)
+    memory_type: MemoryType = MemoryType.SEMANTIC
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    importance: float = Field(default=0.5, ge=0.0, le=1.0)
+    entities: list[str] = Field(default_factory=list, max_length=32)
+    source_message_ids: list[str] = Field(default_factory=list, max_length=32)
+    inferred: bool = False
+    requires_confirmation: bool = False
+    valid_from: datetime | None = None
+    expires_at: datetime | None = None
+
+    @field_validator("content")
+    @classmethod
+    def _normalize_content(cls, value: str) -> str:
+        return " ".join(value.strip().split())
+
+    @field_validator("entities", mode="before")
+    @classmethod
+    def _normalize_entities(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list):
+            return []
+        cleaned = [" ".join(str(item).strip().split()) for item in value if item]
+        return [item for item in cleaned if item][:32]
+
+
+class MemoryExtractionResult(BaseModel):
+    """Structured-output envelope returned by the extraction model."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    memories: list[MemoryCandidate] = Field(default_factory=list, max_length=50)

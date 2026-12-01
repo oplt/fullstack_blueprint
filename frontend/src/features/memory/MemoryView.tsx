@@ -27,6 +27,7 @@ export default function MemoryView() {
         setAuditOpen,
         detailQuery,
         auditQuery,
+        historyQuery,
         deleteMutation,
         pageSize,
     } = workspace;
@@ -48,6 +49,9 @@ export default function MemoryView() {
                         onForget={() => {
                             if (detailQuery.data) setConfirmDelete(detailQuery.data);
                         }}
+                        history={historyQuery.data?.items ?? []}
+                        isHistoryLoading={historyQuery.isLoading}
+                        isHistoryError={historyQuery.isError}
                     />
                     <MemoryAuditPanel
                         isOpen={auditOpen}

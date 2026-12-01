@@ -24,8 +24,14 @@ from backend.modules.memory.cache import (
     set_cached_memory_search,
 )
 from backend.modules.memory.config import MemoryConfig
+from backend.modules.memory.consolidation import (
+    ConsolidationDecision,
+    MemoryConsolidator,
+)
 from backend.modules.memory.domain import (
     AgentScope,
+    ConsolidationOperation,
+    MemoryCandidate,
     MemoryItem,
     MemoryLevel,
     MemoryMetadata,
@@ -35,15 +41,18 @@ from backend.modules.memory.domain import (
     MemorySource,
     MemoryType,
     MemoryWriteResult,
+    default_level_for_type,
 )
+from backend.modules.memory.entities import resolve_entities
+from backend.modules.memory.extraction import ExtractionContext, MemoryExtractor
 from backend.modules.memory.governance import (
     evaluate_memory_governance,
     provenance_payload,
 )
-from backend.modules.memory.models import MemoryRegistry
+from backend.modules.memory.models import MemoryAuditLog, MemoryRegistry
 from backend.modules.memory.policies import MemoryPolicyService, session_expires_at
-from backend.modules.memory.processing import MemoryConsolidator, MemoryExtractor, MemoryRouter
 from backend.modules.memory.provider import Mem0Client
+from backend.modules.memory.ranking import MemoryRanker
 from backend.modules.memory.repository import (
     MemoryAuditRepository,
     MemoryRegistryRepository,
@@ -77,10 +86,15 @@ class MemoryService:
         self.registry_repo = MemoryRegistryRepository(db)
         self.project_access: ProjectAccessPort = SqlAlchemyProjectAccessPort(db)
         self.policy = MemoryPolicyService(self.config.min_confidence)
-        self.router = MemoryRouter()
-        self.extractor = MemoryExtractor(self.router)
-        self.consolidator = MemoryConsolidator()
-        self.context_builder = MemoryContextBuilder(self, consolidator=self.consolidator)
+        self.extractor = MemoryExtractor(config=self.config)
+        self.consolidator = MemoryConsolidator(dedup_threshold=self.config.dedup_threshold)
+        self.ranker = MemoryRanker()
+        self.context_builder = MemoryContextBuilder(
+            self,
+            consolidator=self.consolidator,
+            config=self.config,
+            ranker=self.ranker,
+        )
 
     def _enforce_memory_policy(self) -> None:
         config = getattr(self, "config", None)
@@ -120,10 +134,14 @@ class MemoryService:
         source: str = MemorySource.CHAT.value,
         source_ref: str | None = None,
         confidence: float = 0.8,
+        importance: float = 0.5,
+        entities: list[str] | None = None,
         privacy: str = MemoryPrivacy.NORMAL.value,
         consent_status: str = "implicit",
         retention_days: int | None = None,
         skip_policy: bool = False,
+        status: str = "active",
+        deduplicate: bool = True,
     ) -> MemoryWriteResult:
         self._enforce_memory_policy()
         level = MemoryLevel(memory_level)
@@ -157,7 +175,11 @@ class MemoryService:
                     accepted=False,
                     rejection_reason=decision.reason,
                 )
-            confidence = decision.adjusted_confidence or confidence
+            confidence = (
+                decision.adjusted_confidence
+                if decision.adjusted_confidence is not None
+                else confidence
+            )
             privacy_level = decision.privacy
 
         governance = evaluate_memory_governance(
@@ -180,6 +202,21 @@ class MemoryService:
             )
         content = governance.content
 
+        duplicate = (
+            await self._existing_duplicate(
+                user_id=user_id,
+                agent_id=agent_id,
+                level=level,
+                project_id=project_id,
+                content_hash=governance.content_hash,
+                memory_type=mtype,
+            )
+            if deduplicate
+            else None
+        )
+        if duplicate is not None:
+            return duplicate
+
         now = datetime.now(UTC)
         meta = MemoryMetadata(
             memory_level=level,
@@ -191,6 +228,11 @@ class MemoryService:
             source=MemorySource(source),
             source_ref=source_ref,
             confidence=confidence,
+            importance=max(0.0, min(1.0, importance)),
+            entities=resolve_entities(
+                list(entities or []),
+                limit=32,
+            ),
             created_at=now,
             last_seen_at=now,
             privacy=privacy_level,
@@ -254,8 +296,11 @@ class MemoryService:
                 expires_at=meta.expires_at,
                 content_hash=governance.content_hash,
                 provenance=merged_meta["provenance"],
+                status=status,
             )
             await invalidate_memory_search_cache(user_id=user_id)
+            # Registry state must be durable even when audit logging is disabled.
+            await self.db.commit()
 
         if self.config.audit_enabled:
             await self.audit_repo.log_operation(
@@ -278,6 +323,36 @@ class MemoryService:
             memory_type=mtype,
             accepted=bool(external_id),
             rejection_reason=None if external_id else "mem0_empty_response",
+        )
+
+    async def _existing_duplicate(
+        self,
+        *,
+        user_id: str,
+        agent_id: str,
+        level: MemoryLevel,
+        project_id: str | None,
+        content_hash: str,
+        memory_type: MemoryType,
+    ) -> MemoryWriteResult | None:
+        if level == MemoryLevel.SESSION:
+            return None
+        existing = await self.registry_repo.find_active_by_content_hash(
+            user_id=user_id,
+            content_hash=content_hash,
+            project_id=project_id if level == MemoryLevel.PROJECT else None,
+            memory_level=level.value,
+            agent_id=agent_id if level == MemoryLevel.AGENT else None,
+        )
+        if existing is None:
+            return None
+        telemetry.memory_duplicate_count.inc()
+        return MemoryWriteResult(
+            memory_id=existing.external_memory_id,
+            memory_level=level,
+            memory_type=memory_type,
+            accepted=True,
+            rejection_reason=None,
         )
 
     def _write_rejection(
@@ -394,7 +469,12 @@ class MemoryService:
             await self.db.commit()
 
         consolidated = self.consolidator.consolidate(collected)
-        result = consolidated[:resolved_limit]
+        result = self.ranker.rank(
+            consolidated,
+            query=query,
+            limit=resolved_limit,
+            hybrid_enabled=self.config.hybrid_search_enabled,
+        )
         await set_cached_memory_search(
             user_id=user_id,
             agent_id=agent_id,
@@ -447,6 +527,77 @@ class MemoryService:
         cache_user_id = registry.user_id or user_id
         await invalidate_memory_search_cache(user_id=cache_user_id)
 
+    async def forget_all(
+        self,
+        *,
+        user_id: str,
+        agent_id: str = "default",
+        reason: str,
+    ) -> int:
+        """Delete every active memory owned by the authenticated user.
+
+        Provider deletion is attempted per memory. The registry is marked
+        deleted even when the provider call fails so the record stops being
+        retrievable; the returned count reflects registry deletions.
+        """
+
+        self._enforce_memory_policy()
+        rows = await self.registry_repo.list_for_user(user_id)
+        deleted = 0
+        failures = 0
+        for row in rows:
+            try:
+                await self.mem0.delete(row.external_memory_id)
+            except Exception:
+                failures += 1
+                logger.warning(
+                    "Memory provider delete failed during delete-all",
+                    exc_info=True,
+                )
+            await self.registry_repo.mark_deleted(row.external_memory_id)
+            deleted += 1
+        if self.config.audit_enabled:
+            await self.audit_repo.log_operation(
+                user_id=user_id,
+                agent_id=agent_id,
+                run_id=None,
+                project_id=None,
+                operation=MemoryOperation.DELETE,
+                external_memory_id=None,
+                memory_level=None,
+                memory_type=None,
+                metadata={"reason": reason, "deleted_count": deleted, "failures": failures},
+                source_ref=None,
+            )
+        await self.db.commit()
+        await invalidate_memory_search_cache(user_id=user_id)
+        return deleted
+
+    async def get_memory_history(
+        self,
+        *,
+        user_id: str,
+        memory_id: str,
+        is_admin: bool = False,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[MemoryAuditLog], int]:
+        registry = await self.registry_repo.get_by_external_id(memory_id)
+        if registry is None:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        if registry.user_id is None and not is_admin:
+            raise HTTPException(status_code=403, detail="Only admins can view global memory")
+        if registry.user_id != user_id and not is_admin:
+            raise HTTPException(status_code=403, detail="You cannot view another user's memory")
+        if registry.project_id:
+            await self._ensure_project_access(user_id, registry.project_id)
+        return await self.audit_repo.list_for_memory(
+            user_id=None if is_admin else user_id,
+            external_memory_id=memory_id,
+            limit=limit,
+            offset=offset,
+        )
+
     async def correct(
         self,
         *,
@@ -477,6 +628,7 @@ class MemoryService:
             confidence=registry.confidence,
             consent_status=registry.consent_status,
             metadata={"corrects_memory_id": memory_id, "correction_reason": reason},
+            deduplicate=False,
         )
         if not result.accepted:
             return result
@@ -614,31 +766,127 @@ class MemoryService:
         if not self.config.enabled or not self.config.write_enabled:
             return []
 
-        candidates = self.extractor.extract_from_turn(
+        started = perf_counter()
+        candidates = await self.extractor.extract(
             user_message=user_message,
             assistant_message=assistant_message,
-            source_message_id=source_message_id,
+            context=ExtractionContext(
+                user_id=user_id,
+                agent_id=agent_id,
+                run_id=run_id,
+                project_id=project_id,
+                source_message_id=source_message_id,
+                source=MemorySource.CHAT,
+            ),
         )
+        telemetry.memory_extraction_latency_ms.observe((perf_counter() - started) * 1000)
         if not candidates:
             return []
 
-        async def _remember_candidate(candidate) -> MemoryWriteResult:
-            return await self.remember(
+        return [
+            await self._persist_candidate(
+                candidate,
                 user_id=user_id,
                 agent_id=agent_id,
-                content=candidate.content,
-                memory_level=candidate.routed.memory_level.value,
-                memory_type=candidate.routed.memory_type.value,
-                run_id=run_id if candidate.routed.memory_level == MemoryLevel.SESSION else None,
-                project_id=project_id
-                if candidate.routed.memory_level == MemoryLevel.PROJECT
-                else None,
-                confidence=candidate.routed.confidence,
-                source=candidate.routed.source.value,
-                source_ref=source_message_id,
+                run_id=run_id,
+                project_id=project_id,
+                source_message_id=source_message_id,
+            )
+            for candidate in candidates
+        ]
+
+    async def _persist_candidate(
+        self,
+        candidate: MemoryCandidate,
+        *,
+        user_id: str,
+        agent_id: str,
+        run_id: str | None,
+        project_id: str | None,
+        source_message_id: str | None,
+    ) -> MemoryWriteResult:
+        level = default_level_for_type(candidate.memory_type)
+        if level == MemoryLevel.PROJECT and not project_id:
+            # Never invent a project scope. Unscoped project candidates are
+            # downgraded to durable user memory instead of leaking globally.
+            level = MemoryLevel.USER
+
+        decision = ConsolidationDecision(
+            ConsolidationOperation.ADD, reason="consolidation_disabled"
+        )
+        existing: list[MemoryItem] = []
+        if self.config.consolidation_enabled and level != MemoryLevel.SESSION:
+            try:
+                existing = await self.mem0.get_all(
+                    memory_level=level,
+                    user_id=user_id,
+                    agent_id=agent_id,
+                    run_id=run_id if level == MemoryLevel.SESSION else None,
+                    project_id=project_id if level == MemoryLevel.PROJECT else None,
+                    top_k=self.config.consolidation_candidate_limit,
+                )
+                existing = await self._filter_authorized_read_items(user_id, existing)
+                decision = self.consolidator.decide(candidate, existing)
+            except Exception:
+                telemetry.memory_consolidation_failure.inc()
+                logger.warning("Memory consolidation lookup failed", exc_info=True)
+                decision = ConsolidationDecision(
+                    ConsolidationOperation.ADD, reason="consolidation_unavailable"
+                )
+
+        telemetry.memory_consolidation_operations.labels(operation=decision.operation.value).inc()
+
+        if decision.operation == ConsolidationOperation.NONE:
+            telemetry.memory_duplicate_count.inc()
+            return MemoryWriteResult(
+                memory_id=decision.existing_id or "",
+                memory_level=level,
+                memory_type=candidate.memory_type,
+                accepted=True,
+                rejection_reason=None,
+            )
+        if decision.operation == ConsolidationOperation.DELETE:
+            # Consolidation may propose deletion, but it is never executed here.
+            return MemoryWriteResult(
+                memory_id=decision.existing_id or "",
+                memory_level=level,
+                memory_type=candidate.memory_type,
+                accepted=False,
+                rejection_reason="consolidation_delete_requires_confirmation",
             )
 
-        return [await _remember_candidate(candidate) for candidate in candidates]
+        content = decision.merged_content or candidate.content
+        write_status = "pending_confirmation" if candidate.requires_confirmation else "active"
+        result = await self.remember(
+            user_id=user_id,
+            agent_id=agent_id,
+            content=content,
+            memory_level=level.value,
+            memory_type=candidate.memory_type.value,
+            run_id=run_id if level == MemoryLevel.SESSION else None,
+            project_id=project_id if level == MemoryLevel.PROJECT else None,
+            confidence=candidate.confidence,
+            importance=candidate.importance,
+            entities=candidate.entities,
+            source=MemorySource.CHAT.value,
+            source_ref=source_message_id,
+            status=write_status,
+        )
+        if (
+            result.accepted
+            and result.memory_id
+            and decision.operation
+            in {
+                ConsolidationOperation.SUPERSEDE,
+                ConsolidationOperation.MERGE,
+                ConsolidationOperation.UPDATE,
+            }
+            and decision.existing_id
+        ):
+            await self.registry_repo.mark_superseded(decision.existing_id, result.memory_id)
+            await self.db.commit()
+            await invalidate_memory_search_cache(user_id=user_id)
+        return result
 
     async def _authorize_write(
         self,

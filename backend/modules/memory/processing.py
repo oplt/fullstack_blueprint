@@ -1,10 +1,29 @@
+"""Deterministic memory routing and rule-based fallback extraction.
+
+Semantic extraction lives in :mod:`backend.modules.memory.extraction`. This
+module retains only logic that is safe and meaningful without a language model:
+
+- routing an already-extracted candidate to a memory layer,
+- input normalization and security-oriented filtering,
+- a conservative rule-based candidate extractor used only as an explicit
+  fallback when no extraction model is available.
+
+It deliberately avoids hardcoded semantic confidence values and English-only
+contradiction detection, which now live behind validated model output and the
+consolidation rules respectively.
+"""
+
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
-from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemorySource, MemoryType
-from backend.modules.memory.policies import contains_secret, is_ephemeral_statement
+from backend.modules.memory.domain import (
+    MemoryLevel,
+    MemorySource,
+    MemoryType,
+    default_level_for_type,
+)
 
 TASK_STATE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\b(current(ly)?|working on|in progress|next step|todo|task)\b"),
@@ -40,7 +59,13 @@ class RoutedMemory:
 
 
 class MemoryRouter:
-    """Route candidate facts to the correct memory layer."""
+    """Route an application-owned memory category to the correct layer.
+
+    The router never accepts a model-supplied level. It maps the validated
+    memory type through the single authoritative ``default_level_for_type``
+    table and only falls back to keyword heuristics for the deterministic
+    rule extractor, which has no semantic type from a model.
+    """
 
     def route(
         self,
@@ -53,12 +78,19 @@ class MemoryRouter:
         is_agent_rule: bool = False,
         is_event: bool = False,
     ) -> RoutedMemory:
-        if explicit_level and explicit_type:
+        if explicit_type is not None:
+            return RoutedMemory(
+                content=content,
+                memory_level=explicit_level or default_level_for_type(explicit_type),
+                memory_type=explicit_type,
+                confidence=0.9,
+            )
+        if explicit_level is not None:
             return RoutedMemory(
                 content=content,
                 memory_level=explicit_level,
-                memory_type=explicit_type,
-                confidence=0.9,
+                memory_type=MemoryType.SEMANTIC,
+                confidence=0.85,
             )
 
         if is_task_state or any(p.search(content) for p in TASK_STATE_PATTERNS):
@@ -104,7 +136,7 @@ class MemoryRouter:
         return RoutedMemory(
             content=content,
             memory_level=MemoryLevel.USER,
-            memory_type=MemoryType.FACT,
+            memory_type=MemoryType.SEMANTIC,
             confidence=0.72,
         )
 
@@ -126,8 +158,12 @@ class ExtractionCandidate:
     source_message_id: str | None = None
 
 
-class MemoryExtractor:
-    """Decide what durable facts to store after a conversation turn."""
+class RuleBasedMemoryExtractor:
+    """Conservative deterministic fallback extractor.
+
+    This is not semantic extraction. It is used only when the configured model
+    cannot extract, and its candidates are written with reduced confidence.
+    """
 
     def __init__(self, router: MemoryRouter | None = None):
         self.router = router or MemoryRouter()
@@ -139,6 +175,11 @@ class MemoryExtractor:
         assistant_message: str,
         source_message_id: str | None = None,
     ) -> list[ExtractionCandidate]:
+        from backend.modules.memory.policies import (  # noqa: PLC0415 - avoids import cycle
+            contains_secret,
+            is_ephemeral_statement,
+        )
+
         candidates: list[ExtractionCandidate] = []
         for text in (user_message, assistant_message):
             for match in self._iter_sentences(text):
@@ -200,7 +241,7 @@ class MemoryExtractor:
         seen: set[str] = set()
         unique: list[ExtractionCandidate] = []
         for candidate in candidates:
-            key = candidate.content.strip().lower()
+            key = " ".join(candidate.content.split()).casefold()
             if key in seen:
                 continue
             seen.add(key)
@@ -208,70 +249,14 @@ class MemoryExtractor:
         return unique
 
 
-class MemoryConsolidator:
-    """Merge duplicates and prefer newer confirmed facts."""
+# Backward-compatible alias for any consumer that imported the old name.
+MemoryExtractor = RuleBasedMemoryExtractor
 
-    def consolidate(self, items: list[MemoryItem]) -> list[MemoryItem]:
-        if not items:
-            return []
 
-        grouped: dict[str, MemoryItem] = {}
-        for item in items:
-            key = self._similarity_key(item.content)
-            existing = grouped.get(key)
-            if existing is None:
-                grouped[key] = item
-                continue
-            grouped[key] = self._pick_preferred(existing, item)
-        return list(grouped.values())
-
-    def mark_contradictions(self, items: list[MemoryItem]) -> list[MemoryItem]:
-        """Drop older contradicted items when a newer confirmed fact exists."""
-        by_type: dict[str, list[MemoryItem]] = {}
-        for item in items:
-            key = f"{item.metadata.memory_type.value}:{item.metadata.memory_level.value}"
-            by_type.setdefault(key, []).append(item)
-
-        result: list[MemoryItem] = []
-        for group in by_type.values():
-            if len(group) == 1:
-                result.append(group[0])
-                continue
-            group.sort(key=self._recency_score, reverse=True)
-            winner = group[0]
-            for challenger in group[1:]:
-                if self._contradicts(winner.content, challenger.content):
-                    continue
-                result.append(challenger)
-            result.append(winner)
-        return result
-
-    def _similarity_key(self, content: str) -> str:
-        normalized = " ".join(content.lower().split())
-        return normalized[:160]
-
-    def _recency_score(self, item: MemoryItem) -> float:
-        confirmed = item.metadata.last_confirmed_at or item.metadata.created_at
-        seen = item.metadata.last_seen_at or confirmed
-        base = 0.0
-        if confirmed:
-            base += confirmed.timestamp()
-        if seen:
-            base += seen.timestamp() * 0.001
-        if item.metadata.confidence:
-            base += item.metadata.confidence
-        return base
-
-    def _pick_preferred(self, left: MemoryItem, right: MemoryItem) -> MemoryItem:
-        return left if self._recency_score(left) >= self._recency_score(right) else right
-
-    def _contradicts(self, left: str, right: str) -> bool:
-        left_l = left.lower()
-        right_l = right.lower()
-        negations = ("not ", "no longer ", "don't ", "do not ")
-        for neg in negations:
-            if neg in left_l and right_l.replace(neg, "") in left_l:
-                return True
-            if neg in right_l and left_l.replace(neg, "") in right_l:
-                return True
-        return False
+__all__ = [
+    "ExtractionCandidate",
+    "MemoryExtractor",
+    "MemoryRouter",
+    "RoutedMemory",
+    "RuleBasedMemoryExtractor",
+]

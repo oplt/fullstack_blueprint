@@ -433,6 +433,22 @@ class Settings(BaseSettings):
     MEMORY_DEFAULT_RETENTION_DAYS: int = 365
     MEMORY_CONSENT_REQUIRED: bool = False
     MEMORY_SENSITIVE_FILTER_ENABLED: bool = True
+    # Memory intelligence pipeline. Semantic extraction requires a generation
+    # model through the canonical AI gateway; the deterministic fallback is
+    # explicit and lower-confidence.
+    MEMORY_EXTRACTION_ENABLED: bool = True
+    MEMORY_EXTRACTION_MODEL: str = ""
+    MEMORY_EXTRACTION_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0, le=120)
+    MEMORY_EXTRACTION_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
+    MEMORY_EXTRACTION_FALLBACK_ENABLED: bool = True
+    MEMORY_HYBRID_SEARCH_ENABLED: bool = True
+    MEMORY_ENTITY_EXTRACTION_ENABLED: bool = True
+    MEMORY_CONSOLIDATION_ENABLED: bool = True
+    MEMORY_CONSOLIDATION_CANDIDATE_LIMIT: int = Field(default=20, ge=1, le=200)
+    MEMORY_TOP_K: int = Field(default=10, ge=1, le=100)
+    MEMORY_CONTEXT_TOKEN_BUDGET: int = Field(default=1200, ge=100, le=20_000)
+    MEMORY_DEDUP_THRESHOLD: float = Field(default=0.92, ge=0, le=1)
+    MEMORY_MAX_CONCURRENCY: int = Field(default=4, ge=1, le=32)
 
     # RAG
     RAG_ENABLED: bool = False

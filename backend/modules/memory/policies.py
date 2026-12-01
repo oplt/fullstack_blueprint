@@ -8,12 +8,16 @@ from backend.modules.memory.domain import MemoryLevel, MemoryPrivacy, MemoryType
 
 SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\b(password|passwd|pwd)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)\b(password|passwd|pwd)\s+(?:is|was)\s+\S+"),
     re.compile(r"(?i)\b(api[_-]?key|apikey)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)\b(api[_-]?key|apikey)\s+(?:is|was)\s+\S+"),
     re.compile(r"(?i)\b(secret|token|bearer)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)\b(secret|token)\s+(?:is|was)\s+\S+"),
     re.compile(r"(?i)\b(sk-[a-zA-Z0-9]{10,})\b"),
     re.compile(r"(?i)\b(ghp_[a-zA-Z0-9]{20,})\b"),
     re.compile(r"(?i)\b(eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,})\b"),
-    re.compile(r"(?i)\b(-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)"),
+    re.compile(r"-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"\b(?:\d[ -]?){13,19}\b"),
     re.compile(r"(?i)\b(credit\s*card|cvv|cvc)\s*[:=]?\s*\d"),
     re.compile(r"(?i)\b(ssn|social security)\s*[:=]?\s*\d"),
 )
@@ -31,12 +35,14 @@ LONG_TERM_TYPES: frozenset[MemoryType] = frozenset(
     {
         MemoryType.PREFERENCE,
         MemoryType.FACT,
+        MemoryType.SEMANTIC,
         MemoryType.GOAL,
         MemoryType.SKILL_LEVEL,
         MemoryType.INSTRUCTION,
         MemoryType.WARNING,
         MemoryType.DECISION,
         MemoryType.PROJECT_CONTEXT,
+        MemoryType.PROJECT,
     }
 )
 

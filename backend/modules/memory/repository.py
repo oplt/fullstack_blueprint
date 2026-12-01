@@ -59,6 +59,20 @@ class MemoryAuditRepository:
         )
         return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)
 
+    async def list_for_memory(
+        self,
+        *,
+        user_id: str | None,
+        external_memory_id: str,
+        limit: int = DEFAULT_PAGE_LIMIT,
+        offset: int = 0,
+    ) -> tuple[list[MemoryAuditLog], int]:
+        stmt = select(MemoryAuditLog).where(MemoryAuditLog.external_memory_id == external_memory_id)
+        if user_id is not None:
+            stmt = stmt.where(MemoryAuditLog.user_id == user_id)
+        stmt = stmt.order_by(MemoryAuditLog.created_at.desc())
+        return await paginate_scalars(self.db, stmt, limit=limit, offset=offset)
+
 
 class MemoryRegistryRepository:
     def __init__(self, db: AsyncSession):
@@ -81,6 +95,7 @@ class MemoryRegistryRepository:
         expires_at: datetime | None = None,
         content_hash: str | None = None,
         provenance: dict | None = None,
+        status: str = "active",
     ) -> MemoryRegistry:
         existing = await self.get_by_external_id(external_memory_id)
         if existing:
@@ -97,7 +112,7 @@ class MemoryRegistryRepository:
             existing.expires_at = expires_at
             existing.content_hash = content_hash
             existing.provenance_json = json.dumps(provenance or {}, ensure_ascii=True)
-            existing.status = "active"
+            existing.status = status
             existing.updated_at = datetime.now(UTC)
             existing.deleted_at = None
             await self.db.flush()
@@ -118,7 +133,7 @@ class MemoryRegistryRepository:
             expires_at=expires_at,
             content_hash=content_hash,
             provenance_json=json.dumps(provenance or {}, ensure_ascii=True),
-            status="active",
+            status=status,
         )
         self.db.add(row)
         await self.db.flush()
@@ -167,6 +182,67 @@ class MemoryRegistryRepository:
         await self.db.flush()
         return row
 
+    async def mark_superseded(
+        self, external_memory_id: str, superseded_by_external_id: str
+    ) -> MemoryRegistry | None:
+        """Exclude an outdated memory from retrieval while preserving history."""
+
+        row = await self.get_by_external_id(external_memory_id)
+        if not row:
+            return None
+        row.status = "superseded"
+        row.corrected_by_external_id = superseded_by_external_id
+        row.updated_at = datetime.now(UTC)
+        await self.db.flush()
+        return row
+
+    async def find_active_by_content_hash(
+        self,
+        *,
+        user_id: str,
+        content_hash: str,
+        project_id: str | None = None,
+        memory_level: str | None = None,
+        agent_id: str | None = None,
+    ) -> MemoryRegistry | None:
+        """Exact-duplicate lookup scoped to the owning user, level and project."""
+
+        stmt = select(MemoryRegistry).where(
+            MemoryRegistry.user_id == user_id,
+            MemoryRegistry.content_hash == content_hash,
+            MemoryRegistry.status == "active",
+        )
+        if project_id is None:
+            stmt = stmt.where(MemoryRegistry.project_id.is_(None))
+        else:
+            stmt = stmt.where(MemoryRegistry.project_id == project_id)
+        if memory_level is not None:
+            stmt = stmt.where(MemoryRegistry.memory_level == memory_level)
+        if agent_id is not None:
+            stmt = stmt.where(MemoryRegistry.agent_id == agent_id)
+        result = await self.db.execute(stmt.limit(1))
+        return result.scalar_one_or_none()
+
+    async def exists_for_owner(
+        self,
+        *,
+        user_id: str,
+        content_hash: str,
+        project_id: str | None = None,
+        memory_level: str | None = None,
+        agent_id: str | None = None,
+    ) -> bool:
+        return (
+            await self.find_active_by_content_hash(
+                user_id=user_id,
+                content_hash=content_hash,
+                project_id=project_id,
+                memory_level=memory_level,
+                agent_id=agent_id,
+            )
+            is not None
+        )
+
     async def list_for_user(
         self,
         user_id: str,
@@ -176,7 +252,7 @@ class MemoryRegistryRepository:
     ) -> list[MemoryRegistry]:
         stmt = select(MemoryRegistry).where(
             MemoryRegistry.user_id == user_id,
-            MemoryRegistry.status == "active",
+            MemoryRegistry.status != "deleted",
         )
         if memory_level:
             stmt = stmt.where(MemoryRegistry.memory_level == memory_level)
