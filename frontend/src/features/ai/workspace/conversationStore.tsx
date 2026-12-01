@@ -33,6 +33,7 @@ const storedMessage = z.object({
     memoryDegraded: z.boolean().optional(),
 });
 const storedChat = z.object({
+    pendingApproval: z.object({ runId: z.string().min(1), approvalId: z.string().min(1) }).optional(),
     id: z.string().min(1),
     draft: z.string().max(MAX_PROMPT_LENGTH),
     messages: z.array(storedMessage).max(MAX_MESSAGES),

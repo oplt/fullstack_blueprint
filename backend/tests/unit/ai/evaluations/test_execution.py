@@ -89,6 +89,7 @@ async def test_stream_preserves_provider_completed_output_without_text_deltas() 
             db=None,
             current_user=SimpleNamespace(id="user-1"),
             _rate_limit=None,
+            organization_id=None,
         )
         events = [chunk async for chunk in response.body_iterator]
 

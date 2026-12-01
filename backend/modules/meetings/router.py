@@ -19,10 +19,13 @@ from backend.modules.meetings.schemas import (
     DecisionResponse,
     ExecuteActionsRequest,
     ExecuteActionsResponse,
+    MeetingActionUpdate,
+    MeetingAnalysisRunResponse,
     MeetingCreate,
     MeetingDetail,
     MeetingListResponse,
     MeetingResponse,
+    MeetingStartRequest,
     ParticipantCreate,
     ParticipantResponse,
 )
@@ -91,12 +94,18 @@ async def get_meeting(
 @router.post("/{meeting_id}/start", response_model=MeetingResponse)
 async def start_meeting(
     meeting_id: str,
+    payload: MeetingStartRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingResponse:
     try:
-        return await _service(db).start(meeting_id, current_user.id, organization_id)
+        return await _service(db).start(
+            meeting_id,
+            current_user.id,
+            organization_id,
+            consent_acknowledged=payload.consent_acknowledged,
+        )
     except SpeechError as exc:
         _raise(exc)
 
@@ -134,10 +143,113 @@ async def analyze_meeting(
     current_user: User = Depends(get_current_user),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> AnalyzeResponse:
+    """Queue analysis for legacy clients; previous results stay visible."""
+
     try:
-        return await _service(db).analyze(meeting_id, current_user.id, organization_id)
+        service = _service(db)
+        run = await service.create_analysis_run(meeting_id, current_user.id, organization_id)
+        detail = await service.get(meeting_id, current_user.id, organization_id)
     except SpeechError as exc:
         _raise(exc)
+    return AnalyzeResponse(
+        meeting_id=detail.id,
+        summary=detail.summary or "",
+        decisions=detail.decisions,
+        actions=detail.actions,
+        analysis_run_id=run.id,
+        analysis_status=run.status,
+    )
+
+
+@router.post(
+    "/{meeting_id}/analysis",
+    response_model=MeetingAnalysisRunResponse,
+    status_code=202,
+)
+async def queue_analysis(
+    meeting_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> MeetingAnalysisRunResponse:
+    try:
+        run = await _service(db).create_analysis_run(meeting_id, current_user.id, organization_id)
+    except SpeechError as exc:
+        _raise(exc)
+    return MeetingAnalysisRunResponse.model_validate(run)
+
+
+@router.post(
+    "/{meeting_id}/analysis/retry",
+    response_model=MeetingAnalysisRunResponse,
+    status_code=202,
+)
+async def retry_analysis(
+    meeting_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> MeetingAnalysisRunResponse:
+    try:
+        run = await _service(db).create_analysis_run(
+            meeting_id, current_user.id, organization_id, force=True
+        )
+    except SpeechError as exc:
+        _raise(exc)
+    return MeetingAnalysisRunResponse.model_validate(run)
+
+
+@router.get("/{meeting_id}/analysis", response_model=MeetingAnalysisRunResponse)
+async def latest_analysis_status(
+    meeting_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> MeetingAnalysisRunResponse:
+    try:
+        run = await _service(db).latest_analysis_run(meeting_id, current_user.id, organization_id)
+    except SpeechError as exc:
+        _raise(exc)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Meeting analysis run not found")
+    return MeetingAnalysisRunResponse.model_validate(run)
+
+
+@router.get("/{meeting_id}/analysis/{run_id}", response_model=MeetingAnalysisRunResponse)
+async def analysis_status(
+    meeting_id: str,
+    run_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> MeetingAnalysisRunResponse:
+    try:
+        run = await _service(db).get_analysis_run(
+            meeting_id, run_id, current_user.id, organization_id
+        )
+    except SpeechError as exc:
+        _raise(exc)
+    return MeetingAnalysisRunResponse.model_validate(run)
+
+
+@router.post(
+    "/{meeting_id}/analysis/{run_id}/cancel",
+    response_model=MeetingAnalysisRunResponse,
+)
+async def cancel_analysis(
+    meeting_id: str,
+    run_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> MeetingAnalysisRunResponse:
+    try:
+        run = await _service(db).cancel_analysis_run(
+            meeting_id, run_id, current_user.id, organization_id
+        )
+    except SpeechError as exc:
+        _raise(exc)
+    return MeetingAnalysisRunResponse.model_validate(run)
 
 
 @router.get("/{meeting_id}/decisions", response_model=list[DecisionResponse])
@@ -178,7 +290,51 @@ async def approve_actions(
 ) -> list[ActionProposalResponse]:
     try:
         return await _service(db).approve(
+            meeting_id,
+            current_user.id,
+            payload.action_ids,
+            organization_id,
+            expected_revisions=payload.expected_revisions,
+        )
+    except SpeechError as exc:
+        _raise(exc)
+
+
+@router.post("/{meeting_id}/actions/decline", response_model=list[ActionProposalResponse])
+async def decline_actions(
+    meeting_id: str,
+    payload: ApproveActionsRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> list[ActionProposalResponse]:
+    try:
+        return await _service(db).decline(
             meeting_id, current_user.id, payload.action_ids, organization_id
+        )
+    except SpeechError as exc:
+        _raise(exc)
+
+
+@router.patch(
+    "/{meeting_id}/actions/{action_id}",
+    response_model=ActionProposalResponse,
+)
+async def update_action(
+    meeting_id: str,
+    action_id: str,
+    payload: MeetingActionUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> ActionProposalResponse:
+    try:
+        return await _service(db).update_action(
+            meeting_id,
+            action_id,
+            current_user.id,
+            payload,
+            organization_id,
         )
     except SpeechError as exc:
         _raise(exc)
@@ -199,6 +355,7 @@ async def execute_actions(
             payload.action_ids,
             payload.idempotency_key,
             organization_id,
+            expected_revisions=payload.expected_revisions,
         )
     except SpeechError as exc:
         _raise(exc)

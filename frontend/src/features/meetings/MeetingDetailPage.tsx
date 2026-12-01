@@ -1,0 +1,125 @@
+import { useParams, useSearchParams } from "react-router-dom";
+import { MeetingAudio } from "./MeetingAudio";
+import { Play } from "lucide-react";
+
+import { PageHeader, PageShell, PageTabs, Stack, TabsPanel } from "@/components/PageLayout";
+import { SectionCard } from "@/components/Section";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+
+import { MeetingActionReview } from "./MeetingActionReview";
+import { MeetingAnalysisStatus } from "./MeetingAnalysisStatus";
+import { MeetingDecisions } from "./MeetingDecisions";
+import { MeetingParticipants } from "./MeetingParticipants";
+import { MeetingRecorder } from "./MeetingRecorder";
+import { MeetingSummary } from "./MeetingSummary";
+import { MeetingTranscript } from "./MeetingTranscript";
+import type { MeetingTab } from "./types";
+import { useMeetingActions } from "./useMeetingActions";
+import { useMeetingAnalysis, useMeetingDetail } from "./useMeetingDetail";
+
+const TABS: { value: MeetingTab; label: string }[] = [
+    { value: "overview", label: "Overview" },
+    { value: "transcript", label: "Transcript" },
+    { value: "decisions", label: "Decisions" },
+    { value: "actions", label: "Actions" },
+];
+
+// eslint-disable-next-line complexity
+export default function MeetingDetailPage() {
+    const { meetingId = "" } = useParams();
+    const [params, setParams] = useSearchParams();
+    const tab: MeetingTab = TABS.find((item) => item.value === params.get("tab"))?.value ?? "overview";
+    const setTab = (next: MeetingTab) => setParams((previous) => { const value = new URLSearchParams(previous); value.set("tab", next); return value; });
+    const meeting = useMeetingDetail(meetingId);
+    const analysis = useMeetingAnalysis(meetingId);
+    const { queue, retry, cancel } = useMeetingActions(meetingId);
+
+    if (meeting.isPending) {
+        return (
+            <PageShell width="wide">
+                <Skeleton className="h-32 w-full rounded-lg" />
+                <Skeleton className="h-64 w-full rounded-lg" />
+            </PageShell>
+        );
+    }
+    if (!meeting.data) {
+        return (
+            <PageShell width="wide">
+                <p role="alert" className="text-sm/5 text-destructive-deep">
+                    This meeting could not be loaded.
+                </p>
+            </PageShell>
+        );
+    }
+    const detail = meeting.data;
+    const analysisRun = analysis.data ?? null;
+    const canRecord = detail.status === "scheduled" || detail.status === "recording";
+    const busy = queue.isPending || retry.isPending || cancel.isPending;
+    const activeAnalysis = analysisRun && ["queued", "running", "retry"].includes(analysisRun.status);
+    const operationError = queue.error || retry.error || cancel.error;
+
+    return (
+        <PageShell width="wide">
+            <PageHeader
+                title={detail.title}
+                description="Passive meeting workspace. Recording, analysis and action execution have separate states."
+                status={<Badge variant="outline">{detail.status}</Badge>}
+                primaryAction={
+                    activeAnalysis || canRecord || detail.status === "processing" ? null : (
+                        <Button type="button" disabled={busy} onClick={() => queue.mutate()}>
+                            <Play className="size-4" /> Analyze
+                        </Button>
+                    )
+                }
+            />
+            <Stack>
+                {operationError && <p role="alert" className="text-sm/5 text-destructive-deep">The analysis request could not be completed. Retry when the connection is restored.</p>}
+                {(meeting.isError || analysis.isError) && <p role="alert" className="text-sm/5 text-destructive-deep">Updates are unavailable. Previously loaded results remain visible.</p>}
+                {canRecord && <MeetingRecorder meetingId={detail.id} recordingId={detail.recording_id ?? null} />}
+                <MeetingAnalysisStatus
+                    run={analysisRun}
+                    busy={busy}
+                    onRetry={() => void retry.mutate()}
+                    onCancel={(runId) => void cancel.mutate(runId)}
+                />
+                <PageTabs value={tab} onChange={setTab} tabs={TABS} ariaLabel="Meeting sections">
+                    <TabsPanel value="overview">
+                        <div className="flex flex-col gap-3 pt-2">
+                            <MeetingSummary meeting={detail} />
+                            <SectionCard title="Participants" description="Diarization labels are not verified identities.">
+                                <MeetingParticipants participants={detail.participants ?? []} />
+                            </SectionCard>
+                        </div>
+                    </TabsPanel>
+                    <TabsPanel value="transcript">
+                        <div className="pt-2">
+                            <SectionCard title="Transcript" description="Canonical transcript with speaker labels and timestamps.">
+                                {detail.recording_id && !canRecord && <MeetingAudio recordingId={detail.recording_id} />}
+                                <MeetingTranscript meetingId={detail.id} />
+                            </SectionCard>
+                        </div>
+                    </TabsPanel>
+                    <TabsPanel value="decisions">
+                        <div className="pt-2">
+                            <SectionCard title="Decisions" description="Evidence-backed decisions and their reconciliation status.">
+                                <MeetingDecisions meetingId={detail.id} decisions={detail.decisions ?? []} />
+                            </SectionCard>
+                        </div>
+                    </TabsPanel>
+                    <TabsPanel value="actions">
+                        <div className="pt-2">
+                            <SectionCard
+                                title="Action proposals"
+                                description="Review exact assignee, deadline and target before approving. Execution is separate from approval."
+                            >
+                                <MeetingActionReview meetingId={detail.id} actions={detail.actions ?? []} />
+                            </SectionCard>
+                        </div>
+                    </TabsPanel>
+                </PageTabs>
+            </Stack>
+        </PageShell>
+    );
+}

@@ -25,6 +25,7 @@ type ResponsiveDrawerProps = {
     dirty?: boolean;
     discardMessage?: string;
     className?: string;
+    bodyClassName?: string;
     children: ReactNode;
 };
 
@@ -37,6 +38,7 @@ export function ResponsiveDrawer({
     dirty = false,
     discardMessage,
     className,
+    bodyClassName,
     children,
 }: ResponsiveDrawerProps) {
     const [pendingClose, setPendingClose] = useState(false);
@@ -78,7 +80,7 @@ export function ResponsiveDrawer({
                             <XIcon />
                         </DialogPrimitive.Close>
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
+                    <div className={cn("min-h-0 flex-1 overflow-y-auto p-6", bodyClassName)}>{children}</div>
                 </DialogPrimitive.Popup>
             </DialogPrimitive.Portal>
             <AlertDialog open={pendingClose} onOpenChange={setPendingClose}>

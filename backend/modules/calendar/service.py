@@ -72,11 +72,13 @@ class CalendarService:
         )
         return items
 
-    async def create_item(self, user: User, payload: CalendarItemCreate) -> CalendarItemResponse:
+    async def create_item(
+        self, user: User, payload: CalendarItemCreate, *, commit: bool = True
+    ) -> CalendarItemResponse:
         if payload.type == "task":
-            response = await self._create_task_item(user, payload)
+            response = await self._create_task_item(user, payload, commit=commit)
         else:
-            response = await self._create_entry_item(user, payload)
+            response = await self._create_entry_item(user, payload, commit=commit)
         await invalidate_calendar_cache(user.id)
         return response
 
@@ -84,6 +86,8 @@ class CalendarService:
         self,
         user: User,
         payload: CalendarItemCreate,
+        *,
+        commit: bool = True,
     ) -> CalendarItemResponse:
         if payload.project_id:
             raise HTTPException(status_code=400, detail="Project can only be set for task items")
@@ -108,7 +112,10 @@ class CalendarService:
             start_time=payload.start_time,
             end_time=payload.end_time,
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         await self.db.refresh(entry)
         return self._entry_to_response(entry)
 
@@ -116,6 +123,8 @@ class CalendarService:
         self,
         user: User,
         payload: CalendarItemCreate,
+        *,
+        commit: bool = True,
     ) -> CalendarItemResponse:
         if not payload.project_id:
             raise HTTPException(status_code=400, detail="Project is required when creating a task")
@@ -132,6 +141,7 @@ class CalendarService:
                 due_date=payload.date,
                 assignee_id=payload.assignee_id or user.id,
             ),
+            commit=commit,
         )
         project = await self.projects_service.get_project(user.id, payload.project_id)
         return self._task_to_response(task, project)

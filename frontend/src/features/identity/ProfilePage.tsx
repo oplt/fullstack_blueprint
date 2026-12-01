@@ -3,17 +3,9 @@ import { SettingsTabs } from "../../app/SettingsTabs";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { Skeleton } from "../../components/ui/skeleton";
-import { ResponsiveCardGrid } from "../../components/Section";
 import { usePlatformMetadata } from "../platform/hooks";
 import { NotificationsContent } from "../notifications/NotificationsPage";
-import {
-    AccountSection,
-    MfaSection,
-    PasswordSection,
-    ProfileSummary,
-    PublicProfileSection,
-    SessionsSection,
-} from "./ProfileSections";
+import { ProfileSummary, SessionsSection } from "./ProfileSections";
 import { useProfileView } from "./useProfileView";
 
 // eslint-disable-next-line complexity
@@ -60,29 +52,15 @@ export default function ProfilePage() {
                 description={
                     showNotifications
                         ? "Review workspace activity and manage notification preferences."
-                        : "Manage your account, security, and public profile details."
+                        : "Manage your account and security details."
                 }
             />
             {showNotifications ? (
                 <NotificationsContent />
             ) : (
-                <div className="grid gap-3">
-                    <div className="grid grid-cols-1 items-start gap-4">
-                        <ProfileSummary m={m} />
-                        <AccountSection m={m} />
-                        <MfaSection m={m} />
-                    </div>
-                    <div className="grid grid-cols-1 items-start gap-4">
-                        <PublicProfileSection m={m} />
-                        <ResponsiveCardGrid columns={2}>
-                            <div className="min-w-0 self-start">
-                                <SessionsSection m={m} />
-                            </div>
-                            <div className="min-w-0 self-start">
-                                <PasswordSection m={m} />
-                            </div>
-                        </ResponsiveCardGrid>
-                    </div>
+                <div className="flex flex-col gap-4">
+                    <ProfileSummary m={m} />
+                    <SessionsSection m={m} />
                 </div>
             )}
         </PageShell>

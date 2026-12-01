@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
 from backend.core.db.session import SessionLocal
-from backend.core.processing_policy import resolve_policy, use_policy
+from backend.core.processing_policy import (
+    ProcessingPolicy,
+    allows_cloud_text,
+    provider_is_remote,
+    resolve_policy,
+    use_policy,
+)
 from backend.modules.agents.contracts import AgentRunState
+from backend.modules.agents.execution_ledger import PostgresExecutionLedger
 from backend.modules.agents.workflow import _state_from_json
-from backend.modules.ai.assistant import AssistantOrchestrator
+from backend.modules.ai.assistant import AssistantOrchestrator, assistant_tool_enabled
+from backend.modules.ai.assistant_context import resolve_assistant_scope
 from backend.modules.ai.contracts import AiTaskType
 from backend.modules.ai.errors import AiProviderError
 from backend.modules.ai.gateway import AiModelGateway
@@ -23,42 +32,109 @@ from backend.modules.ai.run_checkpoints import (
 )
 from backend.modules.ai.streaming import AiStreamService
 from backend.modules.identity.models import User
+from backend.modules.identity.organizations.policy import resolve_for_organization
+from backend.modules.identity.organizations.repository import OrganizationsRepository
 
 
 class _ApprovedRun:
-    __slots__ = ("config", "conversation_id", "parameters_hash", "state")
+    __slots__ = (
+        "approval_id",
+        "config",
+        "conversation_id",
+        "organization_id",
+        "parameters_hash",
+        "policy",
+        "state",
+        "tool_identifier",
+        "tool_version",
+        "workflow_id",
+    )
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
+        *,
+        approval_id: str,
         parameters_hash: str,
         state: AgentRunState,
         config: dict,
         conversation_id: str,
+        workflow_id: str,
+        organization_id: str | None,
+        policy: ProcessingPolicy,
+        tool_identifier: str,
+        tool_version: int,
     ) -> None:
+        self.approval_id = approval_id
         self.parameters_hash = parameters_hash
         self.state = state
         self.config = config
         self.conversation_id = conversation_id
+        self.workflow_id = workflow_id
+        self.organization_id = organization_id
+        self.policy = policy
+        self.tool_identifier = tool_identifier
+        self.tool_version = tool_version
 
 
-async def _claim_decision(
+async def _owned_approval(repo, run_id: str, approval_id: str, user_id: str):
+    workflow = await repo.get_workflow_by_idempotency_key(assistant_workflow_key(run_id))
+    if workflow is None or workflow.user_id != user_id or workflow.tenant_id != user_id:
+        raise HTTPException(status_code=404, detail="Assistant run not found")
+    approval = await repo.get_tool_approval(approval_id)
+    if approval is None or approval.workflow_run_id != workflow.id or approval.tenant_id != user_id:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    return workflow, approval
+
+
+def _validate_pending(state, approval, run_id, user_id, organization_id) -> None:
+    pending = state.approval
+    if (pending is None or pending.approval_id != approval.id
+        or pending.parameters_hash != approval.parameters_hash
+        or pending.tool_identifier != approval.tool_identifier
+        or pending.tool_version != approval.tool_version or pending.tenant_id != user_id
+        or pending.run_id != run_id or state.run_id != run_id
+        or state.organization_id != organization_id):
+        raise HTTPException(status_code=409, detail="Approval no longer matches the proposed action")
+
+
+async def _claim_decision(  # noqa: C901, PLR0912
     *, run_id: str, approval_id: str, user: User, approved: bool
 ) -> _ApprovedRun | None:
     async with SessionLocal() as db:
         repo = AiRepository(db)
-        workflow = await repo.get_workflow_by_idempotency_key(assistant_workflow_key(run_id))
-        if workflow is None or workflow.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Assistant run not found")
-        approval = await repo.get_tool_approval(approval_id)
-        if (
-            approval is None
-            or approval.workflow_run_id != workflow.id
-            or approval.tenant_id != user.id
-        ):
-            raise HTTPException(status_code=404, detail="Approval not found")
+        workflow, approval = await _owned_approval(repo, run_id, approval_id, user.id)
         now = datetime.now(UTC)
-        if approval.status != "pending" or approval.expires_at <= now:
+        if approval.status == "expired" or approval.expires_at <= now:
+            if approval.status == "pending":
+                await repo.expire_tool_approval(approval.id, now)
+                await db.commit()
             raise HTTPException(status_code=409, detail="Approval is expired or already decided")
+        if approval.status != "pending":
+            raise HTTPException(status_code=409, detail="Approval is expired or already decided")
+        state = _state_from_json(dict(workflow.state_json))
+        config = dict((workflow.state_json or {}).get("assistant_config") or {})
+        _validate_pending(state, approval, run_id, user.id, config.get("organization_id"))
+        if not assistant_tool_enabled(approval.tool_identifier):
+            raise HTTPException(
+                status_code=409,
+                detail="The requested capability is disabled",
+            )
+        organization_id = config.get("organization_id")
+        if organization_id:
+            membership = await OrganizationsRepository(db).get_membership(organization_id, user.id)
+            if membership is None:
+                raise HTTPException(status_code=403, detail="Organization access denied")
+            policy = resolve_policy(
+                organization_policy=await resolve_for_organization(db, organization_id),
+                requested=config.get("processing_policy"),
+            )
+        else:
+            policy = resolve_policy(requested=config.get("processing_policy"))
+        config["processing_policy"] = policy.value
+        conversation_id = config.pop("conversation_id", None)
+        config.pop("run_id", None)
+        if not conversation_id:
+            raise HTTPException(status_code=409, detail="Assistant run has no conversation")
         if not approved:
             if not await repo.reject_tool_approval(approval.id, workflow.id, user.id, now):
                 raise HTTPException(
@@ -73,6 +149,9 @@ async def _claim_decision(
             return None
         if not await repo.approve_tool_approval(approval.id, workflow.id, user.id, now):
             raise HTTPException(status_code=409, detail="Approval is expired or already decided")
+        if not await repo.mark_tool_approval_executing(approval.id, workflow.id, user.id):
+            await db.rollback()
+            raise HTTPException(status_code=409, detail="Approval could not be claimed")
         if not await repo.transition_workflow(
             workflow.id,
             expected_statuses={"awaiting_approval"},
@@ -83,17 +162,17 @@ async def _claim_decision(
                 status_code=409, detail="Assistant run is no longer awaiting approval"
             )
         await db.commit()
-        state_json = dict(workflow.state_json)
-        config = dict(state_json.get("assistant_config") or {})
-        conversation_id = config.pop("conversation_id", None)
-        config.pop("run_id", None)
-        if not conversation_id:
-            raise HTTPException(status_code=409, detail="Assistant run has no conversation")
         return _ApprovedRun(
+            approval_id=approval.id,
             parameters_hash=approval.parameters_hash,
-            state=_state_from_json(state_json),
+            state=state,
             config=config,
             conversation_id=conversation_id,
+            workflow_id=workflow.id,
+            organization_id=organization_id,
+            policy=policy,
+            tool_identifier=approval.tool_identifier,
+            tool_version=approval.tool_version,
         )
 
 
@@ -110,7 +189,20 @@ async def _resume_approved(
         )
     except AiProviderError as exc:
         raise HTTPException(status_code=503, detail="AI provider is unavailable") from exc
-    policy = resolve_policy(requested=config.get("processing_policy"))
+    if not allows_cloud_text(approved.policy) and provider_is_remote(
+        provider.key, base_url=getattr(provider, "base_url", None)
+    ):
+        raise HTTPException(status_code=409, detail="This context requires local AI processing")
+    async with SessionLocal() as db:
+        scope = await resolve_assistant_scope(
+            db,
+            user,
+            organization_id=approved.organization_id,
+            project_id=config.get("project_id"),
+            document_ids=tuple(config["document_ids"])
+            if config.get("document_ids") is not None
+            else None,
+        )
     checkpoint = AssistantCheckpointWriter(
         user_id=user.id,
         run_id=run_id,
@@ -119,13 +211,27 @@ async def _resume_approved(
             "model": selected_model,
             "provider_key": provider.key,
             "system_prompt": config.get("system_prompt", ""),
-            "processing_policy": config.get("processing_policy"),
+            "processing_policy": approved.policy.value,
+            "organization_id": approved.organization_id,
+            "project_id": config.get("project_id"),
+            "document_ids": config.get("document_ids"),
             "mcp_connection_id": config.get("mcp_connection_id"),
+            "input_source": config.get("input_source", "text"),
         },
     )
-    orchestrator = AssistantOrchestrator(gateway=gateway, user=user, policy=policy)
+    ledger = PostgresExecutionLedger(
+        workflow_id=approved.workflow_id,
+        run_id=run_id,
+        approval_id=approved.approval_id,
+    )
+    orchestrator = AssistantOrchestrator(
+        gateway=gateway,
+        user=user,
+        policy=approved.policy,
+        scope=scope,
+    )
     try:
-        with use_policy(policy):
+        with use_policy(approved.policy):
             state, _response = await orchestrator.execute(
                 system_prompt=config.get("system_prompt", ""),
                 messages=[],
@@ -134,14 +240,44 @@ async def _resume_approved(
                 run_id=run_id,
                 mcp_connection_id=config.get("mcp_connection_id"),
                 approved_action_hashes=frozenset({approved.parameters_hash}),
-                initial_state=approved.state,
+                initial_state=deepcopy(approved.state),
                 checkpoint=checkpoint,
+                ledger=ledger,
+                audit_sink=ledger,
             )
     except AiProviderError as exc:
         raise HTTPException(
             status_code=502, detail="Approved action could not be completed"
         ) from exc
     return state, provider.key, selected_model
+
+
+async def _finish_approval(approval_id: str, status: str) -> None:
+    async with SessionLocal() as db:
+        await AiRepository(db).finish_tool_approval(approval_id, status)
+        await db.commit()
+
+
+def _approved_action_executed(initial: AgentRunState, final: AgentRunState) -> bool:
+    return len(final.completed_tool_call_ids) > len(initial.completed_tool_call_ids)
+
+
+async def _mark_failure(*, run_id: str, approval_id: str) -> None:
+    async with SessionLocal() as db:
+        repo = AiRepository(db)
+        await repo.finish_tool_approval(approval_id, "failed")
+        workflow = await repo.get_workflow_by_idempotency_key(assistant_workflow_key(run_id))
+        if workflow is not None:
+            await repo.transition_workflow(
+                workflow.id,
+                expected_statuses={"running", "awaiting_approval"},
+                values={
+                    "status": "failed",
+                    "last_error": "Approved action could not be completed",
+                    "completed_at": datetime.now(UTC),
+                },
+            )
+        await db.commit()
 
 
 async def _persist_completed_run(
@@ -163,6 +299,7 @@ async def _persist_completed_run(
             role="assistant",
             content=output_text,
             run_id=run_id,
+            sources=state.sources,
         )
         await db.commit()
 
@@ -170,6 +307,27 @@ async def _persist_completed_run(
 class AssistantApprovalService:
     def __init__(self, user: User) -> None:
         self.user = user
+
+    async def preview(self, *, run_id: str, approval_id: str) -> dict:
+        """Read exact pending parameters without consuming or renewing approval."""
+
+        async with SessionLocal() as db:
+            repo = AiRepository(db)
+            workflow, approval = await _owned_approval(repo, run_id, approval_id, self.user.id)
+            if (approval.status != "pending" or approval.expires_at <= datetime.now(UTC)):
+                raise HTTPException(status_code=409, detail="Approval is expired or already decided")
+            state = _state_from_json(dict(workflow.state_json))
+            config = dict(workflow.state_json.get("assistant_config") or {})
+            _validate_pending(state, approval, run_id, self.user.id, config.get("organization_id"))
+            call = state.pending_tool_call or {}
+            if call.get("name") != approval.tool_identifier or not assistant_tool_enabled(approval.tool_identifier):
+                raise HTTPException(status_code=409, detail="Pending operation is unavailable")
+            parameters = dict(call.get("arguments") or {})
+            await resolve_assistant_scope(db, self.user, organization_id=config.get("organization_id"),
+                project_id=parameters.get("project_id") or config.get("project_id"))
+            return {"run_id": run_id, "approval_id": approval.id,
+                "tool_identifier": approval.tool_identifier, "tool_version": approval.tool_version,
+                "parameters": parameters, "expires_at": approval.expires_at}
 
     async def decide(
         self, *, run_id: str, approval_id: str, approved: bool
@@ -179,13 +337,32 @@ class AssistantApprovalService:
         )
         if claimed is None:
             return "rejected", approval_id, None
-        state, _provider, _model = await _resume_approved(
-            run_id=run_id, user=self.user, approved=claimed
-        )
+        try:
+            state, _provider, _model = await _resume_approved(
+                run_id=run_id, user=self.user, approved=claimed
+            )
+        except HTTPException:
+            await _mark_failure(run_id=run_id, approval_id=claimed.approval_id)
+            raise
+        except Exception as exc:
+            await _mark_failure(run_id=run_id, approval_id=claimed.approval_id)
+            raise HTTPException(
+                status_code=502, detail="Approved action could not be completed"
+            ) from exc
         if state.status == "awaiting_approval" and state.approval is not None:
+            if state.approval.approval_id == claimed.approval_id:
+                await _mark_failure(run_id=run_id, approval_id=claimed.approval_id)
+                raise HTTPException(
+                    status_code=502, detail="Approved action could not be completed"
+                )
+            status = "completed" if _approved_action_executed(claimed.state, state) else "failed"
+            await _finish_approval(claimed.approval_id, status)
             return "awaiting_approval", state.approval.approval_id or "", None
         if state.status != "completed":
+            status = "completed" if _approved_action_executed(claimed.state, state) else "failed"
+            await _finish_approval(claimed.approval_id, status)
             raise HTTPException(status_code=502, detail="Approved action did not complete")
+        await _finish_approval(claimed.approval_id, "completed")
         await _persist_completed_run(
             run_id=run_id,
             user_id=self.user.id,

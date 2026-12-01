@@ -6,8 +6,11 @@ import { AssistantHeader } from "./AssistantHeader";
 import { cn } from "@/lib/utils";
 import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
-import { ConversationHistory, HumanApprovalRequest } from "./components";
-import { streamChat, type ChatContextMessage, type PendingApproval } from "./streamChat.ts";
+import { ConversationHistory } from "./components";
+import { useAssistantApproval } from "./useAssistantApproval";
+import { AssistantActionCard } from "./AssistantActionCard";
+import { AssistantToolActivity } from "./AssistantToolActivity";
+import { streamChat, type AssistantToolProgress, type ChatContextMessage } from "./streamChat.ts";
 import { apiFetch } from "@/lib/api";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import type { AiMessage } from "./types";
@@ -75,9 +78,11 @@ function ChatWorkspace({
     } = useAiConversations();
     const [turn, setTurn] = useState<PendingTurn | null>(null);
     const [error, setError] = useState("");
-    const [approval, setApproval] = useState<(PendingApproval & { chatId: string }) | null>(null);
+    const approvalQuery = useAssistantApproval(chat, storeUpdateChat);
+    const { approval, setPending } = approvalQuery;
     const [approvalBusy, setApprovalBusy] = useState(false);
     const [approvalError, setApprovalError] = useState("");
+    const [toolProgress, setToolProgress] = useState<AssistantToolProgress[]>([]);
     const [showHistory, setShowHistory] = useState(false);
     const request = useRef<AbortController | null>(null);
     const history = useRef<HTMLDivElement>(null);
@@ -159,7 +164,7 @@ function ChatWorkspace({
                 body: JSON.stringify({ approved }),
             });
             if (result.status === "awaiting_approval" && result.approval_id) {
-                setApproval({ ...approval, approvalId: result.approval_id });
+                setPending(approval.chatId, { runId: approval.runId, approvalId: result.approval_id });
             } else {
                 const content =
                     result.output_text ??
@@ -182,7 +187,7 @@ function ChatWorkspace({
                         true,
                     );
                 }
-                setApproval(null);
+                setPending(approval.chatId, null);
             }
         } catch {
             setApprovalError(
@@ -197,7 +202,7 @@ function ChatWorkspace({
 
     function switchChat(id: string) {
         cancelTurn();
-        setApproval(null);
+        setApprovalError("");
         setError("");
         stickToBottom.current = true;
         storeSwitchChat(id);
@@ -213,7 +218,7 @@ function ChatWorkspace({
             return;
         }
         cancelTurn();
-        setApproval(null);
+        setApprovalError("");
         setError("");
         stickToBottom.current = true;
         storeNewChat();
@@ -258,6 +263,7 @@ function ChatWorkspace({
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
         const current = workspace.chats.find((item) => item.id === workspace.activeId);
         if (!current) return;
+        if (current.pendingApproval) { setError(t("ai.approval.resolveFirst", { defaultValue: "Resolve the pending approval before sending another command." })); return; }
         const controller = new AbortController();
         request.current = controller;
         const user: StoredMessage = {
@@ -281,6 +287,7 @@ function ChatWorkspace({
         );
         setError("");
         stickToBottom.current = true;
+        setToolProgress([]);
         setTurn({ user, assistant: { ...assistant, streaming: true } });
         const context: ChatContextMessage[] = current.messages.map(({ role, content, voiceSource, voiceSources }) => ({
             role,
@@ -303,6 +310,13 @@ function ChatWorkspace({
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
                 },
+                (progress) => {
+                    if (request.current !== controller) return;
+                    setToolProgress((items) => {
+                        const next = items.filter((item) => item.id !== progress.id);
+                        return [...next, progress];
+                    });
+                },
             );
             if (request.current !== controller || controller.signal.aborted) return;
             if (!final.content.trim() && !final.approval) throw new Error("Empty AI response");
@@ -313,6 +327,7 @@ function ChatWorkspace({
                     draft: "",
                     draftVoiceSources: [],
                     serverConversationId: final.conversationId ?? value.serverConversationId,
+                    pendingApproval: final.approval ? { runId: final.approval.runId, approvalId: final.approval.approvalId } : undefined,
                     messages: [
                         ...value.messages,
                         user,
@@ -328,7 +343,6 @@ function ChatWorkspace({
                 }),
                 true,
             );
-            setApproval(final.approval ? { ...final.approval, chatId: current.id } : null);
             setApprovalError("");
         } catch {
             if (request.current === controller && !controller.signal.aborted) {
@@ -425,23 +439,25 @@ function ChatWorkspace({
                     <ConversationHistory messages={messages} />
                 </div>
             )}
+            <AssistantToolActivity progress={toolProgress} />
             {error && (
                 <p role="alert" className="text-xs/4 text-destructive-deep">
                     {error}
                 </p>
             )}
+            {chat.pendingApproval && !approval && (
+                <div role={approvalQuery.isError ? "alert" : "status"} className="rounded-lg border border-border p-3 text-sm/5">
+                    {approvalQuery.isError ? t("ai.approval.unavailable", { defaultValue: "Current operation details could not be loaded. Approval is unavailable." }) : t("ai.approval.loading", { defaultValue: "Loading current approval details…" })}
+                    {approvalQuery.isError && <Button type="button" variant="outline" onClick={() => void approvalQuery.refetch()}>{t("common.retry", { defaultValue: "Retry" })}</Button>}
+                </div>
+            )}
             {approval && (
-                <HumanApprovalRequest
-                    title={t("ai.chat.approvalTitle", { defaultValue: "Approve this action?" })}
-                    description={approval.reason}
-                    actionLabel={t("ai.chat.approveAction", { defaultValue: "Approve action" })}
+                <AssistantActionCard
+                    proposal={approval}
+                    busy={approvalBusy || approvalQuery.isFetching}
+                    error={approvalError}
                     onResolve={(approved) => void decideApproval(approved)}
                 />
-            )}
-            {approvalError && (
-                <p role="alert" className="text-xs/4 text-destructive-deep">
-                    {approvalError}
-                </p>
             )}
             {storageError && (
                 <p role="alert" className="text-xs/4 text-destructive-deep">

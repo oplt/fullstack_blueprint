@@ -7,6 +7,7 @@ export type CapabilityId =
     | "dashboard"
     | "projects"
     | "calendar"
+    | "meetings"
     | "ai"
     | "rag"
     | "memory"

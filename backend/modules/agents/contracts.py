@@ -83,6 +83,7 @@ class ToolDefinition(BaseModel):
 class ToolExecutionContext(BaseModel):
     user_id: str
     tenant_id: str
+    organization_id: str | None = None
     run_id: str
     provider_key: str | None = None
     workflow_id: str | None = None
@@ -90,6 +91,10 @@ class ToolExecutionContext(BaseModel):
     is_admin: bool = False
     approved_action_hashes: frozenset[str] = frozenset()
     correlation_id: str | None = None
+    project_id: str | None = None
+    document_ids: tuple[str, ...] | None = None
+    # Bound by a durable ledger so mutating handlers can join its transaction.
+    db: Any | None = None
 
 
 class ToolDescriptor(BaseModel):
@@ -355,6 +360,7 @@ class AgentRunState:
     pending_tool_call: dict[str, Any] | None = None
     pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
     completed_tool_call_ids: list[str] = field(default_factory=list)
+    sources: list[dict[str, Any]] = field(default_factory=list)
     output_text: str | None = None
     output_json: dict[str, Any] | None = None
 

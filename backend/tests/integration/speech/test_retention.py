@@ -148,8 +148,21 @@ async def test_transcript_expiry_keeps_saved_meeting_and_queues_index_cleanup(sp
         metadata_json=f'{{"meeting_id": "{meeting.id}"}}',
     )
     db.add(document)
+    minutes = RagDocument(
+        user_id=user.id,
+        filename="minutes.txt",
+        original_filename="minutes.txt",
+        content_type="text/plain",
+        storage_path="minutes-object",
+        status="indexed",
+        metadata_json=f'{{"meeting_id": "{meeting.id}"}}',
+    )
+    db.add(minutes)
     await db.flush()
-    meeting.metadata_json = {"rag_document_id": document.id}
+    meeting.metadata_json = {
+        "rag_document_id": document.id,
+        "rag_minutes_document_id": minutes.id,
+    }
     await db.commit()
     transcript_id, document_id, meeting_id = transcript.id, document.id, meeting.id
 
@@ -158,8 +171,11 @@ async def test_transcript_expiry_keeps_saved_meeting_and_queues_index_cleanup(sp
     assert await repo.get_transcript_for_user(transcript_id, user.id) is None
     saved = await db.get(Meeting, meeting_id)
     assert saved is not None and "rag_document_id" not in saved.metadata_json
+    assert "rag_minutes_document_id" not in saved.metadata_json
     indexed = await db.get(RagDocument, document_id)
     assert indexed is not None and indexed.deleted_at is not None
+    minutes_index = await db.get(RagDocument, minutes.id)
+    assert minutes_index is not None and minutes_index.deleted_at is not None
     event = await db.scalar(
         select(OutboxEvent).where(
             OutboxEvent.aggregate_id == document_id,

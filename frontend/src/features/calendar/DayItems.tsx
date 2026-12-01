@@ -1,7 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { CalendarCheck, CalendarDays, ListChecks } from "lucide-react";
 import type { CalendarItem, CalendarItemType } from "./api";
-import { EmptyState } from "../../components/Feedback";
 import { humanizeKey } from "@/lib/formatters";
 
 function ItemIcon({ type }: { type: CalendarItemType }) {
@@ -29,19 +28,7 @@ function ItemBadges({ item }: { item: CalendarItem }) {
     );
 }
 
-export function DayItems({
-    items,
-    emptyTitle,
-    emptyDescription,
-}: {
-    items: CalendarItem[];
-    emptyTitle: string;
-    emptyDescription: string;
-}) {
-    if (items.length === 0) {
-        return <EmptyState icon={<CalendarDays />} title={emptyTitle} description={emptyDescription} />;
-    }
-
+export function DayItems({ items }: { items: CalendarItem[] }) {
     return (
         <div className="grid gap-2">
             {items.map((item) => (

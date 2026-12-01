@@ -18,12 +18,16 @@ async def noop_event_handler(_: DomainEvent) -> None:
 
 def build_event_handlers() -> dict[str, EventHandler]:
     from backend.modules.ai.jobs import publish_evaluation_event  # noqa: PLC0415
+    from backend.modules.meetings.indexing_jobs import index_published_meeting  # noqa: PLC0415
+    from backend.modules.meetings.jobs import handle_transcript_finalized_event  # noqa: PLC0415
     from backend.modules.rag.jobs import publish_rag_event  # noqa: PLC0415
 
     return {
         "ai.evaluation.queued.v1": publish_evaluation_event,
         "rag.index.queued.v1": publish_rag_event,
         "rag.cleanup.queued.v1": publish_rag_event,
+        "speech.transcript.finalized.v1": handle_transcript_finalized_event,
+        "meetings.analysis.published.v1": index_published_meeting,
         "platform.noop.v1": noop_event_handler,
         # Registered as a contract-safe sink until a notification/webhook
         # subscriber is selected by deployment configuration.

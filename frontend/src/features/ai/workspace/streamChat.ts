@@ -20,6 +20,8 @@ const sourcesEvent = envelope.extend({
 const approvalEvent = envelope.extend({
     approval_id: z.string().min(1),
     reason: z.string().optional(),
+    tool_identifier: z.string().optional(),
+    parameters: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** Real IDs supplied by a persistent speech service; never manufacture IDs from text. */
@@ -73,7 +75,7 @@ export function buildAssistantCommand(
     context: ChatContext = {},
     requestId: string = crypto.randomUUID(),
 ): AssistantCommand {
-    const voiceSource = context.voiceSource;
+    const voiceSource = context.voiceSource ?? context.voiceSources?.[0];
     const page = context.pageContext;
     return {
         requestId,
@@ -110,7 +112,21 @@ export type PendingApproval = Readonly<{
     runId: string;
     approvalId: string;
     reason?: string;
+    toolIdentifier?: string;
+    parameters?: Record<string, unknown>;
 }>;
+
+export type AssistantToolProgress = Readonly<{
+    id: string;
+    toolIdentifier: string;
+    status: "running" | "completed" | "failed";
+    message?: string;
+}>;
+
+const progressEvent = envelope.extend({
+    tool_identifier: z.string().optional(),
+    message: z.string().optional(),
+});
 
 export type ChatResult = Readonly<{
     content: string;
@@ -172,6 +188,7 @@ export async function streamChat(
     onText: (text: string) => void,
     signal: AbortSignal,
     context?: ChatContext,
+    onProgress?: (progress: AssistantToolProgress) => void,
 ): Promise<ChatResult> {
     signal.throwIfAborted();
     if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
@@ -185,6 +202,7 @@ export async function streamChat(
             headers: { Accept: "text/event-stream" },
             body: JSON.stringify({
                 user_prompt: command.input.text,
+                source: command.input.source,
                 response_format: "text",
                 tools: [],
                 client_request_id: command.requestId,
@@ -259,7 +277,29 @@ export async function streamChat(
                     runId: event.run_id,
                     approvalId: parsed.approval_id,
                     reason: parsed.reason,
+                    toolIdentifier: parsed.tool_identifier,
+                    parameters: parsed.parameters,
                 };
+            }
+            break;
+            case "tool.started":
+            case "tool.completed":
+            case "tool.failed": {
+                const parsed = progressEvent.parse(payload);
+                const identifier = parsed.tool_identifier?.trim();
+                if (identifier) {
+                    onProgress?.({
+                        id: identifier,
+                        toolIdentifier: identifier,
+                        status:
+                            parsed.type === "tool.started"
+                                ? "running"
+                                : parsed.type === "tool.completed"
+                                  ? "completed"
+                                  : "failed",
+                        message: parsed.message,
+                    });
+                }
             }
             break;
             case "text.delta":

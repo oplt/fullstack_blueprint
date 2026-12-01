@@ -1,0 +1,63 @@
+"""Organization-aware assistant scope resolution."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from backend.modules.ai.assistant_context import (
+    READ_PERMISSION,
+    WRITE_PERMISSION,
+    AssistantExecutionScope,
+    resolve_assistant_scope,
+)
+from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.projects.service import ProjectsService
+from fastapi import HTTPException
+
+
+def user(user_id: str = "user-1", is_admin: bool = False):
+    return SimpleNamespace(id=user_id, is_admin=is_admin)
+
+
+@pytest.mark.asyncio
+async def test_personal_scope_keeps_the_user_tenant():
+    scope = await resolve_assistant_scope(None, user())
+    assert scope.tenant_id == "user-1"
+    assert scope.organization_id is None
+    assert scope.permissions == frozenset({READ_PERMISSION, WRITE_PERMISSION})
+
+
+@pytest.mark.asyncio
+async def test_organization_scope_is_separate_from_the_personal_tenant(monkeypatch):
+    monkeypatch.setattr(
+        OrganizationsRepository,
+        "get_membership",
+        AsyncMock(return_value=SimpleNamespace(role="member")),
+    )
+    monkeypatch.setattr(ProjectsService, "get_project", AsyncMock())
+    scope = await resolve_assistant_scope(
+        SimpleNamespace(), user(), organization_id="org-1", project_id="project-1"
+    )
+    assert isinstance(scope, AssistantExecutionScope)
+    assert scope.tenant_id == "user-1"
+    assert scope.organization_id == "org-1"
+    assert scope.project_id == "project-1"
+
+
+@pytest.mark.asyncio
+async def test_organization_scope_requires_current_membership(monkeypatch):
+    monkeypatch.setattr(
+        OrganizationsRepository,
+        "get_membership",
+        AsyncMock(return_value=None),
+    )
+    with pytest.raises(HTTPException) as error:
+        await resolve_assistant_scope(SimpleNamespace(), user(), organization_id="org-1")
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_selected_project_requires_current_access(monkeypatch):
+    monkeypatch.setattr(ProjectsService, "get_project", AsyncMock(side_effect=HTTPException(404)))
+    with pytest.raises(HTTPException):
+        await resolve_assistant_scope(SimpleNamespace(), user(), project_id="revoked-project")

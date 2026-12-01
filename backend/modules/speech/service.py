@@ -531,6 +531,7 @@ class SpeechService:
             if not completed:
                 await self.db.rollback()
                 raise SpeechError(409, "Speech job lease was lost")
+            await self._enqueue_transcript_finalized(recording, transcript, user_id)
             await self.db.commit()
         except SpeechError as exc:
             await self.db.rollback()
@@ -583,6 +584,31 @@ class SpeechService:
                 await heartbeat
         segments = await self.repo.list_segments(transcript.id)
         return self._transcript(transcript, segments)
+
+    async def _enqueue_transcript_finalized(self, recording, transcript, user_id: str) -> None:
+        """Persist the meeting-analysis outbox event in the transcript transaction."""
+
+        if recording.mode != "meeting":
+            return
+        from backend.modules.events.domain import DomainEvent  # noqa: PLC0415
+        from backend.modules.events.service import OutboxService  # noqa: PLC0415
+
+        await OutboxService(self.db).enqueue(
+            DomainEvent(
+                event_type="speech.transcript.finalized.v1",
+                aggregate_type="speech_recording",
+                aggregate_id=recording.id,
+                producer="speech",
+                dedupe_key=f"speech-transcript-finalized:{transcript.id}",
+                payload={
+                    "recording_id": recording.id,
+                    "user_id": user_id,
+                    "organization_id": recording.organization_id,
+                    "transcript_id": transcript.id,
+                    "transcript_version": transcript.version,
+                },
+            )
+        )
 
     async def organization_membership_valid(self, organization_id: str, user_id: str) -> bool:
         return (

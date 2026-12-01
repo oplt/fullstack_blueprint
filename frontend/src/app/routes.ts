@@ -8,6 +8,8 @@ export const ROUTES = {
     home: "/",
     dashboard: "/dashboard",
     calendar: "/calendar",
+    meetings: "/meetings",
+    meeting: "/meetings/:meetingId",
     projects: "/projects",
     project: "/projects/:projectId",
     ai: "/ai",
@@ -50,6 +52,7 @@ export type FeatureRoute = {
 
 export const FEATURE_ROUTES = [
     { path: ROUTES.calendar, feature: "calendar" },
+    { path: ROUTES.meetings, feature: "meetings" },
     { path: ROUTES.ai, feature: "ai" },
     { path: ROUTES.aiKnowledge, feature: "rag" },
     { path: ROUTES.aiMemory, feature: "memory" },

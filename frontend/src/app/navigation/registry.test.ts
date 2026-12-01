@@ -4,7 +4,7 @@ import { NAVIGATION_REGISTRY, navigationByGroup } from "./registry";
 
 describe("navigation registry", () => {
     it("keeps the two-level sidebar groups ordered", () => {
-        expect(navigationByGroup("workspace").map((item) => item.id)).toEqual(["overview", "projects", "ai-studio"]);
+        expect(navigationByGroup("workspace").map((item) => item.id)).toEqual(["overview", "projects", "meetings", "ai-studio"]);
         expect(navigationByGroup("management").map((item) => item.id)).toEqual(["settings", "administration"]);
     });
 

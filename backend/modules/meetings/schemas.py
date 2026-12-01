@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 
 class MeetingCreate(BaseModel):
@@ -13,6 +13,10 @@ class MeetingCreate(BaseModel):
     recording_id: str | None = Field(default=None, max_length=64)
     language: str | None = Field(default=None, max_length=16)
     metadata: dict = Field(default_factory=dict)
+
+
+class MeetingStartRequest(BaseModel):
+    consent_acknowledged: bool = False
 
 
 class ParticipantCreate(BaseModel):
@@ -57,7 +61,13 @@ class ActionProposalResponse(BaseModel):
     status: str
     requires_approval: bool
     analysis_version: int = 0
+    revision: int = 1
+    resolution_status: str = "pending"
+    parameters_json: dict = Field(default_factory=dict)
+    parameters_hash: str | None = None
     evidence_json: list = Field(default_factory=list)
+    transcript_version: int = 0
+    approved_at: datetime | None = None
     execution_ref: str | None = None
 
 
@@ -95,15 +105,45 @@ class AnalyzeResponse(BaseModel):
     commitments: list[ActionProposalResponse] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
+    analysis_run_id: str | None = None
+    analysis_status: str | None = None
+
+
+class MeetingAnalysisRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    meeting_id: str
+    status: str
+    stage: str
+    completed_chunks: int
+    total_chunks: int
+    attempts: int = 0
+    transcript_version: int = 0
+    error_message: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
 
 class ApproveActionsRequest(BaseModel):
     action_ids: list[str] = Field(default_factory=list, max_length=100)
+    expected_revisions: dict[str, PositiveInt] | None = Field(default=None, max_length=100)
+
+
+class MeetingActionUpdate(BaseModel):
+    reviewed: bool = False
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    assignee_id: str | None = Field(default=None, max_length=64)
+    due_date: date | None = None
+    priority: str | None = Field(default=None, pattern=r"^(low|medium|high)$")
 
 
 class ExecuteActionsRequest(BaseModel):
     action_ids: list[str] = Field(default_factory=list, max_length=100)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    expected_revisions: dict[str, PositiveInt] | None = Field(default=None, max_length=100)
 
 
 class ExecuteActionsResponse(BaseModel):

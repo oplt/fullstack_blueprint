@@ -60,24 +60,16 @@ def route(monkeypatch):
             db=None,
             current_user=SimpleNamespace(id="user"),
             _rate_limit=None,
-            _organization_id=None,
+            organization_id=None,
         )
 
     return call
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "mode",
-    [
-        {"mcp_connection_id": "selected"},
-        {"assistant_mode": "mcp", "mcp_connection_id": "selected"},
-        {"user_prompt": "mcp:github find issues"},
-    ],
-)
 @pytest.mark.parametrize("retrieval", ["auto", "required"])
-async def test_legacy_mcp_scope_uses_the_unified_capability_pipeline(
-    route, monkeypatch, mode, retrieval
+async def test_mcp_connection_scope_uses_the_unified_capability_pipeline(
+    route, monkeypatch, retrieval
 ):
     seen = {}
 
@@ -86,9 +78,13 @@ async def test_legacy_mcp_scope_uses_the_unified_capability_pipeline(
         yield "done"
 
     monkeypatch.setattr(stream_routes, "_generate_agent_stream", generate)
-    response = await route(**{"user_prompt": "find issues", "retrieval_mode": retrieval, **mode})
+    response = await route(
+        user_prompt="find issues",
+        retrieval_mode=retrieval,
+        mcp_connection_id="selected",
+    )
     assert [chunk async for chunk in response.body_iterator] == ["done"]
-    assert seen["mcp_connection_id"] in {"selected", ""}
+    assert seen["mcp_connection_id"] == "selected"
     expected_retrieval = retrieval == "required"
     assert stream_routes._resolve_assistant_context.await_count == int(expected_retrieval)
 
@@ -107,9 +103,9 @@ async def test_private_context_blocks_mcp_before_streaming(route, source):
 
 
 @pytest.mark.asyncio
-async def test_local_only_organization_cannot_use_legacy_mcp(route):
+async def test_local_only_organization_cannot_use_mcp(route):
     with use_policy(ProcessingPolicy.LOCAL_ONLY), pytest.raises(HTTPException) as error:
-        await route(user_prompt="mcp:github find issues")
+        await route(user_prompt="find issues", mcp_connection_id="selected")
     assert error.value.status_code == 403
 
 
@@ -117,5 +113,19 @@ async def test_local_only_organization_cannot_use_legacy_mcp(route):
 async def test_disabled_mcp_never_falls_back_to_native(route, monkeypatch):
     monkeypatch.setattr(registry, "enabled", lambda: False)
     with pytest.raises(HTTPException) as error:
-        await route(user_prompt="mcp:github find issues")
+        await route(user_prompt="find issues", mcp_connection_id="selected")
     assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_mcp_prompt_prefix_is_not_a_mode(route, monkeypatch):
+    seen = {}
+
+    async def generate(*_args, **kwargs):
+        seen.update(kwargs)
+        yield "done"
+
+    monkeypatch.setattr(stream_routes, "_generate_agent_stream", generate)
+    response = await route(user_prompt="mcp:github find issues")
+    assert [chunk async for chunk in response.body_iterator] == ["done"]
+    assert seen["mcp_connection_id"] is None

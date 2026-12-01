@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +32,7 @@ AI_STREAM_PROTOCOL_VERSION = "1"
 MAX_AI_STREAM_EVENT_BYTES = 64 * 1024
 
 
-def sse_encode(event: AiStreamEvent) -> str:
+def sse_encode(event: BaseModel) -> str:
     payload = event.model_dump(mode="json")
     data = json.dumps(payload, separators=(",", ":"))
     return f"event: {payload['type']}\nid: {payload['sequence']}\ndata: {data}\n\n"
@@ -286,6 +287,7 @@ class AiStreamService:
         response_format: str,
         system_prompt: str,
         user_prompt: str,
+        input_source: str = "text",
     ) -> AiRun:
         run = await self.repo.create_run(
             user_id=user.id,
@@ -301,7 +303,11 @@ class AiStreamService:
                 {"role": "user", "content": user_prompt},
             ],
             input_hash=sha256(user_prompt.encode()).hexdigest(),
-            routing_policy_json={"source": "stream", "deterministic": True},
+            routing_policy_json={
+                "source": "stream",
+                "deterministic": True,
+                "input_source": input_source,
+            },
             review_status="not_requested",
         )
         await self.db.commit()

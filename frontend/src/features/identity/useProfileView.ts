@@ -72,6 +72,7 @@ export function useProfileView() {
         mutationFn: (v: MfaCodeValues) => verifyMfa(v.code),
         onSuccess: async () => {
             mfaVerifyForm.reset();
+            enableMfaMutation.reset();
             await invalidateUserIdentity(client);
             notify({ message: "MFA enabled.", severity: "success" });
         },
@@ -81,6 +82,7 @@ export function useProfileView() {
         mutationFn: (v: MfaCodeValues) => disableMfa(v.code),
         onSuccess: async () => {
             mfaDisableForm.reset();
+            enableMfaMutation.reset();
             await invalidateUserIdentity(client);
             notify({ message: "MFA disabled.", severity: "success" });
         },

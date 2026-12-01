@@ -12,6 +12,7 @@ const rules: readonly LayoutRule[] = [
     { path: "/profile", variant: "settings", capability: "profile" },
     { path: "/admin", variant: "settings", capability: "admin" },
     { path: "/calendar", variant: "full-width-workspace", capability: "calendar" },
+    { path: "/meetings", variant: "full-width-workspace", capability: "meetings" },
     { path: "/notifications", variant: "full-width-workspace", capability: "notifications" },
     { path: "/reset-password", variant: "authentication" },
     { path: "/verify-email", variant: "authentication" },

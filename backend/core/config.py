@@ -97,6 +97,7 @@ class Settings(BaseSettings):
     CELERY_SPEECH_INTERACTIVE_QUEUE: str = "speech-interactive"
     CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
     CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
+    CELERY_MEETING_ANALYSIS_QUEUE: str = "meeting-analysis"
     CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
     CELERY_RESULT_EXPIRES_SECONDS: int = 3600
@@ -392,6 +393,17 @@ class Settings(BaseSettings):
     PROCESSING_POLICY: Literal["local_only", "hybrid", "cloud_allowed"] = "cloud_allowed"
     PROCESSING_HYBRID_EXTERNAL_TOOLS: bool = False
     MEETING_ANALYSIS_CONCURRENCY: int = Field(default=2, ge=1, le=8)
+    MEETING_ANALYSIS_ENABLED: bool = True
+    MEETING_INDEX_TRANSCRIPTS: bool = True
+    MEETING_ANALYSIS_AUTO_START: bool = True
+    MEETING_ANALYSIS_LEASE_SECONDS: int = Field(default=900, ge=60, le=7200)
+    MEETING_ANALYSIS_RECOVERY_LIMIT: int = Field(default=100, ge=1, le=1000)
+    MEETING_ANALYSIS_MAX_ACTIVE_RUNS: int = Field(default=8, ge=1, le=256)
+    MEETING_ANALYSIS_MAX_ACTIVE_RUNS_PER_TENANT: int = Field(default=2, ge=1, le=64)
+    MEETING_ANALYSIS_CHUNK_TOKENS: int = Field(default=6000, ge=500, le=32_000)
+    MEETING_ANALYSIS_OVERLAP_SEGMENTS: int = Field(default=4, ge=0, le=20)
+    MEETING_ANALYSIS_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
+    MEETING_ANALYSIS_MAX_OUTPUT_TOKENS: int = Field(default=4000, ge=256, le=16_000)
 
     # Dedicated speech-adjacent domain modules.
     NOTES_ENABLED: bool = True

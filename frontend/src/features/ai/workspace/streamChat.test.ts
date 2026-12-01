@@ -49,6 +49,7 @@ describe("structured conversation transport", () => {
         expect(body).not.toHaveProperty("retrieval_mode");
         expect(body).not.toHaveProperty("mcp_connection_id");
         expect(body.client_request_id).toEqual(expect.any(String));
+        expect(body.source).toBe("text");
     });
 
     it("sends structured history, voice source and conversation id", async () => {
@@ -89,6 +90,7 @@ describe("structured conversation transport", () => {
             { role: "assistant", content: "Answer" },
         ]);
         expect(body.user_prompt).toBe("Hello");
+        expect(body.source).toBe("voice");
         expect(body).not.toHaveProperty("retrieval_mode");
     });
 
@@ -143,6 +145,28 @@ describe("assistant sources", () => {
     });
 });
 
+describe("assistant tool progress", () => {
+    beforeEach(() => mock.mockReset());
+
+    it("forwards sanitized tool progress events", async () => {
+        mock.mockResolvedValue(
+            response([
+                { ...base, sequence: 1, type: "tool.started", tool_identifier: "rag.search", message: "Running" },
+                { ...base, sequence: 2, type: "tool.completed", tool_identifier: "rag.search" },
+                { ...base, sequence: 3, type: "run.completed", response: { output_text: "done" } },
+            ]),
+        );
+        const progress: { toolIdentifier: string; status: string }[] = [];
+        await streamChat("find docs", vi.fn(), new AbortController().signal, undefined, (item) =>
+            progress.push({ toolIdentifier: item.toolIdentifier, status: item.status }),
+        );
+        expect(progress).toEqual([
+            { toolIdentifier: "rag.search", status: "running" },
+            { toolIdentifier: "rag.search", status: "completed" },
+        ]);
+    });
+});
+
 describe("assistant approvals", () => {
     beforeEach(() => mock.mockReset());
 
@@ -190,5 +214,27 @@ describe("canonical assistant command", () => {
             recordingId: "rec-1",
             transcriptId: "tr-1",
         });
+    });
+});
+
+
+describe("voice provenance normalization", () => {
+    it("recognizes plural-only voice input and retains every source", async () => {
+        mock.mockReset();
+        mock.mockResolvedValue(
+            response([{ ...base, sequence: 1, type: "run.completed", response: { output_text: "done" } }]),
+        );
+        await streamChat("Create tasks", vi.fn(), new AbortController().signal, {
+            voiceSources: [
+                { recordingId: "rec-1", transcriptId: "tr-1" },
+                { recordingId: "rec-2", transcriptId: "tr-2" },
+            ],
+        });
+        const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
+        expect(body.source).toBe("voice");
+        expect(body.voice_sources).toEqual([
+            { recording_id: "rec-1", transcript_id: "tr-1" },
+            { recording_id: "rec-2", transcript_id: "tr-2" },
+        ]);
     });
 });

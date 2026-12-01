@@ -25,6 +25,9 @@ celery_app.conf.update(
         "backend.workers.tasks.transcribe_speech_recording_task": {
             "queue": settings.CELERY_SPEECH_TRANSCRIBE_QUEUE
         },
+        "backend.workers.tasks.analyze_meeting_task": {
+            "queue": settings.CELERY_MEETING_ANALYSIS_QUEUE
+        },
     },
     beat_schedule={
         "publish-outbox-events": {
@@ -35,6 +38,11 @@ celery_app.conf.update(
         "recover-speech-jobs": {
             "task": "backend.workers.tasks.recover_speech_jobs_task",
             "schedule": settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS,
+            "kwargs": {"limit": 100},
+        },
+        "recover-meeting-analysis": {
+            "task": "backend.workers.tasks.recover_meeting_analysis_jobs_task",
+            "schedule": 300,
             "kwargs": {"limit": 100},
         },
         "enforce-speech-retention": {

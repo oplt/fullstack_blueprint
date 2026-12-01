@@ -43,13 +43,17 @@ class AssistantCheckpointWriter:
         self.config = config
         self.workflow_id: str | None = None
 
-    async def __call__(self, state: AgentRunState) -> None:
-        state_json = _state_to_json(state)
-        state_json["assistant_config"] = {
+    def _state_json(self, state: AgentRunState | None = None) -> dict:
+        payload = _state_to_json(state) if state is not None else {"run_id": self.run_id}
+        payload["assistant_config"] = {
             **self.config,
             "run_id": self.run_id,
             "conversation_id": self.conversation_id,
         }
+        return payload
+
+    async def __call__(self, state: AgentRunState) -> None:
+        state_json = self._state_json(state)
         async with SessionLocal() as db:
             repo = AiRepository(db)
             workflow = await repo.get_workflow_by_idempotency_key(
@@ -67,7 +71,7 @@ class AssistantCheckpointWriter:
                     idempotency_key=assistant_workflow_key(self.run_id),
                     resume_token=uuid4().hex,
                 )
-                self.workflow_id = workflow.id
+            self.workflow_id = workflow.id
             if state.approval is not None and state.approval.approval_id is None:
                 expires_at = datetime.now(UTC) + timedelta(seconds=APPROVAL_TTL_SECONDS)
                 approval = await repo.create_tool_approval(
@@ -83,12 +87,7 @@ class AssistantCheckpointWriter:
                 state.approval = state.approval.model_copy(
                     update={"approval_id": approval.id, "expires_at": expires_at.isoformat()}
                 )
-                state_json = _state_to_json(state)
-                state_json["assistant_config"] = {
-                    **self.config,
-                    "run_id": self.run_id,
-                    "conversation_id": self.conversation_id,
-                }
+                state_json = self._state_json(state)
             persisted = await repo.transition_workflow(
                 workflow.id,
                 expected_statuses={"pending", "running", "awaiting_approval"},

@@ -7,31 +7,53 @@ reference so retries cannot create duplicate tasks or projects.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from uuid import uuid4
 
 from backend.core.config import settings
 from backend.core.processing_policy import (
     allows_cloud_embeddings,
-    allows_cloud_text,
     provider_is_remote,
     recording_policy,
     strictest,
     use_policy,
 )
-from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest, AiTaskType
+from backend.modules.agents.contracts import (
+    ToolExecutionContext,
+    immutable_action_hash,
+)
+from backend.modules.agents.execution_ledger import PostgresExecutionLedger
 from backend.modules.ai.gateway import AiModelGateway
-from backend.modules.ai.models import AiToolApproval, AiToolExecution, AiWorkflowRun
+from backend.modules.ai.models import AiToolApproval, AiWorkflowRun
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.identity.repository import IdentityRepository
-from backend.modules.meetings.models import Meeting, MeetingActionProposal
+from backend.modules.meetings.action_execution import (
+    action_parameters,
+    build_execution_key,
+    build_request_key,
+    execution_reference,
+    parameters_hash,
+    tool_identifier_for,
+    verify_action_evidence,
+)
+from backend.modules.meetings.action_resolution import (
+    meeting_local_date,
+    resolve_assignee,
+    resolve_deadline,
+)
+from backend.modules.meetings.analysis import (
+    MeetingAnalysisService,
+    MeetingAnalysisUnavailable,
+)
+from backend.modules.meetings.analysis_prompts import MEETING_ANALYSIS_PROMPT_VERSION
+from backend.modules.meetings.evidence import validate_evidence
+from backend.modules.meetings.models import Meeting, MeetingActionProposal, MeetingAnalysisRun
 from backend.modules.meetings.repository import MeetingsRepository
 from backend.modules.meetings.schemas import (
     ActionProposalResponse,
@@ -45,7 +67,6 @@ from backend.modules.meetings.schemas import (
     ParticipantCreate,
     ParticipantResponse,
 )
-from backend.modules.projects.schemas import ProjectTaskCreate, TaskPriority
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.domain import RetrievalRequest
 from backend.modules.rag.service import RagDocumentService, RagPipelineService
@@ -54,95 +75,21 @@ from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import RecordingCreate
 from backend.modules.speech.service import SpeechService
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import TypeAdapter
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
-_DECISION_MARKERS = ("decide", "decided", "agreed", "we will", "approved", "rejected")
-_ACTION_MARKERS = ("need to", "should", "must", "will ", "action item", "todo", "follow up")
 _MIN_QUERY_TERM_CHARS = 3
 _MIN_EVIDENCE_PARTS = 2
 _UNPROCESSABLE_STATUS = 422
 
 
-def _chunk_segments(segments: list[dict], *, max_chars: int = 12000) -> list[list[dict]]:
-    chunks: list[list[dict]] = []
-    current: list[dict] = []
-    size = 0
-    for segment in segments:
-        text = str(segment.get("text") or "")
-        if current and size + len(text) > max_chars:
-            chunks.append(current)
-            current = []
-            size = 0
-        current.append(segment)
-        size += len(text) + 64
-    if current:
-        chunks.append(current)
-    return chunks
-
-
-def _dedupe(entries: list) -> list:
-    seen: set[tuple] = set()
-    unique = []
-    for entry in entries:
-        key = (
-            getattr(entry, "title", ""),
-            tuple(getattr(entry, "evidence_segment_ids", [])),
-        )
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(entry)
-    return unique
-
-
-def _summary(segments: list[dict]) -> str:
-    text = " ".join(segment.get("text", "") for segment in segments[:8]).strip()
-    return text[:2000] or "No transcript content was available."
-
-
-def _decision_title(text: str) -> str:
-    cleaned = re.sub(r"\s+", " ", text).strip()
-    return cleaned[:240] or "Decision"
-
-
-def _evidence(segment: dict) -> list[dict]:
-    return [
-        {
-            "segment_id": segment.get("id"),
-            "start_ms": segment.get("start_ms"),
-            "end_ms": segment.get("end_ms"),
-            "text": segment.get("text"),
-        }
-    ]
-
-
-class _LlmDecision(BaseModel):
-    title: str = Field(min_length=1, max_length=255)
-    status: str = Field(default="proposed", max_length=24)
-    rationale: str | None = Field(default=None, max_length=4000)
-    evidence_segment_ids: list[str] = Field(default_factory=list, max_length=20)
-
-
-class _LlmAction(BaseModel):
-    type: str = Field(default="task.create", max_length=32)
-    title: str = Field(min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=4000)
-    priority: str = Field(default="medium", max_length=16)
-    evidence_segment_ids: list[str] = Field(default_factory=list, max_length=20)
-
-
-class _LlmAnalysis(BaseModel):
-    summary: str = Field(default="", max_length=4000)
-    decisions: list[_LlmDecision] = Field(default_factory=list, max_length=50)
-    commitments: list[_LlmAction] = Field(default_factory=list, max_length=50)
-    actions: list[_LlmAction] = Field(default_factory=list, max_length=50)
-    rejected_or_superseded: list[_LlmDecision] = Field(default_factory=list, max_length=20)
-    open_questions: list[str] = Field(default_factory=list, max_length=20)
-    risks: list[str] = Field(default_factory=list, max_length=20)
+def _normalize_title(value: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", value.casefold())).strip()
 
 
 class MeetingsService:
@@ -225,9 +172,24 @@ class MeetingsService:
         return [MeetingResponse.model_validate(m) for m in meetings], total
 
     async def start(
-        self, meeting_id: str, user_id: str, organization_id: str | None = None
+        self,
+        meeting_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+        *,
+        consent_acknowledged: bool = False,
     ) -> MeetingResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        if not consent_acknowledged:
+            raise SpeechError(422, "Recording consent must be acknowledged")
+        meeting.metadata_json = {
+            **(meeting.metadata_json or {}),
+            "recording_consent": {
+                "acknowledged": True,
+                "acknowledged_at": datetime.now(UTC).isoformat(),
+                "acknowledged_by": user_id,
+            },
+        }
         if not meeting.recording_id:
             recording = await SpeechService(self.db).create_recording(
                 user_id=user_id,
@@ -294,6 +256,8 @@ class MeetingsService:
             speaker_label=payload.speaker_label,
             user_id=payload.user_id,
             role=payload.role,
+            identity_verified=bool(payload.user_id),
+            mapping_source="manual" if payload.user_id else None,
         )
         await self.db.commit()
         return ParticipantResponse.model_validate(participant)
@@ -330,24 +294,39 @@ class MeetingsService:
         canonical = max(canonical_candidates, key=lambda item: item.version)
         edits = [item for item in detail.transcripts if item.kind == "user_edit"]
         edited = max(edits, key=lambda item: item.version) if edits else None
+        segments = [
+            {
+                "id": segment.id,
+                "start_ms": segment.start_ms,
+                "end_ms": segment.end_ms,
+                "text": segment.text,
+                "speaker": segment.speaker_id,
+                "speaker_id": segment.speaker_id,
+            }
+            for segment in canonical.segments
+        ]
+        digest = hashlib.sha256(
+            json.dumps(
+                {
+                    "transcript_id": canonical.id,
+                    "version": canonical.version,
+                    "segments": segments,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
         return {
             "meeting_id": meeting.id,
             "recording_id": meeting.recording_id,
             "transcript_id": canonical.id,
+            "transcript_version": canonical.version,
+            "transcript_digest": digest,
             "edited_transcript_id": edited.id if edited else None,
             "text": edited.text if edited else canonical.text,
             "canonical_text": canonical.text,
             "language": canonical.language,
-            "segments": [
-                {
-                    "id": segment.id,
-                    "start_ms": segment.start_ms,
-                    "end_ms": segment.end_ms,
-                    "text": segment.text,
-                    "speaker_id": segment.speaker_id,
-                }
-                for segment in canonical.segments
-            ],
+            "segments": segments,
         }
 
     async def analyze(
@@ -356,9 +335,7 @@ class MeetingsService:
         meeting = await self._owned(meeting_id, user_id, organization_id)
         transcript = await self.transcript(meeting_id, user_id, organization_id)
         segments = transcript["segments"]
-        await self._index_transcript(meeting, transcript, segments)
-        version = await self.repo.next_analysis_version(meeting.id)
-        await self.repo.supersede_unapproved(meeting.id, version)
+        await self.index_transcript(meeting, transcript, segments)
         policy = await resolve_for_organization(self.db, meeting.organization_id)
         if meeting.recording_id:
             recording = await self.speech.get_recording(
@@ -366,53 +343,348 @@ class MeetingsService:
             )
             if recording is not None:
                 policy = strictest(policy, recording_policy(recording))
-        analysis = None
-        if settings.AI_ENABLED and allows_cloud_text(policy):
-            try:
-                with use_policy(policy):
-                    analysis = await self._llm_analysis(segments)
-            except Exception:
-                logger.warning("Meeting LLM analysis failed; using deterministic fallback")
-        if analysis is None:
-            summary = _summary(segments)
-            decisions = await self._extract_decisions(meeting, segments, version)
-            actions = await self._extract_actions(meeting, segments, version)
-            meeting.metadata_json = {
-                **(meeting.metadata_json or {}),
-                "analysis_source": "fallback",
-            }
-        else:
-            summary = analysis.summary
-            decisions = await self._persist_llm_decisions(meeting, analysis, segments, version)
-            actions = await self._persist_llm_actions(meeting, analysis, segments, version)
-            meeting.metadata_json = {
-                **(meeting.metadata_json or {}),
-                "analysis_source": "llm",
-                "analysis": {
-                    "open_questions": analysis.open_questions,
-                    "risks": analysis.risks,
-                },
-            }
-        meeting.summary = summary
-        meeting.status = "completed"
+        if not settings.AI_ENABLED:
+            return await self._mark_analysis_unavailable(meeting, "AI analysis is disabled", policy)
+        service = MeetingAnalysisService(
+            gateway=AiModelGateway(),
+            policy=policy,
+        )
+        try:
+            meeting_date = meeting_local_date(
+                meeting.started_at or meeting.created_at, meeting.timezone
+            )
+            analysis = await service.analyze(segments, meeting_date=meeting_date)
+        except MeetingAnalysisUnavailable as exc:
+            logger.warning("Meeting analysis unavailable meeting=%s: %s", meeting.id, exc)
+            return await self._mark_analysis_unavailable(meeting, str(exc), policy)
+        except Exception:
+            logger.exception("Meeting analysis failed meeting=%s", meeting.id)
+            return await self._mark_analysis_unavailable(meeting, "Meeting analysis failed", policy)
+        if not analysis.decisions and not analysis.commitments and not analysis.summary:
+            return await self._mark_analysis_unavailable(
+                meeting, "The analysis returned no usable content", policy
+            )
+
+        version = await self.repo.next_analysis_version(meeting.id)
+        await self.repo.supersede_unapproved(meeting.id, version)
+        participants = await self.repo.list_participants(meeting.id)
+        allowed_user_ids = await self._allowed_participant_ids(meeting, participants)
+        decisions = await self._persist_analysis_decisions(
+            meeting, analysis, segments, version, transcript.get("transcript_version", 0)
+        )
+        actions, unresolved = await self._persist_analysis_actions(
+            meeting,
+            analysis,
+            segments,
+            version,
+            transcript_version=transcript["transcript_version"],
+            participants=participants,
+            allowed_user_ids=allowed_user_ids,
+            meeting_date=meeting_date,
+        )
+        await self._finalize_analysis_metadata(
+            meeting, analysis, version, unresolved, commits=False
+        )
         await self.db.commit()
+        await self.index_minutes(
+            meeting, analysis, transcript_version=transcript.get("transcript_version", 0)
+        )
         return AnalyzeResponse(
             meeting_id=meeting.id,
-            summary=summary,
+            summary=analysis.summary or "",
             decisions=[DecisionResponse.model_validate(d) for d in decisions],
             actions=[ActionProposalResponse.model_validate(a) for a in actions],
-            open_questions=analysis.open_questions if analysis else [],
-            risks=analysis.risks if analysis else [],
+            open_questions=analysis.open_questions,
+            risks=analysis.risks,
         )
 
-    async def _index_transcript(
+    async def _finalize_analysis_metadata(
+        self,
+        meeting: Meeting,
+        analysis,
+        version: int,
+        unresolved: list[dict],
+        *,
+        commits: bool,
+    ) -> None:
+        meeting.summary = analysis.summary or None
+        meeting.status = "completed"
+        meeting.metadata_json = {
+            **(meeting.metadata_json or {}),
+            "analysis_source": "llm",
+            "analysis_status": "completed",
+            "analysis_version": version,
+            "analysis": {
+                "topics": analysis.topics,
+                "decision_candidates": [
+                    item.model_dump(mode="json") for item in analysis.decisions
+                ],
+                "commitment_candidates": [
+                    item.model_dump(mode="json") for item in analysis.commitments
+                ],
+                "open_questions": analysis.open_questions,
+                "risks": analysis.risks,
+                "unresolved_commitments": unresolved,
+            },
+        }
+        if commits:
+            await self.db.commit()
+
+    async def create_analysis_run(
+        self,
+        meeting_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+        *,
+        force: bool = False,
+    ) -> MeetingAnalysisRun:
+        if not settings.MEETING_ANALYSIS_ENABLED:
+            raise SpeechError(409, "Meeting analysis is disabled")
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        if not await self.repo.lock_meeting_for_analysis(meeting.id):
+            raise SpeechError(404, "Meeting not found")
+        transcript = await self.transcript(meeting_id, user_id, organization_id)
+        analysis_key = hashlib.sha256(
+            json.dumps(
+                {
+                    "transcript_id": transcript["transcript_id"],
+                    "transcript_version": transcript["transcript_version"],
+                    "transcript_digest": transcript["transcript_digest"],
+                    "prompt_version": MEETING_ANALYSIS_PROMPT_VERSION,
+                    "chunk_tokens": settings.MEETING_ANALYSIS_CHUNK_TOKENS,
+                    "overlap": settings.MEETING_ANALYSIS_OVERLAP_SEGMENTS,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+        base_analysis_key = analysis_key
+        if force:
+            await self.repo.supersede_analysis_runs(meeting.id)
+            analysis_key = f"{base_analysis_key}:{uuid4().hex[:8]}"
+        existing = await self.repo.get_analysis_run_by_key(meeting.id, analysis_key)
+        if existing is not None and existing.status in {
+            "queued",
+            "retry",
+            "running",
+            "completed",
+        }:
+            await self.db.commit()
+            if existing.status in {"queued", "retry"}:
+                await self._enqueue_analysis_run(existing.id)
+            return existing
+        total_chunks = 0  # The worker selects the model and plans actual bounded chunks.
+        meeting_id_value = meeting.id
+        try:
+            run = await self.repo.create_analysis_run(
+                meeting_id=meeting.id,
+                organization_id=meeting.organization_id,
+                transcript_id=transcript["transcript_id"],
+                transcript_version=transcript["transcript_version"],
+                transcript_digest=transcript["transcript_digest"],
+                analysis_key=analysis_key,
+                status="queued",
+                stage="queued",
+                completed_chunks=0,
+                total_chunks=total_chunks,
+                prompt_version=MEETING_ANALYSIS_PROMPT_VERSION,
+                attempts=0,
+                fencing_token=0,
+            )
+        except IntegrityError:
+            await self.db.rollback()
+            existing = await self.repo.get_analysis_run_by_key(meeting_id_value, analysis_key)
+            if existing is None:
+                raise
+            return existing
+        meeting.status = "processing"
+        await self.db.commit()
+        await self._enqueue_analysis_run(run.id)
+        return run
+
+    async def _enqueue_analysis_run(self, run_id: str) -> None:
+        from backend.modules.meetings.jobs import queue_meeting_analysis  # noqa: PLC0415
+
+        try:
+            await queue_meeting_analysis(run_id)
+        except Exception:
+            logger.exception("Meeting analysis dispatch failed; recovery will retry run=%s", run_id)
+
+    async def get_analysis_run(
+        self,
+        meeting_id: str,
+        run_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+    ) -> MeetingAnalysisRun:
+        run = await self.repo.get_analysis_run_for_user(
+            run_id, user_id, organization_id=organization_id
+        )
+        if run is None or run.meeting_id != meeting_id:
+            raise SpeechError(404, "Meeting analysis run not found")
+        return run
+
+    async def latest_analysis_run(
+        self, meeting_id: str, user_id: str, organization_id: str | None = None
+    ) -> MeetingAnalysisRun | None:
+        await self._owned(meeting_id, user_id, organization_id)
+        return await self.repo.get_latest_analysis_run(meeting_id)
+
+    async def cancel_analysis_run(
+        self,
+        meeting_id: str,
+        run_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+    ) -> MeetingAnalysisRun:
+        await self._owned(meeting_id, user_id, organization_id)
+        run = await self.repo.get_analysis_run(run_id)
+        if run is None or run.meeting_id != meeting_id:
+            raise SpeechError(404, "Meeting analysis run not found")
+        if not await self.repo.cancel_analysis_run(run.id):
+            raise SpeechError(409, "Meeting analysis run cannot be cancelled")
+        meeting = await self.repo.get_meeting_unscoped(meeting_id)
+        if meeting is not None and meeting.status == "processing":
+            meeting.status = "ready"
+        await self.db.commit()
+        run = await self.repo.get_analysis_run(run.id)
+        if run is None:
+            raise SpeechError(404, "Meeting analysis run not found")
+        return run
+
+    async def handle_transcript_finalized(
+        self,
+        *,
+        recording_id: str,
+        user_id: str,
+        transcript_id: str,
+    ) -> MeetingAnalysisRun | None:
+        if not settings.MEETING_ANALYSIS_AUTO_START:
+            return None
+        meeting = await self.repo.get_by_recording(recording_id, user_id)
+        if meeting is None or meeting.deleted_at is not None:
+            return None
+        if meeting.status in {"cancelled", "deleted"}:
+            return None
+        recording = await self.speech.get_recording(
+            recording_id, user_id, organization_id=meeting.organization_id
+        )
+        if recording is None or recording.mode != "meeting" or recording.status != "completed":
+            return None
+        if meeting.status == "recording":
+            # Keep the durable event retryable until stop/finalize commits.
+            raise SpeechError(409, "Meeting finalization is pending")
+        transcript = await self.transcript(meeting.id, user_id, meeting.organization_id)
+        if transcript["transcript_id"] != transcript_id:
+            return None
+        return await self.create_analysis_run(meeting.id, user_id, meeting.organization_id)
+
+    async def publish_analysis(
+        self,
+        meeting: Meeting,
+        analysis,
+        segments: list[dict],
+        *,
+        transcript_version: int,
+        commit: bool = True,
+    ) -> tuple[list, list, list[dict]]:
+        """Atomically publish one validated analysis snapshot."""
+        version = await self.repo.next_analysis_version(meeting.id)
+        await self.repo.supersede_unapproved(meeting.id, version)
+        participants = await self.repo.list_participants(meeting.id)
+        allowed_user_ids = await self._allowed_participant_ids(meeting, participants)
+        meeting_date = meeting_local_date(
+            meeting.started_at or meeting.created_at, meeting.timezone
+        )
+        decisions = await self._persist_analysis_decisions(
+            meeting, analysis, segments, version, transcript_version
+        )
+        actions, unresolved = await self._persist_analysis_actions(
+            meeting,
+            analysis,
+            segments,
+            version,
+            transcript_version=transcript_version,
+            participants=participants,
+            allowed_user_ids=allowed_user_ids,
+            meeting_date=meeting_date,
+        )
+        await self._finalize_analysis_metadata(
+            meeting, analysis, version, unresolved, commits=commit
+        )
+        return decisions, actions, unresolved
+
+    async def _mark_analysis_unavailable(
+        self, meeting: Meeting, reason: str, policy
+    ) -> AnalyzeResponse:
+        """Keep any previous successful analysis visible and fail truthfully."""
+
+        metadata = dict(meeting.metadata_json or {})
+        metadata["analysis_status"] = "degraded"
+        metadata["analysis_source"] = "unavailable"
+        metadata["analysis_reason"] = reason[:200]
+        metadata["analysis_policy"] = policy.value
+        meeting.metadata_json = metadata
+        if meeting.status == "processing":
+            meeting.status = "ready"
+        await self.db.commit()
+        existing_decisions = await self.repo.list_decisions(meeting.id)
+        existing_actions = await self.repo.list_actions(meeting.id)
+        return AnalyzeResponse(
+            meeting_id=meeting.id,
+            summary=meeting.summary or "Meeting analysis is currently unavailable.",
+            decisions=[DecisionResponse.model_validate(d) for d in existing_decisions],
+            actions=[ActionProposalResponse.model_validate(a) for a in existing_actions],
+            open_questions=[],
+            risks=[],
+        )
+
+    async def _allowed_participant_ids(self, meeting: Meeting, participants: list) -> set[str]:
+        allowed = {meeting.user_id}
+        for participant in participants:
+            if participant.user_id:
+                allowed.add(participant.user_id)
+        if meeting.project_id:
+            try:
+                members = await ProjectsService(self.db).list_members(
+                    meeting.user_id, meeting.project_id
+                )
+                allowed &= {member.user_id for member in members}
+            except HTTPException:
+                allowed = {meeting.user_id}
+        if meeting.organization_id:
+            verified = set()
+            for user_id in allowed:
+                if await self.organizations.get_membership(meeting.organization_id, user_id):
+                    verified.add(user_id)
+            allowed = verified or {meeting.user_id}
+        return allowed
+
+    async def index_transcript(
         self, meeting: Meeting, transcript: dict, segments: list[dict]
     ) -> None:
-        if not settings.RAG_ENABLED:
+        if not settings.RAG_ENABLED or not settings.MEETING_INDEX_TRANSCRIPTS:
             return
         metadata = meeting.metadata_json or {}
-        if metadata.get("rag_document_id"):
+        transcript_version = transcript.get("transcript_version")
+        existing_document_id = metadata.get("rag_document_id")
+        existing_version = metadata.get("rag_transcript_version")
+        if existing_document_id and existing_version == transcript_version:
             return
+        if (
+            existing_document_id
+            and existing_version is not None
+            and existing_version != transcript_version
+        ):
+            try:
+                await RagDocumentService(self.db).ingestion.delete_document(
+                    document_id=existing_document_id, user_id=meeting.user_id
+                )
+            except Exception:
+                logger.warning(
+                    "Could not retire superseded meeting transcript document meeting=%s",
+                    meeting.id,
+                )
         policy = await resolve_for_organization(self.db, meeting.organization_id)
         if meeting.recording_id:
             recording = await self.speech.get_recording(
@@ -433,7 +705,8 @@ class MeetingsService:
             return
         lines = [
             f"[{segment.get('id')} | {segment.get('start_ms')}-{segment.get('end_ms')}ms"
-            f" | {segment.get('speaker_id') or 'unknown'}] {segment.get('text')}"
+            f" | {segment.get('speaker') or segment.get('speaker_id') or 'unknown'}]"
+            f" {segment.get('text')}"
             for segment in segments
         ]
         if not lines:
@@ -452,6 +725,7 @@ class MeetingsService:
                         "meeting_id": meeting.id,
                         "recording_id": meeting.recording_id,
                         "transcript_id": transcript.get("transcript_id"),
+                        "transcript_version": transcript_version,
                         "project_id": meeting.project_id,
                         "organization_id": meeting.organization_id,
                     },
@@ -459,237 +733,324 @@ class MeetingsService:
             meeting.metadata_json = {
                 **metadata,
                 "rag_document_id": getattr(document, "id", None),
+                "rag_transcript_version": transcript_version,
             }
         except Exception:
             logger.warning("Meeting transcript RAG indexing failed meeting=%s", meeting.id)
 
-    async def _llm_analysis(self, segments: list[dict]) -> _LlmAnalysis:
-        gateway = AiModelGateway()
-        provider, _spec, model = gateway.select(AiTaskType.STRUCTURED)
-        chunks = _chunk_segments(segments)
-        semaphore = asyncio.Semaphore(settings.MEETING_ANALYSIS_CONCURRENCY)
-
-        async def analyze_chunk(chunk: list[dict]) -> _LlmAnalysis | None:
-            lines = [
-                f"[{segment.get('id')}] {segment.get('start_ms')}-"
-                f"{segment.get('end_ms')}ms: {segment.get('text')}"
-                for segment in chunk
-            ]
-            async with semaphore:
-                response = await gateway.generate(
-                    AiProviderRequest(
-                        model=model,
-                        messages=[
-                            AiMessage(
-                                role=AiMessageRole.SYSTEM,
-                                content=(
-                                    "Analyze a meeting transcript chunk. Return JSON only. "
-                                    "Every decision/commitment/action must cite existing "
-                                    "evidence_segment_ids from the chunk. Never invent people, "
-                                    "assignees, deadlines or decisions."
-                                ),
-                            ),
-                            AiMessage(
-                                role=AiMessageRole.USER,
-                                content="\n".join(lines)[:16000],
-                            ),
-                        ],
-                        response_format="json",
-                        structured_schema=_LlmAnalysis.model_json_schema(),
-                        max_output_tokens=2000,
-                        metadata={"provider_key": provider.key},
-                    )
+    async def index_minutes(
+        self,
+        meeting: Meeting,
+        analysis,
+        *,
+        transcript_version: int,
+    ) -> None:
+        if (
+            not settings.RAG_ENABLED
+            or not settings.MEETING_INDEX_TRANSCRIPTS
+            or not analysis.summary
+        ):
+            return
+        metadata = dict(meeting.metadata_json or {})
+        policy = await resolve_for_organization(self.db, meeting.organization_id)
+        if meeting.recording_id:
+            recording = await self.speech.get_recording(
+                meeting.recording_id,
+                meeting.user_id,
+                organization_id=meeting.organization_id,
+            )
+            if recording is not None:
+                policy = strictest(policy, recording_policy(recording))
+        if not allows_cloud_embeddings(policy) and provider_is_remote(
+            settings.RAG_EMBEDDING_PROVIDER
+        ):
+            return
+        old_id = metadata.get("rag_minutes_document_id")
+        if isinstance(old_id, str) and old_id:
+            try:
+                await RagDocumentService(self.db).ingestion.delete_document(
+                    document_id=old_id, user_id=meeting.user_id
                 )
-            raw = response.output_json or json.loads(response.output_text)
-            return _LlmAnalysis.model_validate(raw)
-
-        parts = [
-            part
-            for part in await asyncio.gather(*(analyze_chunk(chunk) for chunk in chunks))
-            if part
-        ]
-        if not parts:
-            raise ValueError("LLM analysis returned no content")
-        merged = parts[0]
-        summaries = [part.summary for part in parts if part.summary]
-        for part in parts[1:]:
-            merged.decisions.extend(part.decisions)
-            merged.commitments.extend(part.commitments)
-            merged.actions.extend(part.actions)
-            merged.rejected_or_superseded.extend(part.rejected_or_superseded)
-            merged.open_questions.extend(part.open_questions)
-            merged.risks.extend(part.risks)
-        merged.decisions = _dedupe(merged.decisions)
-        merged.commitments = _dedupe(merged.commitments)
-        merged.actions = _dedupe(merged.actions)
-        merged.rejected_or_superseded = _dedupe(merged.rejected_or_superseded)
-        merged.summary = await self._merge_summaries(gateway, provider, model, summaries)
-        if not merged.summary:
-            raise ValueError("LLM analysis returned no summary")
-        return merged
-
-    async def _merge_summaries(
-        self, gateway: AiModelGateway, provider, model: str, summaries: list[str]
-    ) -> str:
-        if not summaries:
-            return ""
-        if len(summaries) == 1:
-            return summaries[0]
+            except Exception:
+                logger.warning(
+                    "Could not retire previous meeting minutes document meeting=%s",
+                    meeting.id,
+                )
+        lines = [f"# {meeting.title}", "", analysis.summary]
+        if analysis.decisions:
+            lines.extend(["", "## Decisions"])
+            lines.extend(
+                f"- [{decision.status}] {decision.title}"
+                + (f" - {decision.rationale}" if decision.rationale else "")
+                for decision in analysis.decisions
+            )
+        if analysis.commitments:
+            lines.extend(["", "## Action proposals"])
+            lines.extend(
+                f"- [{commitment.status}] {commitment.title}"
+                + (
+                    f" (assignee: {commitment.assignee_mention})"
+                    if commitment.assignee_mention
+                    else ""
+                )
+                + (f" (due: {commitment.due_date_mention})" if commitment.due_date_mention else "")
+                for commitment in analysis.commitments
+            )
+        if analysis.open_questions:
+            lines.extend(["", "## Open questions"])
+            lines.extend(f"- {question}" for question in analysis.open_questions)
+        if analysis.risks:
+            lines.extend(["", "## Risks"])
+            lines.extend(f"- {risk}" for risk in analysis.risks)
         try:
-            response = await gateway.generate(
-                AiProviderRequest(
-                    model=model,
-                    messages=[
-                        AiMessage(
-                            role=AiMessageRole.SYSTEM,
-                            content=(
-                                "Write one complete meeting summary from these ordered "
-                                "section summaries. Return JSON only."
-                            ),
-                        ),
-                        AiMessage(role=AiMessageRole.USER, content="\n\n".join(summaries)[:16000]),
-                    ],
-                    response_format="json",
-                    structured_schema={
-                        "type": "object",
-                        "properties": {"summary": {"type": "string"}},
-                        "required": ["summary"],
+            with use_policy(policy):
+                document = await RagDocumentService(self.db).create_from_text(
+                    user_id=meeting.user_id,
+                    organization_id=meeting.organization_id,
+                    title=f"Meeting minutes: {meeting.title}",
+                    description=analysis.summary[:240],
+                    content="\n".join(lines),
+                    content_type="text/plain",
+                    filename=f"meeting-minutes-{meeting.id}.txt",
+                    metadata={
+                        "source_type": "meeting_minutes",
+                        "meeting_id": meeting.id,
+                        "transcript_version": transcript_version,
+                        "project_id": meeting.project_id,
+                        "organization_id": meeting.organization_id,
                     },
-                    max_output_tokens=1200,
-                    metadata={"provider_key": provider.key},
                 )
-            )
-            raw = response.output_json or json.loads(response.output_text)
-            return str(raw.get("summary") or "").strip()
+            meeting.metadata_json = {
+                **metadata,
+                "rag_minutes_document_id": getattr(document, "id", None),
+            }
+            await self.db.commit()
         except Exception:
-            return " ".join(summaries)[:4000]
+            logger.warning("Meeting minutes indexing failed meeting=%s", meeting.id)
 
-    def _evidence_map(self, segments: list[dict]) -> dict[str, dict]:
-        return {str(segment.get("id")): segment for segment in segments}
-
-    def _filtered_evidence(self, evidence_ids: list[str], by_id: dict[str, dict]) -> list[dict]:
-        return [item for sid in evidence_ids if sid in by_id for item in _evidence(by_id[sid])]
-
-    async def _persist_llm_decisions(
-        self, meeting: Meeting, analysis: _LlmAnalysis, segments: list[dict], version: int
+    async def _persist_analysis_decisions(
+        self,
+        meeting: Meeting,
+        analysis,
+        segments: list[dict],
+        version: int,
+        transcript_version: int,
     ) -> list:
-        by_id = self._evidence_map(segments)
-        created = []
-        entries = [
-            *analysis.decisions,
-            *[
-                item.model_copy(update={"status": "rejected"})
-                for item in analysis.rejected_or_superseded
-            ],
-        ]
-        for entry in entries:
-            evidence = self._filtered_evidence(entry.evidence_segment_ids, by_id)
-            if not evidence:
+        persisted = []
+        seen: set[str] = set()
+        for decision in analysis.decisions:
+            try:
+                evidence = validate_evidence(decision.evidence_ids, segments)
+            except ValueError:
                 continue
-            status = (
-                entry.status
-                if entry.status
-                in {"proposed", "confirmed", "rejected", "superseded", "implemented"}
-                else "proposed"
-            )
-            created.append(
+            decision_key = hashlib.sha256(
+                f"{meeting.id}:{_normalize_title(decision.title)}".encode()
+            ).hexdigest()[:32]
+            if decision_key in seen:
+                continue
+            seen.add(decision_key)
+            existing = await self.repo.get_decision_by_key(meeting.id, decision_key)
+            if existing is not None:
+                existing.title = decision.title[:255]
+                existing.rationale = decision.rationale
+                existing.status = decision.status
+                existing.analysis_version = version
+                existing.transcript_version = transcript_version
+                existing.evidence_json = evidence
+                persisted.append(existing)
+                continue
+            persisted.append(
                 await self.repo.add_decision(
                     meeting,
-                    title=entry.title[:255],
-                    rationale=entry.rationale,
-                    status=status,
+                    title=decision.title[:255],
+                    rationale=decision.rationale,
+                    status=decision.status,
+                    decision_key=decision_key,
+                    transcript_version=transcript_version,
                     analysis_version=version,
                     evidence_json=evidence,
                 )
             )
-        return created
+        return persisted
 
-    async def _persist_llm_actions(
-        self, meeting: Meeting, analysis: _LlmAnalysis, segments: list[dict], version: int
-    ) -> list:
-        by_id = self._evidence_map(segments)
+    async def _persist_analysis_actions(  # noqa: PLR0915
+        self,
+        meeting: Meeting,
+        analysis,
+        segments: list[dict],
+        version: int,
+        *,
+        transcript_version: int = 0,
+        participants: list,
+        allowed_user_ids: set[str],
+        meeting_date,
+    ) -> tuple[list, list[dict]]:
         created = []
+        unresolved: list[dict] = []
         position = 0
-        for entry in [*analysis.actions, *analysis.commitments]:
-            if entry.type not in {"task.create", "project.create"}:
+        seen: set[str] = set()
+        existing_actions = await self.repo.list_actions(meeting.id)
+        existing_by_anchor: dict[tuple[str, str], MeetingActionProposal] = {}
+        for existing_action in existing_actions:
+            existing_evidence = [
+                str(item.get("segment_id"))
+                for item in (existing_action.evidence_json or [])
+                if isinstance(item, dict) and item.get("segment_id")
+            ]
+            if existing_evidence:
+                existing_by_anchor[(existing_evidence[0], existing_action.assignee_id or "")] = (
+                    existing_action
+                )
+        for commitment in analysis.commitments:
+            if commitment.status not in {"accepted", "suggested"}:
+                unresolved.append(
+                    {
+                        "title": commitment.title,
+                        "status": commitment.status,
+                        "reason": f"Commitment status is {commitment.status}",
+                    }
+                )
                 continue
-            evidence = self._filtered_evidence(entry.evidence_segment_ids, by_id)
-            if not evidence:
+            try:
+                evidence = validate_evidence(commitment.evidence_ids, segments)
+            except ValueError:
+                unresolved.append(
+                    {
+                        "title": commitment.title,
+                        "status": commitment.status,
+                        "reason": "Invalid evidence",
+                    }
+                )
                 continue
+            assignee = resolve_assignee(
+                speaker_label=commitment.speaker_label,
+                first_person=commitment.first_person,
+                assignee_mention=commitment.assignee_mention,
+                participants=participants,
+                allowed_user_ids=allowed_user_ids,
+            )
+            deadline = resolve_deadline(
+                due_date_mention=commitment.due_date_mention,
+                meeting_date=meeting_date,
+            )
+            if assignee.requires_review:
+                unresolved.append(
+                    {
+                        "title": commitment.title,
+                        "status": commitment.status,
+                        "reason": assignee.reason,
+                    }
+                )
+            if deadline.requires_review:
+                unresolved.append(
+                    {
+                        "title": commitment.title,
+                        "status": commitment.status,
+                        "reason": deadline.reason,
+                    }
+                )
+            evidence_ids = [item.segment_id for item in commitment.evidence]
+            anchor = evidence_ids[0] if evidence_ids else commitment.title
             key = hashlib.sha256(
-                f"{meeting.id}:{version}:llm:{position}:{entry.title}".encode()
+                f"{meeting.id}:{anchor}:{assignee.user_id or ''}".encode()
             ).hexdigest()[:32]
+            if key in seen:
+                continue
+            seen.add(key)
+            parameters = {
+                "action_type": "task.create",
+                "title": commitment.title[:255],
+                "description": commitment.description,
+                "assignee_id": assignee.user_id,
+                "priority": commitment.priority,
+                "due_date": deadline.due_date.isoformat() if deadline.due_date else None,
+                "project_id": meeting.project_id,
+                "evidence_ids": evidence_ids,
+            }
+            parameters_hash = hashlib.sha256(
+                json.dumps(parameters, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            resolution_status = (
+                "needs_review"
+                if commitment.status != "accepted"
+                or assignee.requires_review
+                or deadline.requires_review
+                else "resolved"
+            )
+            existing = await self.repo.get_action_by_key(meeting.id, key)
+            if existing is None:
+                existing = existing_by_anchor.get(
+                    (str(evidence_ids[0]) if evidence_ids else "", assignee.user_id or "")
+                )
+            if existing is None and evidence_ids:
+                protected_at_anchor = [
+                    item
+                    for item in existing_actions
+                    if item.status in {"approved", "executing", "executed"}
+                    and any(
+                        isinstance(ref, dict) and ref.get("segment_id") == evidence_ids[0]
+                        for ref in (item.evidence_json or [])
+                    )
+                ]
+                if protected_at_anchor:
+                    if len(protected_at_anchor) == 1:
+                        created.append(protected_at_anchor[0])
+                    unresolved.append(
+                        {
+                            "title": commitment.title,
+                            "status": "needs_review",
+                            "reason": (
+                                "An existing approved or executed action uses this evidence; "
+                                "review it before creating another"
+                            ),
+                        }
+                    )
+                    continue
+            if existing is not None:
+                if existing.status in {"executed", "executing", "approved"}:
+                    created.append(existing)
+                    continue
+                previous_hash = existing.parameters_hash
+                existing.title = commitment.title[:255]
+                existing.description = commitment.description
+                existing.assignee_id = assignee.user_id
+                existing.priority = commitment.priority
+                existing.due_date = deadline.due_date
+                existing.status = "proposed"
+                existing.analysis_version = version
+                existing.transcript_version = transcript_version
+                existing.evidence_json = evidence
+                existing.parameters_json = parameters
+                existing.parameters_hash = parameters_hash
+                existing.resolution_status = resolution_status
+                if previous_hash != parameters_hash:
+                    existing.revision += 1
+                created.append(existing)
+                continue
             created.append(
-                await self.repo.add_action(
-                    meeting,
-                    action_type=entry.type,
-                    title=entry.title[:255],
-                    description=entry.description,
-                    priority=entry.priority
-                    if entry.priority in {"low", "medium", "high"}
-                    else "medium",
-                    status="proposed",
-                    requires_approval=True,
-                    analysis_version=version,
-                    evidence_json=evidence,
-                    idempotency_key=key,
-                    position=position,
-                )
-            )
-            position += 1
-        return created
-
-    async def _extract_decisions(
-        self, meeting: Meeting, segments: list[dict], analysis_version: int
-    ) -> list:
-        decisions = []
-        for segment in segments:
-            text = str(segment.get("text") or "")
-            if not any(marker in text.lower() for marker in _DECISION_MARKERS):
-                continue
-            decisions.append(
-                await self.repo.add_decision(
-                    meeting,
-                    title=_decision_title(text),
-                    rationale=text,
-                    status="proposed",
-                    analysis_version=analysis_version,
-                    evidence_json=_evidence(segment),
-                )
-            )
-        return decisions
-
-    async def _extract_actions(
-        self, meeting: Meeting, segments: list[dict], analysis_version: int
-    ) -> list:
-        actions = []
-        position = 0
-        for segment in segments:
-            text = str(segment.get("text") or "")
-            lowered = text.lower()
-            if not any(marker in lowered for marker in _ACTION_MARKERS):
-                continue
-            key = hashlib.sha256(
-                f"{meeting.id}:{analysis_version}:{segment.get('id')}:{position}".encode()
-            ).hexdigest()[:32]
-            priority = "high" if "urgent" in lowered else "medium"
-            actions.append(
                 await self.repo.add_action(
                     meeting,
                     action_type="task.create",
-                    title=_decision_title(text),
-                    description=text,
-                    priority=priority,
+                    title=commitment.title[:255],
+                    description=commitment.description,
+                    assignee_id=assignee.user_id,
+                    priority=commitment.priority,
+                    due_date=deadline.due_date,
                     status="proposed",
                     requires_approval=True,
-                    analysis_version=analysis_version,
-                    evidence_json=_evidence(segment),
+                    action_key=key,
+                    parameters_json=parameters,
+                    parameters_hash=parameters_hash,
+                    resolution_status=resolution_status,
+                    analysis_version=version,
+                    transcript_version=transcript_version,
+                    evidence_json=evidence,
                     idempotency_key=key,
                     position=position,
                 )
             )
             position += 1
-        return actions
+        return created, unresolved
 
     async def approve(
         self,
@@ -697,200 +1058,460 @@ class MeetingsService:
         user_id: str,
         action_ids: list[str],
         organization_id: str | None = None,
+        *,
+        expected_revisions: dict[str, int] | None = None,
     ) -> list[ActionProposalResponse]:
         meeting = await self._owned(meeting_id, user_id, organization_id)
-        actions = await self.repo.get_actions(meeting.id, action_ids)
+        if meeting.status not in {"ready", "completed"}:
+            raise SpeechError(409, "Meeting analysis is not ready for action approval")
+        actions = await self.repo.get_actions(meeting.id, action_ids, for_update=True)
+        if expected_revisions is not None and (
+            set(expected_revisions) != set(action_ids)
+            or {action.id for action in actions} != set(action_ids)
+            or any(
+                expected_revisions[action.id] != max(action.revision or 1, 1) for action in actions
+            )
+        ):
+            raise SpeechError(409, "Proposal changed since review; reload before approving")
+        if not actions or {action.id for action in actions} != set(action_ids):
+            raise SpeechError(404, "Action proposal not found")
+        transcript = await self.transcript(meeting.id, user_id, organization_id)
+        from backend.modules.agents.tools import build_default_tool_registry  # noqa: PLC0415
+
+        registry = build_default_tool_registry()
         for action in actions:
-            if action.status == "proposed":
-                action.status = "approved"
+            if action.status == "approved":
+                continue
+            if action.status != "proposed" or action.resolution_status != "resolved":
+                raise SpeechError(409, "Proposal needs review before approval")
+            try:
+                verify_action_evidence(action, transcript)
+            except ValueError as exc:
+                raise SpeechError(409, str(exc)) from exc
+            tool_identifier = tool_identifier_for(action.action_type)
+            if tool_identifier is None:
+                raise SpeechError(422, "Unsupported meeting action")
+            try:
+                registered = registry.get(tool_identifier)
+                parameters = action_parameters(action, meeting)
+                parameters = (
+                    TypeAdapter(registered.input_model)
+                    .validate_python(parameters)
+                    .model_dump(mode="json")
+                )
+            except Exception as exc:
+                logger.warning("Meeting action parameters are invalid action=%s", action.id)
+                raise SpeechError(422, "Meeting action parameters are invalid") from exc
+            revision = max(action.revision or 1, 1)
+            action_key = action.action_key or self._stable_action_key(meeting, action)
+            action.action_key = action_key
+            action.revision = revision
+            action.parameters_json = parameters
+            action.parameters_hash = parameters_hash(
+                meeting_id=meeting.id,
+                action_key=action_key,
+                revision=revision,
+                tool_identifier=tool_identifier,
+                parameters=parameters,
+            )
+            action.status = "approved"
+            action.approved_by = user_id
+            action.approved_at = datetime.now(UTC)
         await self.db.commit()
         return [ActionProposalResponse.model_validate(action) for action in actions]
 
-    async def execute(
+    async def decline(
+        self,
+        meeting_id: str,
+        user_id: str,
+        action_ids: list[str],
+        organization_id: str | None = None,
+    ) -> list[ActionProposalResponse]:
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        actions = await self.repo.get_actions(meeting.id, action_ids, for_update=True)
+        for action in actions:
+            if action.status in {"executed", "executing", "declined"}:
+                continue
+            action.status = "declined"
+            action.approved_by = None
+            action.approved_at = None
+        await self.db.commit()
+        return [ActionProposalResponse.model_validate(action) for action in actions]
+
+    async def update_action(
+        self,
+        meeting_id: str,
+        action_id: str,
+        user_id: str,
+        payload,
+        organization_id: str | None = None,
+    ) -> ActionProposalResponse:
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        actions = await self.repo.get_actions(meeting.id, [action_id], for_update=True)
+        if not actions:
+            raise SpeechError(404, "Action proposal not found")
+        action = actions[0]
+        if action.status in {"executed", "executing"}:
+            raise SpeechError(409, "Executed or executing actions cannot be edited")
+        changes = payload.model_dump(exclude_unset=True)
+        reviewed = changes.pop("reviewed", False)
+        if not changes and not reviewed:
+            return ActionProposalResponse.model_validate(action)
+        for field, value in changes.items():
+            setattr(action, field, value)
+        action.revision = max(action.revision or 1, 1) + 1
+        action.status = "proposed"
+        action.approved_by = None
+        action.approved_at = None
+        if reviewed:
+            action.resolution_status = "resolved"
+        tool_identifier = tool_identifier_for(action.action_type)
+        if tool_identifier is not None:
+            parameters = action_parameters(action, meeting)
+            action.parameters_json = parameters
+            action.parameters_hash = parameters_hash(
+                meeting_id=meeting.id,
+                action_key=action.action_key or self._stable_action_key(meeting, action),
+                revision=action.revision,
+                tool_identifier=tool_identifier,
+                parameters=parameters,
+            )
+        await self.db.commit()
+        return ActionProposalResponse.model_validate(action)
+
+    async def execute(  # noqa: PLR0915
         self,
         meeting_id: str,
         actor: User,
         action_ids: list[str],
         idempotency_key: str | None = None,
         organization_id: str | None = None,
+        expected_revisions: dict[str, int] | None = None,
     ) -> ExecuteActionsResponse:
-        del idempotency_key
         meeting = await self._owned(meeting_id, actor.id, organization_id)
+        if meeting.status not in {"ready", "completed"}:
+            raise SpeechError(409, "Meeting analysis is not ready for action execution")
+        request, replay = await self._claim_execution_request(
+            meeting, actor, action_ids, idempotency_key, expected_revisions
+        )
+        if replay is not None:
+            return replay
         actions = await self.repo.get_actions(meeting.id, action_ids)
+        if expected_revisions is not None and (
+            set(expected_revisions) != set(action_ids)
+            or {action.id for action in actions} != set(action_ids)
+            or any(expected_revisions[action.id] != action.revision for action in actions)
+        ):
+            if request is not None:
+                request.status = "failed"
+                await self.db.commit()
+            raise SpeechError(409, "Proposal changed since review; reload before executing")
         actions.sort(key=lambda item: 0 if item.action_type == "project.create" else 1)
-        projects = ProjectsService(self.db)
-        executed = []
+        from backend.modules.agents.tools import build_default_tool_registry  # noqa: PLC0415
+
+        registry = build_default_tool_registry()
+        executed: list[MeetingActionProposal] = []
         skipped: list[str] = []
         failed: list[str] = []
+        transcript: dict | None = None
         for action in actions:
+            tool_identifier = tool_identifier_for(action.action_type)
             if action.status == "executed":
                 skipped.append(action.id)
                 continue
-            if action.status == "executing":
+            if action.status not in {"approved", "executing"}:
                 failed.append(action.id)
                 continue
-            if action.action_type not in {"project.create", "task.create"}:
+            if action.resolution_status != "resolved" or action.approved_by != actor.id:
                 failed.append(action.id)
                 continue
-            if action.requires_approval and action.status != "approved":
+            if action.approved_at is None or action.approved_at < datetime.now(UTC) - timedelta(
+                hours=24
+            ):
                 failed.append(action.id)
                 continue
-            if not action.evidence_json:
+            if tool_identifier is None:
                 failed.append(action.id)
                 continue
             try:
-                async with self.db.begin_nested():
-                    if not await self.repo.claim_action(meeting.id, action.id):
-                        raise SpeechError(409, "Action claim was lost")
-                    workflow_key = f"meeting-action:{action.id}"
-                    workflow, _approval, execution, completed = await self._start_tool_execution(
-                        meeting, action, actor, workflow_key
-                    )
-                    if completed and execution.output_json:
-                        reference = str(execution.output_json.get("execution_ref") or "")
-                    else:
-                        reference = await self._execute_one(action, meeting, actor, projects)
-                        if action.action_type == "project.create" and not meeting.project_id:
-                            meeting.project_id = reference
-                    await self.repo.finish_action(
-                        action.id, status="executed", execution_ref=reference
-                    )
-                    execution.status = "completed"
-                    execution.output_json = {"execution_ref": reference}
-                    execution.completed_at = datetime.now(UTC)
-                    workflow.status = "completed"
-                    workflow.completed_at = datetime.now(UTC)
+                registered = registry.get(tool_identifier)
+                parameters = (
+                    TypeAdapter(registered.input_model)
+                    .validate_python(action_parameters(action, meeting))
+                    .model_dump(mode="json")
+                )
             except Exception:
                 failed.append(action.id)
                 continue
+            revision = max(action.revision or 1, 1)
+            tenant_id = meeting.organization_id or actor.id
+            execution_key = build_execution_key(
+                meeting_id=meeting.id,
+                action_id=action.action_key or action.id,
+                revision=revision,
+                tool_identifier=tool_identifier,
+                parameters=parameters,
+                tenant_id=tenant_id,
+                actor_id=actor.id,
+                tool_version=registered.definition.version,
+            )
+            if action.status == "executing":
+                cached = await PostgresExecutionLedger().get(execution_key)
+                if cached is not None:
+                    reference = execution_reference(cached.output) or ""
+                    action.status = "executed"
+                    action.execution_ref = reference
+                    await self.db.commit()
+                    executed.append(action)
+                else:
+                    action.status = "failed"
+                    await self.db.commit()
+                    failed.append(action.id)
+                continue
+            if not action.evidence_json or action.parameters_hash is None:
+                failed.append(action.id)
+                continue
+            action_key = action.action_key or self._stable_action_key(meeting, action)
+            action.action_key = action_key
+            expected_hash = parameters_hash(
+                meeting_id=meeting.id,
+                action_key=action_key,
+                revision=revision,
+                tool_identifier=tool_identifier,
+                parameters=parameters,
+            )
+            if expected_hash != action.parameters_hash:
+                failed.append(action.id)
+                continue
+            if transcript is None:
+                transcript = await self.transcript(meeting.id, actor.id, organization_id)
+            try:
+                verify_action_evidence(action, transcript)
+            except ValueError:
+                failed.append(action.id)
+                continue
+            if not await self.repo.claim_action(meeting.id, action.id):
+                failed.append(action.id)
+                continue
+            await self.db.commit()
+            try:
+                registry_hash = immutable_action_hash(
+                    tool_identifier=tool_identifier,
+                    tool_version=registered.definition.version,
+                    parameters=parameters,
+                    tenant_id=tenant_id,
+                    run_id=execution_key,
+                )
+                workflow, approval = await self._ensure_action_workflow(
+                    meeting=meeting,
+                    action=action,
+                    actor=actor,
+                    execution_key=execution_key,
+                    tool_identifier=tool_identifier,
+                    tool_version=registered.definition.version,
+                    revision=revision,
+                    parameters=parameters,
+                    parameters_hash=registry_hash,
+                )
+                context = ToolExecutionContext(
+                    user_id=actor.id,
+                    tenant_id=tenant_id,
+                    organization_id=meeting.organization_id,
+                    run_id=execution_key,
+                    permissions=frozenset({"ai.tool.read", "ai.tool.write"}),
+                    is_admin=actor.is_admin,
+                    approved_action_hashes=frozenset({registry_hash}),
+                )
+                ledger = PostgresExecutionLedger(workflow_id=workflow.id, approval_id=approval.id)
+
+                async def invoke(
+                    bound,
+                    _tool_identifier=tool_identifier,
+                    _parameters=parameters,
+                    _execution_key=execution_key,
+                ):
+                    return await registry.execute(
+                        _tool_identifier,
+                        _parameters,
+                        bound,
+                        idempotency_key=_execution_key,
+                    )
+
+                result = await ledger.execute(
+                    idempotency_key=execution_key,
+                    definition=registered.definition,
+                    context=context,
+                    call=invoke,
+                )
+                reference = execution_reference(result.output) or ""
+                action.status = "executed"
+                action.execution_ref = reference
+                if action.action_type == "project.create" and reference and not meeting.project_id:
+                    meeting.project_id = reference
+                workflow.status = "completed"
+                workflow.completed_at = datetime.now(UTC)
+                approval.status = "completed"
+                await self.db.commit()
+            except Exception:
+                logger.exception("Meeting action execution failed action=%s", action.id)
+                await self.db.rollback()
+                failed_actions = await self.repo.get_actions(meeting.id, [action.id])
+                if failed_actions:
+                    failed_actions[0].status = "failed"
+                workflow = await self.db.scalar(
+                    select(AiWorkflowRun).where(AiWorkflowRun.idempotency_key == execution_key)
+                )
+                if workflow is not None:
+                    workflow.status = "failed"
+                    workflow.last_error = "Meeting action execution failed"
+                await self.db.commit()
+                failed.append(action.id)
+                continue
             executed.append(action)
-        await self.db.commit()
-        return ExecuteActionsResponse(
+        response = ExecuteActionsResponse(
             executed=[ActionProposalResponse.model_validate(a) for a in executed],
             skipped=skipped,
             failed=failed,
         )
+        if request is not None:
+            request.status = "completed"
+            request.completed_at = datetime.now(UTC)
+            request.checkpoint_json = {"response": response.model_dump(mode="json")}
+            await self.db.commit()
+        return response
 
-    async def _execute_one(
-        self,
-        action: MeetingActionProposal,
-        meeting: Meeting,
-        actor: User,
-        projects: ProjectsService,
-    ) -> str:
-        if action.action_type == "project.create":
-            project = await projects.create_project(
-                actor.id, action.title, action.description, commit=False
-            )
-            return project.id
-        if action.action_type == "task.create":
-            if not meeting.project_id:
-                raise SpeechError(
-                    409, "Assign the meeting to a project before executing task actions"
-                )
-            task, _ = await projects.create_task(
-                actor.id,
-                actor,
-                meeting.project_id,
-                ProjectTaskCreate(
-                    title=action.title[:255],
-                    description=(action.description or "")[:5000] or None,
-                    priority=cast(TaskPriority, action.priority),
-                    due_date=action.due_date,
-                    assignee_id=action.assignee_id,
-                ),
-                commit=False,
-            )
-            return task.id
-        raise SpeechError(422, "Unsupported action type")
-
-    async def _start_tool_execution(
+    async def _claim_execution_request(
         self,
         meeting: Meeting,
+        actor: User,
+        action_ids: list[str],
+        client_key: str | None,
+        expected_revisions: dict[str, int] | None,
+    ) -> tuple[AiWorkflowRun | None, ExecuteActionsResponse | None]:
+        if not client_key:
+            return None, None
+        tenant_id = meeting.organization_id or actor.id
+        key = build_request_key(
+            meeting_id=meeting.id,
+            tenant_id=tenant_id,
+            actor_id=actor.id,
+            client_key=client_key,
+        )
+        contents = {"action_ids": sorted(action_ids), "expected_revisions": expected_revisions}
+        inserted_id = await self.db.scalar(
+            insert(AiWorkflowRun)
+            .values(
+                id=str(uuid4()),
+                user_id=actor.id,
+                tenant_id=tenant_id,
+                idempotency_key=key,
+                status="running",
+                state_json=contents,
+                checkpoint_json={},
+            )
+            .on_conflict_do_nothing(index_elements=[AiWorkflowRun.idempotency_key])
+            .returning(AiWorkflowRun.id)
+        )
+        request = await self.db.scalar(
+            select(AiWorkflowRun).where(AiWorkflowRun.idempotency_key == key).with_for_update()
+        )
+        if request is None:
+            raise SpeechError(409, "Execution request could not be claimed")
+        if request.state_json != contents:
+            raise SpeechError(409, "Idempotency key was already used for a different request")
+        cached = (request.checkpoint_json or {}).get("response")
+        if request.status == "completed" and cached is not None:
+            await self.db.commit()
+            return request, ExecuteActionsResponse.model_validate(cached)
+        if request.status == "completed":
+            raise SpeechError(409, "Execution outcome is unavailable")
+        if (
+            inserted_id is None
+            and request.status == "running"
+            and request.updated_at >= datetime.now(UTC) - timedelta(minutes=10)
+        ):
+            raise SpeechError(409, "Execution request is already running")
+        # A stale request can resume; each action has its own durable claim.
+        request.status = "running"
+        request.updated_at = datetime.now(UTC)
+        await self.db.commit()
+        return request, None
+
+    async def _ensure_action_workflow(
+        self,
+        *,
+        meeting: Meeting,
         action: MeetingActionProposal,
         actor: User,
-        workflow_key: str,
-    ) -> tuple[AiWorkflowRun, AiToolApproval, AiToolExecution, bool]:
-        tenant = meeting.organization_id or actor.id
-        parameters = {
-            "meeting_id": meeting.id,
-            "action_id": action.id,
-            "action_type": action.action_type,
-            "title": action.title,
-            "description": action.description,
-            "priority": action.priority,
-            "due_date": action.due_date.isoformat() if action.due_date else None,
-            "assignee_id": action.assignee_id,
-            "project_id": meeting.project_id,
-            "organization_id": meeting.organization_id,
-            "evidence": action.evidence_json,
-        }
-        parameters_hash = hashlib.sha256(
-            json.dumps(parameters, sort_keys=True).encode()
-        ).hexdigest()
-        existing_workflow = await self.db.scalar(
-            select(AiWorkflowRun).where(AiWorkflowRun.idempotency_key == workflow_key)
+        execution_key: str,
+        tool_identifier: str,
+        tool_version: int,
+        revision: int,
+        parameters: dict,
+        parameters_hash: str,
+    ) -> tuple[AiWorkflowRun, AiToolApproval]:
+        workflow = await self.db.scalar(
+            select(AiWorkflowRun).where(AiWorkflowRun.idempotency_key == execution_key)
         )
-        if existing_workflow is not None:
-            execution = await self.db.scalar(
-                select(AiToolExecution).where(AiToolExecution.idempotency_key == workflow_key)
+        if workflow is None:
+            workflow = AiWorkflowRun(
+                user_id=actor.id,
+                tenant_id=meeting.organization_id or actor.id,
+                status="running",
+                current_step=0,
+                state_json={
+                    "meeting_id": meeting.id,
+                    "action_id": action.id,
+                    "action_key": action.action_key,
+                    "revision": revision,
+                    "tool_identifier": tool_identifier,
+                    "parameters": parameters,
+                },
+                checkpoint_json={},
+                idempotency_key=execution_key,
             )
-            if execution is None:
-                raise SpeechError(409, "Existing execution record is inconsistent")
-            approval = (
-                await self.db.get(AiToolApproval, execution.approval_id)
-                if execution.approval_id
-                else None
+            self.db.add(workflow)
+            await self.db.flush()
+        else:
+            workflow.status = "running"
+            workflow.last_error = None
+        approval = await self.db.scalar(
+            select(AiToolApproval).where(
+                AiToolApproval.workflow_run_id == workflow.id,
+                AiToolApproval.parameters_hash == parameters_hash,
             )
-            if approval is None:
-                raise SpeechError(409, "Existing approval record is inconsistent")
-            completed = execution.status == "completed"
-            if not completed:
-                execution.status = "running"
-                execution.attempts += 1
-                existing_workflow.status = "running"
-                existing_workflow.last_error = None
-            return existing_workflow, approval, execution, completed
-        workflow = AiWorkflowRun(
-            user_id=actor.id,
-            tenant_id=tenant,
-            status="running",
-            current_step=0,
-            state_json=parameters,
-            checkpoint_json={},
-            idempotency_key=workflow_key,
         )
-        self.db.add(workflow)
-        await self.db.flush()
-        approval = AiToolApproval(
-            workflow_run_id=workflow.id,
-            tool_identifier=f"meeting.{action.action_type}",
-            tool_version=1,
-            parameters_hash=parameters_hash,
-            tenant_id=tenant,
-            execution_context_hash=hashlib.sha256(f"{meeting.id}:{action.id}".encode()).hexdigest(),
-            status="approved",
-            expires_at=datetime.now(UTC) + timedelta(minutes=5),
-            approved_by_user_id=actor.id,
-            decided_at=datetime.now(UTC),
-        )
-        self.db.add(approval)
-        await self.db.flush()
-        execution = AiToolExecution(
-            workflow_run_id=workflow.id,
-            tool_identifier=f"meeting.{action.action_type}",
-            tool_version=1,
-            input_hash=parameters_hash,
-            idempotency_key=workflow_key,
-            side_effect="write",
-            approval_id=approval.id,
-            status="running",
-            attempts=1,
-            input_json=parameters,
-        )
-        self.db.add(execution)
-        await self.db.flush()
-        return workflow, approval, execution, False
+        if approval is None:
+            approval = AiToolApproval(
+                workflow_run_id=workflow.id,
+                tool_identifier=tool_identifier,
+                tool_version=tool_version,
+                parameters_hash=parameters_hash,
+                tenant_id=meeting.organization_id or actor.id,
+                execution_context_hash=parameters_hash,
+                status="approved",
+                expires_at=datetime.now(UTC) + timedelta(minutes=10),
+                approved_by_user_id=actor.id,
+                decided_at=datetime.now(UTC),
+            )
+            self.db.add(approval)
+        else:
+            approval.status = "approved"
+            approval.approved_by_user_id = actor.id
+        await self.db.commit()
+        return workflow, approval
+
+    @staticmethod
+    def _stable_action_key(meeting: Meeting, action: MeetingActionProposal) -> str:
+        evidence = [
+            str(item.get("segment_id"))
+            for item in (action.evidence_json or [])
+            if isinstance(item, dict) and item.get("segment_id")
+        ]
+        anchor = evidence[0] if evidence else action.id
+        return hashlib.sha256(
+            f"{meeting.id}:{anchor}:{action.assignee_id or ''}".encode()
+        ).hexdigest()[:32]
 
     async def ask(
         self,

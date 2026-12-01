@@ -129,6 +129,18 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         serverFeature: "calendar",
         requiredBackendEndpoints: ["/api/v1/calendar/items"],
     },
+    meetings: {
+        ...core({
+            id: "meetings",
+            label: "Meetings",
+            path: "/meetings",
+            icon: "calendar",
+            order: 35,
+            translationKey: "sidebar.meetings",
+        }),
+        serverFeature: "meetings",
+        requiredBackendEndpoints: ["/api/v1/meetings"],
+    },
     ai: {
         ...core({
             id: "ai",

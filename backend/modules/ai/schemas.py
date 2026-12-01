@@ -206,11 +206,9 @@ class AiPageContext(BaseModel):
 
 
 class AiStreamRequest(RequestModel):
-    assistant_mode: Literal["native", "mcp"] = "native"
-    intent_mode: Literal["auto", "chat", "documents", "notes", "actions", "meeting"] = "auto"
+    source: Literal["text", "voice"] = "text"
     provider_key: str | None = Field(default=None, min_length=2, max_length=64)
     model: str | None = Field(default=None, min_length=2, max_length=128)
-    system_prompt: str = Field(default="", max_length=32_000)
     user_prompt: str = Field(min_length=1, max_length=32_000)
     response_format: Literal["text", "json"] = "text"
     temperature: float = Field(default=0.2, ge=0, le=2)
@@ -236,7 +234,7 @@ class AiAssistantIntentMode(BaseModel):
 
 
 class AiAssistantCapabilities(BaseModel):
-    orchestration_version: str = "1"
+    orchestration_version: str = "3"
     default_intent_mode: Literal["auto"] = "auto"
     intent_modes: list[AiAssistantIntentMode]
     attachments: bool = False

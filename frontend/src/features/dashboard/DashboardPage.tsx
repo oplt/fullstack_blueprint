@@ -5,6 +5,7 @@ import { capabilityAvailability, serverStateFromPlatformMetadata } from "../../l
 import { useApplicationConfiguration } from "../../app/configuration";
 import { ROUTES } from "../../app/routes";
 import { queryKeys } from "../../lib/queryKeys";
+import { DashboardCalendarSlot } from "./DashboardCalendarSlot";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { ProjectSnapshot } from "./ProjectSnapshot";
 import { useAuth } from "../identity/useAuth";
@@ -26,6 +27,7 @@ export default function DashboardPage() {
     const serverState = serverStateFromPlatformMetadata(platformMetadata);
     const projectsEnabled = capabilityAvailability("projects", configuration, serverState).available;
     const notificationsEnabled = capabilityAvailability("notifications", configuration, serverState).available;
+    const calendarEnabled = capabilityAvailability("calendar", configuration, serverState).available;
 
     const projectsQuery = useQuery({
         queryKey: queryKeys.projects.all,
@@ -65,24 +67,15 @@ export default function DashboardPage() {
                         onCreate={() => navigate(ROUTES.projects)}
                     />
                     {/*<AccountHealthCard user={currentUser} />*/}
+                    <DashboardCalendarSlot
+                        enabled={calendarEnabled}
+                        projects={projects}
+                        projectsLoading={projectsEnabled && projectsQuery.isLoading}
+                        projectsEnabled={projectsEnabled}
+                        onOpenProjects={() => navigate(ROUTES.projects)}
+                    />
                 </ResponsiveCardGrid>
-                {/*<ResponsiveCardGrid columns={2}>*/}
-                {/*<DashboardCalendarSlot*/}
-                {/*    enabled={calendarEnabled}*/}
-                {/*    projects={projects}*/}
-                {/*    projectsLoading={projectsEnabled && projectsQuery.isLoading}*/}
-                {/*    projectsEnabled={projectsEnabled}*/}
-                {/*    onOpenProjects={() => navigate(ROUTES.projects)}*/}
-                {/*/>*/}
-                {/*<RecentActivityCard*/}
-                {/*    enabled={notificationsEnabled}*/}
-                {/*    notifications={notificationsQuery.data}*/}
-                {/*    isLoading={notificationsQuery.isLoading}*/}
-                {/*    isError={notificationsQuery.isError}*/}
-                {/*    error={notificationsQuery.error}*/}
-                {/*    onRetry={() => void notificationsQuery.refetch()}*/}
-                {/*/>*/}
-                {/*</ResponsiveCardGrid>*/}
+
             </Stack>
         </PageShell>
     );

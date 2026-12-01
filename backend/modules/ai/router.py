@@ -59,12 +59,12 @@ async def list_providers():
 async def assistant_capabilities(_user: User = Depends(get_current_user)):
     """Report the unified assistant surface.
 
-    Semantic modes were removed; the backend selects capabilities per request.
-    Legacy intent-mode fields remain accepted for older clients only.
+    There are no semantic modes or manual MCP modes. Every request contains
+    input plus authorized context and the backend selects capabilities.
     """
 
     return AiAssistantCapabilities(
-        orchestration_version="2",
+        orchestration_version="3",
         intent_modes=[AiAssistantIntentMode(id="auto", label="Auto", supported=True)],
         external_tools=bool(settings.AI_MCP_ENABLED),
         attachments=bool(settings.RAG_ENABLED),

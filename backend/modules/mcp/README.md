@@ -69,12 +69,15 @@ There is no public cleanup endpoint while the capability is disabled.
 
 ## Chat and workflows
 
-Chat sends `assistant_mode: "mcp"` and a selected connection ID. Legacy
-`mcp:research query` remains supported. A mode without a selected connection or
-legacy server is rejected. External turns exclude prior chat messages, page
-content and RAG retrieval from model input, while retaining confidentiality
-restrictions from validated page and voice sources. Organization policy is
-resolved through authenticated membership and can only tighten processing.
+Chat may send an explicit `mcp_connection_id` to narrow automatic discovery.
+There is no assistant mode and no `mcp:` prompt prefix: MCP is an authorized
+capability selected by the model like any other tool. External tools are only
+discovered when MCP is enabled and the active processing policy permits external
+read-only tools. Their metadata and results are untrusted data; credentials are
+resolved at call time and never exposed to the model. Conversation and page
+context remain available for tool selection under the same processing policy,
+and confidential page or voice sources still tighten that policy before any
+provider or external call.
 
 MCP workflows remain restricted to one personal connection without native tools.
 Definitions bind reviewed descriptor fingerprints server-side; execution checks

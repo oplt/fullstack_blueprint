@@ -12,11 +12,7 @@ vi.mock("../notifications/NotificationsPage", () => ({
     NotificationsContent: () => <div>Notifications settings</div>,
 }));
 vi.mock("./ProfileSections", () => ({
-    AccountSection: () => <div>Account section</div>,
-    MfaSection: () => <div>MFA section</div>,
-    PasswordSection: () => <div>Password section</div>,
     ProfileSummary: () => <div>Profile summary</div>,
-    PublicProfileSection: () => <div>Public profile section</div>,
     SessionsSection: () => <div>Sessions section</div>,
 }));
 vi.mock("./useProfileView", () => ({ useProfileView: vi.fn() }));

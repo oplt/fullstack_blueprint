@@ -1,12 +1,10 @@
-import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../app/routes";
 import { listProjects } from "@/features/projects/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { DashboardCalendar } from "../dashboard/DashboardCalendar";
-import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout";
+import { PageShell } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { usePlatformMetadata } from "../platform/hooks";
 import { useApplicationConfiguration } from "../../app/configuration";
@@ -38,15 +36,8 @@ export default function CalendarPage() {
 
     return (
         <PageShell width="wide">
-            <PageHeader title="Calendar" description="Plan and review work across your workspace." />
-            <PageToolbar>
-                {projectsEnabled && (
-                    <Button variant="outline" onClick={() => navigate(ROUTES.projects)} type="button">
-                        Open {coreDomainPlural}
-                        <ArrowRight />
-                    </Button>
-                )}
-            </PageToolbar>
+            {/*<PageHeader title="Calendar" description="Plan and review work across your workspace." />*/}
+
 
             <QueryBoundary
                 isLoading={projectsEnabled && projectsLoading}

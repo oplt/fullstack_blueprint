@@ -133,7 +133,12 @@ class NotesService:
         self.ai = AiRepository(db)
 
     async def create(
-        self, *, user_id: str, organization_id: str | None, payload: NoteCreate
+        self,
+        *,
+        user_id: str,
+        organization_id: str | None,
+        payload: NoteCreate,
+        commit: bool = True,
     ) -> NoteResponse:
         body = payload.body.strip()
         recording_id = await self._validate_links(
@@ -160,7 +165,10 @@ class NotesService:
             summary=transform_text(body, "summary") if body else None,
         )
         await self.repo.add_version(note, kind="original", content=body, created_by_user_id=user_id)
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         return NoteResponse.model_validate(note)
 
     async def get(
@@ -204,7 +212,13 @@ class NotesService:
         return [NoteResponse.model_validate(note) for note in notes], total
 
     async def update(
-        self, note_id: str, user_id: str, payload: NoteUpdate, organization_id: str | None = None
+        self,
+        note_id: str,
+        user_id: str,
+        payload: NoteUpdate,
+        organization_id: str | None = None,
+        *,
+        commit: bool = True,
     ) -> NoteResponse:
         note = await self._owned(note_id, user_id, organization_id)
         data = payload.model_dump(exclude_unset=True)
@@ -218,7 +232,10 @@ class NotesService:
             await self.repo.add_version(
                 note, kind="user_edit", content=payload.body, created_by_user_id=user_id
             )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         return NoteResponse.model_validate(note)
 
     async def delete(self, note_id: str, user_id: str, organization_id: str | None = None) -> None:

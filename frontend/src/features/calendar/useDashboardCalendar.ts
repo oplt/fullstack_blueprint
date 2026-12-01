@@ -15,6 +15,12 @@ import {
     type DashboardCalendarProps,
 } from "./calendarDisplay";
 
+function localDateKey(date = new Date()): string {
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export function useDashboardCalendar({
     projects,
     projectsLoading,
@@ -98,6 +104,13 @@ export function useDashboardCalendar({
         }));
     }
 
+    function openNewItem() {
+        setSelectedDateKey((current) => current ?? localDateKey());
+        setDrawerOpen(true);
+        setFieldErrors({});
+        setDraft(buildEmptyDraft(projects));
+    }
+
     function submitDraft() {
         const errors = getCalendarDraftErrors(draft, selectedDateKey);
         if (Object.keys(errors).length > 0) {
@@ -129,6 +142,7 @@ export function useDashboardCalendar({
         events,
         eventsRevision,
         openDay,
+        openNewItem,
         submitDraft,
     };
 }

@@ -199,6 +199,19 @@ class AiRepository:
         await self.db.flush()
         return tool_call
 
+    async def get_tool_call_by_key(self, idempotency_key: str) -> AiToolCallRecord | None:
+        result = await self.db.execute(
+            select(AiToolCallRecord).where(AiToolCallRecord.idempotency_key == idempotency_key)
+        )
+        return result.scalar_one_or_none()
+
+    async def create_tool_call_if_absent(self, **kwargs) -> None:
+        await self.db.execute(
+            insert(AiToolCallRecord)
+            .values(**kwargs)
+            .on_conflict_do_nothing(index_elements=["idempotency_key"])
+        )
+
     async def create_artifact(self, **kwargs) -> AiArtifact:
         artifact = AiArtifact(**kwargs)
         self.db.add(artifact)
@@ -343,16 +356,65 @@ class AiRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def mark_tool_approval_executing(
+        self, approval_id: str, workflow_id: str, user_id: str
+    ) -> bool:
+        result = await self.db.execute(
+            update(AiToolApproval)
+            .where(
+                AiToolApproval.id == approval_id,
+                AiToolApproval.workflow_run_id == workflow_id,
+                AiToolApproval.tenant_id == user_id,
+                AiToolApproval.approved_by_user_id == user_id,
+                AiToolApproval.status == "approved",
+            )
+            .values(status="executing")
+            .returning(AiToolApproval.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def finish_tool_approval(self, approval_id: str, status: str) -> bool:
+        if status not in {"completed", "failed", "unknown"}:
+            raise ValueError("Invalid terminal approval status")
+        result = await self.db.execute(
+            update(AiToolApproval)
+            .where(
+                AiToolApproval.id == approval_id,
+                AiToolApproval.status == "executing",
+            )
+            .values(status=status)
+            .returning(AiToolApproval.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def expire_tool_approval(self, approval_id: str, now) -> bool:
+        result = await self.db.execute(
+            update(AiToolApproval)
+            .where(
+                AiToolApproval.id == approval_id,
+                AiToolApproval.status == "pending",
+                AiToolApproval.expires_at <= now,
+            )
+            .values(status="expired", decided_at=now)
+            .returning(AiToolApproval.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def create_tool_execution(self, **kwargs) -> AiToolExecution:
         execution = AiToolExecution(**kwargs)
         self.db.add(execution)
         await self.db.flush()
         return execution
 
-    async def get_tool_execution_by_key(self, idempotency_key: str) -> AiToolExecution | None:
-        result = await self.db.execute(
-            select(AiToolExecution).where(AiToolExecution.idempotency_key == idempotency_key)
+    async def get_tool_execution_by_key(
+        self, idempotency_key: str, *, for_update: bool = False
+    ) -> AiToolExecution | None:
+        statement = select(AiToolExecution).where(
+            AiToolExecution.idempotency_key == idempotency_key
         )
+        if for_update:
+            statement = statement.with_for_update().execution_options(populate_existing=True)
+        result = await self.db.execute(statement)
         return result.scalar_one_or_none()
 
     async def lock_running_run(self, user_id: str, run_id: str) -> AiRun | None:

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "description": "Deterministic meeting extraction/reconciliation fixtures. These validate reconciliation and eligibility contracts, not live model accuracy.",
+  "cases": [
+    {
+      "id": "firebase-superseded",
+      "decisions": [
+        {"title": "Use Firebase", "status": "proposed", "evidence": ["seg-1"]},
+        {"title": "Use Firebase", "status": "superseded", "evidence": ["seg-2"]},
+        {"title": "Use Keycloak", "status": "confirmed", "evidence": ["seg-3"]}
+      ],
+      "expected": {
+        "decisions": {
+          "use firebase": "superseded",
+          "use keycloak": "confirmed"
+        }
+      }
+    },
+    {
+      "id": "suggested-migration",
+      "commitments": [
+        {"title": "Migrate the database", "status": "suggested", "evidence": ["seg-1"]}
+      ],
+      "expected": {"action_eligible": {"migrate the database": true}}
+    },
+    {
+      "id": "rejected-migration",
+      "commitments": [
+        {"title": "Migrate the database", "status": "rejected", "evidence": ["seg-2"]}
+      ],
+      "expected": {"action_eligible": {"migrate the database": false}}
+    },
+    {
+      "id": "uncertain-deadline",
+      "commitments": [
+        {
+          "title": "Finish the integration",
+          "status": "accepted",
+          "evidence": ["seg-3"],
+          "due_date_mention": "soon"
+        }
+      ],
+      "expected": {"action_eligible": {"finish the integration": true}, "deadline_unresolved": true}
+    }
+  ]
+}

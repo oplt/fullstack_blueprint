@@ -44,9 +44,25 @@ class KnowledgeChunk(BaseModel):
 
 class KnowledgeSearchOutput(BaseModel):
     chunks: list[KnowledgeChunk] = Field(default_factory=list)
+    sources: list[dict] = Field(default_factory=list)
     degraded: bool = False
     no_matches: bool = False
     reason: str | None = None
+
+
+def _source_list(chunks: list[KnowledgeChunk]) -> list[dict]:
+    return [
+        {
+            "id": chunk.chunk_id,
+            "title": chunk.filename,
+            "snippet": chunk.content[:240],
+            "sourceType": "document",
+            "documentId": chunk.document_id,
+            "pageNumber": chunk.page_number,
+            "indexRevisionId": chunk.index_revision_id,
+        }
+        for chunk in chunks
+    ]
 
 
 def _bounded_chunks(chunks: list[RetrievedChunk]) -> list[KnowledgeChunk]:
@@ -82,32 +98,51 @@ async def knowledge_search(payload: KnowledgeSearchInput, context: ToolExecution
     from backend.modules.projects.service import ProjectsService  # noqa: PLC0415 - optional module
     from backend.modules.rag.service import RagPipelineService  # noqa: PLC0415 - optional capability
 
+    if context.project_id and payload.project_id not in {None, context.project_id}:
+        raise ToolExecutionDenied("Search project is outside the selected scope")
+    project_id = context.project_id or payload.project_id
+    document_ids = payload.document_ids or None
+    if context.document_ids is not None:
+        if document_ids and not set(document_ids).issubset(context.document_ids):
+            raise ToolExecutionDenied("Search documents are outside the selected scope")
+        document_ids = document_ids if document_ids is not None else list(context.document_ids)
+    if document_ids == []:
+        return KnowledgeSearchOutput(no_matches=True)
+
     async with SessionLocal() as db:
-        if payload.project_id:
+        if project_id:
             try:
-                await ProjectsService(db).get_project(context.user_id, payload.project_id)
+                await ProjectsService(db).get_project(context.user_id, project_id)
             except Exception as exc:  # HTTPException or not found
                 raise ToolExecutionDenied("Project access denied") from exc
         filters = None
-        if payload.document_ids:
-            filters = {"document_ids": payload.document_ids, "owner_scoped": True}
+        if document_ids is not None:
+            filters = {"document_ids": document_ids, "owner_scoped": True}
         try:
             outcome = await RagPipelineService(db, config).retrieval.retrieve(
                 RetrievalRequest(
                     query=payload.query,
                     user_id=context.user_id,
-                    project_id=payload.project_id,
+                    project_id=project_id,
                     top_k=payload.top_k,
                     filters=filters,
                 )
             )
-        except Exception as exc:
+        except Exception:
             logger.exception("rag.search failed for user=%s", context.user_id)
-            raise ToolExecutionDenied("Document retrieval is temporarily unavailable") from exc
+            return KnowledgeSearchOutput(
+                chunks=[],
+                sources=[],
+                degraded=True,
+                no_matches=False,
+                reason="retrieval_failed",
+            )
+        bounded = _bounded_chunks(outcome.chunks)
         return KnowledgeSearchOutput(
-            chunks=_bounded_chunks(outcome.chunks),
+            chunks=bounded,
+            sources=_source_list(bounded),
             degraded=outcome.degraded,
-            no_matches=outcome.no_matches or not outcome.chunks,
+            no_matches=not outcome.degraded and (outcome.no_matches or not outcome.chunks),
             reason=outcome.degradation_reason,
         )
 

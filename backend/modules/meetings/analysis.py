@@ -1,0 +1,303 @@
+"""Policy-aware, token-budgeted meeting extraction and reconciliation."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import date
+
+from backend.core.config import settings
+from backend.core.processing_policy import (
+    ProcessingPolicy,
+    allows_cloud_text,
+    provider_is_remote,
+    use_policy,
+)
+from backend.core.tokenization import resolve_generation_token_counter
+from backend.modules.ai.contracts import (
+    AiMessage,
+    AiMessageRole,
+    AiProviderRequest,
+    AiProviderResponse,
+    AiTaskType,
+)
+from backend.modules.ai.errors import AiProviderError
+from backend.modules.ai.gateway import AiModelGateway
+from backend.modules.ai.routing import RoutingPolicy
+from backend.modules.meetings.analysis_contracts import MeetingAnalysis
+from backend.modules.meetings.analysis_prompts import MEETING_EXTRACTION_PROMPT
+from backend.modules.meetings.chunking import chunk_transcript, format_segment
+from backend.modules.meetings.evidence import validate_candidates
+from backend.modules.meetings.reconciliation import (
+    reconcile_analysis,
+    reconcile_with_model,
+)
+from backend.modules.meetings.reduction import reduce_parts
+
+logger = logging.getLogger(__name__)
+
+
+class MeetingAnalysisUnavailable(Exception):
+    """No policy-compliant model or valid structured output is available."""
+
+
+class MeetingAnalysisService:
+    def __init__(  # noqa: PLR0913
+        self,
+        *,
+        gateway: AiModelGateway,
+        policy: ProcessingPolicy,
+        concurrency: int | None = None,
+        chunk_tokens: int | None = None,
+        overlap_segments: int | None = None,
+        max_attempts: int | None = None,
+        max_output_tokens: int | None = None,
+    ) -> None:
+        self.gateway = gateway
+        self.policy = policy
+        self.concurrency = concurrency or settings.MEETING_ANALYSIS_CONCURRENCY
+        self.chunk_tokens = chunk_tokens or settings.MEETING_ANALYSIS_CHUNK_TOKENS
+        self.overlap_segments = (
+            overlap_segments
+            if overlap_segments is not None
+            else settings.MEETING_ANALYSIS_OVERLAP_SEGMENTS
+        )
+        self.max_attempts = max_attempts or settings.MEETING_ANALYSIS_MAX_ATTEMPTS
+        self.max_output_tokens = max_output_tokens or settings.MEETING_ANALYSIS_MAX_OUTPUT_TOKENS
+        self.provider_key: str | None = None
+        self.model_name: str | None = None
+        self.context_window: int | None = None
+        self.count_tokens: Callable[[str], int] = lambda text: len(text.encode())
+
+    def _prepare_model(self) -> None:
+        with use_policy(self.policy):
+            _provider, self.provider_key, self.model_name = self._select_model()
+        _encoding, self.count_tokens = resolve_generation_token_counter(
+            self.provider_key, self.model_name
+        )
+
+    def _input_budget(self) -> int:
+        return (
+            min(self.chunk_tokens, self.context_window - self.max_output_tokens)
+            if self.context_window
+            else self.chunk_tokens
+        )
+
+    def plan_chunks(self, segments: list[dict]) -> list[list[dict]]:
+        if self.model_name is None:
+            self._prepare_model()
+        overhead = (
+            self.count_tokens(
+                json.dumps(
+                    {
+                        "system": MEETING_EXTRACTION_PROMPT,
+                        "schema": MeetingAnalysis.model_json_schema(),
+                        "formatting": "Meeting date: 2000-01-01",
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            + 128
+        )
+        if overhead >= self.chunk_tokens:
+            raise MeetingAnalysisUnavailable("Extraction instructions cannot fit the input budget")
+        return chunk_transcript(
+            segments,
+            count_tokens=lambda text: self.count_tokens(json.dumps(text, ensure_ascii=False)),
+            max_tokens=self.chunk_tokens - overhead,
+            overlap_segments=self.overlap_segments,
+        )
+
+    def _select_model(self) -> tuple[object, str, str]:
+        if allows_cloud_text(self.policy):
+            provider, _spec, model = self.gateway.select(
+                AiTaskType.STRUCTURED,
+                policy=RoutingPolicy(cost_budget_micros=settings.AI_TENANT_MAX_COST_MICROS),
+            )
+            self.context_window = getattr(_spec, "context_window", None)
+            return provider, provider.key, model
+        allowed: set[str] = set()
+        for descriptor in self.gateway.providers.descriptors():
+            key = descriptor.get("key")
+            if not isinstance(key, str) or not descriptor.get("available", True):
+                continue
+            try:
+                provider = self.gateway.providers.get(key)
+            except Exception:
+                logger.debug("Skipping unavailable AI provider %s", key, exc_info=True)
+                continue
+            if not provider_is_remote(key, base_url=getattr(provider, "base_url", None)):
+                allowed.add(key)
+        if not allowed:
+            raise MeetingAnalysisUnavailable(
+                "No local model is available under the active processing policy"
+            )
+        try:
+            spec = self.gateway.models.route(
+                AiTaskType.STRUCTURED,
+                policy=RoutingPolicy(
+                    allowed_providers=frozenset(allowed),
+                    cost_budget_micros=settings.AI_TENANT_MAX_COST_MICROS,
+                ),
+            )
+            provider = self.gateway.providers.get(spec.provider_key)
+            self.context_window = getattr(spec, "context_window", None)
+        except Exception as exc:
+            raise MeetingAnalysisUnavailable(
+                "No compliant structured-output model is available"
+            ) from exc
+        return provider, provider.key, spec.model_id
+
+    @staticmethod
+    def _response_json(response: AiProviderResponse) -> dict:
+        if response.output_json is not None:
+            return response.output_json
+        return json.loads(response.output_text)
+
+    async def _extract_chunk(
+        self,
+        *,
+        provider_key: str,
+        model: str,
+        segments: list[dict],
+        meeting_date: date,
+    ) -> MeetingAnalysis:
+        content = "\n".join(format_segment(segment) for segment in segments)
+        request = AiProviderRequest(
+            model=model,
+            messages=[
+                AiMessage(role=AiMessageRole.SYSTEM, content=MEETING_EXTRACTION_PROMPT),
+                AiMessage(
+                    role=AiMessageRole.USER,
+                    content=f"Meeting date: {meeting_date.isoformat()}\n\n{content}",
+                ),
+            ],
+            response_format="json",
+            structured_schema=MeetingAnalysis.model_json_schema(),
+            max_output_tokens=self.max_output_tokens,
+            metadata={"provider_key": provider_key},
+        )
+        input_size = self.count_tokens(
+            json.dumps(
+                {
+                    "messages": [message.model_dump(mode="json") for message in request.messages],
+                    "schema": request.structured_schema,
+                },
+                ensure_ascii=False,
+            )
+        )
+        if input_size > self.chunk_tokens or (
+            self.context_window and input_size + self.max_output_tokens > self.context_window
+        ):
+            raise MeetingAnalysisUnavailable("Extraction request exceeds the model budget")
+        last_error: Exception | None = None
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                with use_policy(self.policy):
+                    response = await self.gateway.generate(request)
+                analysis = MeetingAnalysis.model_validate(self._response_json(response))
+                validate_candidates([*analysis.decisions, *analysis.commitments], segments)
+                return analysis
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "Meeting chunk extraction failed attempt=%s model=%s: %s",
+                    attempt,
+                    model,
+                    type(exc).__name__,
+                )
+                if not isinstance(exc, AiProviderError) or not exc.retryable:
+                    break
+        raise MeetingAnalysisUnavailable("Meeting chunk extraction failed") from last_error
+
+    async def analyze(
+        self,
+        segments: list[dict],
+        *,
+        meeting_date: date,
+        cached: dict[int, MeetingAnalysis] | None = None,
+        on_chunk: Callable[[int, MeetingAnalysis], Awaitable[None]] | None = None,
+    ) -> MeetingAnalysis:
+        if not segments:
+            return MeetingAnalysis(summary="")
+        if self.model_name is None:
+            self._prepare_model()
+        provider_key, model = self.provider_key, self.model_name
+        chunks = self.plan_chunks(segments)
+        cached = cached or {}
+        semaphore = asyncio.Semaphore(self.concurrency)
+
+        async def extract(index: int, chunk: list[dict]) -> tuple[int, MeetingAnalysis]:
+            if index in cached:
+                validate_candidates([*cached[index].decisions, *cached[index].commitments], chunk)
+                return index, cached[index]
+            async with semaphore:
+                result = await self._extract_chunk(
+                    provider_key=provider_key,
+                    model=model,
+                    segments=chunk,
+                    meeting_date=meeting_date,
+                )
+            if on_chunk is not None:
+                await on_chunk(index, result)
+            return index, result
+
+        tasks = [asyncio.create_task(extract(i, chunk)) for i, chunk in enumerate(chunks)]
+        try:
+            parts = await asyncio.gather(*tasks)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+        parts.sort(key=lambda item: item[0])
+        try:
+            with use_policy(self.policy):
+                merged = await reduce_parts(
+                    [part for _index, part in parts],
+                    gateway=self.gateway,
+                    model=model,
+                    provider_key=provider_key,
+                    segments=segments,
+                    max_tokens=self._input_budget(),
+                    max_output_tokens=self.max_output_tokens,
+                    count_tokens=self.count_tokens,
+                )
+        except Exception as exc:
+            raise MeetingAnalysisUnavailable(
+                "Meeting reduction could not preserve all evidence within budget"
+            ) from exc
+        positions = {str(segment["id"]): index for index, segment in enumerate(segments)}
+        reconciled = reconcile_analysis(merged, positions)
+        try:
+            with use_policy(self.policy):
+                reconciled = await reconcile_with_model(
+                    gateway=self.gateway,
+                    model=model,
+                    provider_key=provider_key,
+                    analysis=reconciled,
+                    positions=positions,
+                    count_tokens=self.count_tokens,
+                    max_tokens=self._input_budget(),
+                    max_output_tokens=self.max_output_tokens,
+                    segments=segments,
+                )
+                validate_candidates([*reconciled.decisions, *reconciled.commitments], segments)
+        except Exception:
+            logger.warning("Meeting reconciliation unavailable; preserving review-only candidates")
+            reconciled = reconcile_analysis(merged, positions)
+            reconciled.decisions = [
+                item.model_copy(update={"status": "unresolved"})
+                if item.status == "confirmed"
+                else item
+                for item in reconciled.decisions
+            ]
+            reconciled.commitments = [
+                item.model_copy(update={"status": "uncertain"})
+                if item.status in {"accepted", "suggested"}
+                else item
+                for item in reconciled.commitments
+            ]
+        return reconciled

@@ -1,5 +1,8 @@
 """HTTP boundary for durable assistant approvals."""
 
+from datetime import datetime
+from typing import Any
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
@@ -18,6 +21,20 @@ class AssistantApprovalResponse(BaseModel):
     status: str
     approval_id: str
     output_text: str | None = None
+
+
+class AssistantApprovalPreview(BaseModel):
+    run_id: str
+    approval_id: str
+    tool_identifier: str
+    tool_version: int
+    parameters: dict[str, Any]
+    expires_at: datetime
+
+
+@router.get("/runs/{run_id}/approvals/{approval_id}", response_model=AssistantApprovalPreview)
+async def preview_assistant_approval(run_id: str, approval_id: str, current_user: User = Depends(get_current_user)):
+    return await AssistantApprovalService(current_user).preview(run_id=run_id, approval_id=approval_id)
 
 
 @router.post(

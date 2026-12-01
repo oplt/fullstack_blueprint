@@ -1,4 +1,8 @@
 from backend.modules.ai.jobs import run_evaluation_sync
+from backend.modules.meetings.jobs import (
+    analyze_meeting_sync,
+    recover_meeting_analysis_jobs_sync,
+)
 from backend.modules.memory.jobs import extract_turn_memories_sync
 from backend.modules.notifications.jobs import send_email_sync
 from backend.modules.rag.jobs import (
@@ -165,6 +169,22 @@ def transcribe_speech_recording_task(
 @celery_app.task(name="backend.workers.tasks.recover_speech_jobs_task")
 def recover_speech_jobs_task(*, limit: int = 100) -> None:
     recover_speech_jobs_sync(limit=limit)
+
+
+@celery_app.task(
+    name="backend.workers.tasks.analyze_meeting_task",
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_jitter=True,
+    max_retries=2,
+)
+def analyze_meeting_task(*, analysis_run_id: str) -> None:
+    analyze_meeting_sync(analysis_run_id=analysis_run_id)
+
+
+@celery_app.task(name="backend.workers.tasks.recover_meeting_analysis_jobs_task")
+def recover_meeting_analysis_jobs_task(*, limit: int = 100) -> None:
+    recover_meeting_analysis_jobs_sync(limit=limit)
 
 
 @celery_app.task(name="backend.workers.tasks.enforce_speech_retention_task")

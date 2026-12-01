@@ -14,6 +14,8 @@ import type { CapabilityId } from "@/app/configuration";
 const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
 const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage"));
 const CalendarPage = lazy(() => import("../features/calendar/CalendarPage"));
+const MeetingsPage = lazy(() => import("../features/meetings/MeetingsPage"));
+const MeetingDetailPage = lazy(() => import("../features/meetings/MeetingDetailPage"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 const ProjectDetailPage = lazy(() => import("../features/projects/ProjectDetailPage"));
 const IntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
@@ -59,6 +61,8 @@ const AI_STUDIO_ROUTES: readonly (Omit<ManagedRoute, "path" | "adminOnly"> & { p
 const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.dashboard, capability: "dashboard", Component: DashboardPage },
     { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
+    { path: ROUTES.meetings, capability: "meetings", feature: "meetings", Component: MeetingsPage },
+    { path: ROUTES.meeting, capability: "meetings", feature: "meetings", Component: MeetingDetailPage },
     { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
     { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
     { path: ROUTES.observability, capability: "observability", feature: "observability", adminOnly: true, Component: ObservabilityPage },

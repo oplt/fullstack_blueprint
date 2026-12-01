@@ -15,75 +15,31 @@ from backend.modules.agents.contracts import (
     ToolExecutionDenied,
     ToolSideEffect,
 )
-from backend.modules.agents.tools import build_default_tool_registry
+from backend.modules.agents.tools import (
+    build_default_tool_registry,
+    build_diagnostic_tool_registry,
+)
 from backend.modules.ai import assistant
+from backend.modules.ai.assistant_context import AssistantExecutionScope
 from backend.modules.ai.contracts import (
     AiMessage,
     AiMessageRole,
     AiProviderResponse,
     AiToolCall,
 )
-from backend.modules.ai.errors import AiProviderError
-from backend.modules.mcp import tools as mcp_tools
+from backend.modules.projects import tools as project_tools
 from backend.modules.projects.tools import UpdateTaskInput
 from backend.modules.speech import tools as speech_tools
 
 
-@pytest.mark.asyncio
-async def test_mcp_mode_without_selected_account_never_exposes_all_accounts(monkeypatch):
-    register = AsyncMock(return_value=["core.echo"])
-    monkeypatch.setattr(mcp_tools, "register_mcp_tools", register)
-    with pytest.raises(AiProviderError):
-        await assistant.run_read_tool_turn(
-            gateway=SimpleNamespace(
-                generate_contract=AsyncMock(
-                    return_value=AiProviderResponse(
-                        provider_key="test", model="test", output_text="answer"
-                    )
-                )
-            ),
-            system_prompt="",
-            model="test",
-            provider_key="test",
-            messages=[AiMessage(role=AiMessageRole.USER, content="hello")],
-            run_id="run",
-            user=SimpleNamespace(id="user", is_admin=False),
-            policy=ProcessingPolicy.CLOUD_ALLOWED,
-            assistant_mode="mcp",
-        )
-    register.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_selected_mcp_account_does_not_parse_prompt_as_a_server(monkeypatch):
-    register = AsyncMock(return_value=["core.echo"])
-    monkeypatch.setattr(mcp_tools, "register_mcp_tools", register)
-    gateway = SimpleNamespace(
-        generate_contract=AsyncMock(
-            return_value=AiProviderResponse(provider_key="test", model="test", output_text="answer")
-        )
-    )
-    await assistant.run_read_tool_turn(
-        gateway=gateway,
-        system_prompt="private context",
-        model="test",
-        provider_key="test",
-        messages=[
-            AiMessage(role=AiMessageRole.USER, content="private history"),
-            AiMessage(role=AiMessageRole.USER, content="find issues"),
-        ],
-        run_id="run",
-        user=SimpleNamespace(id="user", is_admin=False),
-        policy=ProcessingPolicy.CLOUD_ALLOWED,
-        assistant_mode="mcp",
-        mcp_connection_id="selected",
-    )
-    assert register.await_args.kwargs["server_name"] is None
-    request = gateway.generate_contract.await_args.args[0]
-    assert [
-        message.content for message in request.messages if message.role == AiMessageRole.USER
-    ] == ["find issues"]
-    assert "private context" not in request.messages[0].content
+def test_legacy_keyword_and_manual_mcp_helpers_are_removed():
+    for name in (
+        "needs_tools",
+        "explicit_mcp_mode",
+        "run_read_tool_turn",
+        "_available_read_tools",
+    ):
+        assert not hasattr(assistant, name)
 
 
 def test_project_and_speech_tools_are_registered() -> None:
@@ -100,6 +56,59 @@ def test_project_and_speech_tools_are_registered() -> None:
         "speech.list_recordings",
         "speech.get_transcript",
     } <= identifiers
+
+
+def test_diagnostic_tools_are_not_exposed_to_the_assistant() -> None:
+    production = {schema["name"] for schema in build_default_tool_registry().schemas()}
+    diagnostic = {schema["name"] for schema in build_diagnostic_tool_registry().schemas()}
+    assert "core.echo" not in production
+    assert "core.join" not in production
+    assert {"core.echo", "core.join"} <= diagnostic
+
+
+def test_optional_module_tools_respect_feature_flags(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "MEETINGS_ENABLED", False)
+    monkeypatch.setattr(settings, "NOTES_ENABLED", False)
+    monkeypatch.setattr(settings, "CALENDAR_ENABLED", False)
+    identifiers = {schema["name"] for schema in build_default_tool_registry().schemas()}
+    assert not any(name.startswith(("meetings.", "notes.", "calendar.")) for name in identifiers)
+
+    monkeypatch.setattr(settings, "MEETINGS_ENABLED", True)
+    monkeypatch.setattr(settings, "NOTES_ENABLED", True)
+    monkeypatch.setattr(settings, "CALENDAR_ENABLED", True)
+    identifiers = {schema["name"] for schema in build_default_tool_registry().schemas()}
+    assert {
+        "meetings.search",
+        "meetings.get_summary",
+        "meetings.get_decisions",
+        "meetings.get_actions",
+        "notes.search",
+        "notes.get",
+        "notes.create",
+        "notes.update",
+        "calendar.list_events",
+        "calendar.check_availability",
+        "calendar.create_event",
+    } <= identifiers
+
+
+def test_notes_and_calendar_writes_require_approval() -> None:
+    registry = build_default_tool_registry()
+    for identifier in ("notes.create", "notes.update", "calendar.create_event"):
+        definition = registry.get(identifier).definition
+        assert definition.side_effect is ToolSideEffect.DATA_MODIFYING
+        assert definition.approval_requirement is ApprovalRequirement.ALWAYS
+
+
+def test_meeting_tools_are_read_only() -> None:
+    registry = build_default_tool_registry()
+    for identifier in (
+        "meetings.search",
+        "meetings.get_summary",
+        "meetings.get_decisions",
+        "meetings.get_actions",
+    ):
+        assert registry.get(identifier).definition.side_effect is ToolSideEffect.READ_ONLY
 
 
 def test_project_mutations_require_approval() -> None:
@@ -124,6 +133,48 @@ async def test_write_tool_cannot_execute_without_approval() -> None:
             {"project_id": "project-1", "title": "Review transcript"},
             context,
         )
+
+
+@pytest.mark.asyncio
+async def test_project_write_uses_bound_transaction(monkeypatch) -> None:
+    db = SimpleNamespace()
+    task = SimpleNamespace(
+        id="task-1",
+        project_id="project-1",
+        title="Transactional",
+        description=None,
+        status="todo",
+        priority="medium",
+        due_date=None,
+        assignee_id=None,
+        position=0,
+    )
+    service = SimpleNamespace(create_task=AsyncMock(return_value=(task, None)))
+    seen: list[object] = []
+
+    def service_factory(bound_db):
+        seen.append(bound_db)
+        return service
+
+    monkeypatch.setattr(project_tools, "ProjectsService", service_factory)
+    monkeypatch.setattr(
+        "backend.modules.identity.repository.IdentityRepository.get_user_by_id",
+        AsyncMock(return_value=SimpleNamespace(id="user-1")),
+    )
+    context = ToolExecutionContext(
+        user_id="user-1",
+        tenant_id="user-1",
+        run_id="run-1",
+        permissions=frozenset({"ai.tool.write"}),
+        db=db,
+    )
+    output = await project_tools.create_task(
+        project_tools.CreateTaskInput(project_id="project-1", title="Transactional"),
+        context,
+    )
+    assert output.task["id"] == "task-1"
+    assert seen == [db]
+    assert service.create_task.await_args.kwargs["commit"] is False
 
 
 def test_task_update_preserves_omitted_fields() -> None:
@@ -196,51 +247,6 @@ async def test_speech_tool_revalidates_organization_membership(monkeypatch) -> N
     repo.list_recordings.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_assistant_runtime_executes_registered_read_tool(monkeypatch) -> None:
-    monkeypatch.setattr(assistant, "_available_read_tools", lambda _registry: ["core.echo"])
-
-    class _Gateway:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        async def generate_contract(self, request):
-            self.calls += 1
-            if self.calls == 1:
-                return AiProviderResponse(
-                    provider_key="test",
-                    model=request.model,
-                    output_text="",
-                    tool_calls=[
-                        AiToolCall(
-                            name="core.echo",
-                            arguments={"value": "tool-result"},
-                        )
-                    ],
-                )
-            return AiProviderResponse(
-                provider_key="test",
-                model=request.model,
-                output_text="final answer",
-            )
-
-    gateway = _Gateway()
-    state = await assistant.run_read_tool_turn(
-        gateway=gateway,
-        system_prompt="system",
-        messages=[AiMessage(role=AiMessageRole.USER, content="list things")],
-        model="test-model",
-        provider_key="test",
-        run_id="run-1",
-        user=SimpleNamespace(id="user-1", is_admin=False),
-        policy=ProcessingPolicy.CLOUD_ALLOWED,
-    )
-    assert gateway.calls == 2
-    assert state.status == "completed"
-    assert state.output_text == "final answer"
-    assert state.tool_calls == 1
-
-
 def _tool_gateway(responses):
     class _Gateway:
         def __init__(self) -> None:
@@ -264,7 +270,8 @@ def _tool_gateway(responses):
 
 
 @pytest.mark.asyncio
-async def test_assistant_selects_tools_without_keyword_routing():
+async def test_assistant_selects_tools_without_keyword_routing(monkeypatch):
+    monkeypatch.setattr(assistant, "build_default_tool_registry", build_diagnostic_tool_registry)
     gateway = _tool_gateway(
         [
             {"tools": [("core.echo", {"value": "selected by model"})]},
@@ -324,3 +331,23 @@ def test_rag_search_is_discoverable_only_when_enabled(monkeypatch):
     descriptor = registry.descriptors(["rag.search"])[0]
     assert descriptor.side_effect is ToolSideEffect.READ_ONLY
     assert descriptor.required_permissions == frozenset({"ai.tool.read"})
+
+
+@pytest.mark.asyncio
+async def test_discovery_omits_schemas_without_execution_permission(monkeypatch):
+    monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
+    scope = AssistantExecutionScope(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id=None,
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    toolset = await assistant.discover_assistant_tools(
+        SimpleNamespace(id="user-1", is_admin=False), scope=scope
+    )
+    assert toolset.tool_ids
+    assert all(
+        descriptor.required_permissions.issubset({"ai.tool.read"})
+        for descriptor in toolset.descriptors
+    )
+    assert "projects.create_task" not in toolset.tool_ids

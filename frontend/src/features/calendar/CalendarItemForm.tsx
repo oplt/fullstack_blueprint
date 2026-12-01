@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FormField } from "@/components/ui/form-field";
-import { FormGrid } from "@/components/ui/FormGrid";
 import { ActionBar } from "../../components/PageLayout";
 import type { CalendarItemType } from "./api";
 import type { ProjectTaskPriority } from "@/features/projects/api";
@@ -58,7 +57,7 @@ function CalendarItemTitleFields({ model }: { model: DashboardCalendarModel }) {
                     model.setDraft((current) => ({ ...current, description: event.target.value }))
                 }
                 as="textarea"
-                rows={3}
+                rows={2}
             />
         </>
     );
@@ -133,7 +132,7 @@ function CalendarScheduleFields({ model }: { model: DashboardCalendarModel }) {
     const { draft, setDraft, setFieldErrors } = model;
     if (draft.type === "task") return null;
     return (
-        <FormGrid columns="2">
+        <div className="grid grid-cols-2 gap-2">
             <FormField
                 label="Start time"
                 type="time"
@@ -156,7 +155,7 @@ function CalendarScheduleFields({ model }: { model: DashboardCalendarModel }) {
                 error={Boolean(model.fieldErrors.end_time)}
                 description={model.fieldErrors.end_time}
             />
-        </FormGrid>
+        </div>
     );
 }
 
@@ -181,8 +180,7 @@ function CalendarItemActions({ model }: { model: DashboardCalendarModel }) {
 
 export function CalendarItemForm({ model }: { model: DashboardCalendarModel }) {
     return (
-        <section aria-label="Add a calendar item" className="flex flex-col gap-3">
-            <h3 className="font-medium">Add new item</h3>
+        <section aria-label="Add a calendar item" className="flex flex-col gap-2">
             <CalendarItemTypeField model={model} />
             <CalendarItemTitleFields model={model} />
             <CalendarTaskFields model={model} />

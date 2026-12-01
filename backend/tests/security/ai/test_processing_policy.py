@@ -155,7 +155,7 @@ async def test_meeting_index_skips_remote_embedding_for_local_organization(monke
         summary="",
         project_id=None,
     )
-    await meetings_service.MeetingsService(SimpleNamespace())._index_transcript(
+    await meetings_service.MeetingsService(SimpleNamespace()).index_transcript(
         meeting, {}, [{"id": "segment", "text": "secret", "start_ms": 0, "end_ms": 1}]
     )
     create.assert_not_awaited()

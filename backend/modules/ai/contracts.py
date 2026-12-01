@@ -203,6 +203,8 @@ class AiApprovalEvent(AiStreamEventBase):
     type: str = "approval.required"
     approval_id: str
     reason: str
+    tool_identifier: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class AiHeartbeatEvent(AiStreamEventBase):

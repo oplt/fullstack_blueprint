@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -10,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.processing_policy import current_policy, resolve_policy, strictest, use_policy
-from backend.modules.agents.contracts import AgentRunState, ToolApprovalRequest, ToolExecutionResult
+from backend.modules.agents.contracts import (
+    AgentRunState,
+    ToolApprovalRequest,
+    ToolDefinition,
+    ToolExecutionContext,
+    ToolExecutionResult,
+)
 from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
 from backend.modules.agents.tools import build_default_tool_registry
 from backend.modules.agents.workflow_definitions import WorkflowStatus
@@ -57,6 +64,27 @@ class DatabaseToolExecutionLedger:
             output_json=result.output,
             completed_at=datetime.now(UTC),
         )
+
+    async def execute(
+        self,
+        *,
+        idempotency_key: str,
+        definition: ToolDefinition,  # noqa: ARG002
+        context: ToolExecutionContext,
+        call: Callable[[ToolExecutionContext], Awaitable[ToolExecutionResult]],
+        attempt: int = 1,
+        allow_replay: bool = True,
+    ) -> ToolExecutionResult:
+        """Workflow runs keep their request-scoped session and commit model."""
+
+        if allow_replay:
+            cached = await self.get(idempotency_key)
+            if cached is not None:
+                return cached
+        result = await call(context)
+        result.attempts = attempt
+        await self.put(result)
+        return result
 
 
 class AgentWorkflowService:
@@ -441,6 +469,7 @@ def _state_to_json(state: AgentRunState) -> dict[str, Any]:
         "pending_tool_call": state.pending_tool_call,
         "pending_tool_calls": state.pending_tool_calls,
         "completed_tool_call_ids": state.completed_tool_call_ids,
+        "sources": state.sources,
         "output_text": state.output_text,
         "output_json": state.output_json,
     }
@@ -468,6 +497,7 @@ def _state_from_json(payload: dict[str, Any]) -> AgentRunState:
         pending_tool_call=payload.get("pending_tool_call"),
         pending_tool_calls=list(payload.get("pending_tool_calls", [])),
         completed_tool_call_ids=list(payload.get("completed_tool_call_ids", [])),
+        sources=list(payload.get("sources", [])),
         output_text=payload.get("output_text"),
         output_json=payload.get("output_json"),
     )

@@ -89,6 +89,13 @@ class ProjectsService:
     async def get_project(self, user_id: str, project_id: str) -> Project:
         return await self._get_project_or_404(user_id, project_id)
 
+    async def get_task(self, user_id: str, project_id: str, task_id: str) -> ProjectTask:
+        project = await self._get_project_or_404(user_id, project_id)
+        task = await self.repo.get_task_by_id(project.id, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
+
     async def list_members(self, user_id: str, project_id: str) -> list[ProjectMemberResponse]:
         project = await self._get_project_or_404(user_id, project_id)
         return [
@@ -193,13 +200,15 @@ class ProjectsService:
         await self._invalidate_project_view_caches(project.id)
         return task_row
 
-    async def update_task(
+    async def update_task(  # noqa: C901
         self,
         user_id: str,
         actor: User,
         project_id: str,
         task_id: str,
         payload: ProjectTaskUpdate,
+        *,
+        commit: bool = True,
     ) -> tuple[ProjectTask, User | None]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
         task = await self.repo.get_task_by_id(project.id, task_id)
@@ -236,7 +245,10 @@ class ProjectsService:
         await self._notify_due_date_change(project, task, actor, previous_due_date, assignee)
         await self._notify_status_change(project, task, actor, previous_status)
 
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise HTTPException(status_code=500, detail="Failed to load updated task")
@@ -254,12 +266,14 @@ class ProjectsService:
         await self.db.commit()
         await self._invalidate_project_view_caches(project.id)
 
-    async def move_task(
+    async def move_task(  # noqa: C901
         self,
         user_id: str,
         actor: User,
         project_id: str,
         payload: ProjectTaskMoveRequest,
+        *,
+        commit: bool = True,
     ) -> list[tuple[ProjectTask, User | None]]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
         task = await self.repo.get_task_by_id(project.id, payload.task_id)
@@ -304,7 +318,10 @@ class ProjectsService:
         if previous_status != payload.status:
             await self._notify_status_change(project, task, actor, previous_status)
 
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=None)
         await self._invalidate_project_view_caches(project.id)
         return rows

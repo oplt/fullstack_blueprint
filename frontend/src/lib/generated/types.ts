@@ -119,6 +119,7 @@ export type ApiPaths = {
     post: {"operationId":"create_run_api_v1_ai_runs_post","tags":["ai"]};
   };
   "/api/v1/ai/runs/{run_id}/approvals/{approval_id}": {
+    get: {"operationId":"preview_assistant_approval_api_v1_ai_runs__run_id__approvals__approval_id__get","tags":["ai"]};
     post: {"operationId":"decide_assistant_approval_api_v1_ai_runs__run_id__approvals__approval_id__post","tags":["ai"]};
   };
   "/api/v1/ai/runs/{run_id}/feedback": {
@@ -223,11 +224,30 @@ export type ApiPaths = {
   "/api/v1/meetings/{meeting_id}/actions": {
     get: {"operationId":"list_actions_api_v1_meetings__meeting_id__actions_get","tags":["meetings"]};
   };
+  "/api/v1/meetings/{meeting_id}/actions/{action_id}": {
+    patch: {"operationId":"update_action_api_v1_meetings__meeting_id__actions__action_id__patch","tags":["meetings"]};
+  };
   "/api/v1/meetings/{meeting_id}/actions/approve": {
     post: {"operationId":"approve_actions_api_v1_meetings__meeting_id__actions_approve_post","tags":["meetings"]};
   };
+  "/api/v1/meetings/{meeting_id}/actions/decline": {
+    post: {"operationId":"decline_actions_api_v1_meetings__meeting_id__actions_decline_post","tags":["meetings"]};
+  };
   "/api/v1/meetings/{meeting_id}/actions/execute": {
     post: {"operationId":"execute_actions_api_v1_meetings__meeting_id__actions_execute_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/analysis": {
+    get: {"operationId":"latest_analysis_status_api_v1_meetings__meeting_id__analysis_get","tags":["meetings"]};
+    post: {"operationId":"queue_analysis_api_v1_meetings__meeting_id__analysis_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/analysis/{run_id}": {
+    get: {"operationId":"analysis_status_api_v1_meetings__meeting_id__analysis__run_id__get","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/analysis/{run_id}/cancel": {
+    post: {"operationId":"cancel_analysis_api_v1_meetings__meeting_id__analysis__run_id__cancel_post","tags":["meetings"]};
+  };
+  "/api/v1/meetings/{meeting_id}/analysis/retry": {
+    post: {"operationId":"retry_analysis_api_v1_meetings__meeting_id__analysis_retry_post","tags":["meetings"]};
   };
   "/api/v1/meetings/{meeting_id}/analyze": {
     post: {"operationId":"analyze_meeting_api_v1_meetings__meeting_id__analyze_post","tags":["meetings"]};
@@ -609,16 +629,22 @@ export type ApiPaths = {
 export type ActionProposalResponse = {
     "action_type": string;
     "analysis_version"?: number;
+    "approved_at"?: string | null;
     "assignee_id"?: string | null;
     "description"?: string | null;
     "due_date"?: string | null;
     "evidence_json"?: Array<unknown>;
     "execution_ref"?: string | null;
     "id": string;
+    "parameters_hash"?: string | null;
+    "parameters_json"?: Record<string, unknown>;
     "priority": string;
     "requires_approval": boolean;
+    "resolution_status"?: string;
+    "revision"?: number;
     "status": string;
     "title": string;
+    "transcript_version"?: number;
   };
 
 export type AdminUserListResponse = {
@@ -1051,11 +1077,9 @@ export type AiStreamHistoryMessage = {
   };
 
 export type AiStreamRequest = {
-    "assistant_mode"?: "native" | "mcp";
     "client_request_id"?: string | null;
     "conversation_id"?: string | null;
     "history"?: Array<AiStreamHistoryMessage>;
-    "intent_mode"?: "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
     "locale"?: string | null;
     "max_output_tokens"?: number | null;
     "mcp_connection_id"?: string | null;
@@ -1064,7 +1088,7 @@ export type AiStreamRequest = {
     "provider_key"?: string | null;
     "response_format"?: "text" | "json";
     "retrieval_mode"?: "auto" | "required" | "disabled";
-    "system_prompt"?: string;
+    "source"?: "text" | "voice";
     "temperature"?: number;
     "timezone"?: string | null;
     "tools"?: Array<AiToolDefinition>;
@@ -1117,6 +1141,8 @@ export type AiWorkflowRunResponse = {
 
 export type AnalyzeResponse = {
     "actions"?: Array<ActionProposalResponse>;
+    "analysis_run_id"?: string | null;
+    "analysis_status"?: string | null;
     "commitments"?: Array<ActionProposalResponse>;
     "decisions"?: Array<DecisionResponse>;
     "meeting_id": string;
@@ -1164,6 +1190,7 @@ export type ApiKeyRotateRequest = {
 
 export type ApproveActionsRequest = {
     "action_ids"?: Array<string>;
+    "expected_revisions"?: Record<string, number> | null;
   };
 
 export type AskMeetingRequest = {
@@ -1177,6 +1204,15 @@ export type AskMeetingResponse = {
 
 export type AssistantApprovalDecision = {
     "approved": boolean;
+  };
+
+export type AssistantApprovalPreview = {
+    "approval_id": string;
+    "expires_at": string;
+    "parameters": Record<string, unknown>;
+    "run_id": string;
+    "tool_identifier": string;
+    "tool_version": number;
   };
 
 export type AssistantApprovalResponse = {
@@ -1480,6 +1516,7 @@ export type EntitlementResponse = {
 
 export type ExecuteActionsRequest = {
     "action_ids"?: Array<string>;
+    "expected_revisions"?: Record<string, number> | null;
     "idempotency_key"?: string | null;
   };
 
@@ -1616,6 +1653,30 @@ export type LiveSessionResponse = {
     "websocket_path": string;
   };
 
+export type MeetingActionUpdate = {
+    "assignee_id"?: string | null;
+    "description"?: string | null;
+    "due_date"?: string | null;
+    "priority"?: string | null;
+    "reviewed"?: boolean;
+    "title"?: string | null;
+  };
+
+export type MeetingAnalysisRunResponse = {
+    "attempts"?: number;
+    "completed_at"?: string | null;
+    "completed_chunks": number;
+    "created_at": string;
+    "error_message"?: string | null;
+    "id": string;
+    "meeting_id": string;
+    "stage": string;
+    "started_at"?: string | null;
+    "status": string;
+    "total_chunks": number;
+    "transcript_version"?: number;
+  };
+
 export type MeetingCreate = {
     "language"?: string | null;
     "metadata"?: Record<string, unknown>;
@@ -1656,6 +1717,10 @@ export type MeetingResponse = {
     "status": string;
     "summary"?: string | null;
     "title": string;
+  };
+
+export type MeetingStartRequest = {
+    "consent_acknowledged"?: boolean;
   };
 
 export type MemoryAuditLogResponse = {

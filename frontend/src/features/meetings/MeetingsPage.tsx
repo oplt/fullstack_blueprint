@@ -1,0 +1,80 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { AudioLines, CalendarDays, Plus } from "lucide-react";
+
+import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
+import { SectionCard } from "@/components/Section";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { queryKeys } from "@/lib/queryKeys";
+
+import { listMeetings } from "./api";
+import { MeetingCreateDialog } from "./MeetingCreateDialog";
+
+function dateLabel(value: string) {
+    return new Date(value).toLocaleString();
+}
+
+export default function MeetingsPage() {
+    const [creating, setCreating] = useState(false);
+    const meetings = useQuery({
+        queryKey: queryKeys.meetings.all,
+        queryFn: ({ signal }) => listMeetings({ limit: 50 }, { signal }),
+    });
+
+    return (
+        <PageShell width="wide">
+            <PageHeader
+                title="Meetings"
+                description="Record multi-speaker conversations, review transcript evidence and approve extracted actions."
+                primaryAction={
+                    <Button type="button" onClick={() => setCreating(true)}>
+                        <Plus className="size-4" /> New meeting
+                    </Button>
+                }
+            />
+            <Stack>
+                <SectionCard
+                    title="Meeting history"
+                    description="Passive recording and asynchronous analysis. The assistant never participates during recording."
+                >
+                    {meetings.isPending ? (
+                        <div className="flex flex-col gap-2">
+                            <Skeleton className="h-16 w-full rounded-lg" />
+                            <Skeleton className="h-16 w-full rounded-lg" />
+                            <Skeleton className="h-16 w-full rounded-lg" />
+                        </div>
+                    ) : meetings.isError ? (
+                        <p role="alert" className="text-sm/5 text-destructive-deep">
+                            Meetings could not be loaded.
+                        </p>
+                    ) : meetings.data.items.length === 0 ? (
+                        <p className="text-sm/5 text-muted-foreground">No meetings yet. Create one to start recording.</p>
+                    ) : (
+                        <ul className="flex flex-col gap-2">
+                            {meetings.data.items.map((meeting) => (
+                                <li key={meeting.id}>
+                                    <Link
+                                        to={`/meetings/${encodeURIComponent(meeting.id)}`}
+                                        className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border p-3 hover:bg-muted/40"
+                                    >
+                                        <AudioLines className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                        <span className="min-w-0 flex-1 truncate font-medium">{meeting.title}</span>
+                                        <Badge variant="outline">{meeting.status}</Badge>
+                                        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                                            <CalendarDays className="size-3.5" aria-hidden="true" />
+                                            {dateLabel(meeting.created_at)}
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </SectionCard>
+            </Stack>
+            <MeetingCreateDialog open={creating} onOpenChange={setCreating} />
+        </PageShell>
+    );
+}

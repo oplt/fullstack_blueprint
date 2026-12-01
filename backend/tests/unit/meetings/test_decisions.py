@@ -8,8 +8,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 from backend.core.config import settings
+from backend.modules.meetings.analysis_contracts import (
+    CommitmentCandidate,
+    DecisionCandidate,
+    EvidenceRef,
+    MeetingAnalysis,
+)
 from backend.modules.meetings.models import Meeting
+from backend.modules.meetings.schemas import MeetingActionUpdate
 from backend.modules.meetings.service import MeetingsService
+from backend.modules.speech.provider import SpeechError
 
 
 def _meeting() -> Meeting:
@@ -32,31 +40,81 @@ def _meeting() -> Meeting:
 
 @pytest.mark.asyncio
 async def test_analysis_creates_evidence_backed_decisions(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "AI_ENABLED", False)
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "RAG_ENABLED", False)
     service = MeetingsService(AsyncMock())
+    service.speech.get_recording = AsyncMock(return_value=None)
     meeting = _meeting()
+    meeting.created_at = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
     service.repo = AsyncMock()
     service.repo.get.return_value = meeting
-    service.repo.clear_proposals.return_value = None
+    service.repo.next_analysis_version.return_value = 2
+    service.repo.list_participants.return_value = [
+        SimpleNamespace(user_id="user-2", display_name="Alex", speaker_label="Speaker 2")
+    ]
+    service.repo.get_decision_by_key.return_value = None
+    service.repo.get_action_by_key.return_value = None
     service.transcript = AsyncMock(
         return_value={
             "meeting_id": meeting.id,
             "recording_id": "rec-1",
             "transcript_id": "tr-1",
+            "transcript_version": 1,
             "text": "",
             "language": "en",
             "segments": [
-                {"id": "seg-1", "start_ms": 0, "end_ms": 1000, "text": "We decided to ship."},
-                {"id": "seg-2", "start_ms": 1000, "end_ms": 2000, "text": "We need to test it."},
+                {
+                    "id": "seg-1",
+                    "start_ms": 0,
+                    "end_ms": 1000,
+                    "text": "We decided to ship.",
+                    "speaker": "Speaker 1",
+                },
+                {
+                    "id": "seg-2",
+                    "start_ms": 1000,
+                    "end_ms": 2000,
+                    "text": "Alex will test it by Friday.",
+                    "speaker": "Speaker 2",
+                },
             ],
         }
     )
+    analysis = MeetingAnalysis(
+        summary="The team agreed to ship and Alex will test it.",
+        decisions=[
+            DecisionCandidate(
+                title="Ship the release",
+                status="confirmed",
+                evidence=[EvidenceRef(segment_id="seg-1")],
+            )
+        ],
+        commitments=[
+            CommitmentCandidate(
+                title="Test the release",
+                status="accepted",
+                assignee_mention="Alex",
+                due_date_mention="Friday",
+                evidence=[EvidenceRef(segment_id="seg-2")],
+            )
+        ],
+    )
+
+    class AnalysisService:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def analyze(self, _segments, *, meeting_date):
+            assert meeting_date.isoformat() == "2026-12-01"
+            return analysis
+
+    monkeypatch.setattr("backend.modules.meetings.service.MeetingAnalysisService", AnalysisService)
     service.repo.add_decision.side_effect = lambda _meeting, **kw: SimpleNamespace(
         id="dec-1",
         title=kw["title"],
         rationale=kw["rationale"],
         status=kw["status"],
+        analysis_version=kw["analysis_version"],
         evidence_json=kw["evidence_json"],
         created_at=datetime.now(UTC),
     )
@@ -65,11 +123,12 @@ async def test_analysis_creates_evidence_backed_decisions(monkeypatch) -> None:
         action_type=kw["action_type"],
         title=kw["title"],
         description=kw.get("description"),
-        assignee_id=None,
+        assignee_id=kw.get("assignee_id"),
         priority=kw["priority"],
-        due_date=None,
+        due_date=kw.get("due_date"),
         status=kw["status"],
         requires_approval=kw["requires_approval"],
+        analysis_version=kw["analysis_version"],
         evidence_json=kw["evidence_json"],
         execution_ref=None,
     )
@@ -79,9 +138,115 @@ async def test_analysis_creates_evidence_backed_decisions(monkeypatch) -> None:
     assert result.summary
     assert len(result.decisions) == 1
     assert result.decisions[0].evidence_json[0]["segment_id"] == "seg-1"
+    assert result.decisions[0].evidence_json[0]["text"] == "We decided to ship."
     assert len(result.actions) == 1
     assert result.actions[0].evidence_json[0]["segment_id"] == "seg-2"
+    assert result.actions[0].assignee_id == "user-2"
+    assert str(result.actions[0].due_date) == "2026-12-04"
     service.db.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_analysis_unavailable_marks_degraded_without_keyword_tasks(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_ENABLED", False)
+    monkeypatch.setattr(settings, "RAG_ENABLED", False)
+    service = MeetingsService(AsyncMock())
+    service.speech.get_recording = AsyncMock(return_value=None)
+    meeting = _meeting()
+    service.repo = AsyncMock()
+    service.repo.get.return_value = meeting
+    service.repo.list_decisions.return_value = []
+    service.repo.list_actions.return_value = []
+    service.transcript = AsyncMock(
+        return_value={
+            "segments": [{"id": "seg-1", "start_ms": 0, "end_ms": 1, "text": "We decided to ship."}]
+        }
+    )
+
+    result = await service.analyze("meeting-1", "user-1")
+
+    assert result.decisions == []
+    assert result.actions == []
+    assert meeting.metadata_json["analysis_status"] == "degraded"
+    assert meeting.metadata_json["analysis_source"] == "unavailable"
+    service.repo.add_action.assert_not_awaited()
+    service.repo.add_decision.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_editing_approved_action_invalidates_approval() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.project_id = "project-1"
+    action = SimpleNamespace(
+        id="act-1",
+        action_type="task.create",
+        title="Original",
+        description=None,
+        priority="medium",
+        due_date=None,
+        assignee_id=None,
+        status="approved",
+        resolution_status="resolved",
+        requires_approval=True,
+        revision=1,
+        action_key="key-1",
+        approved_by="user-1",
+        approved_at=datetime.now(UTC),
+        parameters_json={},
+        parameters_hash="old-hash",
+        evidence_json=[{"segment_id": "seg-1"}],
+    )
+    service._owned = AsyncMock(return_value=meeting)
+    service.repo = AsyncMock()
+    service.repo.get_actions.return_value = [action]
+
+    updated = await service.update_action(
+        meeting.id,
+        action.id,
+        "user-1",
+        MeetingActionUpdate(title="Edited", priority="high"),
+    )
+
+    assert updated.status == "proposed"
+    assert updated.revision == 2
+    assert action.approved_by is None
+    assert action.parameters_hash != "old-hash"
+    service.db.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_stale_approved_parameters_are_not_executed() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.project_id = "project-1"
+    action = SimpleNamespace(
+        id="act-1",
+        action_type="task.create",
+        title="Fix migration",
+        description=None,
+        priority="medium",
+        due_date=None,
+        assignee_id=None,
+        status="approved",
+        resolution_status="resolved",
+        approved_at=datetime.now(UTC),
+        requires_approval=True,
+        revision=1,
+        action_key="key-1",
+        approved_by="user-1",
+        parameters_json={},
+        parameters_hash="stale",
+        evidence_json=[{"segment_id": "seg-1"}],
+    )
+    service._owned = AsyncMock(return_value=meeting)
+    service.repo = AsyncMock()
+    service.repo.get_actions.return_value = [action]
+
+    result = await service.execute(meeting.id, SimpleNamespace(id="user-1"), [action.id])
+
+    assert result.executed == []
+    assert result.failed == [action.id]
 
 
 @pytest.mark.asyncio
@@ -102,6 +267,19 @@ async def test_execute_requires_approval() -> None:
     result = await service.execute("meeting-1", SimpleNamespace(id="user-1"), ["act-1"])
     assert result.failed == ["act-1"]
     assert result.executed == []
+
+
+@pytest.mark.asyncio
+async def test_execute_waits_for_finalized_meeting() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.status = "processing"
+    service._owned = AsyncMock(return_value=meeting)
+
+    with pytest.raises(SpeechError) as error:
+        await service.execute(meeting.id, SimpleNamespace(id="user-1"), ["act-1"])
+
+    assert error.value.status_code == 409
 
 
 @pytest.mark.asyncio
@@ -167,3 +345,28 @@ async def test_analysis_passes_authorized_organization_to_transcript() -> None:
     service.transcript.assert_awaited_once_with(
         meeting.id, meeting.user_id, meeting.organization_id
     )
+
+
+@pytest.mark.asyncio
+async def test_start_requires_acknowledged_recording_consent() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    service._owned = AsyncMock(return_value=meeting)
+    service.repo = AsyncMock()
+
+    with pytest.raises(SpeechError) as error:
+        await service.start(meeting.id, "user-1")
+
+    assert error.value.status_code == 422
+    service.repo.create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_approval_rejects_proposal_revision_changed_since_review():
+    service = MeetingsService(AsyncMock())
+    service._owned = AsyncMock(return_value=_meeting())
+    service.repo = AsyncMock()
+    service.repo.get_actions.return_value = [SimpleNamespace(id="action", revision=2)]
+    with pytest.raises(SpeechError, match="changed"):
+        await service.approve("meeting-1", "user-1", ["action"], expected_revisions={"action": 1})
+    service.db.commit.assert_not_awaited()

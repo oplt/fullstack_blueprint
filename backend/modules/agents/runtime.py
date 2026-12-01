@@ -24,6 +24,14 @@ from backend.modules.agents.contracts import (
     TypedToolRegistry,
     immutable_action_hash,
 )
+from backend.modules.agents.execution_ledger import (
+    InMemoryToolExecutionLedger,
+    ToolExecutionLedger,
+)
+from backend.modules.ai.assistant_events import (
+    AssistantProgressEvent,
+    sanitize_sources,
+)
 from backend.modules.ai.contracts import (
     AiMessage,
     AiMessageRole,
@@ -48,12 +56,6 @@ class AgentDefinitionConfig(BaseModel):
     timeout_seconds: float = Field(default=60.0, gt=0, le=3600)
 
 
-class ToolExecutionLedger(Protocol):
-    async def get(self, idempotency_key: str) -> ToolExecutionResult | None: ...
-
-    async def put(self, result: ToolExecutionResult) -> None: ...
-
-
 class ToolAuditSink(Protocol):
     async def record(self, result: ToolExecutionResult, context: ToolExecutionContext) -> None: ...
 
@@ -62,18 +64,8 @@ class AgentModelPort(Protocol):
     async def generate_contract(self, request: AiProviderRequest) -> AiProviderResponse: ...
 
 
-class InMemoryToolExecutionLedger:
-    def __init__(self) -> None:
-        self._results: dict[str, ToolExecutionResult] = {}
-
-    async def get(self, idempotency_key: str) -> ToolExecutionResult | None:
-        return self._results.get(idempotency_key)
-
-    async def put(self, result: ToolExecutionResult) -> None:
-        self._results[result.idempotency_key] = result
-
-
 CheckpointCallback = Callable[[AgentRunState], Awaitable[None]]
+ProgressSink = Callable[[AssistantProgressEvent], Awaitable[None]]
 
 
 class AgentRuntime:
@@ -97,24 +89,38 @@ class AgentRuntime:
         run_id: str,
         user_id: str,
         tenant_id: str,
+        organization_id: str | None = None,
+        project_id: str | None = None,
+        document_ids: tuple[str, ...] | None = None,
         messages: list[AiMessage],
+        initial_sources: list[dict] | None = None,
         permissions: frozenset[str] = frozenset(),
         is_admin: bool = False,
         approved_action_hashes: frozenset[str] = frozenset(),
+        processing_policy: str | None = None,
         cancellation_event: asyncio.Event | None = None,
         checkpoint: CheckpointCallback | None = None,
+        progress_sink: ProgressSink | None = None,
         initial_state: AgentRunState | None = None,
     ) -> tuple[AgentRunState, AiProviderResponse | None]:
         state = initial_state or AgentRunState(
             run_id=run_id,
             messages=[message.model_dump(mode="json") for message in messages],
+            sources=sanitize_sources(initial_sources),
         )
+        if organization_id is not None:
+            state.organization_id = organization_id
+        if processing_policy is not None:
+            state.processing_policy = processing_policy
         if not state.pending_tool_calls and state.pending_tool_call is not None:
             state.pending_tool_calls = [state.pending_tool_call]
         state.status = "running"
         context = ToolExecutionContext(
             user_id=user_id,
             tenant_id=tenant_id,
+            organization_id=organization_id,
+            project_id=project_id,
+            document_ids=document_ids,
             run_id=run_id,
             workflow_id=run_id,
             provider_key=definition.provider_key,
@@ -138,6 +144,7 @@ class AgentRuntime:
                                 pending_tool_call,
                                 definition=definition,
                                 context=context,
+                                progress_sink=progress_sink,
                             )
                         except ToolApprovalRequired as exc:
                             state.status = "awaiting_approval"
@@ -151,6 +158,11 @@ class AgentRuntime:
                                 "content": json.dumps(result.output, sort_keys=True),
                             }
                         )
+                        if isinstance(result.output, dict):
+                            state.sources = sanitize_sources(
+                                [*state.sources, *sanitize_sources(result.output.get("sources"))],
+                                limit=100,
+                            )
                         state.completed_tool_call_ids.append(pending_tool_call["id"])
                         state.pending_tool_calls.pop(0)
                         state.pending_tool_call = (
@@ -257,12 +269,55 @@ class AgentRuntime:
         *,
         definition: AgentDefinitionConfig,
         context: ToolExecutionContext,
+        progress_sink: ProgressSink | None = None,
     ) -> ToolExecutionResult:
         tool_identifier = tool_call["name"]
         if tool_identifier not in definition.tool_ids:
             raise ToolExecutionDenied("Tool is not allowed for this agent")
         parameters = tool_call.get("arguments", {})
         registered = self.tools.authorize(tool_identifier, context)
+        await self._emit(
+            progress_sink,
+            AssistantProgressEvent(
+                type="tool.started",
+                run_id=context.run_id,
+                tool_identifier=tool_identifier,
+                message="Running an authorized application tool.",
+            ),
+        )
+        try:
+            return await self._execute_authorized_tool(
+                tool_identifier,
+                parameters,
+                registered=registered,
+                definition=definition,
+                context=context,
+                progress_sink=progress_sink,
+            )
+        except ToolApprovalRequired:
+            raise
+        except Exception:
+            await self._emit(
+                progress_sink,
+                AssistantProgressEvent(
+                    type="tool.failed",
+                    run_id=context.run_id,
+                    tool_identifier=tool_identifier,
+                    message="The requested operation could not be completed.",
+                ),
+            )
+            raise
+
+    async def _execute_authorized_tool(
+        self,
+        tool_identifier: str,
+        parameters: dict[str, Any],
+        *,
+        registered,
+        definition: AgentDefinitionConfig,
+        context: ToolExecutionContext,
+        progress_sink: ProgressSink | None,
+    ) -> ToolExecutionResult:
         idempotency_key = immutable_action_hash(
             tool_identifier=tool_identifier,
             tool_version=registered.definition.version,
@@ -288,17 +343,27 @@ class AgentRuntime:
             else None
         )
         if cached is not None:
+            await self._emit_tool_result(cached, context.run_id, progress_sink)
             return cached
         max_attempts = registered.definition.retry_policy.max_attempts
         result: ToolExecutionResult | None = None
         for attempt in range(1, max_attempts + 1):
             try:
                 result = await asyncio.wait_for(
-                    self.tools.execute(
-                        tool_identifier,
-                        parameters,
-                        context,
+                    self.ledger.execute(
                         idempotency_key=idempotency_key,
+                        definition=registered.definition,
+                        context=context,
+                        attempt=attempt,
+                        allow_replay=(
+                            registered.definition.replay_policy == ReplayPolicy.RETURN_COMPLETED
+                        ),
+                        call=lambda bound: self.tools.execute(
+                            tool_identifier,
+                            parameters,
+                            bound,
+                            idempotency_key=idempotency_key,
+                        ),
                     ),
                     timeout=min(
                         definition.timeout_seconds,
@@ -316,10 +381,51 @@ class AgentRuntime:
                     raise
         if result is None:
             raise RuntimeError("Tool execution completed without a result")
-        await self.ledger.put(result)
         if self.audit_sink is not None:
             await self.audit_sink.record(result, context)
+        await self._emit_tool_result(result, context.run_id, progress_sink)
         return result
+
+    @staticmethod
+    async def _emit(progress_sink: ProgressSink | None, event: AssistantProgressEvent) -> None:
+        if progress_sink is not None:
+            await progress_sink(event)
+
+    @classmethod
+    async def _emit_tool_result(
+        cls,
+        result: ToolExecutionResult,
+        run_id: str,
+        progress_sink: ProgressSink | None,
+    ) -> None:
+        await cls._emit(
+            progress_sink,
+            AssistantProgressEvent(
+                type="tool.completed",
+                run_id=run_id,
+                tool_identifier=result.tool_identifier,
+                message="Tool completed.",
+            ),
+        )
+        sources = (
+            sanitize_sources(result.output.get("sources"))
+            if isinstance(result.output, dict)
+            else []
+        )
+        if isinstance(result.output, dict) and (
+            sources or "degraded" in result.output or "no_matches" in result.output
+        ):
+            await cls._emit(
+                progress_sink,
+                AssistantProgressEvent(
+                    type="sources.updated",
+                    run_id=run_id,
+                    tool_identifier=result.tool_identifier,
+                    sources=sources,
+                    retrieval_degraded=bool(result.output.get("degraded")),
+                    no_matches=bool(result.output.get("no_matches")),
+                ),
+            )
 
     @staticmethod
     def _is_retryable_tool_error(exc: Exception, policy: Any) -> bool:

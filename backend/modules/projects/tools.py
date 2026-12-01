@@ -30,6 +30,11 @@ class ProjectRefInput(BaseModel):
     project_id: str = Field(min_length=1, max_length=64)
 
 
+class CreateProjectInput(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+
+
 class ListTasksInput(ProjectRefInput):
     limit: int = Field(default=50, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
@@ -54,6 +59,10 @@ class MoveTaskInput(ProjectTaskMoveRequest):
 
 class ProjectListOutput(BaseModel):
     projects: list[dict]
+
+
+class CreatedProjectOutput(BaseModel):
+    project: dict
 
 
 class ProjectOutput(BaseModel):
@@ -87,34 +96,72 @@ def _task_dict(task, assignee=None) -> dict:
 
 
 async def _actor(context: ToolExecutionContext):
+    """Return a session, actor and whether this call owns/closes the session.
+
+    A durable ledger binds its transaction to ``context.db`` so a mutating tool
+    and its execution record commit together.
+    """
+
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.identity.repository import IdentityRepository  # noqa: PLC0415
 
+    if context.db is not None:
+        user = await IdentityRepository(context.db).get_user_by_id(context.user_id)
+        if user is None:
+            raise ToolExecutionDenied("Authenticated user not found")
+        return context.db, user, False
     db = SessionLocal()
     user = await IdentityRepository(db).get_user_by_id(context.user_id)
     if user is None:
         await db.close()
         raise ToolExecutionDenied("Authenticated user not found")
-    return db, user
+    return db, user, True
+
+
+async def _close_if_owned(db, owns_session: bool) -> None:
+    if owns_session:
+        await db.close()
 
 
 async def list_projects(payload: ListProjectsInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, _user = await _actor(_context)
+    db, _user, owns_session = await _actor(_context)
     try:
         projects, _total = await ProjectsService(db).list_projects(
             _context.user_id, limit=payload.limit, offset=0
         )
         return ProjectListOutput(projects=[project.model_dump(mode="json") for project in projects])
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
+
+
+async def create_project(payload: CreateProjectInput, _context):
+    if not settings.PROJECTS_ENABLED:
+        raise ToolExecutionDenied("Projects are disabled")
+    db, actor, owns_session = await _actor(_context)
+    try:
+        project = await ProjectsService(db).create_project(
+            actor.id,
+            payload.name.strip(),
+            payload.description,
+            commit=_context.db is None,
+        )
+        return CreatedProjectOutput(
+            project={
+                "id": project.id,
+                "name": project.name,
+                "description": project.description,
+            }
+        )
+    finally:
+        await _close_if_owned(db, owns_session)
 
 
 async def get_project(payload: ProjectRefInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, _user = await _actor(_context)
+    db, _user, owns_session = await _actor(_context)
     try:
         project = await ProjectsService(db).get_project(_context.user_id, payload.project_id)
         return ProjectOutput(
@@ -126,13 +173,13 @@ async def get_project(payload: ProjectRefInput, _context):
             }
         )
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
 
 
 async def list_tasks(payload: ListTasksInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, _user = await _actor(_context)
+    db, _user, owns_session = await _actor(_context)
     try:
         tasks, total = await ProjectsService(db).list_tasks(
             _context.user_id, payload.project_id, limit=payload.limit, offset=payload.offset
@@ -145,13 +192,13 @@ async def list_tasks(payload: ListTasksInput, _context):
             truncated=total > payload.offset + len(items),
         )
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
 
 
 async def get_task(payload: TaskRefInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, _user = await _actor(_context)
+    db, _user, owns_session = await _actor(_context)
     try:
         service = ProjectsService(db)
         await service.get_project(_context.user_id, payload.project_id)
@@ -160,29 +207,30 @@ async def get_task(payload: TaskRefInput, _context):
             raise ToolExecutionDenied("Task not found")
         return TaskOutput(task=_task_dict(task[0], task[1]))
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
 
 
 async def create_task(payload: CreateTaskInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, actor = await _actor(_context)
+    db, actor, owns_session = await _actor(_context)
     try:
         task, assignee = await ProjectsService(db).create_task(
             _context.user_id,
             actor,
             payload.project_id,
             ProjectTaskCreate.model_validate(payload.model_dump(exclude={"project_id"})),
+            commit=_context.db is None,
         )
         return TaskOutput(task=_task_dict(task, assignee))
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
 
 
 async def update_task(payload: UpdateTaskInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, actor = await _actor(_context)
+    db, actor, owns_session = await _actor(_context)
     try:
         changes = payload.model_dump(
             exclude_unset=True,
@@ -194,16 +242,17 @@ async def update_task(payload: UpdateTaskInput, _context):
             payload.project_id,
             payload.task_id,
             ProjectTaskUpdate.model_validate(changes),
+            commit=_context.db is None,
         )
         return TaskOutput(task=_task_dict(task, assignee))
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
 
 
 async def move_task(payload: MoveTaskInput, _context):
     if not settings.PROJECTS_ENABLED:
         raise ToolExecutionDenied("Projects are disabled")
-    db, actor = await _actor(_context)
+    db, actor, owns_session = await _actor(_context)
     try:
         rows = await ProjectsService(db).move_task(
             _context.user_id,
@@ -214,13 +263,14 @@ async def move_task(payload: MoveTaskInput, _context):
                 status=payload.status,
                 before_task_id=payload.before_task_id,
             ),
+            commit=_context.db is None,
         )
         for task, assignee in rows:
             if task.id == payload.task_id:
                 return TaskOutput(task=_task_dict(task, assignee))
         raise ToolExecutionDenied("Moved task was not found")
     finally:
-        await db.close()
+        await _close_if_owned(db, owns_session)
 
 
 _READ = frozenset({"ai.tool.read"})
@@ -272,6 +322,12 @@ def register_project_tools(registry: TypedToolRegistry) -> None:
             handler=handler,
         )
     for identifier, description, input_model, handler in (
+        (
+            "projects.create",
+            "Create a project. Requires approval.",
+            CreateProjectInput,
+            create_project,
+        ),
         (
             "projects.create_task",
             "Create a project task. Requires approval.",
