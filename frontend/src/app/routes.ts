@@ -21,7 +21,9 @@ export const ROUTES = {
     rag: "/rag",
     memory: "/memory",
     agent: "/agent",
-    observability: "/observability",
+    observability: "/admin/observability",
+    /** Legacy top-level observability URL; redirects into administration. */
+    observabilityLegacy: "/observability",
     profile: "/profile",
     notifications: "/notifications",
     resetPassword: "/reset-password",
@@ -67,4 +69,5 @@ export const ADMIN_ROUTES = [
     ROUTES.adminPlatform,
     ROUTES.adminSettings,
     ROUTES.adminIntegrations,
+    ROUTES.observability,
 ] as const;

@@ -127,7 +127,7 @@ class _CredentialInput(BaseModel):
             whatsapp_phone_id=self.whatsapp_phone_id or "",
             whatsapp_app_secret=value(self.whatsapp_app_secret),
             whatsapp_verify_token=value(self.whatsapp_verify_token),
-            whatsapp_graph_version=self.whatsapp_graph_version or "v21.0",
+            whatsapp_graph_version=self.whatsapp_graph_version or "",
             whatsapp_display_number=self.whatsapp_display_number or "",
         )
 
@@ -172,8 +172,20 @@ class WebhookView(BaseModel):
     error_code: str | None = None
 
 
+class ProviderHealth(BaseModel):
+    provider: Provider
+    credential_status: str
+    webhook_status: str
+    linked: bool
+    window_open: bool | None = None
+
+
 class MessagingHealth(BaseModel):
     enabled: bool
     worker_healthy: bool
     installations: int
     degraded_reasons: list[str] = Field(default_factory=list)
+    processing_policy_allowed: bool = False
+    local_inference_ready: bool = False
+    oldest_queue_seconds: int = 0
+    providers: list[ProviderHealth] = Field(default_factory=list)

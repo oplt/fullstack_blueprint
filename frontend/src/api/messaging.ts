@@ -9,6 +9,7 @@ import type {
     MessagingHealth as ApiHealth,
     MessagePage as ApiMessagePage,
     backend__modules__messaging__schemas__JobResponse as ApiMessage,
+    WebhookView as ApiWebhook,
 } from "@/lib/generated/types";
 import { apiFetch } from "@/lib/api";
 
@@ -41,6 +42,7 @@ export type InstallationCredentials = ApiCredentials;
 export type InstallationInput = ApiInstallationInput;
 
 export type MessagingHealth = ApiHealth;
+export type WebhookStatus = ApiWebhook;
 
 function query(params: Record<string, string | number | undefined | null>): string {
     const search = new URLSearchParams();
@@ -88,6 +90,15 @@ export const messagingApi = {
             `/messaging/installations/${encodeURIComponent(id)}/test`,
             { method: "POST" },
         ),
+    configureWebhook: (id: string) =>
+        apiFetch<WebhookStatus>(`/messaging/installations/${encodeURIComponent(id)}/webhook`, {
+            method: "POST",
+        }),
+    inspectWebhook: (id: string, signal?: AbortSignal) =>
+        apiFetch<WebhookStatus>(`/messaging/installations/${encodeURIComponent(id)}/webhook`, {
+            signal,
+            cache: "no-store",
+        }),
     rotateInstallation: (id: string, input: InstallationCredentials) =>
         apiFetch<Installation>(`/messaging/installations/${encodeURIComponent(id)}/rotate`, {
             method: "POST",

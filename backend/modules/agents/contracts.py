@@ -92,6 +92,28 @@ class ToolExecutionContext(BaseModel):
     correlation_id: str | None = None
 
 
+class ToolDescriptor(BaseModel):
+    """Discoverable metadata for one registered tool revision.
+
+    This is a read-only projection of ``RegisteredTool``; authorization and
+    execution stay in the registry.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    identifier: str
+    description: str
+    version: int
+    input_schema: dict[str, Any]
+    output_schema: dict[str, Any]
+    required_permissions: frozenset[str]
+    side_effect: ToolSideEffect
+    approval_requirement: ApprovalRequirement
+    external: bool
+    origin: ToolOrigin
+    timeout_seconds: float
+
+
 class ToolApprovalRequest(BaseModel):
     approval_id: str | None = None
     tool_identifier: str
@@ -203,6 +225,34 @@ class TypedToolRegistry:
                 "version": tool.definition.version,
             }
             for tool in sorted(tools, key=lambda item: item.definition.identifier)
+        ]
+
+    def registered_identifiers(self) -> list[str]:
+        return sorted(self._latest)
+
+    def descriptors(self, identifiers: list[str] | None = None) -> list[ToolDescriptor]:
+        """Return permission-neutral metadata for discovery and evaluation."""
+
+        keys = set(identifiers) if identifiers is not None else set(self._latest)
+        tools = sorted(
+            (self._latest[key] for key in keys if key in self._latest),
+            key=lambda item: item.definition.identifier,
+        )
+        return [
+            ToolDescriptor(
+                identifier=tool.definition.identifier,
+                description=tool.definition.description,
+                version=tool.definition.version,
+                input_schema=tool.input_schema,
+                output_schema=tool.output_schema,
+                required_permissions=tool.definition.required_permissions,
+                side_effect=tool.definition.side_effect,
+                approval_requirement=tool.definition.approval_requirement,
+                external=tool.definition.external,
+                origin=tool.definition.origin,
+                timeout_seconds=tool.definition.timeout_seconds,
+            )
+            for tool in tools
         ]
 
     def authorize(

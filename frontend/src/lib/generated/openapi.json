@@ -3592,6 +3592,48 @@
         "title": "AskMeetingResponse",
         "type": "object"
       },
+      "AssistantApprovalDecision": {
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "AssistantApprovalDecision",
+        "type": "object"
+      },
+      "AssistantApprovalResponse": {
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "output_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Text"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "approval_id"
+        ],
+        "title": "AssistantApprovalResponse",
+        "type": "object"
+      },
       "AudioAssetResponse": {
         "properties": {
           "channels": {
@@ -6974,6 +7016,28 @@
             "title": "Installations",
             "type": "integer"
           },
+          "local_inference_ready": {
+            "default": false,
+            "title": "Local Inference Ready",
+            "type": "boolean"
+          },
+          "oldest_queue_seconds": {
+            "default": 0,
+            "title": "Oldest Queue Seconds",
+            "type": "integer"
+          },
+          "processing_policy_allowed": {
+            "default": false,
+            "title": "Processing Policy Allowed",
+            "type": "boolean"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderHealth"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
           "worker_healthy": {
             "title": "Worker Healthy",
             "type": "boolean"
@@ -10037,6 +10101,49 @@
           "title"
         ],
         "title": "ProposedAction",
+        "type": "object"
+      },
+      "ProviderHealth": {
+        "properties": {
+          "credential_status": {
+            "title": "Credential Status",
+            "type": "string"
+          },
+          "linked": {
+            "title": "Linked",
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "telegram",
+              "whatsapp"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "webhook_status": {
+            "title": "Webhook Status",
+            "type": "string"
+          },
+          "window_open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Open"
+          }
+        },
+        "required": [
+          "provider",
+          "credential_status",
+          "webhook_status",
+          "linked"
+        ],
+        "title": "ProviderHealth",
         "type": "object"
       },
       "QueueCount": {
@@ -15418,6 +15525,7 @@
     },
     "/api/v1/ai/assistant/capabilities": {
       "get": {
+        "description": "Report the unified assistant surface.\n\nSemantic modes were removed; the backend selects capabilities per request.\nLegacy intent-mode fields remain accepted for older clients only.",
         "operationId": "assistant_capabilities_api_v1_ai_assistant_capabilities_get",
         "parameters": [
           {
@@ -17217,6 +17325,83 @@
           }
         },
         "summary": "Create Run",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/runs/{run_id}/approvals/{approval_id}": {
+      "post": {
+        "operationId": "decide_assistant_approval_api_v1_ai_runs__run_id__approvals__approval_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantApprovalDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantApprovalResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Assistant Approval",
         "tags": [
           "ai"
         ]

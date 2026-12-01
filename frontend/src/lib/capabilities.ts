@@ -189,7 +189,7 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         ...core({
             id: "observability",
             label: "Observability",
-            path: "/observability",
+            path: "/admin/observability",
             icon: "observability",
             order: 80,
             translationKey: "sidebar.observability",

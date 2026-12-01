@@ -81,7 +81,7 @@ class ProviderCredentials:
     whatsapp_phone_id: str = ""
     whatsapp_app_secret: str = ""
     whatsapp_verify_token: str = ""
-    whatsapp_graph_version: str = "v21.0"
+    whatsapp_graph_version: str = ""
     whatsapp_display_number: str = ""
 
 
@@ -179,6 +179,11 @@ def digest_secret(value: str) -> str:
 def verify_whatsapp(raw: bytes, signature: str, secret: str) -> bool:
     expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     return bool(secret) and equals(signature, expected)
+
+
+def graph_version_matches(response: httpx.Response, credentials: ProviderCredentials) -> bool:
+    """Detect Graph's silent upgrade of an expired requested API version."""
+    return response.headers.get("facebook-api-version") == credentials.whatsapp_graph_version
 
 
 def graph_url(credentials: ProviderCredentials) -> str:
@@ -283,6 +288,7 @@ def normalize_whatsapp_batch(  # noqa: C901
     ):
         if value["metadata"]["phone_number_id"] != phone_id:
             continue
+        contact_names = _whatsapp_contact_names(value.get("contacts", []), batch)
         statuses = value.get("statuses")
         if isinstance(statuses, list):
             _normalize_whatsapp_statuses(batch, statuses)
@@ -308,7 +314,6 @@ def normalize_whatsapp_batch(  # noqa: C901
                 ):
                     batch.invalid += 1
                     continue
-                name = (msg.get("profile") or {}).get("name")
                 batch.events.append(
                     Incoming(
                         "whatsapp",
@@ -316,12 +321,32 @@ def normalize_whatsapp_batch(  # noqa: C901
                         key,
                         text,
                         _timestamp(msg["timestamp"]),
-                        str(name)[:WHATSAPP_NAME_MAX_LENGTH] if name else None,
+                        contact_names.get(address),
                     )
                 )
             except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):
                 batch.invalid += 1
     return batch
+
+
+def _whatsapp_contact_names(contacts: list, batch: NormalizedBatch) -> dict[str, str]:
+    names = {}
+    for contact in contacts:
+        if not isinstance(contact, dict):
+            batch.invalid += 1
+            continue
+        address = contact.get("wa_id")
+        profile = contact.get("profile")
+        name = profile.get("name") if isinstance(profile, dict) else None
+        if (
+            isinstance(address, str)
+            and _WHATSAPP_ADDRESS_PATTERN.fullmatch(address)
+            and isinstance(name, str)
+        ):
+            names[address] = name[:WHATSAPP_NAME_MAX_LENGTH]
+        elif address is not None or profile is not None:
+            batch.invalid += 1
+    return names
 
 
 def _retry_after(response: httpx.Response) -> int | None:
@@ -470,7 +495,11 @@ async def probe(
                 graph_url(credentials).removesuffix("/messages"),
                 headers={"Authorization": f"Bearer {credentials.whatsapp_token}"},
             )
-        return response.status_code == TELEGRAM_OK and bool(response.json().get("ok", True))
+        return (
+            response.status_code == TELEGRAM_OK
+            and (provider != "whatsapp" or graph_version_matches(response, credentials))
+            and bool(response.json().get("ok", True))
+        )
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         return False
 

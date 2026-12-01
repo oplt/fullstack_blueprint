@@ -37,8 +37,6 @@ const storedChat = z.object({
     draft: z.string().max(MAX_PROMPT_LENGTH),
     messages: z.array(storedMessage).max(MAX_MESSAGES),
     serverConversationId: z.string().min(1).optional(),
-    assistantMode: z.enum(["native", "mcp"]).default("native"),
-    mcpConnectionId: z.string().nullable().default(null),
     sessionOnly: z.boolean().default(false),
     draftVoiceSources: z
         .array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }))
@@ -70,8 +68,6 @@ export function emptyConversation(): Conversation {
         id: crypto.randomUUID(),
         draft: "",
         messages: [],
-        assistantMode: "native",
-        mcpConnectionId: null,
         sessionOnly: false,
     };
 }
@@ -93,12 +89,35 @@ function isValidWorkspace(workspace: ConversationWorkspace): boolean {
     );
 }
 
+/**
+ * Legacy workspaces stored a manual MCP selection. That mode no longer exists,
+ * but external turns were deliberately session-only, so keep that privacy
+ * guarantee when migrating historic conversations.
+ */
+function migrateLegacyWorkspace(value: unknown): unknown {
+    if (!value || typeof value !== "object" || !("chats" in value)) return value;
+    const workspace = value as { chats?: unknown };
+    if (!Array.isArray(workspace.chats)) return value;
+    return {
+        ...value,
+        chats: workspace.chats.map((chat) => {
+            if (!chat || typeof chat !== "object") return chat;
+            const rest = { ...(chat as Record<string, unknown>) };
+            const assistantMode = rest.assistantMode;
+            delete rest.assistantMode;
+            delete rest.mcpConnectionId;
+            if (assistantMode !== "mcp") return rest;
+            return { ...rest, sessionOnly: true };
+        }),
+    };
+}
+
 export function loadWorkspace(key: string | null): ConversationWorkspace {
     if (!key || typeof window === "undefined") return emptyWorkspace();
     try {
         const raw = window.sessionStorage.getItem(key) ?? window.localStorage.getItem(key);
         if (!raw || raw.length > MAX_STORED_LENGTH) return emptyWorkspace();
-        const result = storedWorkspace.safeParse(JSON.parse(raw));
+        const result = storedWorkspace.safeParse(migrateLegacyWorkspace(JSON.parse(raw)));
         return result.success && isValidWorkspace(result.data) ? result.data : emptyWorkspace();
     } catch {
         // Invalid or unavailable browser storage must not prevent chat.
@@ -163,9 +182,7 @@ function ConversationStore({ children, storageKey }: { children: ReactNode; stor
             const serialized = JSON.stringify(workspaceRef.current);
             if (serialized.length > MAX_STORED_LENGTH) throw new Error("Chat storage limit reached");
             window.sessionStorage.setItem(storageKey, serialized);
-            const localChats = workspaceRef.current.chats.filter(
-                (chat) => !chat.sessionOnly && chat.assistantMode !== "mcp",
-            );
+            const localChats = workspaceRef.current.chats.filter((chat) => !chat.sessionOnly);
             if (localChats.length) {
                 const activeId = localChats.some((chat) => chat.id === workspaceRef.current.activeId)
                     ? workspaceRef.current.activeId
@@ -214,10 +231,7 @@ function ConversationStore({ children, storageKey }: { children: ReactNode; stor
                         const next = update(conversation);
                         return {
                             ...next,
-                            sessionOnly:
-                                conversation.sessionOnly ||
-                                conversation.assistantMode === "mcp" ||
-                                next.assistantMode === "mcp",
+                            sessionOnly: conversation.sessionOnly || next.sessionOnly,
                         };
                     }),
                 },

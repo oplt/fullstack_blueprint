@@ -1,6 +1,7 @@
 """Shared, owner-scoped prompt readiness for the API and queue worker."""
 
 import asyncio
+import re
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from backend.core.processing_policy import endpoint_is_local
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.prompts import template_variables
 from backend.modules.ai.runs import AiRunService
+from backend.modules.platform.service import PlatformConfigService
 
 from .policies import external_delivery_allowed
 
@@ -45,6 +47,9 @@ async def readiness(db: AsyncSession, user_id: str) -> list[str]:
         reasons.append("processing_policy_blocked")
     if not settings.AI_ENABLED or not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
         reasons.append("trusted_local_ai_required")
+    metadata = await PlatformConfigService(db).get_platform_metadata()
+    if "ai" not in metadata.enabled_modules:
+        reasons.append("ai_module_disabled")
     version = await messaging_prompt(db, user_id)
     if version is None:
         reasons.append("publish_active_messaging_prompt")
@@ -73,8 +78,9 @@ async def test_inference(db: AsyncSession, user) -> bool:
                 top_k=1,
                 review_required=False,
                 commit=True,
+                origin="messaging_readiness_test",
             )
-        return bool((run.output_text or "").strip())
+        return bool(re.fullmatch(r"ready[.!]?", (run.output_text or "").strip(), re.IGNORECASE))
     except Exception:
         await db.rollback()
         raise HTTPException(503, "Assistant inference test failed") from None

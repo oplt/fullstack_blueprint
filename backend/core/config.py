@@ -180,7 +180,7 @@ class Settings(BaseSettings):
     MESSAGING_WHATSAPP_PHONE_ID: str = ""
     MESSAGING_WHATSAPP_APP_SECRET: str = ""
     MESSAGING_WHATSAPP_VERIFY_TOKEN: str = ""
-    MESSAGING_WHATSAPP_GRAPH_VERSION: str = "v21.0"
+    MESSAGING_WHATSAPP_GRAPH_VERSION: str = ""
     MESSAGING_WHATSAPP_DISPLAY_NUMBER: str = ""
     # Dedicated key for encrypting provider credentials. Never falls back to
     # JWT_SECRET in production.
@@ -198,12 +198,14 @@ class Settings(BaseSettings):
     MESSAGING_RETRY_BASE_SECONDS: int = Field(default=5, ge=1, le=300)
     MESSAGING_RETRY_MAX_SECONDS: int = Field(default=900, ge=1, le=86_400)
     MESSAGING_WORKER_CONCURRENCY: int = Field(default=4, ge=1, le=64)
+    MESSAGING_PROVIDER_SEND_RATE_PER_SECOND: int = Field(default=10, ge=1, le=1000)
     MESSAGING_WORKER_POLL_SECONDS: float = Field(default=1.0, gt=0, le=60)
     MESSAGING_PER_LINK_PENDING_LIMIT: int = Field(default=20, ge=1, le=1000)
     MESSAGING_PER_LINK_RATE_LIMIT: int = Field(default=10, ge=1, le=1000)
     MESSAGING_PER_INSTALLATION_RATE_LIMIT: int = Field(default=1000, ge=1, le=100000)
     MESSAGING_MAX_QUEUE_AGE_SECONDS: int = Field(default=86400, ge=60, le=604800)
     MESSAGING_PER_OWNER_DAILY_LIMIT: int = Field(default=200, ge=1, le=100_000)
+    MESSAGING_GLOBAL_PENDING_LIMIT: int = Field(default=10_000, ge=1, le=1_000_000)
     MESSAGING_DEDUPE_RETENTION_DAYS: int = Field(default=7, ge=1, le=90)
     MESSAGING_CONTENT_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
     MESSAGING_METRICS_PORT: int = Field(default=0, ge=0, le=65535)
@@ -671,7 +673,7 @@ class Settings(BaseSettings):
     @classmethod
     def validate_messaging_graph_version(cls, value: str) -> str:
         normalized = value.strip()
-        if not re.fullmatch(r"v\d{1,3}\.\d{1,3}", normalized):
+        if normalized and not re.fullmatch(r"v\d{1,3}\.\d{1,3}", normalized):
             raise ValueError("MESSAGING_WHATSAPP_GRAPH_VERSION must look like v<major>.<minor>")
         return normalized
 

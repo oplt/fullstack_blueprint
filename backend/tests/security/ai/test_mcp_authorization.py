@@ -30,7 +30,15 @@ def route(monkeypatch):
     monkeypatch.setattr(
         stream_routes,
         "_resolve_assistant_context",
-        AsyncMock(side_effect=AssertionError("MCP must not enter RAG retrieval")),
+        AsyncMock(
+            return_value=SimpleNamespace(
+                system_context=None,
+                retrieval_degraded=False,
+                no_matches=False,
+                memory_degraded=False,
+                chunks=[],
+            )
+        ),
     )
     monkeypatch.setattr(
         stream_routes,
@@ -68,7 +76,9 @@ def route(monkeypatch):
     ],
 )
 @pytest.mark.parametrize("retrieval", ["auto", "required"])
-async def test_explicit_mcp_never_enters_rag(route, monkeypatch, mode, retrieval):
+async def test_legacy_mcp_scope_uses_the_unified_capability_pipeline(
+    route, monkeypatch, mode, retrieval
+):
     seen = {}
 
     async def generate(*_args, **kwargs):
@@ -78,7 +88,9 @@ async def test_explicit_mcp_never_enters_rag(route, monkeypatch, mode, retrieval
     monkeypatch.setattr(stream_routes, "_generate_agent_stream", generate)
     response = await route(**{"user_prompt": "find issues", "retrieval_mode": retrieval, **mode})
     assert [chunk async for chunk in response.body_iterator] == ["done"]
-    assert seen["sources"] == []
+    assert seen["mcp_connection_id"] in {"selected", ""}
+    expected_retrieval = retrieval == "required"
+    assert stream_routes._resolve_assistant_context.await_count == int(expected_retrieval)
 
 
 @pytest.mark.asyncio

@@ -35,10 +35,6 @@ export function AiAssistantHost() {
         pageContext,
         includePageContext,
         setIncludePageContext,
-        retrievalMode,
-        setRetrievalMode,
-        intentMode,
-        setIntentMode,
         mode,
         setMode,
         requestedChatId,
@@ -133,10 +129,6 @@ export function AiAssistantHost() {
                             pageContext={pageContext}
                             contextEnabled={includePageContext}
                             onToggleContext={() => setIncludePageContext(!includePageContext)}
-                            retrievalMode={retrievalMode}
-                            onRetrievalModeChange={setRetrievalMode}
-                            intentMode={intentMode}
-                            onIntentModeChange={setIntentMode}
                             onMinimize={() => setMode("collapsed")}
                             onModeChange={setMode}
                             onActivityChange={setActivity}

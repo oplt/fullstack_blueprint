@@ -16,9 +16,11 @@ import os
 import secrets
 import socket
 from datetime import timedelta
+from http import HTTPStatus
 from time import perf_counter
 
 import httpx
+from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import aliased
@@ -31,6 +33,7 @@ from backend.core.processing_policy import (
     ensure_text_allowed,
     resolve_policy,
 )
+from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.runs import AiRunService
 from backend.modules.identity.models import User
 from backend.modules.integrations.service import IntegrationRegistry
@@ -38,6 +41,7 @@ from backend.modules.platform.service import PlatformConfigService
 
 from .adapters import get_adapter
 from .admission import lock_link
+from .commands import help_lines, parse_command
 from .installations import credential_cipher, installation_credentials_by_link
 from .metrics import (
     messaging_cleanup_total,
@@ -53,15 +57,17 @@ from .metrics import (
 from .models import MessagingJob, MessagingLink, now, uid
 from .providers import DeliveryError, ProviderCredentials
 from .readiness import messaging_prompt, prompt_valid
+from .send_limits import admit_send, record_send_result
 from .service import (
-    cleanup as cleanup_content,
-)
-from .service import (
+    MESSAGING_CLEANUP_BATCH_SIZE,
     eligible,
     external_delivery_allowed,
     reconcile_pending_receipts,
     reconcile_receipts,
     window_open,
+)
+from .service import (
+    cleanup as cleanup_content,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,6 +78,8 @@ SHORTENED_REPLY_LENGTH = 1760
 DELIVERY_LEASE_MARGIN_SECONDS = 30
 HEARTBEAT_TTL_SECONDS = 60
 DEFAULT_RETRY_AFTER_SECONDS = 5
+RECOVERY_BATCH_SIZE = 100
+CLEANUP_MAX_BATCHES = 20
 WORKER_INSTANCE = f"{socket.gethostname()}:{os.getpid()}:{uid()}"
 
 
@@ -88,11 +96,8 @@ def backoff_seconds(attempt: int, retry_after_seconds: int | None = None) -> int
 def _help_reply() -> str:
     return (
         "Available commands:\n"
-        "/help - show this message\n"
-        "/status - show this link and queue status\n"
-        "/ask <question> - ask the workspace assistant\n"
-        "/unlink confirm - disconnect this phone and cancel queued work\n"
-        "Anything else is treated as a question."
+        + "\n".join(help_lines())
+        + "\nPlain messages are treated as questions."
     )
 
 
@@ -107,21 +112,49 @@ def _status_reply(link: MessagingLink, job: MessagingJob) -> str:
 
 
 def _command(text: str) -> tuple[str | None, str]:
-    parts = text.strip().split(maxsplit=1)
-    if not parts:
-        return None, ""
-    if not parts[0].startswith("/"):
-        return None, text.strip()
-    command = parts[0][1:].lower()
-    return command if command in {"help", "status", "ask"} else "unknown", parts[1] if len(
-        parts
-    ) > 1 else ""
+    parsed = parse_command(text)
+    return (
+        (parsed.name, parsed.argument)
+        if parsed.name in {"help", "status", "ask"}
+        else (
+            "unknown",
+            "",
+        )
+    )
 
 
 def shorten_reply(reply: str) -> str:
     if len(reply) <= MAX_REPLY_LENGTH:
         return reply
     return reply[:SHORTENED_REPLY_LENGTH] + "\n[Response shortened]"
+
+
+def _classify_ai_failure(exc: HTTPException) -> tuple[str, bool]:
+    cause = exc.__cause__
+    if isinstance(cause, AiProviderError):
+        permanent = {
+            AiErrorKind.AUTHENTICATION: "ai_authentication_failed",
+            AiErrorKind.CONFIGURATION: "ai_configuration_invalid",
+            AiErrorKind.INVALID_REQUEST: "ai_request_invalid",
+            AiErrorKind.BUDGET_EXCEEDED: "ai_budget_exceeded",
+        }
+        if cause.kind in permanent:
+            return permanent[cause.kind], False
+        if cause.kind == AiErrorKind.TIMEOUT:
+            return "ai_timeout", True
+        transient = cause.kind in {
+            AiErrorKind.RATE_LIMIT,
+            AiErrorKind.TRANSIENT,
+            AiErrorKind.CIRCUIT_OPEN,
+        }
+        return "ai_execution_failed", transient or cause.retryable
+    if exc.status_code == HTTPStatus.GATEWAY_TIMEOUT:
+        return "ai_timeout", True
+    return "ai_execution_failed", exc.status_code in {
+        HTTPStatus.TOO_MANY_REQUESTS,
+        HTTPStatus.BAD_GATEWAY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    }
 
 
 async def _audit(job: MessagingJob, action: str, code: str | None = None) -> None:
@@ -148,100 +181,101 @@ async def _audit(job: MessagingJob, action: str, code: str | None = None) -> Non
 
 async def _recover_expired(db) -> None:
     current = now()
-    expired = (
-        select(MessagingJob.id)
-        .where(
+    await _recover_batch(
+        db,
+        (
             MessagingJob.status.in_(("pending", "ready_to_send")),
             MessagingJob.created_at
             < current - timedelta(seconds=settings.MESSAGING_MAX_QUEUE_AGE_SECONDS),
-        )
-        .limit(500)
-        .with_for_update(skip_locked=True)
+        ),
+        status="failed",
+        error="queue_age_exceeded",
+        completed_at=current,
+        claim_token=None,
+        lease_expires_at=None,
     )
-    await db.execute(
-        update(MessagingJob)
-        .where(MessagingJob.id.in_(expired))
-        .values(
-            status="failed",
-            error="queue_age_exceeded",
-            completed_at=current,
-            claim_token=None,
-            lease_expires_at=None,
-        )
-    )
-
-    await db.execute(
-        update(MessagingJob)
-        .where(
+    await _recover_batch(
+        db,
+        (
             MessagingJob.status == "sending",
             MessagingJob.lease_expires_at.is_not(None),
             MessagingJob.lease_expires_at < current,
-        )
-        .values(
-            status="uncertain",
-            error="delivery_unconfirmed",
-            delivery_status="uncertain",
-            completed_at=current,
-            claim_token=None,
-            lease_expires_at=None,
-        )
+        ),
+        status="uncertain",
+        error="delivery_unconfirmed",
+        delivery_status="uncertain",
+        completed_at=current,
+        claim_token=None,
+        lease_expires_at=None,
     )
-    # A completed AI run whose worker crashed before recording ready_to_send can
-    # be advanced without generating again.
-    await db.execute(
-        update(MessagingJob)
-        .where(
+    await _recover_batch(
+        db,
+        (
             MessagingJob.status.in_(("generating", "ready_to_send")),
             MessagingJob.attempt_count >= settings.MESSAGING_MAX_ATTEMPTS,
             (MessagingJob.lease_expires_at.is_(None) | (MessagingJob.lease_expires_at < current)),
-        )
-        .values(
-            status="failed",
-            error="attempts_exhausted",
-            completed_at=current,
-            claim_token=None,
-            lease_expires_at=None,
-        )
+        ),
+        status="failed",
+        error="attempts_exhausted",
+        completed_at=current,
+        claim_token=None,
+        lease_expires_at=None,
     )
-    await db.execute(
-        update(MessagingJob)
-        .where(
+    # A completed AI run whose worker crashed before recording ready_to_send can
+    # be advanced without generating again.
+    await _recover_batch(
+        db,
+        (
             MessagingJob.status == "generating",
             MessagingJob.lease_expires_at.is_not(None),
             MessagingJob.lease_expires_at < current,
             MessagingJob.ai_run_id.is_not(None),
             MessagingJob.reply.is_not(None),
-        )
-        .values(
-            status="ready_to_send",
-            claim_token=None,
-            lease_expires_at=None,
-            next_attempt_at=current,
-        )
+        ),
+        status="ready_to_send",
+        claim_token=None,
+        lease_expires_at=None,
+        next_attempt_at=current,
     )
-    await db.execute(
-        update(MessagingJob)
-        .where(
+    await _recover_batch(
+        db,
+        (
             MessagingJob.status == "generating",
             MessagingJob.lease_expires_at.is_not(None),
             MessagingJob.lease_expires_at < current,
-        )
-        .values(
-            status="pending",
-            claim_token=None,
-            lease_expires_at=None,
-            next_attempt_at=current,
-        )
+        ),
+        status="pending",
+        claim_token=None,
+        lease_expires_at=None,
+        next_attempt_at=current,
+    )
+    await _recover_batch(
+        db,
+        (
+            MessagingJob.status == "ready_to_send",
+            MessagingJob.lease_expires_at < current,
+        ),
+        claim_token=None,
+        lease_expires_at=None,
+    )
+    await db.commit()
+
+
+async def _recover_batch(db, conditions: tuple, **values) -> None:
+    candidates = (
+        select(MessagingJob.id)
+        .where(*conditions)
+        .order_by(MessagingJob.created_at, MessagingJob.id)
+        .limit(RECOVERY_BATCH_SIZE)
+        .with_for_update(skip_locked=True)
     )
     await db.execute(
         update(MessagingJob)
-        .where(
-            MessagingJob.status == "ready_to_send",
-            MessagingJob.lease_expires_at < current,
+        .where(MessagingJob.id.in_(candidates))
+        .values(
+            **values,
         )
-        .values(claim_token=None, lease_expires_at=None)
     )
-    await db.commit()
 
 
 async def claim() -> tuple[str, str] | None:
@@ -376,6 +410,45 @@ async def _fail_generation(job_id: str, token: str, code: str, *, retryable: boo
         await _audit(job, "messaging.generation_failed", code)
 
 
+async def _resume_generation(db, job: MessagingJob, user_id: str, token: str) -> bool | None:
+    """Reuse a completed correlated AI run; never repeat an ambiguous run."""
+    if not job.ai_run_id:
+        return None
+    run = await AiRunService(db).repo.get_run_for_user(user_id, job.ai_run_id)
+    if run is None:
+        return None
+    if run.status in {"failed", "cancelled"}:
+        job.ai_run_id = None
+        await db.commit()
+        return None
+    if run.status != "completed":
+        await db.rollback()
+        await _fail_generation(job.id, token, "ai_generation_uncertain", retryable=False)
+        return False
+    reply = shorten_reply((run.output_text or "").strip())
+    if not reply:
+        await db.rollback()
+        await _fail_generation(job.id, token, "empty_ai_response", retryable=False)
+        return False
+    result = await db.execute(
+        update(MessagingJob)
+        .where(
+            MessagingJob.id == job.id,
+            MessagingJob.claim_token == token,
+            MessagingJob.status == "generating",
+        )
+        .values(
+            reply=reply,
+            status="ready_to_send",
+            lease_expires_at=now() + timedelta(seconds=settings.MESSAGING_LEASE_SECONDS),
+            error=None,
+        )
+        .returning(MessagingJob.id)
+    )
+    await db.commit()
+    return result.scalar_one_or_none() is not None
+
+
 async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR0912, PLR0915
     try:
         async with SessionLocal() as db:
@@ -423,6 +496,9 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 await db.rollback()
                 await _fail_generation(job_id, token, "local_ai_unavailable", retryable=False)
                 return False
+            resumed = await _resume_generation(db, job, user.id, token)
+            if resumed is not None:
+                return resumed
             await PlatformConfigService(db).ensure_module_enabled("ai")
             version = await messaging_prompt(db, user.id)
             if version is None or not prompt_valid(version):
@@ -439,6 +515,9 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 await db.rollback()
                 await _fail_generation(job_id, token, "processing_policy_blocked", retryable=False)
                 return False
+            run_id = job.ai_run_id or uid()
+            if job.ai_run_id is None:
+                job.ai_run_id = run_id
             # Persist the initial run and release the connection before inference.
             await db.commit()
             inference_started = perf_counter()
@@ -460,14 +539,24 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                         top_k=4,
                         review_required=False,
                         commit=True,
+                        run_id=run_id,
+                        origin="messaging",
                     )
             except TimeoutError:
                 await db.rollback()
                 await _fail_generation(job_id, token, "ai_timeout", retryable=True)
                 return False
+            except HTTPException as exc:
+                await db.rollback()
+                code, retryable = _classify_ai_failure(exc)
+                await _fail_generation(job_id, token, code, retryable=retryable)
+                return False
+            except DBAPIError:
+                await db.rollback()
+                raise
             except Exception:
                 await db.rollback()
-                await _fail_generation(job_id, token, "ai_execution_failed", retryable=True)
+                await _fail_generation(job_id, token, "ai_execution_failed", retryable=False)
                 return False
             messaging_inference_latency_ms.observe((perf_counter() - inference_started) * 1000)
             reply = shorten_reply((run.output_text or "").strip())
@@ -499,7 +588,7 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
         raise
     except Exception:
         logger.exception("Messaging generation failed for job %s", job_id)
-        await _fail_generation(job_id, token, "ai_execution_failed", retryable=True)
+        await _fail_generation(job_id, token, "ai_execution_failed", retryable=False)
         return False
 
 
@@ -672,18 +761,27 @@ async def send(client: httpx.AsyncClient, job_id: str, token: str) -> None:
         return
     provider, address, text, credentials, job = authorized
     delivery_started = perf_counter()
+    provider_started = False
     try:
+        await admit_send(provider)
+        provider_started = True
         async with asyncio.timeout(settings.MESSAGING_SEND_TIMEOUT_SECONDS):
             result = await get_adapter(provider).send(client, address, text, credentials)
     except DeliveryError as exc:
+        if provider_started:
+            await record_send_result(provider, failed=True)
         await _record_failure(job, token, exc)
         return
     except TimeoutError:
+        await record_send_result(provider, failed=True)
         await _record_failure(job, token, DeliveryError("delivery_timeout", uncertain=True))
         return
     except Exception:
+        if provider_started:
+            await record_send_result(provider, failed=True)
         await _record_failure(job, token, DeliveryError("delivery_unconfirmed", uncertain=True))
         return
+    await record_send_result(provider, failed=False)
     messaging_delivery_latency_ms.observe((perf_counter() - delivery_started) * 1000)
     await _record_success(job_id, token, result.provider_message_id)
 
@@ -708,7 +806,9 @@ async def _heartbeat() -> None:
         async with SessionLocal() as db:
             rows = (
                 await db.execute(
-                    select(MessagingJob.status, func.count()).group_by(MessagingJob.status)
+                    select(MessagingJob.status, func.count())
+                    .where(MessagingJob.status.in_(ACTIVE_QUEUE_STATUSES))
+                    .group_by(MessagingJob.status)
                 )
             ).all()
             oldest = await db.scalar(
@@ -735,11 +835,18 @@ async def _heartbeat() -> None:
 async def _cleanup_loop() -> None:
     async with SessionLocal() as db:
         try:
-            result = await cleanup_content(db)
-            for kind, count in result.items():
-                if count:
-                    messaging_cleanup_total.labels(kind=kind).inc(count)
-            logger.info("Messaging cleanup removed %s", result)
+            totals = {"ai_runs": 0, "pairs": 0, "inbox": 0, "jobs": 0, "receipts": 0}
+            for _ in range(CLEANUP_MAX_BATCHES):
+                result = await cleanup_content(db)
+                for kind, count in result.items():
+                    totals[kind] += count
+                    if count:
+                        messaging_cleanup_total.labels(kind=kind).inc(count)
+                if max(result.values(), default=0) < MESSAGING_CLEANUP_BATCH_SIZE:
+                    break
+            else:
+                logger.warning("Messaging cleanup reached its per-run batch limit: %s", totals)
+            logger.info("Messaging cleanup removed %s", totals)
         except Exception:
             logger.exception("Messaging cleanup failed")
 

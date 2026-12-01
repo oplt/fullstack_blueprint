@@ -157,8 +157,11 @@ def setup_logging(*, force: bool = False) -> None:
         handler.addFilter(redacting_filter)
 
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    for name in ("httpx", "httpcore"):
+        client_logger = logging.getLogger(name)
+        client_logger.setLevel(logging.WARNING)
+        if not any(isinstance(item, RedactingFilter) for item in client_logger.filters):
+            client_logger.addFilter(RedactingFilter())
 
     startup_logger = logging.getLogger("backend.logging")
     if log_file is not None:

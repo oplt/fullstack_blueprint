@@ -30,6 +30,10 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
     async with AsyncExitStack() as resources:
         resources.push_async_callback(engine.dispose)
         resources.push_async_callback(redis_client.aclose)
+        if settings.MESSAGING_ENABLED:
+            from backend.modules.messaging.http_client import close_provider_http_client  # noqa: PLC0415
+
+            resources.push_async_callback(close_provider_http_client)
         if settings.OBSERVABILITY_ENABLED:
             from backend.core.observability.service import close_observability_http_client  # noqa: PLC0415 - observability-gated
 

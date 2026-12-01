@@ -2,12 +2,59 @@ import hashlib
 import hmac
 from datetime import UTC, datetime
 
+import httpx
+import pytest
+from backend.modules.messaging.installations import verify_identity
 from backend.modules.messaging.providers import (
+    ProviderCredentials,
     normalize_telegram,
     normalize_whatsapp,
+    probe,
     verify_whatsapp,
 )
 from backend.modules.messaging.service import digest
+from fastapi import HTTPException
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_identity_requires_requested_graph_version_and_valid_number():
+    credentials = ProviderCredentials(whatsapp_phone_id="12345", whatsapp_graph_version="v25.0")
+
+    async def verify(headers, display):
+        response = httpx.Response(
+            200,
+            headers=headers,
+            json={"id": "12345", "display_phone_number": display},
+        )
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
+            return await verify_identity("whatsapp", credentials, client)
+
+    assert await verify({"facebook-api-version": "v25.0"}, "+32 470 000 001") == (
+        "12345",
+        "+32470000001",
+    )
+    for headers, display, status in [
+        ({"facebook-api-version": "v26.0"}, "+32 470 000 001", 422),
+        ({}, "+32 470 000 001", 422),
+        ({"facebook-api-version": "v25.0"}, "+32 1", 502),
+    ]:
+        with pytest.raises(HTTPException) as error:
+            await verify(headers, display)
+        assert error.value.status_code == status
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_probe_rejects_graph_version_fallback():
+    credentials = ProviderCredentials(
+        whatsapp_token="token",  # noqa: S106
+        whatsapp_phone_id="12345",
+        whatsapp_app_secret="secret",  # noqa: S106
+        whatsapp_verify_token="long-secret",  # noqa: S106
+        whatsapp_graph_version="v21.0",
+    )
+    response = httpx.Response(200, headers={"facebook-api-version": "v25.0"}, json={"id": "12345"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
+        assert await probe(client, "whatsapp", credentials) is False
 
 
 def test_telegram_accepts_private_text_only():

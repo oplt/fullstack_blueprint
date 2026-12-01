@@ -61,10 +61,14 @@ export function StatCard({
     );
 }
 
-type MetricGridProps = { children: ReactNode; columns?: ResponsiveCardColumns };
+type MetricGridProps = { children: ReactNode; columns?: ResponsiveCardColumns; className?: string };
 
-export function MetricGrid({ children, columns = 4 }: MetricGridProps) {
-    return <ResponsiveCardGrid columns={columns}>{children}</ResponsiveCardGrid>;
+export function MetricGrid({ children, columns = 4, className }: MetricGridProps) {
+    return (
+        <ResponsiveCardGrid columns={columns} className={className}>
+            {children}
+        </ResponsiveCardGrid>
+    );
 }
 
 export function StatCardSkeletonGrid({ count = 4 }: { count?: number }) {

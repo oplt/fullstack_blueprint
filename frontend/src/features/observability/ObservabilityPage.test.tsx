@@ -62,7 +62,7 @@ function renderPage() {
 
     return render(
         <QueryClientProvider client={queryClient}>
-            <MemoryRouter initialEntries={["/observability"]}>
+            <MemoryRouter initialEntries={["/admin/observability"]}>
                 <ObservabilityPage />
             </MemoryRouter>
         </QueryClientProvider>,
@@ -80,25 +80,42 @@ describe("ObservabilityPage", () => {
         vi.restoreAllMocks();
     });
 
-    it("renders a loading state", () => {
+    it("renders the three observability tabs with context selected by default", () => {
         vi.mocked(getObservabilityLinks).mockReturnValue(new Promise(() => undefined));
         vi.mocked(getObservabilityStatus).mockReturnValue(new Promise(() => undefined));
 
         renderPage();
 
-        expect(screen.getByText("System health")).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Investigation context" })).toHaveAttribute("aria-selected", "true");
+        expect(screen.getByRole("tab", { name: "System health" })).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "Shortcuts" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Service")).toBeInTheDocument();
     });
 
-    it("renders health and shortcut cards", async () => {
+    it("renders a loading state", async () => {
+        vi.mocked(getObservabilityLinks).mockReturnValue(new Promise(() => undefined));
+        vi.mocked(getObservabilityStatus).mockReturnValue(new Promise(() => undefined));
+
+        renderPage();
+        await userEvent.click(screen.getByRole("tab", { name: "System health" }));
+
+        expect(screen.queryByText("API Status")).not.toBeInTheDocument();
+    });
+
+    it("renders health and shortcut cards across tabs", async () => {
         renderPage();
 
+        await userEvent.click(screen.getByRole("tab", { name: "System health" }));
         expect(await screen.findByText("API Status")).toBeInTheDocument();
+
+        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
         expect(screen.getByText("Application Overview")).toBeInTheDocument();
         expect(screen.getByText("Backend API")).toBeInTheDocument();
     });
 
     it("shows not configured for missing URLs and avoids enabled broken buttons", async () => {
         renderPage();
+        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
 
         expect(await screen.findByText("Frontend Performance")).toBeInTheDocument();
         expect(screen.getAllByText("Not configured").length).toBeGreaterThan(0);
@@ -109,6 +126,7 @@ describe("ObservabilityPage", () => {
         vi.mocked(useAuth).mockReturnValue({ isAdmin: false } as ReturnType<typeof useAuth>);
 
         renderPage();
+        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
 
         await waitFor(() => expect(screen.queryByText("Prometheus Debug")).not.toBeInTheDocument());
     });
@@ -116,6 +134,7 @@ describe("ObservabilityPage", () => {
     it("opens Grafana links in a new tab", async () => {
         const open = vi.spyOn(window, "open").mockImplementation(() => null);
         renderPage();
+        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
 
         await userEvent.click(await screen.findByRole("button", { name: /open api view/i }));
 

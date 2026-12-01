@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
 from backend.modules.admin.dependencies import get_admin_user
+from backend.modules.ai.approval_routes import router as approval_router
 from backend.modules.ai.audio_compat import router as audio_compat_router
 from backend.modules.ai.document_routes import router as document_router
 from backend.modules.ai.evaluation_routes import router as evaluation_router
@@ -56,39 +57,18 @@ async def list_providers():
 
 @router.get("/assistant/capabilities", response_model=AiAssistantCapabilities)
 async def assistant_capabilities(_user: User = Depends(get_current_user)):
-    documents_supported = bool(settings.RAG_ENABLED)
+    """Report the unified assistant surface.
+
+    Semantic modes were removed; the backend selects capabilities per request.
+    Legacy intent-mode fields remain accepted for older clients only.
+    """
+
     return AiAssistantCapabilities(
-        intent_modes=[
-            AiAssistantIntentMode(id="auto", label="Auto", supported=True),
-            AiAssistantIntentMode(id="chat", label="General chat", supported=True),
-            AiAssistantIntentMode(
-                id="documents",
-                label="Documents",
-                supported=documents_supported,
-                reason=None if documents_supported else "Document retrieval is disabled",
-            ),
-            AiAssistantIntentMode(
-                id="notes",
-                label="Notes",
-                supported=False,
-                reason="Assistant note capture is not enabled",
-            ),
-            AiAssistantIntentMode(
-                id="actions",
-                label="Actions",
-                supported=False,
-                reason="Assistant action approvals are not enabled",
-            ),
-            AiAssistantIntentMode(
-                id="meeting",
-                label="Meeting",
-                supported=False,
-                reason="Assistant meeting capture is not enabled",
-            ),
-        ],
+        orchestration_version="2",
+        intent_modes=[AiAssistantIntentMode(id="auto", label="Auto", supported=True)],
         external_tools=bool(settings.AI_MCP_ENABLED),
-        attachments=False,
-        action_approvals=False,
+        attachments=bool(settings.RAG_ENABLED),
+        action_approvals=True,
     )
 
 
@@ -105,6 +85,7 @@ if settings.RAG_ENABLED:
     router.include_router(document_router)
 router.include_router(run_router)
 router.include_router(stream_router)
+router.include_router(approval_router)
 router.include_router(review_router)
 router.include_router(evaluation_router)
 router.include_router(audio_compat_router, prefix="/audio", tags=["speech"])

@@ -74,7 +74,7 @@ async def test_stream_preserves_provider_completed_output_without_text_deltas() 
         async def is_disconnected(self):
             return False
 
-    payload = AiStreamRequest(user_prompt="hello")
+    payload = AiStreamRequest(user_prompt="hello", response_format="json")
     with (
         patch.object(settings, "AI_DEFAULT_PROVIDER", "openai_compatible"),
         patch(

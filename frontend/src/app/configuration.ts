@@ -123,7 +123,7 @@ const DEFAULT_LAYOUT_VARIANTS: Partial<Record<CapabilityId, LayoutVariant>> = {
     dashboard: "saas-dashboard",
     projects: "split-panel-workspace",
     calendar: "full-width-workspace",
-    ai: "ai-conversation",
+    ai: "saas-dashboard",
     rag: "split-panel-workspace",
     agent: "ai-conversation",
     profile: "settings",

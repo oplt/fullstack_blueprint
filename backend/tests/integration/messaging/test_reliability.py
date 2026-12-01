@@ -65,6 +65,42 @@ def test_normalization_bounds_event_count_and_reports_ignored_types():
     assert batch.receipts[0].status == "delivered"
 
 
+def test_whatsapp_contact_name_maps_by_authenticated_wa_id():
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "field": "messages",
+                        "value": {
+                            "metadata": {"phone_number_id": "111"},
+                            "contacts": [
+                                {"wa_id": "32470000000", "profile": {"name": "Ari"}},
+                                {"wa_id": "32479999999", "profile": {"name": "Other"}},
+                            ],
+                            "messages": [
+                                {
+                                    "from": "32470000000",
+                                    "id": "wamid.1",
+                                    "timestamp": "1700000000",
+                                    "type": "text",
+                                    "text": {"body": "hello"},
+                                    "profile": {"name": "Untrusted"},
+                                }
+                            ],
+                        },
+                    }
+                ]
+            }
+        ],
+    }
+
+    batch = normalize_whatsapp_batch(payload, "111")
+
+    assert batch.events[0].remote_name == "Ari"
+
+
 def test_provider_error_classification_is_conservative():
     rate_limited = _telegram_error(_response(429, {"Retry-After": "12"}))
     assert rate_limited.retryable is True

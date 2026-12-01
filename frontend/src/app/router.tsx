@@ -61,7 +61,7 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
     { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
     { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
-    { path: ROUTES.observability, capability: "observability", feature: "observability", Component: ObservabilityPage },
+    { path: ROUTES.observability, capability: "observability", feature: "observability", adminOnly: true, Component: ObservabilityPage },
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
     { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
@@ -170,7 +170,9 @@ function ManagedRouteElement({ route, auth }: { route: ManagedRoute; auth: AuthS
                     isAdmin={auth.isAdmin}
                     requireAdmin
                 >
-                    {page}
+                    <CapabilityPage capability={route.capability} feature={route.feature}>
+                        {page}
+                    </CapabilityPage>
                 </ProtectedRoute>
             </CapabilityPage>
         );
@@ -259,6 +261,10 @@ export function AppRouter() {
                             element={<Navigate to={redirect.to} replace />}
                         />
                     ))}
+                    <Route
+                        path={ROUTES.observabilityLegacy}
+                        element={<Navigate to={ROUTES.observability} replace />}
+                    />
                     <Route path={ROUTES.appRedirect} element={<Navigate to={ROUTES.dashboard} replace />} />
                 </Route>
 

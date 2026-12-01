@@ -18,7 +18,7 @@ export function AdminPlatformStats({
     templates: EmailTemplate[];
 }) {
     return (
-        <MetricGrid columns={4}>
+        <MetricGrid columns={4} className="@min-[640px]/page-content:grid-cols-4">
             <StatCard
                 label="Enabled modules"
                 value={Object.values(config.module_states).filter(Boolean).length}

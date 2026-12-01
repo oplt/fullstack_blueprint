@@ -15,6 +15,7 @@ from .models import MessagingLink, now
 
 ACTIVE_LINK_STATUS = "active"
 PAIR_TOKEN_LENGTH = 32
+WHATSAPP_PROVIDER_WINDOW = timedelta(hours=24)
 
 
 def digest(token: str) -> str:
@@ -35,7 +36,9 @@ def window_open(link: MessagingLink) -> bool:
     if link.provider != "whatsapp":
         return True
     grace = timedelta(minutes=settings.MESSAGING_WHATSAPP_SESSION_GRACE_MINUTES)
-    window = timedelta(hours=settings.MESSAGING_WHATSAPP_SESSION_HOURS)
+    window = min(
+        timedelta(hours=settings.MESSAGING_WHATSAPP_SESSION_HOURS), WHATSAPP_PROVIDER_WINDOW
+    )
     return now() - link.last_inbound_at < window - grace
 
 

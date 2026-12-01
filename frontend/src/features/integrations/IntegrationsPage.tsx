@@ -1,11 +1,20 @@
 import { useLocation } from "react-router-dom";
 import { AdministrationTabs } from "@/app/AdministrationTabs";
 import { PageHeader, PageShell } from "@/components/PageLayout";
+import { Button } from "@/components/ui/button";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from "@/components/ui/dialog";
 import { QueryErrorAlert } from "@/components/ui/QueryBoundary";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { MessagingSettings } from "@/features/messaging";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
-import { ApiKeysSection, WebhooksSection } from "./PlatformSections";
+import { ApiKeysSection, BillingSection, FlagsSection, WebhooksSection } from "./PlatformSections";
 import { usePlatformView, type PlatformModel } from "./usePlatformView";
 
 function IntegrationTabs({
@@ -22,10 +31,10 @@ function IntegrationTabs({
             <TabsList
                 variant="line"
                 aria-label="Integration sections"
-                className="h-auto w-full justify-start overflow-x-auto rounded-none border-b border-border px-0 pb-2"
+                className="h-auto w-full justify-start rounded-none border-b border-border px-0 pb-2"
             >
                 <TabsTrigger value="connections" className="flex-none px-2">
-                    MCP
+                    Connections
                 </TabsTrigger>
                 <TabsTrigger value="messaging" className="flex-none px-2">
                     Messaging
@@ -63,6 +72,25 @@ function IntegrationTabs({
     );
 }
 
+function PlatformSettings({ m }: { m: PlatformModel }) {
+    if (!m.enabled.billing && !m.enabled.flags) return null;
+    return (
+        <Dialog open={m.settingsOpen} onOpenChange={m.setSettingsOpen}>
+            <DialogTrigger render={<Button type="button" variant="outline" />}>Platform settings</DialogTrigger>
+            <DialogContent className="max-w-3xl">
+                <DialogHeader>
+                    <DialogTitle>Platform settings</DialogTitle>
+                    <DialogDescription>Review billing and feature availability for this workspace.</DialogDescription>
+                </DialogHeader>
+                <div className="grid min-w-0 gap-4">
+                    {m.enabled.billing && <BillingSection m={m} />}
+                    {m.enabled.flags && <FlagsSection m={m} />}
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 export default function IntegrationsPage() {
     const m = usePlatformView();
     const metadata = m.metadataQuery.data;
@@ -97,6 +125,7 @@ export default function IntegrationsPage() {
                     className="flex-row items-start"
                     title="Integrations"
                     description="Connect external services to your AI workspace."
+                    actions={<PlatformSettings m={m} />}
                 />
                 <IntegrationTabs
                     m={m}

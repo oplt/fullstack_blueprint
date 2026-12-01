@@ -42,7 +42,17 @@ The sidebar exposes one `ai-studio` item with `matchPrefixes: ["/ai"]`; it no lo
 
 ## Assistant modes
 
-`AiAssistantContext` owns one presentation mode: `collapsed`, `floating`, `docked` or `fullscreen`. `AiAssistantHost` owns safe-area positioning, viewport constraints and responsive fallbacks; `AiChatWindow` owns header controls and content layout. Floating/docked/fullscreen geometry never modifies conversation state.
+The assistant has **no semantic or retrieval mode selector**. Text and speech
+submit the same canonical command; the backend selects chat, retrieval, native
+tools or MCP tools automatically. `AiAssistantContext` owns one presentation
+mode only: `collapsed`, `floating`, `docked` or `fullscreen`. `AiAssistantHost`
+owns safe-area positioning, viewport constraints and responsive fallbacks;
+`AiChatWindow` owns header controls and content layout. Floating/docked/fullscreen
+geometry never modifies conversation state.
+
+Pending approvals from the assistant are rendered from the server-issued
+approval record; approving or declining resumes the persisted run through the
+AI approval endpoint.
 
 ## Verification
 

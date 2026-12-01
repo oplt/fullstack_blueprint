@@ -5,7 +5,7 @@ type LayoutRule = { path: string; variant: LayoutVariant; capability?: Capabilit
 
 /** Ordered by specificity; the first matching rule wins. */
 const rules: readonly LayoutRule[] = [
-    { path: "/ai", variant: "ai-conversation", capability: "ai" },
+    { path: "/ai", variant: "saas-dashboard", capability: "ai" },
     { path: "/agent", variant: "ai-conversation", capability: "agent" },
     { path: "/rag", variant: "split-panel-workspace", capability: "rag" },
     { path: "/projects", variant: "split-panel-workspace", capability: "projects", childrenOnly: true },

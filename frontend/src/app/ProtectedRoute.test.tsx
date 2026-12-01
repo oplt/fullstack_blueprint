@@ -14,6 +14,7 @@ const ADMIN_ROUTES: GuardRoute[] = [
     { path: "/admin/users", redirectPath: "/dashboard", redirectLabel: "Dashboard page" },
     { path: "/admin/platform", redirectPath: "/dashboard", redirectLabel: "Dashboard page" },
     { path: "/admin/settings", redirectPath: "/dashboard", redirectLabel: "Dashboard page" },
+    { path: "/admin/observability", redirectPath: "/dashboard", redirectLabel: "Dashboard page" },
 ];
 
 const WORKSPACE_ROUTES: GuardRoute[] = [

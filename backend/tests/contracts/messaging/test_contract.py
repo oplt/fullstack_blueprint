@@ -56,6 +56,11 @@ def test_graph_url_requires_supported_shape() -> None:
         graph_url(ProviderCredentials(whatsapp_phone_id="12345", whatsapp_graph_version="twenty"))
 
 
+def test_whatsapp_installation_requires_explicit_graph_version() -> None:
+    payload = InstallationCreate(provider="whatsapp", whatsapp_phone_id="12345")
+    assert payload.to_credentials().whatsapp_graph_version == ""
+
+
 def test_provider_credentials_require_secret_shaped_values() -> None:
     assert not credentials_configured(
         "telegram",
@@ -94,6 +99,19 @@ def test_whatsapp_window_uses_configured_grace(monkeypatch) -> None:
     )
     assert service.window_open(link) is True
     monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_SESSION_GRACE_MINUTES", 5)
+    assert service.window_open(link) is False
+
+
+def test_whatsapp_window_never_exceeds_provider_cap(monkeypatch) -> None:
+    link = MessagingLink(
+        user_id="u",
+        provider="whatsapp",
+        address="32470000000",
+        created_at=now(),
+        last_inbound_at=now() - timedelta(hours=24, seconds=1),
+    )
+    monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_SESSION_HOURS", 48)
+    monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_SESSION_GRACE_MINUTES", 0)
     assert service.window_open(link) is False
 
 

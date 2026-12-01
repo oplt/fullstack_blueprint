@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetchStream } from "@/lib/api";
-import { streamChat } from "./streamChat.ts";
+import { buildAssistantCommand, streamChat } from "./streamChat.ts";
 
 vi.mock("@/lib/api", () => ({ apiFetchStream: vi.fn() }));
 const mock = vi.mocked(apiFetchStream);
@@ -36,14 +36,19 @@ describe("streamChat backend wire adapter", () => {
 describe("structured conversation transport", () => {
     beforeEach(() => mock.mockReset());
 
-    it("sends explicit MCP execution mode for a selected connection", async () => {
+    it("never sends manual assistant mode or retrieval mode fields", async () => {
         mock.mockResolvedValue(
             response([{ ...base, sequence: 1, type: "run.completed", response: { output_text: "done" } }]),
         );
-        await streamChat("find issues", vi.fn(), new AbortController().signal, { mcpConnectionId: "selected" });
+        await streamChat("find issues", vi.fn(), new AbortController().signal, {
+            pageContext: { module: "projects", includePageContext: true },
+        });
         const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
-        expect(body.assistant_mode).toBe("mcp");
-        expect(body.mcp_connection_id).toBe("selected");
+        expect(body).not.toHaveProperty("assistant_mode");
+        expect(body).not.toHaveProperty("intent_mode");
+        expect(body).not.toHaveProperty("retrieval_mode");
+        expect(body).not.toHaveProperty("mcp_connection_id");
+        expect(body.client_request_id).toEqual(expect.any(String));
     });
 
     it("sends structured history, voice source and conversation id", async () => {
@@ -84,7 +89,7 @@ describe("structured conversation transport", () => {
             { role: "assistant", content: "Answer" },
         ]);
         expect(body.user_prompt).toBe("Hello");
-        expect(body.retrieval_mode).toBe("auto");
+        expect(body).not.toHaveProperty("retrieval_mode");
     });
 
     it("bounds history and rejects invalid prompts", async () => {
@@ -135,5 +140,55 @@ describe("assistant sources", () => {
         const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
         expect(body.page_context.project_id).toBe("project-1");
         expect(body.page_context.include_page_context).toBe(true);
+    });
+});
+
+describe("assistant approvals", () => {
+    beforeEach(() => mock.mockReset());
+
+    it("returns a persisted pending approval instead of claiming success", async () => {
+        mock.mockResolvedValue(
+            response([
+                { ...base, sequence: 1, type: "run.started" },
+                {
+                    ...base,
+                    sequence: 2,
+                    type: "approval.required",
+                    approval_id: "approval-1",
+                    reason: "projects.create_task requires approval",
+                },
+                { ...base, sequence: 3, type: "text.delta", delta: "Approval required." },
+                {
+                    ...base,
+                    sequence: 4,
+                    type: "run.completed",
+                    response: { output_text: "Approval required." },
+                },
+            ]),
+        );
+        const result = await streamChat("Create a task", vi.fn(), new AbortController().signal);
+        expect(result.approval).toEqual({
+            runId: "run-1",
+            approvalId: "approval-1",
+            reason: "projects.create_task requires approval",
+        });
+        expect(result.runId).toBe("run-1");
+    });
+});
+
+describe("canonical assistant command", () => {
+    it("uses one contract for text and voice input", () => {
+        const text = buildAssistantCommand("hello", {}, "request-1");
+        expect(text.input).toEqual({ text: "hello", source: "text" });
+        expect(text.requestId).toBe("request-1");
+
+        const voice = buildAssistantCommand("summarize this", {
+            voiceSource: { recordingId: "rec-1", transcriptId: "tr-1" },
+        });
+        expect(voice.input).toMatchObject({
+            source: "voice",
+            recordingId: "rec-1",
+            transcriptId: "tr-1",
+        });
     });
 });

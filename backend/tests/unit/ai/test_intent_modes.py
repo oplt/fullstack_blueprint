@@ -1,38 +1,32 @@
-import pytest
-from backend.modules.ai.schemas import AiStreamRequest
-from backend.modules.ai.stream_routes import _intent_runtime
-from fastapi import HTTPException
+"""The unified assistant has no keyword or manual intent routing."""
+
+from backend.modules.ai.schemas import AiPageContext, AiStreamRequest
+from backend.modules.ai.stream_routes import (
+    _legacy_mcp_connection,
+    _requires_explicit_retrieval,
+)
 
 
 def request(**overrides) -> AiStreamRequest:
     return AiStreamRequest(user_prompt="Explain Docker", **overrides)
 
 
-def test_intent_defaults_to_auto_for_legacy_clients():
-    payload = request()
-    assert payload.intent_mode == "auto"
-    assert _intent_runtime(payload, False) == ("auto", True)
+def test_legacy_intent_modes_do_not_change_execution():
+    payload = request(intent_mode="chat")
+    assert _requires_explicit_retrieval(payload, None) is False
+    assert payload.intent_mode == "chat"  # accepted for compatibility only
 
 
-def test_chat_disables_retrieval_and_tools():
-    assert _intent_runtime(request(intent_mode="chat", retrieval_mode="required"), False) == (
-        "disabled",
-        False,
-    )
+def test_explicit_page_resources_require_prefetched_evidence():
+    page = AiPageContext(module="rag", document_ids=["document-1"])
+    assert _requires_explicit_retrieval(request(), page) is True
 
 
-def test_documents_forces_required_retrieval_without_tools():
-    assert _intent_runtime(request(intent_mode="documents"), False) == ("required", False)
+def test_legacy_retrieval_required_is_honoured_for_dedicated_clients():
+    assert _requires_explicit_retrieval(request(retrieval_mode="required"), None) is True
 
 
-@pytest.mark.parametrize("mode", ["notes", "actions", "meeting"])
-def test_unimplemented_modes_fail_closed(mode):
-    with pytest.raises(HTTPException) as error:
-        _intent_runtime(request(intent_mode=mode), False)
-    assert error.value.status_code == 422
-
-
-def test_external_tools_cannot_override_dedicated_intent():
-    with pytest.raises(HTTPException) as error:
-        _intent_runtime(request(intent_mode="documents"), True)
-    assert error.value.status_code == 422
+def test_legacy_mcp_selection_becomes_a_connection_scope_only():
+    assert _legacy_mcp_connection(request()) is None
+    assert _legacy_mcp_connection(request(mcp_connection_id="connection-1")) == "connection-1"
+    assert _legacy_mcp_connection(request(assistant_mode="mcp")) == ""

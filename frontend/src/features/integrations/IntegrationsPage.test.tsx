@@ -57,7 +57,7 @@ describe("IntegrationsPage", () => {
         mockPlatform(["mcp"]);
         renderPage();
         expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
-        expect(screen.getByRole("tab", { name: "MCP" })).toHaveAttribute("aria-selected", "true");
+        expect(screen.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");
         expect(screen.getAllByRole("tab")).toHaveLength(5);
         expect(screen.getByText("MCP connections panel")).toBeVisible();
     });
@@ -82,6 +82,13 @@ describe("IntegrationsPage", () => {
         expect(screen.getByText("Manage messaging bridges")).toBeVisible();
         expect(screen.queryByRole("button", { name: "Workspace integration settings" })).not.toBeInTheDocument();
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Platform settings" }));
+        expect(screen.getByRole("dialog", { name: "Platform settings" })).toBeVisible();
+        expect(screen.getByText("Manage billing")).toBeVisible();
+        expect(screen.getByText("Manage feature flags")).toBeVisible();
+        await user.keyboard("{Escape}");
+        expect(screen.queryByRole("dialog", { name: "Platform settings" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Platform settings" })).toHaveFocus();
     });
 
     it("keeps the catalog visible when MCP is disabled and gates API keys", async () => {

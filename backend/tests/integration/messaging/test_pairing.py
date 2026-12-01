@@ -78,3 +78,26 @@ async def test_changed_installation_generation_rejects_confirmation(migrated_db,
     with pytest.raises(HTTPException) as exc:
         await service.confirm_pair(db, pair.user_id, pair.digest)
     assert exc.value.status_code == 409
+
+
+async def test_changed_installation_scope_rejects_confirmation(migrated_db, monkeypatch):
+    _, db = migrated_db
+    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda: None)
+    monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
+    monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_ENABLED", True)
+    pair, _ = await seed_pair(db)
+    installation = MessagingInstallation(
+        id="installed-scope",
+        provider="whatsapp",
+        generation=0,
+        account_scope="verified-phone-id",
+        status="active",
+    )
+    db.add(installation)
+    await db.flush()
+    pair.installation_id = installation.id
+    pair.installation_scope = "different-phone-id"
+    await db.commit()
+    with pytest.raises(HTTPException) as exc:
+        await service.confirm_pair(db, pair.user_id, pair.digest)
+    assert exc.value.status_code == 409

@@ -8,7 +8,7 @@ import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout"
 import { PaginationControls } from "../../components/ui/pagination";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
-import { MetricGrid, StatCard } from "../../components/Metrics";
+import { Badge } from "../../components/ui/badge";
 import { AdminUsersDirectory } from "./AdminUsersDirectory";
 
 export default function AdminUsersPage() {
@@ -42,35 +42,16 @@ export default function AdminUsersPage() {
                 </div>
             </PageToolbar>
 
-            <MetricGrid columns={3}>
-                <StatCard
-                    label="Total users"
-                    value={data?.total ?? 0}
-                    description="Accounts matching the current search and pagination scope"
-                    icon={<Users />}
-                    loading={isLoading}
-                />
-                <StatCard
-                    label="Active on page"
-                    value={activeCount}
-                    description="Users currently allowed to access the product"
-                    icon={<Users />}
-                    loading={isLoading}
-                    color="success"
-                />
-                <StatCard
-                    label="Verified on page"
-                    value={verifiedCount}
-                    description="Accounts with confirmed email identity"
-                    icon={<Users />}
-                    loading={isLoading}
-                    color="secondary"
-                />
-            </MetricGrid>
-
             <SectionCard
                 title="User directory"
                 description="Review roles, verification, and status changes from one place."
+                action={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">Total users: {isLoading ? "—" : (data?.total ?? 0)}</Badge>
+                        <Badge variant="success">Active on page: {isLoading ? "—" : activeCount}</Badge>
+                        <Badge variant="secondary">Verified on page: {isLoading ? "—" : verifiedCount}</Badge>
+                    </div>
+                }
             >
                 <QueryBoundary
                     isLoading={isLoading}

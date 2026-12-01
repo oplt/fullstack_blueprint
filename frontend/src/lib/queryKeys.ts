@@ -73,7 +73,7 @@ export const queryKeys = {
         channels: (userId: string) => ["messaging", userId, "channels"] as const,
         messages: (userId: string, filters: Record<string, unknown> = {}) =>
             ["messaging", userId, "messages", filters] as const,
-        installations: ["messaging", "installations"] as const,
+        installations: (userId: string) => ["messaging", userId, "installations"] as const,
         health: ["messaging", "health"] as const,
         pair: (userId: string, pairId: string) => ["messaging", userId, "pair", pairId] as const,
     },

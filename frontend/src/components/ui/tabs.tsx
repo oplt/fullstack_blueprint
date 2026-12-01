@@ -14,22 +14,41 @@ function Tabs({ className, orientation = "horizontal", ...props }: TabsPrimitive
 const tabsListVariants = cva(
     "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-[orientation=horizontal]/tabs:h-8 group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col data-[variant=line]:rounded-none",
     {
-        variants: { variant: { default: "bg-muted", line: "gap-1 bg-transparent" } },
+        variants: { variant: { default: "bg-muted", line: "gap-1 justify-start bg-transparent" } },
         defaultVariants: { variant: "default" },
     },
 );
+/**
+ * Horizontal tab strips scroll on narrow viewports. `overflow-y-hidden` belongs
+ * on the strip, not the list: `overflow-x-auto` alone computes `overflow-y` to
+ * `auto`, which turns the line indicator's 5px overhang into a vertical
+ * scrollbar with native arrow buttons. The padding keeps the indicator, border
+ * and focus ring off the clip edge, and scrollbars stay hidden only here.
+ */
+export const TAB_STRIP_CLASS =
+    "flex min-w-0 overflow-x-auto overflow-y-hidden overscroll-x-contain p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+
 function TabsList({
     className,
     variant = "default",
     ...props
 }: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
-    return (
+    const list = (
         <TabsPrimitive.List
             data-slot="tabs-list"
             data-variant={variant}
             className={cn(tabsListVariants({ variant }), className)}
             {...props}
         />
+    );
+    // Line tabs are page-level navigation and may overflow horizontally on
+    // narrow viewports. The shared strip owns that scroll so the list keeps its
+    // indicator and focus rings while native scrollbars stay hidden.
+    if (variant !== "line") return list;
+    return (
+        <div data-slot="tabs-strip" className={TAB_STRIP_CLASS}>
+            {list}
+        </div>
     );
 }
 function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {

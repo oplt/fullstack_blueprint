@@ -1,11 +1,13 @@
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
+from backend.modules.messaging import router as messaging_router
 from backend.modules.messaging.models import MessagingJob, MessagingLink, now
 from backend.modules.messaging.router import router
 from fastapi import FastAPI
@@ -78,3 +80,47 @@ async def test_diagnostics_requires_administrator():
     ) as client:
         response = await client.get("/diagnostics")
     assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_health_separates_worker_provider_and_link_state(migrated_db, monkeypatch):
+    _, db = migrated_db
+    await db.execute(
+        insert(User), {"id": "health-owner", "email": "health@example.test", "password_hash": "x"}
+    )
+    await db.execute(
+        insert(MessagingLink),
+        dict(
+            id="health-link",
+            user_id="health-owner",
+            provider="telegram",
+            address="123456",
+            last_inbound_at=now(),
+        ),
+    )
+    await db.commit()
+    monkeypatch.setattr(messaging_router, "_worker_healthy", AsyncMock(return_value=True))
+    app = FastAPI()
+    app.include_router(router)
+
+    async def database():
+        yield db
+
+    app.dependency_overrides[get_db] = database
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id="health-owner", is_admin=False
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test"
+    ) as client:
+        response = await client.get("/health")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["worker_healthy"] is True
+    assert payload["oldest_queue_seconds"] == 0
+    telegram = next(item for item in payload["providers"] if item["provider"] == "telegram")
+    assert telegram["linked"] is True
+    assert telegram["window_open"] is True
+    assert telegram["webhook_status"] == "unknown"
+    assert "123456" not in response.text

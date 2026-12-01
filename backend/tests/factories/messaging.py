@@ -18,6 +18,7 @@ async def seed_account(db, suffix="1", provider="telegram"):
         whatsapp_app_secret=secrets.token_urlsafe(24),
         whatsapp_phone_id="10000" + suffix,
         whatsapp_verify_token=secrets.token_urlsafe(24),
+        whatsapp_graph_version="v25.0",
     )
     user = User(id="user" + suffix, email=f"user{suffix}@example.test", password_hash="disabled")  # noqa: S106
     db.add(user)

@@ -78,6 +78,7 @@ class AiPromptVersion(Base):
 
 class AiRun(Base):
     __tablename__ = "ai_runs"
+    __table_args__ = (Index("ix_ai_run_origin_created", "origin", "created_at"),)
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -103,6 +104,9 @@ class AiRun(Base):
     )
     agent_id: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
     agent_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    origin: Mapped[str] = mapped_column(
+        String(32), default="application", server_default="application"
+    )
     provider_key: Mapped[str] = mapped_column(String(64))
     model_name: Mapped[str] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(32), default="completed")

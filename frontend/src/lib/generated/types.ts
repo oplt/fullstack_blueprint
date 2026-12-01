@@ -118,6 +118,9 @@ export type ApiPaths = {
     get: {"operationId":"list_runs_api_v1_ai_runs_get","tags":["ai"]};
     post: {"operationId":"create_run_api_v1_ai_runs_post","tags":["ai"]};
   };
+  "/api/v1/ai/runs/{run_id}/approvals/{approval_id}": {
+    post: {"operationId":"decide_assistant_approval_api_v1_ai_runs__run_id__approvals__approval_id__post","tags":["ai"]};
+  };
   "/api/v1/ai/runs/{run_id}/feedback": {
     get: {"operationId":"list_feedback_api_v1_ai_runs__run_id__feedback_get","tags":["ai"]};
     post: {"operationId":"create_feedback_api_v1_ai_runs__run_id__feedback_post","tags":["ai"]};
@@ -1172,6 +1175,16 @@ export type AskMeetingResponse = {
     "citations"?: Array<Record<string, unknown>>;
   };
 
+export type AssistantApprovalDecision = {
+    "approved": boolean;
+  };
+
+export type AssistantApprovalResponse = {
+    "approval_id": string;
+    "output_text"?: string | null;
+    "status": string;
+  };
+
 export type AudioAssetResponse = {
     "channels"?: number | null;
     "codec"?: string | null;
@@ -1740,6 +1753,10 @@ export type MessagingHealth = {
     "degraded_reasons"?: Array<string>;
     "enabled": boolean;
     "installations": number;
+    "local_inference_ready"?: boolean;
+    "oldest_queue_seconds"?: number;
+    "processing_policy_allowed"?: boolean;
+    "providers"?: Array<ProviderHealth>;
     "worker_healthy": boolean;
   };
 
@@ -2304,6 +2321,14 @@ export type ProposedAction = {
     "requires_approval"?: boolean;
     "title": string;
     "type": "project.create" | "task.create" | "note.link";
+  };
+
+export type ProviderHealth = {
+    "credential_status": string;
+    "linked": boolean;
+    "provider": "telegram" | "whatsapp";
+    "webhook_status": string;
+    "window_open"?: boolean | null;
   };
 
 export type QueueCount = {

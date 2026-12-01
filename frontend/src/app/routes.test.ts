@@ -36,6 +36,8 @@ describe("route contract", () => {
     it("keeps canonical paths and safely builds project deep links", () => {
         expect(ROUTES.dashboard).toBe("/dashboard");
         expect(ROUTES.adminIntegrations).toBe("/admin/integrations");
+        expect(ROUTES.observability).toBe("/admin/observability");
+        expect(ROUTES.observabilityLegacy).toBe("/observability");
         expect(projectPath("project/one")).toBe("/projects/project%2Fone");
         expect(projectPath("  ")).toBe(ROUTES.projects);
         expect(ROUTES.aiModels).toBe("/ai/models");
@@ -53,6 +55,7 @@ describe("route contract", () => {
             ROUTES.adminPlatform,
             ROUTES.adminSettings,
             ROUTES.adminIntegrations,
+            ROUTES.observability,
         ]);
     });
 });

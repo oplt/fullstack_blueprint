@@ -14,10 +14,10 @@ type Props = {
     onNewChat: () => void;
     onMinimize?: () => void;
     onModeChange?: (mode: Exclude<AiChatPresentation, "page">) => void;
-    externalSelected: boolean;
     busy: boolean;
 };
 
+// eslint-disable-next-line complexity
 export function AssistantHeader({
     presentation,
     pageContext,
@@ -28,7 +28,6 @@ export function AssistantHeader({
     onNewChat,
     onMinimize,
     onModeChange,
-    externalSelected,
     busy,
 }: Props) {
     const { t } = useTranslation();
@@ -128,16 +127,12 @@ export function AssistantHeader({
                     <div className="flex min-w-0 items-center gap-2 text-xs/4 text-muted-foreground">
                         <Globe2 className="size-4 shrink-0" aria-hidden="true" />
                         <span className="truncate">
-                            {externalSelected
-                                ? t("ai.assistant.externalContextOff", {
-                                      defaultValue: "External source selected; page context policy applies",
+                            {contextEnabled
+                                ? t("ai.assistant.currentContext", {
+                                      defaultValue: "Context: {{context}}",
+                                      context: contextLabel,
                                   })
-                                : contextEnabled
-                                  ? t("ai.assistant.currentContext", {
-                                        defaultValue: "Context: {{context}}",
-                                        context: contextLabel,
-                                    })
-                                  : t("ai.chat.contextOff", { defaultValue: "Context off" })}
+                                : t("ai.chat.contextOff", { defaultValue: "Context off" })}
                         </span>
                     </div>
                     <Button

@@ -57,7 +57,7 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         group: "management",
         capability: "admin",
         adminOnly: true,
-        matchPrefixes: ["/admin", ROUTES.observability],
+        matchPrefixes: ["/admin"],
         order: 20,
     },
 ];

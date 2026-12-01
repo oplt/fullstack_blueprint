@@ -33,7 +33,7 @@ export function NotificationsContent() {
         <>
             {unreadCount > 0 ? <MarkAllReadButton mutation={markAllMutation} /> : null}
 
-            <MetricGrid columns={3}>
+            <MetricGrid columns={3} className="@min-[640px]/page-content:grid-cols-3">
                 <StatCard
                     label="Unread"
                     value={unreadCount}

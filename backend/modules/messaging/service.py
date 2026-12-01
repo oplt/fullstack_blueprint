@@ -16,10 +16,18 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.modules.ai.models import AiRun
 from backend.modules.identity.models import User
 
 from .adapters import registered_providers
-from .admission import installation_has_capacity, link_counts, lock_link
+from .admission import (
+    global_queue_has_capacity,
+    installation_has_capacity,
+    link_counts,
+    lock_link,
+    owner_has_daily_capacity,
+)
+from .commands import parse_command
 from .diagnostics import queue_diagnostics
 from .installations import (
     ResolvedInstallation,
@@ -78,9 +86,17 @@ __all__ = [
 
 MAX_CURSOR_LENGTH = 256
 MAX_MESSAGE_LENGTH = 1800
+MESSAGING_CLEANUP_BATCH_SIZE = 500
 MAX_PAGE_SIZE = 50
 DEFAULT_PAGE_SIZE = 25
 TERMINAL_JOB_STATUSES = ("accepted", "failed", "uncertain", "cancelled")
+
+
+def dedupe_retention_seconds() -> int:
+    return max(
+        settings.MESSAGING_DEDUPE_RETENTION_DAYS * 86_400,
+        settings.MESSAGING_EVENT_MAX_AGE_SECONDS + settings.MESSAGING_EVENT_FUTURE_SKEW_SECONDS,
+    )
 
 
 class CapacityError(Exception):
@@ -301,6 +317,8 @@ async def _enqueue(
             raise IdentityConflict
         raise DuplicateEvent
     if direction == "inbound":
+        if not await owner_has_daily_capacity(db, link.user_id):
+            raise CapacityError
         if not await installation_has_capacity(db, link):
             raise CapacityError
         recent, pending = await link_counts(db, link.id)
@@ -308,6 +326,10 @@ async def _enqueue(
             pending or 0
         ) >= settings.MESSAGING_PER_LINK_PENDING_LIMIT:
             raise CapacityError
+    if not await global_queue_has_capacity(db):
+        # A full deployment queue is transient. Reject the webhook so the
+        # provider can replay the signed batch instead of acknowledging loss.
+        raise HTTPException(503, "Messaging queue capacity reached")
     job = MessagingJob(
         id=uid(),
         link_id=link.id,
@@ -463,7 +485,7 @@ async def _ingest_one(  # noqa: PLR0911
             db, resolved=resolved, event=event, outcome="ignored", error_code="unlinked"
         )
         return IngestSummary(ignored=1)
-    if text == "/unlink confirm":
+    if parse_command(text).name == "unlink":
         await _disable_link(db, link.user_id, event.provider)
         await _audit(db, link.user_id, "messaging.phone_unlinked", {"provider": event.provider})
         await _record_inbox(db, resolved=resolved, event=event, outcome="unlinked")
@@ -567,7 +589,7 @@ async def _apply_receipt(receipt: MessagingReceipt, job: MessagingJob) -> None:
     # Ignore wildly future receipt timestamps; provider clocks are not trusted
     # beyond a bounded skew.
     if (
-        not now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
+        not now() - timedelta(seconds=dedupe_retention_seconds())
         <= event_time
         <= now() + timedelta(seconds=settings.MESSAGING_EVENT_FUTURE_SKEW_SECONDS)
     ):
@@ -714,6 +736,23 @@ async def _check_outbound_channel(
         raise HTTPException(429, "Provider installation capacity reached")
 
 
+async def _check_outbound_queue_capacity(db: AsyncSession, link: MessagingLink) -> None:
+    if not await owner_has_daily_capacity(db, link.user_id):
+        raise HTTPException(429, "Daily messaging limit reached")
+    pending = await db.scalar(
+        select(func.count())
+        .select_from(MessagingJob)
+        .where(
+            MessagingJob.link_id == link.id,
+            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
+        )
+    )
+    if (pending or 0) >= settings.MESSAGING_PER_LINK_PENDING_LIMIT:
+        raise HTTPException(429, "Messaging capacity reached")
+    if not await global_queue_has_capacity(db):
+        raise HTTPException(429, "Messaging queue capacity reached")
+
+
 async def queue_outbound(
     db: AsyncSession, *, user_id: str, provider: Provider, text: str, request_id: str
 ):
@@ -753,28 +792,7 @@ async def queue_outbound(
             raise HTTPException(409, "Request ID already used for different text")
         return previous
     await _check_outbound_channel(db, link, provider)
-    today = await db.scalar(
-        select(func.count())
-        .select_from(MessagingJob)
-        .join(MessagingLink)
-        .where(
-            MessagingLink.user_id == user_id,
-            MessagingJob.direction == "outbound",
-            MessagingJob.created_at >= now() - timedelta(days=1),
-        )
-    )
-    if (today or 0) >= settings.MESSAGING_PER_OWNER_DAILY_LIMIT:
-        raise HTTPException(429, "Daily outbound message limit reached")
-    pending = await db.scalar(
-        select(func.count())
-        .select_from(MessagingJob)
-        .where(
-            MessagingJob.link_id == link.id,
-            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
-        )
-    )
-    if (pending or 0) >= settings.MESSAGING_PER_LINK_PENDING_LIMIT:
-        raise HTTPException(429, "Messaging capacity reached")
+    await _check_outbound_queue_capacity(db, link)
     job = MessagingJob(
         id=uid(),
         link_id=link.id,
@@ -811,19 +829,17 @@ async def installation_or_404(db: AsyncSession, installation_id: str):
 
 
 async def cleanup(db: AsyncSession) -> dict[str, int]:
+    retention_cutoff = now() - timedelta(days=settings.MESSAGING_CONTENT_RETENTION_DAYS)
     pairs = (
         select(MessagingPair.digest)
         .where(MessagingPair.expires_at < now())
-        .limit(500)
+        .limit(MESSAGING_CLEANUP_BATCH_SIZE)
         .with_for_update(skip_locked=True)
     )
     inbox = (
         select(MessagingInbox.id)
-        .where(
-            MessagingInbox.received_at
-            < now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
-        )
-        .limit(500)
+        .where(MessagingInbox.received_at < now() - timedelta(seconds=dedupe_retention_seconds()))
+        .limit(MESSAGING_CLEANUP_BATCH_SIZE)
         .with_for_update(skip_locked=True)
     )
     jobs = (
@@ -833,20 +849,27 @@ async def cleanup(db: AsyncSession) -> dict[str, int]:
             MessagingJob.created_at
             < now() - timedelta(days=settings.MESSAGING_CONTENT_RETENTION_DAYS),
         )
-        .limit(500)
+        .limit(MESSAGING_CLEANUP_BATCH_SIZE)
         .with_for_update(skip_locked=True)
     )
     receipts = (
         select(MessagingReceipt.id)
+        .where(MessagingReceipt.received_at < now() - timedelta(seconds=dedupe_retention_seconds()))
+        .limit(MESSAGING_CLEANUP_BATCH_SIZE)
+        .with_for_update(skip_locked=True)
+    )
+    ai_runs = (
+        select(AiRun.id)
         .where(
-            MessagingReceipt.received_at
-            < now() - timedelta(days=settings.MESSAGING_DEDUPE_RETENTION_DAYS)
+            AiRun.origin.in_(("messaging", "messaging_readiness_test")),
+            AiRun.created_at < retention_cutoff,
         )
-        .limit(500)
+        .limit(MESSAGING_CLEANUP_BATCH_SIZE)
         .with_for_update(skip_locked=True)
     )
     counts = {}
     for kind, model, key, query in (
+        ("ai_runs", AiRun, AiRun.id, ai_runs),
         ("pairs", MessagingPair, MessagingPair.digest, pairs),
         ("inbox", MessagingInbox, MessagingInbox.id, inbox),
         ("jobs", MessagingJob, MessagingJob.id, jobs),

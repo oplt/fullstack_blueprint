@@ -7,6 +7,7 @@ encrypted and can be rotated or revoked without touching user phone links.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 
@@ -20,6 +21,7 @@ from backend.core.config import settings
 from backend.modules.integrations.service import IntegrationRegistry, IntegrationSecretCipher
 
 from .adapters import get_adapter
+from .http_client import provider_http_client
 from .models import (
     MessagingInstallation,
     MessagingJob,
@@ -129,7 +131,7 @@ def secrets_equal(digest: str | None, candidate: str) -> bool:
 
 
 async def list_installations(db: AsyncSession, *, provider: Provider | None = None):
-    statement = select(MessagingInstallation).order_by(MessagingInstallation.created_at)
+    statement = select(MessagingInstallation).order_by(MessagingInstallation.created_at).limit(100)
     if provider:
         statement = statement.where(MessagingInstallation.provider == provider)
     return list((await db.scalars(statement)).all())
@@ -144,6 +146,7 @@ async def active_installations(db: AsyncSession, provider: Provider) -> list[Mes
                 MessagingInstallation.status.in_(("active", "degraded")),
             )
             .order_by(MessagingInstallation.created_at)
+            .limit(50)
         )
     ).all()
     return list(rows)
@@ -353,8 +356,9 @@ async def test_installation(
     client: httpx.AsyncClient | None = None,
 ) -> bool:
     credentials = installation_credentials(installation)
-    async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=3)) as owned:
-        healthy = await get_adapter(installation.provider).probe(client or owned, credentials)
+    healthy = await get_adapter(installation.provider).probe(
+        client or provider_http_client(), credentials
+    )
     installation.health_status = "healthy" if healthy else "unhealthy"  # type: ignore[attr-defined]
     installation.last_checked_at = now()
     installation.error_code = None if healthy else "health_check_failed"
@@ -516,23 +520,21 @@ async def revoke_installation(
     await db.commit()
     state = "operator_removal_required"
     if provider == "telegram" and credentials and expected_callback:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(10, connect=3), trust_env=False, follow_redirects=False
-        ) as client:
-            try:
-                from .providers import read_telegram_webhook  # noqa: PLC0415
+        try:
+            from .providers import read_telegram_webhook  # noqa: PLC0415
 
-                info = await read_telegram_webhook(client, credentials)
-                current = info.get("result", {}).get("url") if info else None
-                if expected_callback and current == expected_callback:
-                    response = await client.post(
-                        f"https://api.telegram.org/bot{credentials.telegram_token}/deleteWebhook",
-                        json={"drop_pending_updates": False},
-                    )
-                    if response.is_success and response.json().get("ok"):
-                        state = "removed"
-            except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-                pass
+            client = provider_http_client()
+            info = await read_telegram_webhook(client, credentials)
+            current = info.get("result", {}).get("url") if info else None
+            if expected_callback and current == expected_callback:
+                response = await client.post(
+                    f"https://api.telegram.org/bot{credentials.telegram_token}/deleteWebhook",
+                    json={"drop_pending_updates": False},
+                )
+                if response.is_success and response.json().get("ok"):
+                    state = "removed"
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+            pass
     await db.execute(
         update(MessagingInstallation)
         .where(MessagingInstallation.id == identifier, MessagingInstallation.status == "revoking")
@@ -545,39 +547,38 @@ async def verify_identity(
     provider: str, credentials: ProviderCredentials, client=None
 ) -> tuple[str, str]:
     """Verify the stable account and canonical destination using authenticated provider data."""
-    async with httpx.AsyncClient(
-        timeout=httpx.Timeout(10, connect=3), trust_env=False, follow_redirects=False
-    ) as owned:
-        http = client or owned
-        if provider == "telegram":
-            remote_id, username, error = await discover_telegram_identity(http, credentials)
-            if error or not remote_id or not username:
-                raise HTTPException(502, "Telegram identity could not be verified")
-            return remote_id, f"@{username}"
-        from .providers import graph_url  # noqa: PLC0415
+    http = client or provider_http_client()
+    if provider == "telegram":
+        remote_id, username, error = await discover_telegram_identity(http, credentials)
+        if error or not remote_id or not username:
+            raise HTTPException(502, "Telegram identity could not be verified")
+        return remote_id, f"@{username}"
+    from .providers import graph_url, graph_version_matches  # noqa: PLC0415
 
-        try:
-            response = await http.get(
-                graph_url(credentials).removesuffix("/messages"),
-                params={"fields": "id,display_phone_number"},
-                headers={"Authorization": f"Bearer {credentials.whatsapp_token}"},
+    try:
+        response = await http.get(
+            graph_url(credentials).removesuffix("/messages"),
+            params={"fields": "id,display_phone_number"},
+            headers={"Authorization": f"Bearer {credentials.whatsapp_token}"},
+        )
+        if response.is_success and not graph_version_matches(response, credentials):
+            raise HTTPException(422, "WhatsApp Graph API version is unavailable or changed")
+        body = response.json()
+        remote_id, display = body.get("id"), body.get("display_phone_number")
+        if (
+            not response.is_success
+            or remote_id != credentials.whatsapp_phone_id
+            or not isinstance(display, str)
+        ):
+            raise ValueError
+        canonical = "".join(c for c in display if c.isdigit())
+        if not re.fullmatch(r"[1-9]\d{6,14}", canonical, flags=re.ASCII):
+            raise ValueError
+        supplied = "".join(c for c in credentials.whatsapp_display_number if c.isdigit())
+        if supplied and supplied != canonical:
+            raise HTTPException(
+                422, "WhatsApp display number does not match verified provider data"
             )
-            body = response.json()
-            remote_id, display = body.get("id"), body.get("display_phone_number")
-            if (
-                not response.is_success
-                or remote_id != credentials.whatsapp_phone_id
-                or not isinstance(display, str)
-            ):
-                raise ValueError
-            canonical = "".join(c for c in display if c.isdigit())
-            if not canonical or not canonical.isascii():
-                raise ValueError
-            supplied = "".join(c for c in credentials.whatsapp_display_number if c.isdigit())
-            if supplied and supplied != canonical:
-                raise HTTPException(
-                    422, "WhatsApp display number does not match verified provider data"
-                )
-            return remote_id, "+" + canonical
-        except (httpx.HTTPError, ValueError, TypeError, AttributeError):
-            raise HTTPException(502, "WhatsApp identity could not be verified") from None
+        return remote_id, "+" + canonical
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        raise HTTPException(502, "WhatsApp identity could not be verified") from None

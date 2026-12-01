@@ -3,29 +3,17 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { NativeSelect } from "@/components/ui/native-select";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { Textarea } from "@/components/ui/textarea";
 import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
-import type { AssistantIntentMode } from "./AiAssistantContext";
-import { AssistantModeSelector, type RetrievalMode } from "./AssistantModeSelector";
-import type { AssistantCapabilities } from "./useAssistantCapabilities";
 
 const MAX_PROMPT = 32_000;
 export type VoiceSource = { recordingId: string; transcriptId: string };
 type Props = {
     value: string;
     onChange: (value: string) => void;
-    onSend: (text: string, voiceSources?: VoiceSource[], mcpConnectionId?: string) => void;
-    retrievalMode?: RetrievalMode;
-    onRetrievalModeChange?: (mode: RetrievalMode) => void;
-    intentMode?: AssistantIntentMode;
-    onIntentModeChange?: (mode: AssistantIntentMode) => void;
-    assistantCapabilities?: AssistantCapabilities;
-    mcpSources?: ReadonlyArray<{ id: string; label: string; toolCount: number }>;
-    mcpConnectionId?: string;
-    onMcpConnectionChange?: (connectionId: string) => void;
+    onSend: (text: string, voiceSources?: VoiceSource[]) => void;
     recoveryScope?: string;
     initialVoiceSources?: VoiceSource[];
     onVoiceStatusChange?: (status: SpeechStatus) => void;
@@ -60,14 +48,6 @@ export function ChatComposer({
     value,
     onChange,
     onSend,
-    retrievalMode = "auto",
-    onRetrievalModeChange,
-    intentMode = "auto",
-    onIntentModeChange,
-    assistantCapabilities,
-    mcpSources = [],
-    mcpConnectionId = "",
-    onMcpConnectionChange,
     onStop,
     generating,
     speechEnabled,
@@ -225,7 +205,7 @@ export function ChatComposer({
         if (recording || generating || pendingTranscript !== null || !value.trim() || value.length > MAX_PROMPT) return;
         const voiceSources = voiceSourcesRef.current;
         voiceSourcesRef.current = [];
-        onSend(value.trim(), voiceSources.length ? voiceSources : undefined, mcpConnectionId || undefined);
+        onSend(value.trim(), voiceSources.length ? voiceSources : undefined);
         anchorRef.current = null;
         focusPosition.current = null;
         draft.current = "";
@@ -257,37 +237,6 @@ export function ChatComposer({
             onSubmit={submit}
         >
             <div hidden={recording}>
-                {(mcpSources.length > 0 || mcpConnectionId) && (
-                    <div className="mb-3 flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-3">
-                        <label htmlFor="ai-mcp-source" className="text-xs/4 font-medium">
-                            External source
-                        </label>
-                        <NativeSelect
-                            id="ai-mcp-source"
-                            value={mcpConnectionId}
-                            disabled={generating}
-                            onChange={(event) => onMcpConnectionChange?.(event.target.value)}
-                        >
-                            <option value="">Blueprint tools only</option>
-                            {mcpConnectionId && !mcpSources.some((source) => source.id === mcpConnectionId) && (
-                                <option value={mcpConnectionId} disabled>
-                                    Connection unavailable; choose another
-                                </option>
-                            )}
-                            {mcpSources.map((source) => (
-                                <option key={source.id} value={source.id}>
-                                    {source.label} · {source.toolCount} approved tools
-                                </option>
-                            ))}
-                        </NativeSelect>
-                        {mcpConnectionId && (
-                            <p className="text-xs/4 text-warning-foreground" role="status">
-                                External data will be sent to the selected service for this turn. RAG and page context
-                                are disabled.
-                            </p>
-                        )}
-                    </div>
-                )}
                 <Textarea
                     ref={inputRef}
                     className="m-0 block w-full min-h-(--control-height) max-h-48 resize-none overflow-y-auto border-0 bg-transparent p-0 text-base/6 shadow-none outline-hidden field-sizing-content focus-visible:outline-none focus-visible:shadow-none"
@@ -306,17 +255,6 @@ export function ChatComposer({
                     }}
                 />
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    {(onRetrievalModeChange || onIntentModeChange) && (
-                        <AssistantModeSelector
-                            value={retrievalMode}
-                            onChange={onRetrievalModeChange ?? (() => undefined)}
-                            intentMode={intentMode}
-                            onIntentModeChange={onIntentModeChange ?? (() => undefined)}
-                            capabilities={assistantCapabilities}
-                            disabled={generating}
-                            externalSelected={Boolean(mcpConnectionId)}
-                        />
-                    )}
                     <div className="ml-auto flex items-center gap-2">
                         {speechEnabled && (
                             <Button

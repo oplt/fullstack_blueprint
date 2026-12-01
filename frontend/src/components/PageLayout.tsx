@@ -254,11 +254,7 @@ export function PageTabs<T extends string = string>({
             }}
             className={cn("mb-1 w-full min-w-0", className)}
         >
-            <TabsList
-                variant="line"
-                aria-label={ariaLabel}
-                className="max-w-full overflow-x-auto border-b border-border"
-            >
+            <TabsList variant="line" aria-label={ariaLabel} className="max-w-full border-b border-border">
                 {tabs.map((tab) => (
                     <TabsTrigger
                         key={tab.value}

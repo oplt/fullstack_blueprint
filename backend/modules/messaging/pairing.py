@@ -69,12 +69,14 @@ async def create_pair(
         installation = installations[0]
     if installation is None:
         credentials = env_credentials(provider)
+        installation_scope = credential_scope(provider, credentials)
         destination = (
             credentials.telegram_bot_username
             if provider == "telegram"
             else credentials.whatsapp_display_number
         )
     else:
+        installation_scope = installation.account_scope
         destination = installation.remote_account_hint
     if not destination:
         raise HTTPException(503, "Channel destination not configured")
@@ -90,7 +92,7 @@ async def create_pair(
         user_id=user_id,
         provider=provider,
         installation_id=installation.id if installation else None,
-        installation_scope=installation.account_scope if installation else credential_scope(provider, credentials),
+        installation_scope=installation_scope,
         status="pending",
         installation_generation=installation.generation if installation else 0,
         expires_at=expires,
@@ -282,13 +284,18 @@ async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> Messagin
 
 def _confirmed_installation(pair: MessagingPair, installation) -> tuple[int, str]:
     if not pair.installation_id:
-        return 0, credential_scope(
-            pair.provider, env_credentials(cast(Provider, pair.provider))
-        ) or "legacy"
+        scope = (
+            credential_scope(pair.provider, env_credentials(cast(Provider, pair.provider)))
+            or "legacy"
+        )
+        if pair.installation_scope != scope:
+            raise HTTPException(409, "Provider account changed")
+        return 0, scope
     if (
         installation is None
         or installation.status not in {"active", "degraded"}
         or installation.generation != pair.installation_generation
+        or installation.account_scope != pair.installation_scope
     ):
         raise HTTPException(409, "Provider installation is no longer available")
     return installation.generation, installation.account_scope
@@ -338,16 +345,8 @@ async def _accept_pair(
     )
     if pair is None or pair.installation_id != resolved.installation_id:
         raise ValueError("unknown pairing token")
-    if pair.installation_scope != resolved.scope:
-        raise ValueError("pairing account changed")
     user = await db.get(User, owner)
-    if (
-        not eligible(user)
-        or pair.expires_at <= now()
-        or event.timestamp < pair.created_at - timedelta(seconds=5)
-        or resolved.generation != pair.installation_generation
-    ):
-        raise ValueError("expired pairing token")
+    _validate_pair_proof(user, pair, resolved, event)
     if pair.status == "pending_confirmation":
         if pair.remote_address != event.address:
             raise ValueError("pairing conflict")
@@ -359,6 +358,18 @@ async def _accept_pair(
     pair.remote_name = event.remote_name
     pair.proof_received_at = now()
     pair.provider_event_at = min(event.timestamp, now())
+
+
+def _validate_pair_proof(user, pair, resolved: ResolvedInstallation, event: Incoming) -> None:
+    if pair.installation_scope != resolved.scope:
+        raise ValueError("pairing account changed")
+    if (
+        not eligible(user)
+        or pair.expires_at <= now()
+        or event.timestamp < pair.created_at - timedelta(seconds=5)
+        or resolved.generation != pair.installation_generation
+    ):
+        raise ValueError("expired pairing token")
 
 
 async def current_pair(db: AsyncSession, user_id: str, provider: Provider) -> MessagingPair | None:

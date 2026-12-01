@@ -327,6 +327,22 @@ class AiRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def reject_tool_approval(
+        self, approval_id: str, workflow_id: str, user_id: str, decided_at
+    ) -> bool:
+        result = await self.db.execute(
+            update(AiToolApproval)
+            .where(
+                AiToolApproval.id == approval_id,
+                AiToolApproval.workflow_run_id == workflow_id,
+                AiToolApproval.tenant_id == user_id,
+                AiToolApproval.status == "pending",
+            )
+            .values(status="rejected", approved_by_user_id=user_id, decided_at=decided_at)
+            .returning(AiToolApproval.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def create_tool_execution(self, **kwargs) -> AiToolExecution:
         execution = AiToolExecution(**kwargs)
         self.db.add(execution)

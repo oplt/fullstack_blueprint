@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from backend.core.config import settings
 from backend.core.processing_policy import PolicyViolation, ProcessingPolicy
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
@@ -238,3 +239,88 @@ async def test_assistant_runtime_executes_registered_read_tool(monkeypatch) -> N
     assert state.status == "completed"
     assert state.output_text == "final answer"
     assert state.tool_calls == 1
+
+
+def _tool_gateway(responses):
+    class _Gateway:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.models = SimpleNamespace(route=lambda *_args, **_kwargs: object())
+
+        async def generate_contract(self, request):
+            response = responses[min(self.calls, len(responses) - 1)]
+            self.calls += 1
+            return AiProviderResponse(
+                provider_key="test",
+                model=request.model,
+                output_text=response.get("text", ""),
+                tool_calls=[
+                    AiToolCall(name=name, arguments=arguments)
+                    for name, arguments in response.get("tools", [])
+                ],
+            )
+
+    return _Gateway()
+
+
+@pytest.mark.asyncio
+async def test_assistant_selects_tools_without_keyword_routing():
+    gateway = _tool_gateway(
+        [
+            {"tools": [("core.echo", {"value": "selected by model"})]},
+            {"text": "final answer"},
+        ]
+    )
+    state = await assistant.run_assistant_turn(
+        gateway=gateway,
+        system_prompt="system",
+        messages=[AiMessage(role=AiMessageRole.USER, content="hello")],
+        model="test-model",
+        provider_key="test",
+        run_id="run-auto",
+        user=SimpleNamespace(id="user-1", is_admin=False),
+        policy=ProcessingPolicy.CLOUD_ALLOWED,
+    )
+    assert state.status == "completed"
+    assert state.output_text == "final answer"
+    assert state.tool_calls == 1
+    assert gateway.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_assistant_write_tool_pauses_for_approval():
+    gateway = _tool_gateway(
+        [
+            {
+                "tools": [
+                    (
+                        "projects.create_task",
+                        {"project_id": "project-1", "title": "Approve me"},
+                    )
+                ]
+            }
+        ]
+    )
+    state = await assistant.run_assistant_turn(
+        gateway=gateway,
+        system_prompt="system",
+        messages=[AiMessage(role=AiMessageRole.USER, content="create a task")],
+        model="test-model",
+        provider_key="test",
+        run_id="run-approval",
+        user=SimpleNamespace(id="user-1", is_admin=False),
+        policy=ProcessingPolicy.CLOUD_ALLOWED,
+    )
+    assert state.status == "awaiting_approval"
+    assert state.approval is not None
+    assert state.approval.tool_identifier == "projects.create_task"
+    assert gateway.calls == 1
+
+
+def test_rag_search_is_discoverable_only_when_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "RAG_ENABLED", True)
+    registry = build_default_tool_registry()
+    assert "rag.search" in {schema["name"] for schema in registry.schemas()}
+    descriptor = registry.descriptors(["rag.search"])[0]
+    assert descriptor.side_effect is ToolSideEffect.READ_ONLY
+    assert descriptor.required_permissions == frozenset({"ai.tool.read"})

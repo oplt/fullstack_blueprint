@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { layoutContentClass } from "../../app/layoutVariants";
+import { layoutContentClass, layoutVariantForPath } from "../../app/layoutVariants";
 import { PageShell, PageToolbar } from "../PageLayout";
 describe("PageShell width and app layout gutters", () => {
     it("preserves explicit content widths", () => {
@@ -18,6 +18,13 @@ describe("PageShell width and app layout gutters", () => {
         expect(layoutContentClass("split-panel-workspace")).toBe("w-full min-w-0 max-w-none px-3 py-3 sm:px-6 sm:py-4");
         expect(layoutContentClass("full-width-workspace")).toBe("w-full min-w-0 max-w-none px-3 py-3 sm:px-6 sm:py-4");
         expect(layoutContentClass("ai-conversation")).toBe("flex h-full min-h-0 flex-col px-0");
+    });
+
+    it("keeps the AI studio inside the standard page gutters", () => {
+        expect(layoutVariantForPath("/ai")).toBe("saas-dashboard");
+        expect(layoutContentClass(layoutVariantForPath("/ai/conversations"))).toBe(
+            "w-full min-w-0 px-3 py-3 sm:px-6 sm:py-4",
+        );
     });
 
     it("provides a shared responsive page toolbar surface", () => {

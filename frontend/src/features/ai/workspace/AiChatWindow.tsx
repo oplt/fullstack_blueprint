@@ -4,19 +4,13 @@ import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AssistantHeader } from "./AssistantHeader";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/features/identity/authContext";
 import type { SpeechLimits } from "@/shared/speech/types";
 import { ChatComposer } from "./ChatComposer.tsx";
-import { ConversationHistory } from "./components";
-import { streamChat, type ChatContextMessage } from "./streamChat.ts";
-import { useAssistantCapabilities } from "./useAssistantCapabilities";
+import { ConversationHistory, HumanApprovalRequest } from "./components";
+import { streamChat, type ChatContextMessage, type PendingApproval } from "./streamChat.ts";
+import { apiFetch } from "@/lib/api";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
-import type { AssistantIntentMode } from "./AiAssistantContext";
 import type { AiMessage } from "./types";
-import { useQuery } from "@tanstack/react-query";
-import { listConnections } from "@/features/integrations/mcp/api";
-import { usePlatformMetadata } from "@/features/platform/hooks";
-import { queryKeys } from "@/lib/queryKeys";
 import {
     MAX_CHATS,
     MAX_MESSAGES,
@@ -40,10 +34,6 @@ type Props = {
     onMinimize?: () => void;
     onModeChange?: (mode: Exclude<AiChatPresentation, "page">) => void;
     onActivityChange?: (activity: { generating: boolean; speechStatus: string }) => void;
-    retrievalMode?: "auto" | "required" | "disabled";
-    onRetrievalModeChange?: (mode: "auto" | "required" | "disabled") => void;
-    intentMode?: AssistantIntentMode;
-    onIntentModeChange?: (mode: AssistantIntentMode) => void;
     /** Resume a conversation from elsewhere in the app (for example AI Studio). */
     resumeChatId?: string | null;
     onResumeHandled?: () => void;
@@ -53,10 +43,8 @@ type PendingTurn = { user: StoredMessage; assistant: AiMessage };
 
 /** Authentication changes remount the entire chat, including microphone and pending requests. */
 export function AiChatWindow(props: Props) {
-    const { currentUser } = useAuth();
     const { storageKey } = useAiConversations();
-    // The current /ai/stream endpoint is personal (tenant_id = user.id).
-    return <ChatWorkspace key={storageKey ?? "ephemeral"} mcpUserId={currentUser?.id} {...props} />;
+    return <ChatWorkspace key={storageKey ?? "ephemeral"} {...props} />;
 }
 
 // eslint-disable-next-line complexity
@@ -64,22 +52,16 @@ function ChatWorkspace({
     presentation = "page",
     speechEnabled = false,
     speechLimits,
-    mcpUserId,
     pageContext,
     contextEnabled = true,
     onToggleContext,
     onMinimize,
     onModeChange,
     onActivityChange,
-    retrievalMode = "auto",
-    onRetrievalModeChange,
-    intentMode = "auto",
-    onIntentModeChange,
     resumeChatId,
     onResumeHandled,
-}: Props & { mcpUserId?: string }) {
+}: Props) {
     const { t } = useTranslation();
-    const assistantCapabilities = useAssistantCapabilities();
     const {
         workspace,
         storageKey,
@@ -93,6 +75,9 @@ function ChatWorkspace({
     } = useAiConversations();
     const [turn, setTurn] = useState<PendingTurn | null>(null);
     const [error, setError] = useState("");
+    const [approval, setApproval] = useState<(PendingApproval & { chatId: string }) | null>(null);
+    const [approvalBusy, setApprovalBusy] = useState(false);
+    const [approvalError, setApprovalError] = useState("");
     const [showHistory, setShowHistory] = useState(false);
     const request = useRef<AbortController | null>(null);
     const history = useRef<HTMLDivElement>(null);
@@ -102,28 +87,6 @@ function ChatWorkspace({
     const messages: AiMessage[] = turn ? [...chat.messages, turn.user, turn.assistant] : chat.messages;
     const generating = turn !== null;
     const [voiceStatus, setVoiceStatus] = useState("idle");
-    const mcpConnectionId = chat.mcpConnectionId ?? "";
-    const { data: platformMetadata } = usePlatformMetadata();
-    const mcpEnabled = platformMetadata?.available_features?.includes("mcp") ?? false;
-    const mcpConnections = useQuery({
-        queryKey: queryKeys.mcp.connections(mcpUserId ?? "anonymous"),
-        queryFn: ({ signal }) => listConnections(signal),
-        enabled: Boolean(mcpUserId) && mcpEnabled,
-        retry: false,
-        staleTime: 15_000,
-    });
-    const mcpSources = (mcpConnections.data ?? [])
-        .filter(
-            (connection) =>
-                connection.available &&
-                connection.status === "connected" &&
-                connection.tools.some((tool) => tool.approved),
-        )
-        .map((connection) => ({
-            id: connection.id,
-            label: connection.server_name,
-            toolCount: connection.tools.filter((tool) => tool.approved).length,
-        }));
 
     useEffect(() => {
         onActivityChange?.({ generating, speechStatus: voiceStatus });
@@ -174,14 +137,6 @@ function ChatWorkspace({
         storeUpdateChat(id, update, immediate);
     }
 
-    function setMcpConnectionId(next: string) {
-        updateChat(chat.id, (value) => ({
-            ...value,
-            assistantMode: next ? "mcp" : "native",
-            mcpConnectionId: next || null,
-        }));
-    }
-
     function cancelTurn() {
         const controller = request.current;
         request.current = null;
@@ -190,8 +145,59 @@ function ChatWorkspace({
         setTurn(null);
     }
 
+    async function decideApproval(approved: boolean) {
+        if (!approval || approvalBusy) return;
+        setApprovalBusy(true);
+        setApprovalError("");
+        try {
+            const result = await apiFetch<{
+                status: string;
+                approval_id?: string;
+                output_text?: string;
+            }>(`/ai/runs/${approval.runId}/approvals/${approval.approvalId}`, {
+                method: "POST",
+                body: JSON.stringify({ approved }),
+            });
+            if (result.status === "awaiting_approval" && result.approval_id) {
+                setApproval({ ...approval, approvalId: result.approval_id });
+            } else {
+                const content =
+                    result.output_text ??
+                    (approved
+                        ? ""
+                        : t("ai.chat.approvalDeclined", { defaultValue: "Action declined." }));
+                if (content) {
+                    const message: StoredMessage = {
+                        id: crypto.randomUUID(),
+                        role: "assistant",
+                        content,
+                        citations: [],
+                    };
+                    updateChat(
+                        approval.chatId,
+                        (value) => ({
+                            ...value,
+                            messages: [...value.messages, message].slice(-MAX_MESSAGES),
+                        }),
+                        true,
+                    );
+                }
+                setApproval(null);
+            }
+        } catch {
+            setApprovalError(
+                t("ai.chat.approvalFailed", {
+                    defaultValue: "The approval could not be processed. Try again.",
+                }),
+            );
+        } finally {
+            setApprovalBusy(false);
+        }
+    }
+
     function switchChat(id: string) {
         cancelTurn();
+        setApproval(null);
         setError("");
         stickToBottom.current = true;
         storeSwitchChat(id);
@@ -207,6 +213,7 @@ function ChatWorkspace({
             return;
         }
         cancelTurn();
+        setApproval(null);
         setError("");
         stickToBottom.current = true;
         storeNewChat();
@@ -245,23 +252,10 @@ function ChatWorkspace({
     }
 
     // eslint-disable-next-line complexity
-    async function send(
-        text: string,
-        voiceSources?: { recordingId: string; transcriptId: string }[],
-        selectedMcpConnectionId?: string,
-    ) {
+    async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[]) {
         const voiceSource = voiceSources?.[0];
         const contextForRun = contextEnabled ? pageContext : undefined;
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
-        if (
-            selectedMcpConnectionId &&
-            (!mcpEnabled ||
-                mcpConnections.isError ||
-                !mcpSources.some((source) => source.id === selectedMcpConnectionId))
-        ) {
-            setError("The selected external connection is unavailable. Choose a connection or Blueprint tools only.");
-            return;
-        }
         const current = workspace.chats.find((item) => item.id === workspace.activeId);
         if (!current) return;
         const controller = new AbortController();
@@ -282,8 +276,6 @@ function ChatWorkspace({
                 ...value,
                 draft: text,
                 draftVoiceSources: voiceSources ?? [],
-                assistantMode: selectedMcpConnectionId ? "mcp" : "native",
-                mcpConnectionId: selectedMcpConnectionId ?? null,
             }),
             true,
         );
@@ -310,13 +302,10 @@ function ChatWorkspace({
                     ...(voiceSource ? { voiceSource } : {}),
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
-                    retrievalMode,
-                    intentMode,
-                    mcpConnectionId: selectedMcpConnectionId,
                 },
             );
             if (request.current !== controller || controller.signal.aborted) return;
-            if (!final.content.trim()) throw new Error("Empty AI response");
+            if (!final.content.trim() && !final.approval) throw new Error("Empty AI response");
             updateChat(
                 current.id,
                 (value) => ({
@@ -339,6 +328,8 @@ function ChatWorkspace({
                 }),
                 true,
             );
+            setApproval(final.approval ? { ...final.approval, chatId: current.id } : null);
+            setApprovalError("");
         } catch {
             if (request.current === controller && !controller.signal.aborted) {
                 setError(
@@ -378,7 +369,6 @@ function ChatWorkspace({
                 onNewChat={newChat}
                 onMinimize={onMinimize}
                 onModeChange={onModeChange}
-                externalSelected={Boolean(mcpConnectionId)}
                 busy={generating || voiceStatus !== "idle"}
             />
             {showHistory && (
@@ -440,6 +430,19 @@ function ChatWorkspace({
                     {error}
                 </p>
             )}
+            {approval && (
+                <HumanApprovalRequest
+                    title={t("ai.chat.approvalTitle", { defaultValue: "Approve this action?" })}
+                    description={approval.reason}
+                    actionLabel={t("ai.chat.approveAction", { defaultValue: "Approve action" })}
+                    onResolve={(approved) => void decideApproval(approved)}
+                />
+            )}
+            {approvalError && (
+                <p role="alert" className="text-xs/4 text-destructive-deep">
+                    {approvalError}
+                </p>
+            )}
             {storageError && (
                 <p role="alert" className="text-xs/4 text-destructive-deep">
                     {t("ai.chat.storageFailed", {
@@ -453,17 +456,9 @@ function ChatWorkspace({
                 recoveryScope={storageKey ?? undefined}
                 value={generating ? "" : chat.draft}
                 onChange={(draft) => updateChat(chat.id, (value) => ({ ...value, draft }))}
-                onSend={(text, voiceSources, selectedSource) => {
-                    void send(text, voiceSources, selectedSource);
+                onSend={(text, voiceSources) => {
+                    void send(text, voiceSources);
                 }}
-                retrievalMode={retrievalMode}
-                onRetrievalModeChange={onRetrievalModeChange}
-                intentMode={intentMode}
-                onIntentModeChange={onIntentModeChange}
-                assistantCapabilities={assistantCapabilities.data}
-                mcpSources={mcpSources}
-                mcpConnectionId={mcpConnectionId}
-                onMcpConnectionChange={setMcpConnectionId}
                 initialVoiceSources={chat.draftVoiceSources ?? []}
                 onVoiceSourcesChange={(sources) =>
                     updateChat(chat.id, (value) => ({

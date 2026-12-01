@@ -57,14 +57,14 @@ describe("conversation store helpers", () => {
         expect(result.current.activeChat.draft).toBe("");
     });
 
-    it("stores external conversations only in session storage and deletes both copies", () => {
+    it("stores session-only conversations only in session storage and deletes both copies", () => {
         const wrapper = ({ children }: { children: ReactNode }) =>
             createElement(AiConversationsProvider, null, children);
         const { result } = renderHook(() => useAiConversations(), { wrapper });
         act(() =>
             result.current.updateChat(
                 result.current.activeChat.id,
-                (chat) => ({ ...chat, assistantMode: "mcp", draft: "external private content" }),
+                (chat) => ({ ...chat, sessionOnly: true, draft: "external private content" }),
                 true,
             ),
         );
@@ -73,6 +73,30 @@ describe("conversation store helpers", () => {
         expect(window.sessionStorage.getItem(key)).toContain("external private content");
         act(() => result.current.clearLocalChats());
         expect(window.sessionStorage.getItem(key)).toBeNull();
+    });
+
+    it("migrates legacy MCP conversations without losing their privacy boundary", () => {
+        const key = storageKeyForUser("first")!;
+        const legacy = {
+            version: 1,
+            activeId: "legacy-chat",
+            chats: [
+                {
+                    id: "legacy-chat",
+                    draft: "",
+                    messages: [],
+                    assistantMode: "mcp",
+                    mcpConnectionId: "connection-1",
+                    sessionOnly: false,
+                },
+            ],
+        };
+        window.localStorage.setItem(key, JSON.stringify(legacy));
+        const migrated = loadWorkspace(key);
+        expect(migrated.chats[0]).toMatchObject({ id: "legacy-chat", sessionOnly: true });
+        expect(migrated.chats[0]).not.toHaveProperty("assistantMode");
+        expect(migrated.chats[0]).not.toHaveProperty("mcpConnectionId");
+        window.localStorage.removeItem(key);
     });
 
     it("builds user-scoped storage keys", () => {

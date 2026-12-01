@@ -2,10 +2,13 @@ import asyncio
 from datetime import timedelta
 
 import pytest
+from backend.core.config import settings
+from backend.modules.ai.models import AiRun
 from backend.modules.messaging import service, worker
-from backend.modules.messaging.models import MessagingJob, MessagingReceipt, now
+from backend.modules.messaging.models import MessagingInbox, MessagingJob, MessagingReceipt, now
 from backend.modules.messaging.providers import Incoming, NormalizedBatch, Receipt
 from backend.tests.factories.messaging import seed_account
+from fastapi import HTTPException
 from sqlalchemy import func, select
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
@@ -36,6 +39,21 @@ async def test_parallel_ingest_persists_one_job(messaging_db):
     results = await asyncio.wait_for(asyncio.gather(ingest(), ingest()), 5)
     assert sum(r.accepted for r in results) == 1
     assert sum(r.duplicates for r in results) == 1
+
+
+async def test_saturated_queue_rejects_webhook_for_replay(messaging_db, monkeypatch):
+    db, _ = messaging_db
+    link, bot = await seed_account(db)
+    monkeypatch.setattr(settings, "MESSAGING_GLOBAL_PENDING_LIMIT", 1)
+    first = Incoming("telegram", link.address, "first", "hello", now())
+    second = Incoming("telegram", link.address, "second", "again", now())
+    assert (await service.ingest_events(db, bot, NormalizedBatch(events=[first]))).accepted == 1
+
+    with pytest.raises(HTTPException) as saturated:
+        await service.ingest_events(db, bot, NormalizedBatch(events=[second]))
+    assert saturated.value.status_code == 503
+    await db.rollback()
+    assert await db.scalar(select(func.count()).select_from(MessagingInbox)) == 1
 
 
 async def seed_sending(db, link):
@@ -151,3 +169,74 @@ async def test_unknown_receipts_expire_without_being_applied(messaging_db):
     row.received_at = now() - timedelta(days=366)
     await db.commit()
     assert (await service.cleanup(db))["receipts"] == 1
+
+
+async def test_content_retention_deletes_only_tagged_messaging_ai_runs(messaging_db):
+    db, _ = messaging_db
+    link, _ = await seed_account(db)
+    old = now() - timedelta(days=366)
+    db.add_all(
+        [
+            AiRun(
+                id="old-messaging-run",
+                user_id=link.user_id,
+                provider_key="openai_compatible",
+                model_name="test",
+                origin="messaging",
+                created_at=old,
+            ),
+            AiRun(
+                id="old-application-run",
+                user_id=link.user_id,
+                provider_key="openai_compatible",
+                model_name="test",
+                origin="application",
+                created_at=old,
+            ),
+        ]
+    )
+    await db.commit()
+
+    await service.cleanup(db)
+
+    assert await db.get(AiRun, "old-messaging-run") is None
+    assert await db.get(AiRun, "old-application-run") is not None
+
+
+async def test_dedupe_retention_covers_accepted_replay_window(messaging_db, monkeypatch):
+    db, _ = messaging_db
+    monkeypatch.setattr(settings, "MESSAGING_DEDUPE_RETENTION_DAYS", 1)
+    monkeypatch.setattr(settings, "MESSAGING_EVENT_MAX_AGE_SECONDS", 3 * 86_400)
+    db.add(
+        MessagingInbox(
+            id="replay-window",
+            provider="telegram",
+            installation_scope="legacy",
+            event_key="old-event",
+            outcome="accepted",
+            received_at=now() - timedelta(days=2),
+        )
+    )
+    await db.commit()
+
+    assert (await service.cleanup(db))["inbox"] == 0
+    row = await db.get(MessagingInbox, "replay-window")
+    row.received_at = now() - timedelta(days=4)
+    await db.commit()
+    assert (await service.cleanup(db))["inbox"] == 1
+
+
+async def test_phone_unlink_requires_exact_confirmation_and_is_idempotent(messaging_db):
+    db, _ = messaging_db
+    link, bot = await seed_account(db)
+    wrong = Incoming("telegram", link.address, "wrong-confirmation", "/unlink CONFIRM", now())
+    await service.ingest_events(db, bot, NormalizedBatch(events=[wrong]))
+    await db.refresh(link)
+    assert link.status == "active"
+
+    confirmed = Incoming("telegram", link.address, "exact-confirmation", "/unlink confirm", now())
+    first = await service.ingest_events(db, bot, NormalizedBatch(events=[confirmed]))
+    replay = await service.ingest_events(db, bot, NormalizedBatch(events=[confirmed]))
+    await db.refresh(link)
+    assert first.accepted == 1 and replay.duplicates == 1
+    assert link.status == "revoked"

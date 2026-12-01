@@ -53,6 +53,27 @@ async def installation_has_capacity(db: AsyncSession, link: MessagingLink) -> bo
     return (count or 0) < settings.MESSAGING_PER_INSTALLATION_RATE_LIMIT
 
 
+async def owner_has_daily_capacity(db: AsyncSession, user_id: str) -> bool:
+    count = await db.scalar(
+        select(func.count())
+        .select_from(MessagingJob)
+        .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
+        .where(
+            MessagingLink.user_id == user_id,
+            MessagingJob.created_at >= now() - timedelta(days=1),
+        )
+    )
+    return (count or 0) < settings.MESSAGING_PER_OWNER_DAILY_LIMIT
+
+
+async def global_queue_has_capacity(db: AsyncSession) -> bool:
+    active = ("pending", "generating", "ready_to_send", "sending")
+    count = await db.scalar(
+        select(func.count()).select_from(MessagingJob).where(MessagingJob.status.in_(active))
+    )
+    return (count or 0) < settings.MESSAGING_GLOBAL_PENDING_LIMIT
+
+
 async def link_counts(db: AsyncSession, link_id: str) -> tuple[int, int]:
     recent = MessagingJob.created_at >= now() - timedelta(minutes=1)
     pending = MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending"))

@@ -72,6 +72,8 @@ class _PromptRunOptions(TypedDict):
     injection_chunks_filtered: NotRequired[int]
     agent_id: NotRequired[str | None]
     agent_run_id: NotRequired[str | None]
+    origin: NotRequired[str]
+    run_id: NotRequired[str | None]
     commit: NotRequired[bool]
 
 
@@ -134,6 +136,7 @@ class AiRunService(AiBaseService):
         injection_chunks_filtered: int = 0,
         agent_id: str | None = None,
         agent_run_id: str | None = None,
+        origin: str = "application",
         commit: bool = True,
         run_id: str | None = None,
     ) -> AiRun:
@@ -185,6 +188,7 @@ class AiRunService(AiBaseService):
             evaluation_case_id=evaluation_case_id,
             agent_id=agent_id,
             agent_run_id=agent_run_id,
+            origin=origin,
             provider_key=prompt.provider_key,
             model_name=prompt.model_name,
             status="running",

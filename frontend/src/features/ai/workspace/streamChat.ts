@@ -17,6 +17,10 @@ const sourcesEvent = envelope.extend({
     memory_degraded: z.boolean().optional(),
     sources: z.array(aiCitationSchema),
 });
+const approvalEvent = envelope.extend({
+    approval_id: z.string().min(1),
+    reason: z.string().optional(),
+});
 
 /** Real IDs supplied by a persistent speech service; never manufacture IDs from text. */
 type VoiceSource = Readonly<{ recordingId: string; transcriptId: string }>;
@@ -32,15 +36,89 @@ export type ChatContext = Readonly<{
     voiceSources?: readonly VoiceSource[];
     conversationId?: string | null;
     pageContext?: AssistantPageContext;
-    retrievalMode?: "auto" | "required" | "disabled";
-    intentMode?: "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
-    mcpConnectionId?: string | null;
 }>;
+
+/**
+ * Canonical assistant command. Text and speech submit the same shape; the
+ * backend decides which capabilities (chat, documents, tools, MCP) to use.
+ */
+export type AssistantCommand = Readonly<{
+    requestId: string;
+    conversationId?: string | null;
+    input: Readonly<{
+        text: string;
+        source: "text" | "voice";
+        transcriptId?: string;
+        recordingId?: string;
+    }>;
+    context?: Readonly<{
+        module?: string;
+        route?: string;
+        projectId?: string;
+        taskId?: string;
+        attachmentIds?: readonly string[];
+        recordingId?: string;
+        transcriptId?: string;
+        contextEnabled?: boolean;
+    }>;
+    preferences?: Readonly<{
+        locale?: string;
+        timezone?: string;
+        responseFormat?: "text" | "voice";
+    }>;
+}>;
+
+export function buildAssistantCommand(
+    prompt: string,
+    context: ChatContext = {},
+    requestId: string = crypto.randomUUID(),
+): AssistantCommand {
+    const voiceSource = context.voiceSource;
+    const page = context.pageContext;
+    return {
+        requestId,
+        ...(context.conversationId ? { conversationId: context.conversationId } : {}),
+        input: {
+            text: prompt.trim(),
+            source: voiceSource ? "voice" : "text",
+            ...(voiceSource ? { recordingId: voiceSource.recordingId, transcriptId: voiceSource.transcriptId } : {}),
+        },
+        ...(page
+            ? {
+                  context: {
+                      module: page.module,
+                      route: page.route,
+                      projectId: page.projectId,
+                      taskId: page.taskId,
+                      attachmentIds: page.documentIds,
+                      recordingId: page.recordingId,
+                      transcriptId: page.transcriptId,
+                      contextEnabled: page.includePageContext,
+                  },
+              }
+            : {}),
+    };
+}
 
 export type RetrievalFlags = Readonly<{
     retrievalDegraded: boolean;
     noMatches: boolean;
     memoryDegraded: boolean;
+}>;
+
+export type PendingApproval = Readonly<{
+    runId: string;
+    approvalId: string;
+    reason?: string;
+}>;
+
+export type ChatResult = Readonly<{
+    content: string;
+    conversationId: string | null;
+    citations: ChatCitation[];
+    retrieval: RetrievalFlags;
+    runId?: string;
+    approval?: PendingApproval;
 }>;
 
 export type ChatCitation = Readonly<{
@@ -94,46 +172,39 @@ export async function streamChat(
     onText: (text: string) => void,
     signal: AbortSignal,
     context?: ChatContext,
-): Promise<{
-    content: string;
-    conversationId: string | null;
-    citations: ChatCitation[];
-    retrieval: RetrievalFlags;
-}> {
+): Promise<ChatResult> {
     signal.throwIfAborted();
     if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
         throw new Error("Invalid AI prompt length.");
     }
+    const command = buildAssistantCommand(prompt, context);
     const response = await apiFetchStream(
         "/ai/stream",
         {
             method: "POST",
             headers: { Accept: "text/event-stream" },
             body: JSON.stringify({
-                user_prompt: prompt,
+                user_prompt: command.input.text,
                 response_format: "text",
                 tools: [],
-                ...(context?.conversationId ? { conversation_id: context.conversationId } : {}),
+                client_request_id: command.requestId,
+                ...(command.conversationId ? { conversation_id: command.conversationId } : {}),
                 history: buildHistory(context?.history),
                 ...(context?.voiceSource ? { voice_source: wire(context.voiceSource) } : {}),
                 ...(context?.voiceSources?.length
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
                     : {}),
-                retrieval_mode: context?.retrievalMode ?? "auto",
-                intent_mode: context?.intentMode ?? "auto",
-                assistant_mode: context?.mcpConnectionId ? "mcp" : "native",
-                ...(context?.mcpConnectionId ? { mcp_connection_id: context.mcpConnectionId } : {}),
-                ...(context?.pageContext
+                ...(command.context
                     ? {
                           page_context: {
-                              module: context.pageContext.module,
-                              route: context.pageContext.route,
-                              project_id: context.pageContext.projectId,
-                              task_id: context.pageContext.taskId,
-                              document_ids: context.pageContext.documentIds ?? [],
-                              recording_id: context.pageContext.recordingId,
-                              transcript_id: context.pageContext.transcriptId,
-                              include_page_context: context.pageContext.includePageContext,
+                              module: command.context.module,
+                              route: command.context.route,
+                              project_id: command.context.projectId,
+                              task_id: command.context.taskId,
+                              document_ids: command.context.attachmentIds ?? [],
+                              recording_id: command.context.recordingId,
+                              transcript_id: command.context.transcriptId,
+                              include_page_context: command.context.contextEnabled ?? true,
                           },
                       }
                     : {}),
@@ -152,6 +223,7 @@ export async function streamChat(
     };
     let lastSequence = -1;
     let runId: string | undefined;
+    let approval: PendingApproval | undefined;
     for await (const frame of readSseFrames(response, signal)) {
         signal.throwIfAborted();
         const payload: unknown = JSON.parse(frame.data);
@@ -181,6 +253,15 @@ export async function streamChat(
                     };
                 }
                 break;
+            case "approval.required": {
+                const parsed = approvalEvent.parse(payload);
+                approval = {
+                    runId: event.run_id,
+                    approvalId: parsed.approval_id,
+                    reason: parsed.reason,
+                };
+            }
+            break;
             case "text.delta":
                 text += delta.parse(payload).delta;
                 onText(text);
@@ -189,7 +270,7 @@ export async function streamChat(
                 const finalText = completed.parse(payload).response.output_text || text;
                 signal.throwIfAborted();
                 onText(finalText);
-                return { content: finalText, conversationId, citations, retrieval };
+                return { content: finalText, conversationId, citations, retrieval, runId, ...(approval ? { approval } : {}) };
             }
             case "run.failed":
             case "run.cancelled":

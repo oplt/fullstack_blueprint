@@ -23,4 +23,31 @@ does not require Temporal; install the `durable` extra only when deploying the
 optional Temporal adapter. Celery remains the default for ordinary background
 jobs.
 
+## Unified application assistant
+
+`POST /ai/stream` is one canonical command path for text and speech. The
+frontend submits a prompt plus authorized context; it never selects chat,
+documents, agents or MCP as a mode. `AssistantOrchestrator` discovers
+settings- and permission-filtered tools (native modules, `rag.search`, and
+approved read-only MCP tools), selects a provider/model through
+`AiModelGateway`, and runs the existing bounded `AgentRuntime`. Tool selection
+is native model tool calling; there is no keyword classifier or extra
+classification request.
+
+Tool adapters call their domain services and inherit domain authorization.
+`rag.search` returns bounded evidence with document provenance and never
+synthesizes content. Write tools keep `ApprovalRequirement.ALWAYS`: the runtime
+pauses with an `approval.required` event, the assistant persists the run,
+checkpoint and `AiToolApproval` row, and `POST
+/ai/runs/{run_id}/approvals/{approval_id}` revalidates permissions, tenant,
+expiry and the immutable action hash before resuming. Rejecting an approval
+cancels the run without executing the action.
+
+Legacy request fields (`assistant_mode`, `intent_mode`, `retrieval_mode`,
+`mcp_connection_id`, and system prompts from clients) are accepted only as a
+compatibility adapter. `retrieval_mode=required` prefetches evidence for
+dedicated clients, and a legacy MCP selection is treated as a connection scope
+that still fails closed when MCP or external-tool policy is disabled. The
+manual mode selector and `mcp:` prefix are no longer required.
+
 Use `backend/.venv/bin/python -m pytest backend/modules/ai/tests` from the repository root.

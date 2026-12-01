@@ -1,14 +1,11 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
-import { RotateCcw, Settings2, HardDrive } from "lucide-react";
 import { getConfigSettings, listDatabaseSettings } from "@/features/admin/settingsApi";
 import type { ConfigSettingsResponse, DatabaseSetting } from "@/features/admin/settingsApi";
 import { queryKeys } from "../../lib/queryKeys";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
-import { MetricGrid } from "../../components/Metrics";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
-import { StatCard } from "../../components/Metrics";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { buildConfigGroups, type SettingsTabValue } from "./settingsModel";
@@ -33,28 +30,6 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
         <PageShell width="wide">
             <AdministrationTabs />
             <PageHeader title="Configuration" description="Review environment and runtime settings for the platform." />
-            <MetricGrid columns={3}>
-                <StatCard
-                    label="Config variables"
-                    value={props.configData.items.length}
-                    description="Environment-backed values available in the settings file"
-                    icon={<Settings2 />}
-                />
-                <StatCard
-                    label="Restart-sensitive"
-                    value={props.configData.items.filter((item) => item.requires_restart).length}
-                    description="Values likely to require a backend restart after saving"
-                    icon={<RotateCcw />}
-                    color="warning"
-                />
-                <StatCard
-                    label="Runtime database settings"
-                    value={props.databaseSettings.length}
-                    description="Key/value records stored in the database for live updates"
-                    icon={<HardDrive />}
-                    color="secondary"
-                />
-            </MetricGrid>
             {props.hasConfigError && (
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {props.configErrorMessage}
@@ -77,7 +52,7 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
                 <TabsList
                     variant="line"
                     aria-label="Settings category"
-                    className="mb-4 max-w-full overflow-x-auto border-b border-border"
+                    className="mb-4 max-w-full border-b border-border"
                 >
                     {model.configGroups.map((group) => (
                         <TabsTrigger key={group.id} value={group.id} className="shrink-0 px-3 py-2">

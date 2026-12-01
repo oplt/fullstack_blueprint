@@ -19,6 +19,9 @@ async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None
         def stream_contract(self, _request):
             raise AiProviderError("secret provider response")
 
+        async def generate_contract(self, _request):
+            raise AiProviderError("secret provider response")
+
     class StreamService:
         async def ensure_conversation(self, _user, _conversation_id, **_kwargs):
             return SimpleNamespace(id="conv-1")
@@ -68,7 +71,7 @@ async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None
 
     body = "".join(events)
     assert "event: run.failed" in body
-    assert "AI provider execution failed" in body
+    assert "Assistant tool execution failed" in body
     assert "secret provider response" not in body
 
 
@@ -100,6 +103,13 @@ async def test_disabled_page_context_fetches_nothing() -> None:
     )
 
 
-def test_retrieval_selection_avoids_general_questions() -> None:
-    assert not stream_routes._needs_retrieval("Say hello", None)
-    assert stream_routes._needs_retrieval("Summarize the uploaded requirements document", None)
+def test_retrieval_is_not_decided_by_keywords_or_general_questions() -> None:
+    # The assistant no longer prefetches evidence based on prompt keywords;
+    # the model selects rag.search when it needs document evidence.
+    assert not hasattr(stream_routes, "_needs_retrieval")
+    assert not stream_routes._requires_explicit_retrieval(
+        AiStreamRequest(user_prompt="Summarize the uploaded requirements document"), None
+    )
+    assert stream_routes._requires_explicit_retrieval(
+        AiStreamRequest(user_prompt="Summarize this", retrieval_mode="required"), None
+    )

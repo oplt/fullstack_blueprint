@@ -116,7 +116,9 @@ class MessagingPair(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     provider: Mapped[str] = mapped_column(String(16))
-    installation_scope: Mapped[str] = mapped_column(String(128), default="legacy", server_default="legacy")
+    installation_scope: Mapped[str] = mapped_column(
+        String(128), default="legacy", server_default="legacy"
+    )
     installation_id: Mapped[str | None] = mapped_column(
         ForeignKey("messaging_installations.id", ondelete="CASCADE"), nullable=True, index=True
     )

@@ -1,19 +1,140 @@
+"""RAG retrieval as a first-class, module-owned assistant tool."""
+
 from __future__ import annotations
 
 import logging
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel, Field
 
+from backend.core.config import settings
+from backend.core.db.session import SessionLocal
+from backend.modules.agents.contracts import (
+    ToolDefinition,
+    ToolExecutionContext,
+    ToolExecutionDenied,
+    ToolSideEffect,
+    TypedToolRegistry,
+)
 from backend.modules.rag.config import RagConfig
-from backend.modules.rag.context import RagContextBuilder
 from backend.modules.rag.domain import RetrievalRequest, RetrievedChunk
-from backend.modules.rag.service import RagPipelineService
 
 logger = logging.getLogger(__name__)
 
+_MAX_CHUNK_CHARS = 1_200
+_MAX_EVIDENCE_CHARS = 8_000
 
+
+class KnowledgeSearchInput(BaseModel):
+    query: str = Field(min_length=2, max_length=4_000)
+    project_id: str | None = Field(default=None, max_length=64)
+    document_ids: list[str] = Field(default_factory=list, max_length=20)
+    top_k: int = Field(default=8, ge=1, le=20)
+
+
+class KnowledgeChunk(BaseModel):
+    chunk_id: str
+    document_id: str
+    filename: str
+    content: str
+    score: float
+    page_number: int | None = None
+    chunk_index: int
+    index_revision_id: str | None = None
+
+
+class KnowledgeSearchOutput(BaseModel):
+    chunks: list[KnowledgeChunk] = Field(default_factory=list)
+    degraded: bool = False
+    no_matches: bool = False
+    reason: str | None = None
+
+
+def _bounded_chunks(chunks: list[RetrievedChunk]) -> list[KnowledgeChunk]:
+    bounded: list[KnowledgeChunk] = []
+    remaining = _MAX_EVIDENCE_CHARS
+    for chunk in chunks:
+        if remaining <= 0:
+            break
+        content = chunk.content[: min(_MAX_CHUNK_CHARS, remaining)]
+        remaining -= len(content)
+        bounded.append(
+            KnowledgeChunk(
+                chunk_id=chunk.chunk_id,
+                document_id=chunk.document_id,
+                filename=chunk.filename,
+                content=content,
+                score=chunk.score,
+                page_number=chunk.page_number,
+                chunk_index=chunk.chunk_index,
+                index_revision_id=chunk.index_revision_id,
+            )
+        )
+    return bounded
+
+
+async def knowledge_search(payload: KnowledgeSearchInput, context: ToolExecutionContext):
+    """Retrieve owner-scoped evidence; never synthesize document content."""
+
+    config = RagConfig.from_settings()
+    if not config.enabled:
+        raise ToolExecutionDenied("Document retrieval is disabled")
+
+    from backend.modules.projects.service import ProjectsService  # noqa: PLC0415 - optional module
+    from backend.modules.rag.service import RagPipelineService  # noqa: PLC0415 - optional capability
+
+    async with SessionLocal() as db:
+        if payload.project_id:
+            try:
+                await ProjectsService(db).get_project(context.user_id, payload.project_id)
+            except Exception as exc:  # HTTPException or not found
+                raise ToolExecutionDenied("Project access denied") from exc
+        filters = None
+        if payload.document_ids:
+            filters = {"document_ids": payload.document_ids, "owner_scoped": True}
+        try:
+            outcome = await RagPipelineService(db, config).retrieval.retrieve(
+                RetrievalRequest(
+                    query=payload.query,
+                    user_id=context.user_id,
+                    project_id=payload.project_id,
+                    top_k=payload.top_k,
+                    filters=filters,
+                )
+            )
+        except Exception as exc:
+            logger.exception("rag.search failed for user=%s", context.user_id)
+            raise ToolExecutionDenied("Document retrieval is temporarily unavailable") from exc
+        return KnowledgeSearchOutput(
+            chunks=_bounded_chunks(outcome.chunks),
+            degraded=outcome.degraded,
+            no_matches=outcome.no_matches or not outcome.chunks,
+            reason=outcome.degradation_reason,
+        )
+
+
+def register_rag_tools(registry: TypedToolRegistry) -> None:
+    if not settings.RAG_ENABLED:
+        return
+    registry.register(
+        ToolDefinition(
+            identifier="rag.search",
+            version=1,
+            description=(
+                "Search authorized uploaded documents and transcripts. Returns bounded evidence "
+                "with document provenance. Use when the answer depends on organization knowledge."
+            ),
+            required_permissions=frozenset({"ai.tool.read"}),
+            side_effect=ToolSideEffect.READ_ONLY,
+        ),
+        input_model=KnowledgeSearchInput,
+        output_model=KnowledgeSearchOutput,
+        handler=knowledge_search,
+    )
+
+
+# Backwards-compatible helper retained for evaluation and direct callers.
 async def rag_search_tool(
-    db: AsyncSession,
+    db,
     *,
     query: str,
     user_id: str,
@@ -21,17 +142,15 @@ async def rag_search_tool(
     top_k: int | None = None,
     document_ids: list[str] | None = None,
 ) -> tuple[list[RetrievedChunk], str]:
-    """
-    Agent-callable RAG retrieval tool.
+    from backend.modules.rag.context import RagContextBuilder  # noqa: PLC0415
+    from backend.modules.rag.service import RagPipelineService  # noqa: PLC0415
 
-    Returns retrieved chunks and a formatted context block for prompt injection.
-    """
     config = RagConfig.from_settings()
     if not config.enabled:
         return [], ""
 
     pipeline = RagPipelineService(db, config)
-    filters: dict | None = None
+    filters = None
     if document_ids is not None:
         filters = {"document_ids": document_ids, "owner_scoped": True}
     try:

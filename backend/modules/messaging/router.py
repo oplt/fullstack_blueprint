@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from typing import Literal, cast
@@ -5,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +29,7 @@ from .installations import (
     rotate_installation,
     test_installation,
 )
-from .models import MessagingInstallation
+from .models import MessagingInstallation, MessagingJob, MessagingLink, now
 from .providers import (
     NormalizedBatch,
     Provider,
@@ -50,6 +52,7 @@ from .schemas import (
     PairResponse,
     PairStatus,
     PairView,
+    ProviderHealth,
     SendRequest,
     WebhookView,
 )
@@ -93,6 +96,10 @@ async def admin_user(user: User = Depends(get_current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(403, "Administrator access required")
     return user
+
+
+async def _limit_provider_probe(admin: User) -> None:
+    await check_rate_limit(f"messaging:provider-probe:{admin.id}", 10, 300)
 
 
 def installation_view(row: MessagingInstallation) -> InstallationView:
@@ -285,8 +292,9 @@ async def create_installation_route(
 async def test_installation_route(
     installation_id: str,
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(admin_user),
+    admin: User = Depends(admin_user),
 ):
+    await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
     healthy = await test_installation(db, row)
     return InstallationTestResult(
@@ -299,8 +307,9 @@ async def rotate_installation_route(
     installation_id: str,
     payload: InstallationRotate,
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(admin_user),
+    admin: User = Depends(admin_user),
 ):
+    await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
     if payload.expected_generation is not None and row.generation != payload.expected_generation:
         raise HTTPException(409, "Installation changed; reload before rotating")
@@ -312,8 +321,9 @@ async def rotate_installation_route(
 
 @router.post("/installations/{installation_id}/webhook", response_model=WebhookView)
 async def configure_webhook(
-    installation_id: str, db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)
+    installation_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(admin_user)
 ):
+    await _limit_provider_probe(admin)
     return await provision(
         db, await service.installation_or_404(db, installation_id), configure=True
     )
@@ -321,8 +331,9 @@ async def configure_webhook(
 
 @router.get("/installations/{installation_id}/webhook", response_model=WebhookView)
 async def inspect_webhook(
-    installation_id: str, db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)
+    installation_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(admin_user)
 ):
+    await _limit_provider_probe(admin)
     return await provision(
         db, await service.installation_or_404(db, installation_id), configure=False
     )
@@ -341,24 +352,94 @@ async def revoke_installation_route(
 
 @router.get("/health", response_model=MessagingHealth)
 async def messaging_health(
-    db: AsyncSession = Depends(get_db), _user: User = Depends(get_current_user)
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    rows = await list_installations(db)
-    active = [row for row in rows if row.status in {"active", "degraded"}]
-    reasons: list[str] = []
-    if not settings.MESSAGING_ENABLED:
-        reasons.append("messaging_disabled")
-    if not settings.AI_ENABLED:
-        reasons.append("ai_disabled")
-    if not settings.AI_COMPATIBLE_BASE_URL:
-        reasons.append("local_ai_endpoint_missing")
-    if not active and not any(configured(provider) for provider in registered_providers()):
+    reasons = await service.ai_readiness(db, user.id)
+    rows = await db.execute(
+        select(
+            MessagingInstallation.provider,
+            func.count(),
+            func.bool_or(MessagingInstallation.health_status == "healthy"),
+            func.bool_or(MessagingInstallation.health_status == "unhealthy"),
+            func.bool_or(MessagingInstallation.webhook_status == "configured"),
+            func.bool_or(MessagingInstallation.webhook_status == "observed"),
+            func.bool_or(MessagingInstallation.webhook_status == "mismatch"),
+        )
+        .where(MessagingInstallation.status.in_(("active", "degraded")))
+        .group_by(MessagingInstallation.provider)
+    )
+    installations = {
+        provider: (count, healthy, unhealthy, configured_webhook, observed, mismatch)
+        for provider, count, healthy, unhealthy, configured_webhook, observed, mismatch in rows
+    }
+    links = (await db.scalars(select(MessagingLink).where(MessagingLink.user_id == user.id))).all()
+    by_provider = {link.provider: link for link in links if link.status == "active"}
+    providers = [
+        _provider_health(provider, installations.get(provider), by_provider.get(provider))
+        for provider in registered_providers()
+    ]
+    if not any(item.credential_status != "unconfigured" for item in providers):
         reasons.append("provider_not_configured")
+    oldest = await db.scalar(
+        select(func.min(MessagingJob.created_at)).where(
+            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending"))
+        )
+    )
     return MessagingHealth(
         enabled=settings.MESSAGING_ENABLED,
         worker_healthy=await _worker_healthy(),
-        installations=len(active),
+        installations=sum(item[0] for item in installations.values()),
         degraded_reasons=reasons,
+        processing_policy_allowed=service.external_delivery_allowed(),
+        local_inference_ready=not any(
+            reason in reasons
+            for reason in (
+                "trusted_local_ai_required",
+                "ai_module_disabled",
+                "publish_active_messaging_prompt",
+                "user_message_placeholder_required_in_user_role_only",
+            )
+        ),
+        oldest_queue_seconds=max(0, int((now() - oldest).total_seconds())) if oldest else 0,
+        providers=providers,
+    )
+
+
+def _provider_health(
+    provider: Provider, state: tuple | None, link: MessagingLink | None
+) -> ProviderHealth:
+    _, healthy, unhealthy, configured_webhook, observed, mismatch = state or (
+        0,
+        False,
+        False,
+        False,
+        False,
+        False,
+    )
+    credential_status = (
+        "unhealthy"
+        if unhealthy
+        else "healthy"
+        if healthy
+        else "unverified"
+        if state or configured(provider)
+        else "unconfigured"
+    )
+    webhook_status = (
+        "mismatch"
+        if mismatch
+        else "configured"
+        if configured_webhook
+        else "observed"
+        if observed
+        else "unknown"
+    )
+    return ProviderHealth(
+        provider=provider,
+        credential_status=credential_status,
+        webhook_status=webhook_status,
+        linked=link is not None,
+        window_open=service.window_open(link) if link else None,
     )
 
 
@@ -366,8 +447,9 @@ async def _worker_healthy() -> bool:
     try:
         from backend.core.cache import get_redis_client  # noqa: PLC0415
 
-        async for _key in get_redis_client().scan_iter(match="ga:messaging:worker:health:*"):
-            return True
+        async with asyncio.timeout(2):
+            async for _key in get_redis_client().scan_iter(match="ga:messaging:worker:health:*"):
+                return True
     except Exception:
         return False
     return False

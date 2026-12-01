@@ -10,6 +10,7 @@ from backend.modules.agents.contracts import (
     TypedToolRegistry,
 )
 from backend.modules.projects.tools import register_project_tools
+from backend.modules.rag.tools import register_rag_tools
 from backend.modules.speech.tools import register_speech_tools
 
 
@@ -66,4 +67,5 @@ def build_default_tool_registry() -> TypedToolRegistry:
     )
     register_project_tools(registry)
     register_speech_tools(registry)
+    register_rag_tools(registry)
     return registry

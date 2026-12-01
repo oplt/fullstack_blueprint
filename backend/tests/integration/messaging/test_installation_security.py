@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
@@ -40,6 +41,28 @@ async def test_wrong_identity_rotation_keeps_credentials(messaging_db):
     assert error.value.status_code == 409
     await db.refresh(row)
     assert row.encrypted_credentials == before and row.generation == 1
+
+
+async def test_legacy_account_cannot_be_duplicated_as_explicit_installation(
+    messaging_db, monkeypatch
+):
+    db, _ = messaging_db
+    _, resolved = await seed_account(db)
+    monkeypatch.setattr(installations, "env_credentials", lambda _provider: resolved.credentials)
+    row = await db.get(MessagingInstallation, resolved.installation_id)
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: identity_response())
+    ) as client:
+        with pytest.raises(HTTPException) as error:
+            await installations.create_installation(
+                db,
+                provider="telegram",
+                credentials=resolved.credentials,
+                label="duplicate",
+                owner_user_id=row.owner_user_id,
+                client=client,
+            )
+    assert error.value.status_code == 409
 
 
 async def test_parallel_rotation_has_one_winner(messaging_db):
@@ -137,12 +160,35 @@ async def test_whatsapp_version_is_not_part_of_identity(messaging_db):
     db, _ = messaging_db
     _, resolved = await seed_account(db, provider="whatsapp")
     row = await db.get(MessagingInstallation, resolved.installation_id)
-    credentials = replace(resolved.credentials, whatsapp_graph_version="v99.0")
-    response = httpx.Response(200, json={"id": "100001", "display_phone_number": "+32 470 000 001"})
+    credentials = replace(resolved.credentials, whatsapp_graph_version="v25.0")
+    response = httpx.Response(
+        200,
+        headers={"facebook-api-version": "v25.0"},
+        json={"id": "100001", "display_phone_number": "+32 470 000 001"},
+    )
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
         await installations.rotate_installation(db, row, credentials, client=client)
     assert row.account_scope == "100001" and row.remote_account_hint == "+32470000001"
     assert (await db.scalar(select(MessagingInstallation.generation))) == 2
+
+
+async def test_whatsapp_version_mismatch_cannot_rotate_installation(messaging_db):
+    db, _ = messaging_db
+    _, resolved = await seed_account(db, provider="whatsapp")
+    row = await db.get(MessagingInstallation, resolved.installation_id)
+    before = row.encrypted_credentials
+    credentials = replace(resolved.credentials, whatsapp_graph_version="v21.0")
+    response = httpx.Response(
+        200,
+        headers={"facebook-api-version": "v25.0"},
+        json={"id": "100001", "display_phone_number": "+32 470 000 001"},
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
+        with pytest.raises(HTTPException) as error:
+            await installations.rotate_installation(db, row, credentials, client=client)
+    assert error.value.status_code == 422
+    await db.refresh(row)
+    assert row.encrypted_credentials == before and row.generation == 1
 
 
 async def test_authorized_send_keeps_original_recipient_and_releases_locks(
@@ -169,6 +215,8 @@ async def test_authorized_send_keeps_original_recipient_and_releases_locks(
         return DeliveryResult("provider-message", now())
 
     monkeypatch.setattr(worker, "get_adapter", lambda _provider: SimpleNamespace(send=deliver))
+    monkeypatch.setattr(worker, "admit_send", AsyncMock())
+    monkeypatch.setattr(worker, "record_send_result", AsyncMock())
     async with httpx.AsyncClient() as client:
         await worker.send(client, *claim)
     await db.refresh(job)

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +40,16 @@ describe("AdminPlatformPage", () => {
         vi.mocked(listAdminPlans).mockResolvedValue([]);
         vi.mocked(listAdminFeatureFlags).mockResolvedValue([]);
         vi.mocked(listAdminEmailTemplates).mockResolvedValue([]);
+    });
+
+    it("keeps the platform metrics in one row above the tabs", async () => {
+        renderPage();
+
+        const grid = (await screen.findByText("Enabled modules")).closest("[data-columns]");
+        expect(grid).toHaveClass("@min-[640px]/page-content:grid-cols-4");
+        expect(within(grid as HTMLElement).getByText("Subscription plans")).toBeInTheDocument();
+        expect(within(grid as HTMLElement).getByText("Feature flags")).toBeInTheDocument();
+        expect(within(grid as HTMLElement).getByText("Email templates")).toBeInTheDocument();
     });
 
     it("renders platform administration sections as tabs", async () => {
