@@ -141,6 +141,39 @@ jobs:
       - name: Check migration graph
         run: uv run --no-sync alembic check
 
+      - name: Run memory PostgreSQL and worker integration tests
+        env:
+          MEMORY_INDEX_TEST_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/memory_index_ci
+        run: |
+          uv run --no-sync python - <<'PY'
+          import asyncio
+          import os
+
+          import asyncpg
+          from sqlalchemy.engine import make_url
+
+          async def provision():
+              url = make_url(os.environ["DATABASE_URL"])
+              admin = await asyncpg.connect(
+                  url.set(drivername="postgresql", database="postgres").render_as_string(False)
+              )
+              try:
+                  await admin.execute("CREATE DATABASE memory_index_ci")
+              finally:
+                  await admin.close()
+              memory_url = make_url(os.environ["MEMORY_INDEX_TEST_URL"])
+              database = await asyncpg.connect(
+                  memory_url.set(drivername="postgresql").render_as_string(False)
+              )
+              try:
+                  await database.execute("CREATE EXTENSION IF NOT EXISTS vector")
+              finally:
+                  await database.close()
+
+          asyncio.run(provision())
+          PY
+          uv run --no-sync pytest tests/integration/memory tests/unit/memory/test_lifecycle_schedule.py -q
+
       - name: Run backend tests with coverage and JUnit output
         run: |
           rm -f .coverage coverage.xml test-results.xml

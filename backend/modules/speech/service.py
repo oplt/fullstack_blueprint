@@ -1288,6 +1288,15 @@ class SpeechService:
                 503, "Private speech storage is unavailable", kind=SpeechErrorKind.UNAVAILABLE
             )
 
+    async def ensure_recording_storage(self) -> None:
+        self._require_storage()
+        if not await self.storage.check_connection():
+            raise SpeechError(
+                503,
+                "Recording storage is temporarily unavailable",
+                kind=SpeechErrorKind.UNAVAILABLE,
+            )
+
     @staticmethod
     def _transcript(
         transcript: SpeechTranscript, segments: list[SpeechSegment]

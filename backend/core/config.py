@@ -240,8 +240,9 @@ class Settings(BaseSettings):
     STORAGE_USE_SSL: bool = False
     STORAGE_FORCE_PATH_STYLE: bool = True
     STORAGE_PUBLIC_BASE_URL: str = ""
-    STORAGE_AUTO_CREATE_BUCKET: bool = True
-    STORAGE_PUBLIC_READ: bool = True
+    STORAGE_AUTO_CREATE_BUCKET: bool = False
+    STORAGE_PUBLIC_READ: bool = False
+    STORAGE_REQUIRED: bool = False
     STORAGE_AVATAR_MAX_BYTES: int = 5 * 1024 * 1024
     STORAGE_MAX_OBJECT_BYTES: int = 100 * 1024 * 1024
     STORAGE_PROVIDER: str = "s3"
@@ -412,14 +413,22 @@ class Settings(BaseSettings):
 
     # Mem0 / agent memory
     MEM0_MODE: str = "hosted"
+    MEMORY_PROVIDER: str = ""
     MEM0_API_KEY: str = ""
     MEM0_ORG_ID: str = ""
     MEM0_PROJECT_ID: str = ""
     MEM0_BASE_URL: str = ""
+    MEM0_ALLOWED_HOSTS: str = ""
+    MEMORY_PROVIDER_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=300)
+    MEMORY_PROVIDER_INIT_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
     MEM0_OSS_LLM_PROVIDER: str = "ollama"
     MEM0_OSS_LLM_MODEL: str = ""
+    MEM0_OSS_LLM_API_KEY: str = Field(default="", repr=False)
+    MEM0_OSS_LLM_BASE_URL: str = ""
     MEM0_OSS_EMBEDDER_PROVIDER: str = "ollama"
     MEM0_OSS_EMBEDDER_MODEL: str = ""
+    MEM0_OSS_EMBEDDER_API_KEY: str = Field(default="", repr=False)
+    MEM0_OSS_EMBEDDER_BASE_URL: str = ""
     MEM0_OSS_VECTOR_STORE_PROVIDER: str = "qdrant"
     MEM0_OSS_VECTOR_STORE_CONFIG_JSON: str = ""
     MEM0_OSS_COLLECTION_NAME: str = "blueprint_memory"
@@ -440,7 +449,7 @@ class Settings(BaseSettings):
     MEMORY_EXTRACTION_MODEL: str = ""
     MEMORY_EXTRACTION_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0, le=120)
     MEMORY_EXTRACTION_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
-    MEMORY_EXTRACTION_FALLBACK_ENABLED: bool = True
+    MEMORY_EXTRACTION_FALLBACK_ENABLED: bool = False
     MEMORY_HYBRID_SEARCH_ENABLED: bool = True
     MEMORY_ENTITY_EXTRACTION_ENABLED: bool = True
     MEMORY_CONSOLIDATION_ENABLED: bool = True
@@ -805,6 +814,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_posture(self):
+        if bool(self.STORAGE_ACCESS_KEY) != bool(self.STORAGE_SECRET_KEY):
+            raise ValueError("Both storage credentials must be provided together")
+        if self.STORAGE_REQUIRED and not self.STORAGE_BUCKET:
+            raise ValueError("Storage is required but STORAGE_BUCKET is empty")
+        if self.STT_ENABLED and self.MEETINGS_ENABLED and self.STORAGE_PUBLIC_READ:
+            raise ValueError("Meeting recordings require private object storage")
         if self.COOKIE_SAMESITE == "none" and not self.COOKIE_SECURE:
             raise ValueError("COOKIE_SECURE must be true when COOKIE_SAMESITE is 'none'")
         self._validate_production_security()

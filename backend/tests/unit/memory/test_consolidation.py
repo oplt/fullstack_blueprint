@@ -67,17 +67,16 @@ def test_exact_duplicate_returns_none() -> None:
     assert decision.existing_id == "memory-1"
 
 
-def test_changed_preference_supersedes_existing_value() -> None:
+def test_changed_preference_requires_verified_relation() -> None:
     consolidator = MemoryConsolidator()
     existing = [_item("The user prefers Flask.")]
 
     decision = consolidator.decide(_candidate("The user now prefers FastAPI."), existing)
 
-    assert decision.operation == ConsolidationOperation.SUPERSEDE
-    assert decision.existing_id == "memory-1"
+    assert decision.operation == ConsolidationOperation.ADD
 
 
-def test_additional_detail_merges() -> None:
+def test_additional_detail_does_not_merge_without_entailment() -> None:
     consolidator = MemoryConsolidator(merge_threshold=0.3)
     existing = [
         _item("The project uses PostgreSQL for persistence.", memory_type=MemoryType.SEMANTIC)
@@ -91,9 +90,7 @@ def test_additional_detail_merges() -> None:
         existing,
     )
 
-    assert decision.operation == ConsolidationOperation.MERGE
-    assert decision.merged_content is not None
-    assert "Redis" in decision.merged_content
+    assert decision.operation == ConsolidationOperation.ADD
 
 
 def test_historical_events_are_additive_not_superseded() -> None:
@@ -137,14 +134,60 @@ def test_consolidate_collapses_identical_results_and_keeps_newer() -> None:
     assert result[0].id == "new"
 
 
-def test_mark_contradictions_drops_older_preference() -> None:
+def test_identical_content_in_distinct_projects_stays_distinct() -> None:
+    consolidator = MemoryConsolidator()
+    first = _item("The project uses PostgreSQL.", memory_id="first")
+    second = _item("The project uses PostgreSQL.", memory_id="second")
+    first.metadata.project_id = "project-1"
+    second.metadata.project_id = "project-2"
+
+    assert [item.id for item in consolidator.consolidate([first, second])] == [
+        "first",
+        "second",
+    ]
+
+
+def test_identical_historical_events_stay_distinct() -> None:
+    consolidator = MemoryConsolidator()
+    first = _item("The user completed onboarding.", memory_id="first", memory_type=MemoryType.EVENT)
+    second = _item(
+        "The user completed onboarding.", memory_id="second", memory_type=MemoryType.EVENT
+    )
+
+    assert [item.id for item in consolidator.consolidate([first, second])] == [
+        "first",
+        "second",
+    ]
+
+
+def test_unverified_conflicts_remain_visible() -> None:
     consolidator = MemoryConsolidator()
     older = _item("The user prefers Flask.", memory_id="old", minutes_ago=10)
     newer = _item("The user prefers FastAPI.", memory_id="new", minutes_ago=1)
 
     result = consolidator.mark_contradictions([older, newer])
 
-    assert [item.id for item in result] == ["new"]
+    assert [item.id for item in result] == ["old", "new"]
+
+
+def test_reversed_subject_object_is_not_deduplicated() -> None:
+    consolidator = MemoryConsolidator()
+    existing = [_item("Alice manages Bob.", memory_type=MemoryType.SEMANTIC)]
+
+    decision = consolidator.decide(
+        _candidate("Bob manages Alice.", memory_type=MemoryType.SEMANTIC), existing
+    )
+
+    assert decision.operation == ConsolidationOperation.ADD
+
+
+def test_negated_claim_is_not_deduplicated() -> None:
+    consolidator = MemoryConsolidator()
+    existing = [_item("The user likes Rust.")]
+
+    decision = consolidator.decide(_candidate("The user does not like Rust."), existing)
+
+    assert decision.operation == ConsolidationOperation.ADD
 
 
 def test_content_similarity_is_symmetric_and_bounded() -> None:

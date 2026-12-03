@@ -44,7 +44,7 @@ app.add_middleware(
         "X-Request-ID",
         settings.CSRF_HEADER_NAME,
     ],
-    expose_headers=["Retry-After", "X-Correlation-ID", "X-Request-ID"],
+    expose_headers=["Retry-After", "X-Correlation-ID", "X-Request-ID", "X-Memory-Search-Status"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CorrelationIdMiddleware)

@@ -7,6 +7,7 @@ from sqlalchemy import text
 from backend.core.cache import ping_redis, redis_client
 from backend.core.config import settings
 from backend.core.db.session import engine
+from backend.core.storage import object_storage
 from backend.workers.health import healthy_worker_count
 
 health_router = APIRouter(prefix="/health", tags=["health"])
@@ -16,6 +17,21 @@ _HEALTH_CHECK_TIMEOUT_SECONDS = 2.0
 @health_router.get("/live")
 async def live():
     return {"status": "ok"}
+
+
+async def _storage_status() -> str:
+    try:
+        async with asyncio.timeout(_HEALTH_CHECK_TIMEOUT_SECONDS):
+            return "ok" if await object_storage.check_connection() else "degraded"
+    except Exception:
+        return "degraded"
+
+
+def _required_checks_ok(checks: dict[str, str]) -> bool:
+    optional_checks = {"messaging"}
+    if not settings.STORAGE_REQUIRED:
+        optional_checks.add("storage")
+    return all(value == "ok" for key, value in checks.items() if key not in optional_checks)
 
 
 @health_router.get("/ready")
@@ -39,6 +55,9 @@ async def ready():
     except Exception:
         checks["redis"] = "error"
 
+    if settings.STORAGE_BUCKET or settings.STORAGE_REQUIRED:
+        checks["storage"] = await _storage_status()
+
     if settings.WORKER_HEALTH_REQUIRED:
         try:
             async with asyncio.timeout(_HEALTH_CHECK_TIMEOUT_SECONDS):
@@ -59,8 +78,7 @@ async def ready():
         except Exception:
             checks["messaging"] = "error"
 
-    required_checks = {key: value for key, value in checks.items() if key != "messaging"}
-    all_ok = all(v == "ok" for v in required_checks.values())
+    all_ok = _required_checks_ok(checks)
     return JSONResponse(
         {"status": "ok" if all_ok else "degraded", "checks": checks},
         status_code=200 if all_ok else 503,

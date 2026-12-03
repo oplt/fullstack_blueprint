@@ -1,5 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../lib/queryKeys";
+import { searchMemories } from "./api";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("memory search availability", () => {
+    it("keeps partial status even when a channel returns no hits", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(
+                new Response("[]", {
+                    headers: { "Content-Type": "application/json", "X-Memory-Search-Status": "partial" },
+                }),
+            ),
+        );
+        expect(await searchMemories({ query: "ID-9472" })).toEqual({ items: [], status: "partial" });
+    });
+
+    it("surfaces provider unavailability as an API error", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(
+                    new Response(JSON.stringify({ detail: "Memory search unavailable" }), {
+                        status: 503,
+                        headers: { "Content-Type": "application/json" },
+                    }),
+                ),
+        );
+        await expect(searchMemories({ query: "ID-9472" })).rejects.toMatchObject({ status: 503 });
+    });
+});
 
 describe("memory search query keys", () => {
     it("distinguishes searches by submitted criteria", () => {

@@ -41,7 +41,7 @@ dependencies = [
 
 [project.optional-dependencies]
 rag-security = ["clamd"]
-memory = ["mem0ai"]
+memory = ["mem0ai==2.2.1"]
 storage = ["boto3", "botocore"]
 rag = ["boto3", "botocore", "langchain-community", "pypdf", "python-docx", "tiktoken"]
 rag-eval = ["simplemma"]

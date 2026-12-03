@@ -50,6 +50,16 @@ celery_app.conf.update(
             "schedule": 3600,
             "kwargs": {"limit": 100},
         },
+        "enforce-memory-lifecycle": {
+            "task": "backend.workers.tasks.enforce_memory_lifecycle_task",
+            "schedule": 600,
+            "kwargs": {"limit": 100},
+        },
+        "reindex-native-memories": {
+            "task": "backend.workers.tasks.reindex_native_memories_task",
+            "schedule": 3600,
+            "kwargs": {"limit": 100},
+        },
         "process-speech-deletions": {
             "task": "backend.workers.tasks.process_speech_deletions_task",
             "schedule": 600,

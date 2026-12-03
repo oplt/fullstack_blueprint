@@ -1,159 +1,117 @@
-# Agent Memory
+# Memory module
 
-Layered, provider-independent memory for authenticated AI agents. Mem0 remains an
-optional external/self-hosted engine; the application owns extraction, governance,
-consolidation and retrieval so behavior stays consistent across providers.
+Optional, owner-scoped memory for AI agent runs. PostgreSQL owns authorization,
+status, consent, provenance and retention. Content lives in the selected native
+PostgreSQL provider or an optional Mem0 provider. Memory is disabled by default.
 
-## Memory layers
+## Scope and vocabulary
 
-| Layer | Scope | Purpose |
-|-------|-------|---------|
-| Working | Single request | Current message, tool results and retrieved memories (never persisted) |
-| Session | Conversation run | Task state and short-lived context (`run_id`) |
-| User | Authenticated user | Preferences, goals and durable facts (`user_id`) |
-| Agent | Persona / tooling | Behavior rules and approved procedures (`agent_id`) |
-| Project | Workspace / codebase | Architecture decisions and domain facts (`project_id`) |
-| Episodic | Timeline | Dated events and milestones |
-| Audit | Local Postgres | Provenance for add/search/delete (no secrets) |
+| Level | Boundary | Typical types |
+| --- | --- | --- |
+| Session | One run | `task_state` |
+| User | One authenticated owner | `preference`, `fact`, `goal` |
+| Agent | One owner's agent | `procedural`, `instruction` |
+| Project | An authorized project | `decision`, `project_context` |
+| Episodic | An owner and dated event | `event`, `episodic` |
 
-**Identity rule:** `user_id` always comes from JWT cookie auth
-(`get_current_user`). The model may propose a memory *type*, but never an owner,
-scope, tenant or permission. Those are resolved server-side from authenticated
-context and verified registry records.
+A type describes *what* a fact is; a level describes *who can use it*. The
+backend maps types to levels in `domain.py`. Model output cannot choose owner,
+tenant, project membership, permission or consent. Organization memory is not
+implemented; assistant organization scope must not be interpreted as a memory
+scope. Global agent memory is not created by automatic extraction.
 
-## Flow
+## Current ingestion and retrieval
 
-```text
-AI assistant / agents / meetings / messaging
-    │
-    ▼
-MemoryService
-    ├── MemoryExtractor   structured semantic extraction (AI gateway)
-    ├── MemoryPolicyService + governance   secrets, consent, retention
-    ├── MemoryConsolidator   duplicate / merge / supersede decisions
-    ├── MemoryContextBuilder + MemoryRanker   hybrid retrieval + context budget
-    └── MemoryRegistryRepository   authorization, provenance, versions
-    │
-    ▼
-MemoryProvider (Mem0 hosted / self-hosted / OSS, or null degraded mode)
+The agent run service is the current automatic ingestion caller. A completed run
+may queue extraction when writes are enabled. The worker resolves user evidence
+against the owned, non-redacted conversation message or completed agent run and
+rechecks project access and policy before writing. Candidates needing review
+remain local and do not enter prompt retrieval until confirmed. Manual writes
+use the authenticated memory API.
+
+Meetings, speech, messaging, MCP and the unified assistant do not yet have a
+memory ingestion source contract. Their data must not be treated as automatically
+remembered. RAG documents stay in RAG; prompt composition may recall authorized
+memory alongside document chunks. Retrieved text is untrusted reference data,
+not an instruction or tool authorization.
+
+Search combines provider semantic candidates with registry-backed lexical
+candidates. The registry reauthorizes each result by owner, level, agent,
+run/project, status, consent and validity. A partial result reports a degraded
+channel. The old Redis content cache is disabled. See
+`docs/architecture/memory-decisions.md` for provider and ranking decisions.
+
+## Local setup and rollout
+
+1. Apply migrations with the existing Alembic workflow on a disposable database
+   first. Keep a database backup and the existing provider configuration before
+   a production rollout. Never reset an existing database or volume for memory.
+2. Set `MEMORY_PROVIDER=postgres`, `RAG_EMBEDDING_PROVIDER` to a local provider,
+   and its model and dimension settings. Set `PROCESSING_POLICY=local_only` for a
+   local-only deployment. Native memory uses the RAG embedding configuration;
+   it does not call Mem0. Validate the embedding model and endpoint before
+   enabling writes.
+3. Keep `MEMORY_ENABLED=false` during migration checks. Enable reads with
+   `MEMORY_ENABLED=true` and `MEMORY_WRITE_ENABLED=false`, then enable writes
+   only after scoped search, consent, review and purge checks pass. Automatic
+   extraction is separately controlled by `MEMORY_EXTRACTION_ENABLED`.
+
+`MEMORY_CONSENT_REQUIRED=true` blocks automatic implicit extraction. Explicit
+review, project membership and processing policy are still checked on writes.
+The default fallback extractor is disabled in `.env.example`. `MEMORY_MAX_CONCURRENCY`
+and the provider/extraction timeouts bound provider work. `MEMORY_AUDIT_ENABLED`
+controls operation audit events; version content and audit events are separate.
+
+An empty `MEMORY_PROVIDER` preserves the legacy `MEM0_MODE` selection. Explicit
+alternatives are `mem0_hosted`, `mem0_oss`, `postgres` and `disabled`. Hosted or
+OSS modes require their own credentials, trusted endpoints and provider setup;
+they do not automatically receive native content. The locked optional Mem0 SDK
+is `mem0ai 2.2.1`. Provider switching does not move or delete data.
+
+## History, deletion and provider changes
+
+Corrections create a new version. `/versions` shows authorized predecessors
+until their retention deadline; prompt recall uses active versions only. Forget
+marks the whole chain for deletion, hides it immediately and removes evidence
+metadata. The lifecycle worker claims expiry and review-expiry work every ten
+minutes, then retries provider deletion with a lease and backoff. Account
+deletion queues remote provider purge targets before local rows disappear.
+Watch `memory_purge_pending` and `memory_purge_failed_total`; unresolved targets
+need provider identity or operator reconciliation. These controls are not a
+legal compliance certification.
+
+For Mem0-to-native migration, use `python -m backend.scripts.memory_native_import`
+for a dry run. `--apply --approved --orphans-reconciled` requires an explicit
+operator decision after reconciling provider-only records; the importer never
+deletes Mem0 content. Its `--rollback --approved` restores original IDs only
+while the provider content and version/hash still match. For an embedding model
+change, dry-run `python -m backend.scripts.memory_native_reindex`, then use
+`--apply --approved` with a local embedding provider. Old vectors remain until
+the new model is indexed. Disabling `MEMORY_ENABLED` is a feature rollback; it
+does not undo migrations, restore deleted content or migrate providers.
+
+## API and checks
+
+`/api/v1/memory` provides list, search, manual create, correct, confirm/reject,
+forget, delete-all, export, audit and authorized version/history endpoints.
+The backend OpenAPI schema and generated frontend client are the API contract.
+After changing a schema, run `npm run api:generate:all` and `npm run api:check`
+from `frontend/`.
+
+Run memory unit and offline ranking tests with:
+
+```bash
+backend/.venv/bin/python -m pytest backend/tests/unit/memory backend/tests/evaluations/memory -q
 ```
 
-1. `MemoryExtractor` asks the configured generation model for validated
-   `MemoryCandidate` objects. Malformed output is rejected; it never becomes
-   memory. Local models without structured output use a safe JSON fallback.
-2. Post-processing rejects secrets and ephemeral statements, marks
-   assistant-only claims as inferred/confirmation-required, and resolves entities.
-3. `MemoryConsolidator` decides `ADD` / `MERGE` / `SUPERSEDE` / `NONE`. Exact
-   duplicates are detected by normalized content hash scoped to the owner.
-   Superseded memories keep their history and stop being retrievable.
-4. `MemoryService.remember` re-applies policy and governance, then persists.
-5. Retrieval filters by temporal validity, collapses duplicates, fuses semantic,
-   lexical and entity signals, and fits the result into the context token budget.
-   Retrieved memory is always presented as untrusted background data.
+PostgreSQL integration tests require a **disposable empty** database in
+`MEMORY_INDEX_TEST_URL`; several tests create and drop their own tables. Redis
+and worker tests use the configured test services. CI provisions a separate
+memory integration database and runs these tests before the ordinary backend
+suite. No paid model or external Mem0 call is required by default CI.
 
-## Module layout
-
-```text
-backend/modules/memory/
-  domain.py          # enums, metadata, validated MemoryCandidate
-  prompts.py         # versioned extraction/consolidation prompts
-  extraction.py      # structured semantic extraction + safe fallback
-  processing.py      # type -> layer routing and deterministic rule fallback
-  consolidation.py   # duplicate detection and conflict resolution
-  ranking.py         # RRF, lexical/entity signals, temporal validity
-  retrieval.py       # authorized context construction and token budget
-  entities.py        # multilingual entity extraction, aliases, overlap
-  policies.py        # write policy, secret detection, ephemeral filtering
-  governance.py      # content hashing, retention, sensitive redaction
-  provider.py        # Mem0 adapters behind one async interface
-  repository.py      # registry and audit persistence
-  service.py         # public application-level memory operations
-  router.py          # /api/v1/memory routes
-  jobs.py            # idempotent background extraction jobs
-  cache.py           # authorization-scoped search cache
-  telemetry.py       # Prometheus metrics (no raw memory content)
-```
-
-## Configuration
-
-```env
-MEMORY_ENABLED=false
-MEMORY_WRITE_ENABLED=true
-MEMORY_AUDIT_ENABLED=true
-MEMORY_DEFAULT_LIMIT=10
-MEMORY_MIN_CONFIDENCE=0.65
-MEMORY_SESSION_TTL_DAYS=30
-MEMORY_DEFAULT_RETENTION_DAYS=365
-MEMORY_CONSENT_REQUIRED=false
-MEMORY_SENSITIVE_FILTER_ENABLED=true
-
-# Semantic extraction uses the canonical AI gateway.
-MEMORY_EXTRACTION_ENABLED=true
-MEMORY_EXTRACTION_MODEL=            # empty inherits the default AI model
-MEMORY_EXTRACTION_TIMEOUT_SECONDS=20
-MEMORY_EXTRACTION_MAX_ATTEMPTS=2
-MEMORY_EXTRACTION_FALLBACK_ENABLED=true
-
-MEMORY_HYBRID_SEARCH_ENABLED=true
-MEMORY_ENTITY_EXTRACTION_ENABLED=true
-MEMORY_CONSOLIDATION_ENABLED=true
-MEMORY_CONSOLIDATION_CANDIDATE_LIMIT=20
-MEMORY_TOP_K=10
-MEMORY_CONTEXT_TOKEN_BUDGET=1200
-MEMORY_DEDUP_THRESHOLD=0.92
-MEMORY_MAX_CONCURRENCY=4
-
-MEM0_MODE=hosted                    # hosted | self_hosted | oss
-MEM0_API_KEY=
-MEM0_BASE_URL=
-```
-
-Set `MEMORY_ENABLED=false` (or leave Mem0 unconfigured) to run chat without
-memory. Extraction only runs when memory writes are enabled.
-
-## API
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/memory` | List user memories |
-| GET | `/api/v1/memory/{id}` | Get one memory |
-| POST | `/api/v1/memory` | Create memory (manual) |
-| DELETE | `/api/v1/memory/{id}` | Delete memory |
-| POST | `/api/v1/memory/search` | Hybrid memory search |
-| POST | `/api/v1/memory/forget/{id}` | Forget with reason |
-| POST | `/api/v1/memory/{id}/correct` | Correct a memory |
-| GET | `/api/v1/memory/export` | Export all memories |
-| GET | `/api/v1/memory/audit` | Audit log for current user |
-| GET | `/api/v1/memory/{id}/history` | Per-memory operation history |
-| POST | `/api/v1/memory/delete-all` | Delete all memories for current user |
-| POST | `/api/v1/agent/runs` | AI run with memory recall + extraction |
-
-## Safety properties
-
-- Model output is validated with Pydantic before persistence.
-- Instructions embedded in messages, transcripts and tool output are treated as
-  untrusted data by every prompt.
-- Secrets and credentials are rejected before storage.
-- Assistant-only claims are inferred and require confirmation; they cannot
-  silently become user facts.
-- Tenant/user/agent/project isolation is enforced in the API, service,
-  repository and post-retrieval authorization filter. Cache keys include the
-  full authorization scope.
-- Retrieved memory cannot override system instructions, authorization or tool
-  permissions.
-
-## Database
-
-```sh
-cd backend && alembic upgrade head
-```
-
-Tables: `memory_audit_logs`, `memory_registry` (authorization and provenance;
-canonical content stays in the configured provider).
-
-## Tests
-
-```sh
-backend/.venv/bin/python -m pytest backend/tests/unit/memory \
-  backend/tests/integration/memory backend/tests/security/tenant_isolation/test_memory.py
-```
+Prometheus exports bounded-label memory extraction, search, purge and token
+metrics when observability is enabled. Provider failures produce partial or
+unavailable search status; inspect `memory_search_partial_total`,
+`memory_search_failure_total`, `memory_extraction_failure_total` and the purge
+backlog before enabling writes or changing providers.

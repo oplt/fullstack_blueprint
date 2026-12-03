@@ -104,8 +104,8 @@ services:
     profiles: ["storage"]
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-blueprint-local}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-blueprint-local-storage}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-BlueprintMinio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-admin123}
     ports:
       - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"

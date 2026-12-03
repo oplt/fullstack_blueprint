@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {"language": "en", "query": "Which database stores ID-9472?", "relevant": ["postgres"]},
+    {"language": "nl", "query": "Welke database bewaart dossier NL-4821?", "relevant": ["dutch"]},
+    {"language": "fr", "query": "Quelle base conserve le dossier FR-6392?", "relevant": ["french"]},
+    {"language": "tr", "query": "TR-7518 kaydını hangi veritabanı saklıyor?", "relevant": ["turkish"]},
+    {"language": "en", "query": "Do I prefer concise answers?", "relevant": ["current-preference"]}
+  ],
+  "memories": [
+    {"id": "postgres", "content": "ID-9472 is stored in PostgreSQL."},
+    {"id": "dutch", "content": "Dossier NL-4821 staat in PostgreSQL."},
+    {"id": "french", "content": "Le dossier FR-6392 est dans PostgreSQL."},
+    {"id": "turkish", "content": "TR-7518 kaydını PostgreSQL saklıyor."},
+    {"id": "current-preference", "content": "I prefer concise answers."},
+    {"id": "irrelevant-1", "content": "I enjoy hiking."},
+    {"id": "irrelevant-2", "content": "The office is in Brussels."},
+    {"id": "irrelevant-3", "content": "My calendar uses CET."},
+    {"id": "irrelevant-4", "content": "I like blue notebooks."},
+    {"id": "irrelevant-5", "content": "The project uses React."},
+    {"id": "irrelevant-6", "content": "The API uses FastAPI."},
+    {"id": "irrelevant-7", "content": "The worker uses Celery."},
+    {"id": "irrelevant-8", "content": "The cache uses Redis."},
+    {"id": "irrelevant-9", "content": "The owner lives in Ghent."},
+    {"id": "irrelevant-10", "content": "The project has unit tests."}
+  ]
+}

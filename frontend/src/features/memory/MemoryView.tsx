@@ -13,6 +13,7 @@ import { MemoryAuditPanel } from "./MemoryAuditPanel";
 import { MemoryDetail } from "./MemoryDetail";
 import { MemoryFiltersPanel } from "./MemoryFiltersPanel";
 import { MemoryListPanel } from "./MemoryListPanel";
+import { MemoryReviewPanel } from "./MemoryReviewPanel";
 
 export default function MemoryView() {
     const workspace = useMemoryWorkspace();
@@ -28,6 +29,7 @@ export default function MemoryView() {
         detailQuery,
         auditQuery,
         historyQuery,
+        versionsQuery,
         deleteMutation,
         pageSize,
     } = workspace;
@@ -35,7 +37,20 @@ export default function MemoryView() {
 
     return (
         <PageShell width="wide">
-            <PageHeader title="Memory" description="Search, inspect and manage retained workspace context." />
+            <PageHeader
+                title="Memory"
+                description="Search, inspect and manage retained workspace context."
+                secondaryActions={
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={workspace.exportMutation.isPending}
+                        onClick={() => workspace.exportMutation.mutate()}
+                    >
+                        {workspace.exportMutation.isPending ? "Exporting…" : "Export owned records"}
+                    </Button>
+                }
+            />
             <MemoryFiltersPanel workspace={workspace} />
             <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
                 <MemoryListPanel workspace={workspace} />
@@ -52,7 +67,11 @@ export default function MemoryView() {
                         history={historyQuery.data?.items ?? []}
                         isHistoryLoading={historyQuery.isLoading}
                         isHistoryError={historyQuery.isError}
+                        versions={versionsQuery.data ?? []}
+                        isVersionsLoading={versionsQuery.isLoading}
+                        isVersionsError={versionsQuery.isError}
                     />
+                    <MemoryReviewPanel workspace={workspace} />
                     <MemoryAuditPanel
                         isOpen={auditOpen}
                         onOpenChange={setAuditOpen}
@@ -69,7 +88,8 @@ export default function MemoryView() {
                     <div className="flex flex-col gap-2">
                         <AlertDialogTitle>Forget this memory?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            This permanently removes the memory item and records an audit entry. It cannot be undone.
+                            This hides the memory immediately. Provider deletion may remain pending while the service is
+                            unavailable.
                         </AlertDialogDescription>
                     </div>
                     {confirmDelete && (

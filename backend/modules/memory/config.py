@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from backend.core.config import settings
 
@@ -18,7 +18,7 @@ class MemoryConfig:
     consent_required: bool
     sensitive_filter_enabled: bool
     mem0_mode: str
-    mem0_api_key: str
+    mem0_api_key: str = field(repr=False)
     mem0_org_id: str
     mem0_project_id: str
     mem0_base_url: str
@@ -44,6 +44,14 @@ class MemoryConfig:
     context_token_budget: int
     dedup_threshold: float
     max_concurrency: int
+    provider_timeout_seconds: float = 10.0
+    provider_init_timeout_seconds: float = 30.0
+    mem0_allowed_hosts: str = ""
+    mem0_oss_llm_api_key: str = field(default="", repr=False)
+    mem0_oss_llm_base_url: str = ""
+    mem0_oss_embedder_api_key: str = field(default="", repr=False)
+    mem0_oss_embedder_base_url: str = ""
+    provider: str = ""
 
     @classmethod
     def from_settings(cls) -> MemoryConfig:
@@ -57,7 +65,13 @@ class MemoryConfig:
             default_retention_days=settings.MEMORY_DEFAULT_RETENTION_DAYS,
             consent_required=settings.MEMORY_CONSENT_REQUIRED,
             sensitive_filter_enabled=settings.MEMORY_SENSITIVE_FILTER_ENABLED,
-            mem0_mode=settings.MEM0_MODE,
+            mem0_mode=(
+                "oss"
+                if settings.MEMORY_PROVIDER == "mem0_oss"
+                else ("self_hosted" if settings.MEM0_BASE_URL else "hosted")
+                if settings.MEMORY_PROVIDER == "mem0_hosted"
+                else settings.MEM0_MODE
+            ),
             mem0_api_key=settings.MEM0_API_KEY,
             mem0_org_id=settings.MEM0_ORG_ID,
             mem0_project_id=settings.MEM0_PROJECT_ID,
@@ -85,6 +99,22 @@ class MemoryConfig:
             context_token_budget=settings.MEMORY_CONTEXT_TOKEN_BUDGET,
             dedup_threshold=settings.MEMORY_DEDUP_THRESHOLD,
             max_concurrency=settings.MEMORY_MAX_CONCURRENCY,
+            provider_timeout_seconds=settings.MEMORY_PROVIDER_TIMEOUT_SECONDS,
+            provider_init_timeout_seconds=settings.MEMORY_PROVIDER_INIT_TIMEOUT_SECONDS,
+            mem0_allowed_hosts=settings.MEM0_ALLOWED_HOSTS,
+            mem0_oss_llm_api_key=settings.MEM0_OSS_LLM_API_KEY,
+            mem0_oss_llm_base_url=settings.MEM0_OSS_LLM_BASE_URL,
+            mem0_oss_embedder_api_key=settings.MEM0_OSS_EMBEDDER_API_KEY,
+            mem0_oss_embedder_base_url=settings.MEM0_OSS_EMBEDDER_BASE_URL,
+            provider=settings.MEMORY_PROVIDER,
+        )
+
+    @property
+    def provider_kind(self) -> str:
+        if self.provider:
+            return self.provider
+        return {"hosted": "mem0_hosted", "self_hosted": "mem0_hosted", "oss": "mem0_oss"}.get(
+            self.mem0_mode, self.mem0_mode
         )
 
     @property
@@ -95,20 +125,34 @@ class MemoryConfig:
     def mem0_configured(self) -> bool:
         if not self.enabled:
             return False
+        if self.provider_kind == "postgres":
+            return True
+        if self.provider_kind == "disabled":
+            return False
         if self.mem0_mode == "oss":
             return True
         return bool(self.mem0_api_key or self.mem0_base_url)
 
 
-def validate_memory_config(  # noqa: C901 - explicit startup validation
+def validate_memory_config(  # noqa: C901, PLR0915 - explicit startup validation
     config: MemoryConfig | None = None,
 ) -> None:
     resolved = config or MemoryConfig.from_settings()
     if not resolved.enabled:
         return
-    if resolved.mem0_mode not in {"hosted", "self_hosted", "oss"}:
+    if resolved.provider_kind not in {"mem0_hosted", "mem0_oss", "postgres", "disabled"}:
+        raise RuntimeError("Unsupported MEMORY_PROVIDER")
+    if resolved.provider_kind in {"mem0_hosted", "mem0_oss"} and resolved.mem0_mode not in {
+        "hosted",
+        "self_hosted",
+        "oss",
+    }:
         raise RuntimeError(f"Unsupported MEM0_MODE={resolved.mem0_mode!r}")
-    if resolved.mem0_mode == "oss":
+    if resolved.provider_kind == "mem0_oss" and resolved.mem0_mode != "oss":
+        raise RuntimeError("MEMORY_PROVIDER conflicts with MEM0_MODE")
+    if resolved.provider_kind == "mem0_hosted" and resolved.mem0_mode == "oss":
+        raise RuntimeError("MEMORY_PROVIDER conflicts with MEM0_MODE")
+    if resolved.provider_kind == "mem0_oss":
         if resolved.mem0_oss_embedding_dimensions < 1:
             raise RuntimeError("MEM0_OSS_EMBEDDING_DIMENSIONS must be positive")
         if not resolved.mem0_oss_collection_name.strip():
@@ -151,3 +195,18 @@ def validate_memory_config(  # noqa: C901 - explicit startup validation
         raise RuntimeError("MEMORY_EXTRACTION_TIMEOUT_SECONDS must be positive")
     if resolved.extraction_max_attempts < 1:
         raise RuntimeError("MEMORY_EXTRACTION_MAX_ATTEMPTS must be at least 1")
+    if resolved.provider_kind in {"postgres", "disabled"}:
+        if resolved.provider_kind == "postgres":
+            from backend.modules.rag.config import RagConfig  # noqa: PLC0415 - optional provider validation
+
+            rag = RagConfig.from_settings()
+            if (
+                not rag.embedding_provider
+                or not rag.embedding_model
+                or rag.embedding_dimensions < 1
+            ):
+                raise RuntimeError("Native memory requires a configured RAG embedding model")
+        return
+    from backend.modules.memory.provider_config import validate_provider_config  # noqa: PLC0415 - avoids configuration cycle
+
+    validate_provider_config(resolved)

@@ -88,6 +88,9 @@ class _WorkerAsyncRuntime:
 
             async def close_resources() -> None:
                 try:
+                    from backend.modules.memory.provider import close_memory_providers  # noqa: PLC0415 - worker loop resources
+
+                    await close_memory_providers()
                     if settings.AI_ENABLED or settings.RAG_ENABLED:
                         from backend.modules.ai.providers import close_ai_provider_http_clients  # noqa: PLC0415 - worker fork init
 

@@ -278,11 +278,20 @@ export type ApiPaths = {
     delete: {"operationId":"delete_memory_api_v1_memory__memory_id__delete","tags":["memory"]};
     get: {"operationId":"get_memory_api_v1_memory__memory_id__get","tags":["memory"]};
   };
+  "/api/v1/memory/{memory_id}/confirm": {
+    post: {"operationId":"confirm_memory_api_v1_memory__memory_id__confirm_post","tags":["memory"]};
+  };
   "/api/v1/memory/{memory_id}/correct": {
     post: {"operationId":"correct_memory_api_v1_memory__memory_id__correct_post","tags":["memory"]};
   };
   "/api/v1/memory/{memory_id}/history": {
     get: {"operationId":"get_memory_history_api_v1_memory__memory_id__history_get","tags":["memory"]};
+  };
+  "/api/v1/memory/{memory_id}/reject": {
+    post: {"operationId":"reject_memory_api_v1_memory__memory_id__reject_post","tags":["memory"]};
+  };
+  "/api/v1/memory/{memory_id}/versions": {
+    get: {"operationId":"get_memory_versions_api_v1_memory__memory_id__versions_get","tags":["memory"]};
   };
   "/api/v1/memory/audit": {
     get: {"operationId":"list_audit_logs_api_v1_memory_audit_get","tags":["memory"]};
@@ -1743,6 +1752,10 @@ export type MemoryAuditLogResponse = {
     "user_id": string | null;
   };
 
+export type MemoryConfirmationRequest = {
+    "consent_status": string;
+  };
+
 export type MemoryCorrectionRequest = {
     "content": string;
     "reason": string;
@@ -1761,13 +1774,25 @@ export type MemoryForgetRequest = {
   };
 
 export type MemoryItemResponse = {
+    "channel_ranks"?: Record<string, number>;
     "content": string;
+    "content_available"?: boolean;
     "created_at"?: string | null;
+    "fusion_score"?: number;
     "id": string;
     "metadata": MemoryMetadataResponse;
+    "ranking_score"?: number | null;
+    "registry_id"?: string | null;
+    "relevance_score"?: number;
+    "review_expires_at"?: string | null;
     "score"?: number | null;
+    "score_kind"?: "similarity" | "relevance" | "cosine_similarity" | "cosine_distance" | "opaque";
+    "status"?: MemoryStatus;
+    "superseded_by"?: string | null;
     "updated_at"?: string | null;
   };
+
+export type MemoryLevel = "session" | "user" | "agent" | "project" | "episodic";
 
 export type MemoryMetadataResponse = {
     "agent_id": string;
@@ -1779,9 +1804,10 @@ export type MemoryMetadataResponse = {
     "importance"?: number;
     "last_confirmed_at"?: string | null;
     "last_seen_at"?: string | null;
-    "memory_level": string;
-    "memory_type": string;
-    "privacy"?: string;
+    "memory_level": MemoryLevel;
+    "memory_type": MemoryType;
+    "occurred_at"?: string | null;
+    "privacy"?: MemoryPrivacy;
     "project_id"?: string | null;
     "provenance"?: Record<string, unknown>;
     "run_id"?: string | null;
@@ -1789,16 +1815,33 @@ export type MemoryMetadataResponse = {
     "source": string;
     "source_ref"?: string | null;
     "user_id": string;
+    "valid_from"?: string | null;
     "version"?: number;
   };
+
+export type MemoryPrivacy = "normal" | "sensitive" | "do_not_store";
 
 export type MemorySearchRequestBody = {
     "agent_id"?: string;
     "limit"?: number;
-    "memory_levels"?: Array<string> | null;
+    "memory_levels"?: Array<MemoryLevel> | null;
     "project_id"?: string | null;
     "query": string;
     "run_id"?: string | null;
+  };
+
+export type MemoryStatus = "candidate" | "pending_confirmation" | "active" | "superseded" | "archived" | "expired" | "deleted" | "quarantined" | "rejected" | "confirming" | "approval_uncertain" | "delete_pending" | "corrected";
+
+export type MemoryType = "semantic" | "episodic" | "procedural" | "preference" | "decision" | "project" | "fact" | "goal" | "skill_level" | "instruction" | "warning" | "task_state" | "project_context" | "event";
+
+export type MemoryVersionResponse = {
+    "actor_user_id"?: string | null;
+    "changed_at"?: string | null;
+    "evidence"?: Array<Record<string, unknown>>;
+    "memory": MemoryItemResponse;
+    "operation": "add" | "update";
+    "previous_registry_id"?: string | null;
+    "reason"?: string | null;
   };
 
 export type MemoryWriteRequest = {
@@ -1806,23 +1849,28 @@ export type MemoryWriteRequest = {
     "confidence"?: number;
     "consent_status"?: string;
     "content": string;
-    "memory_level": string;
-    "memory_type"?: string | null;
+    "expires_at"?: string | null;
+    "memory_level": MemoryLevel;
+    "memory_type"?: MemoryType | null;
     "metadata"?: Record<string, unknown>;
-    "privacy"?: string;
+    "occurred_at"?: string | null;
+    "privacy"?: MemoryPrivacy;
     "project_id"?: string | null;
     "retention_days"?: number | null;
     "run_id"?: string | null;
     "source"?: string;
-    "source_ref"?: string | null;
+    "source_ref"?: null;
+    "valid_from"?: string | null;
   };
 
 export type MemoryWriteResponse = {
     "accepted": boolean;
     "memory_id": string;
-    "memory_level": string;
-    "memory_type": string;
+    "memory_level": MemoryLevel;
+    "memory_type": MemoryType;
+    "registry_id"?: string | null;
     "rejection_reason"?: string | null;
+    "status"?: MemoryStatus;
   };
 
 export type MessagePage = {

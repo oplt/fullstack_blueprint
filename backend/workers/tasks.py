@@ -3,7 +3,11 @@ from backend.modules.meetings.jobs import (
     analyze_meeting_sync,
     recover_meeting_analysis_jobs_sync,
 )
-from backend.modules.memory.jobs import extract_turn_memories_sync
+from backend.modules.memory.jobs import (
+    enforce_memory_lifecycle_sync,
+    extract_turn_memories_sync,
+    reindex_native_memories_sync,
+)
 from backend.modules.notifications.jobs import send_email_sync
 from backend.modules.rag.jobs import (
     build_embedding_index_sync,
@@ -121,6 +125,7 @@ def extract_turn_memories_task(
     user_message: str,
     assistant_message: str,
     source_message_id: str,
+    processing_policy: str | None = None,
 ) -> None:
     extract_turn_memories_sync(
         user_id=user_id,
@@ -130,7 +135,18 @@ def extract_turn_memories_task(
         user_message=user_message,
         assistant_message=assistant_message,
         source_message_id=source_message_id,
+        processing_policy=processing_policy,
     )
+
+
+@celery_app.task(name="backend.workers.tasks.enforce_memory_lifecycle_task")
+def enforce_memory_lifecycle_task(*, limit: int = 100) -> None:
+    enforce_memory_lifecycle_sync(limit=limit)
+
+
+@celery_app.task(name="backend.workers.tasks.reindex_native_memories_task")
+def reindex_native_memories_task(*, limit: int = 100) -> None:
+    reindex_native_memories_sync(limit=limit)
 
 
 @celery_app.task(

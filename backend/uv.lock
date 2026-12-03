@@ -1430,7 +1430,7 @@ requires-dist = [
     { name = "langchain-community", marker = "extra == 'dev'" },
     { name = "langchain-community", marker = "extra == 'rag'" },
     { name = "mcp", marker = "extra == 'agentic'", specifier = ">=1.30.0,<2" },
-    { name = "mem0ai", marker = "extra == 'memory'" },
+    { name = "mem0ai", marker = "extra == 'memory'", specifier = "==2.2.1" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "openapi-spec-validator", marker = "extra == 'dev'", specifier = ">=0.7.2" },
     { name = "opentelemetry-api" },

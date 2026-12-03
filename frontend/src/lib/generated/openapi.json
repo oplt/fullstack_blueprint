@@ -6796,6 +6796,21 @@
         "title": "MemoryAuditLogResponse",
         "type": "object"
       },
+      "MemoryConfirmationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "consent_status": {
+            "const": "explicit",
+            "title": "Consent Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consent_status"
+        ],
+        "title": "MemoryConfirmationRequest",
+        "type": "object"
+      },
       "MemoryCorrectionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6864,9 +6879,21 @@
       },
       "MemoryItemResponse": {
         "properties": {
+          "channel_ranks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Channel Ranks",
+            "type": "object"
+          },
           "content": {
             "title": "Content",
             "type": "string"
+          },
+          "content_available": {
+            "default": true,
+            "title": "Content Available",
+            "type": "boolean"
           },
           "created_at": {
             "anyOf": [
@@ -6880,12 +6907,56 @@
             ],
             "title": "Created At"
           },
+          "fusion_score": {
+            "default": 0,
+            "title": "Fusion Score",
+            "type": "number"
+          },
           "id": {
             "title": "Id",
             "type": "string"
           },
           "metadata": {
             "$ref": "#/components/schemas/MemoryMetadataResponse"
+          },
+          "ranking_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ranking Score"
+          },
+          "registry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Id"
+          },
+          "relevance_score": {
+            "default": 0,
+            "title": "Relevance Score",
+            "type": "number"
+          },
+          "review_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Expires At"
           },
           "score": {
             "anyOf": [
@@ -6897,6 +6968,33 @@
               }
             ],
             "title": "Score"
+          },
+          "score_kind": {
+            "default": "opaque",
+            "enum": [
+              "similarity",
+              "relevance",
+              "cosine_similarity",
+              "cosine_distance",
+              "opaque"
+            ],
+            "title": "Score Kind",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus",
+            "default": "active"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
           },
           "updated_at": {
             "anyOf": [
@@ -6918,6 +7016,17 @@
         ],
         "title": "MemoryItemResponse",
         "type": "object"
+      },
+      "MemoryLevel": {
+        "enum": [
+          "session",
+          "user",
+          "agent",
+          "project",
+          "episodic"
+        ],
+        "title": "MemoryLevel",
+        "type": "string"
       },
       "MemoryMetadataResponse": {
         "properties": {
@@ -7002,17 +7111,26 @@
             "title": "Last Seen At"
           },
           "memory_level": {
-            "title": "Memory Level",
-            "type": "string"
+            "$ref": "#/components/schemas/MemoryLevel"
           },
           "memory_type": {
-            "title": "Memory Type",
-            "type": "string"
+            "$ref": "#/components/schemas/MemoryType"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
           },
           "privacy": {
-            "default": "normal",
-            "title": "Privacy",
-            "type": "string"
+            "$ref": "#/components/schemas/MemoryPrivacy",
+            "default": "normal"
           },
           "project_id": {
             "anyOf": [
@@ -7071,6 +7189,18 @@
             "title": "User Id",
             "type": "string"
           },
+          "valid_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
           "version": {
             "default": 1,
             "title": "Version",
@@ -7087,11 +7217,22 @@
         "title": "MemoryMetadataResponse",
         "type": "object"
       },
+      "MemoryPrivacy": {
+        "enum": [
+          "normal",
+          "sensitive",
+          "do_not_store"
+        ],
+        "title": "MemoryPrivacy",
+        "type": "string"
+      },
       "MemorySearchRequestBody": {
         "additionalProperties": false,
         "properties": {
           "agent_id": {
             "default": "default",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Agent Id",
             "type": "string"
           },
@@ -7106,8 +7247,9 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/MemoryLevel"
                 },
+                "maxItems": 5,
                 "type": "array"
               },
               {
@@ -7151,11 +7293,126 @@
         "title": "MemorySearchRequestBody",
         "type": "object"
       },
+      "MemoryStatus": {
+        "enum": [
+          "candidate",
+          "pending_confirmation",
+          "active",
+          "superseded",
+          "archived",
+          "expired",
+          "deleted",
+          "quarantined",
+          "rejected",
+          "confirming",
+          "approval_uncertain",
+          "delete_pending",
+          "corrected"
+        ],
+        "title": "MemoryStatus",
+        "type": "string"
+      },
+      "MemoryType": {
+        "enum": [
+          "semantic",
+          "episodic",
+          "procedural",
+          "preference",
+          "decision",
+          "project",
+          "fact",
+          "goal",
+          "skill_level",
+          "instruction",
+          "warning",
+          "task_state",
+          "project_context",
+          "event"
+        ],
+        "title": "MemoryType",
+        "type": "string"
+      },
+      "MemoryVersionResponse": {
+        "properties": {
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed At"
+          },
+          "evidence": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/MemoryItemResponse"
+          },
+          "operation": {
+            "enum": [
+              "add",
+              "update"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "previous_registry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Registry Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "memory",
+          "operation"
+        ],
+        "title": "MemoryVersionResponse",
+        "type": "object"
+      },
       "MemoryWriteRequest": {
         "additionalProperties": false,
         "properties": {
           "agent_id": {
             "default": "default",
+            "maxLength": 128,
+            "minLength": 1,
             "title": "Agent Id",
             "type": "string"
           },
@@ -7178,30 +7435,52 @@
             "title": "Content",
             "type": "string"
           },
-          "memory_level": {
-            "title": "Memory Level",
-            "type": "string"
-          },
-          "memory_type": {
+          "expires_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Memory Type"
+            "title": "Expires At"
+          },
+          "memory_level": {
+            "$ref": "#/components/schemas/MemoryLevel"
+          },
+          "memory_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryType"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metadata": {
             "additionalProperties": true,
+            "maxProperties": 0,
             "title": "Metadata",
             "type": "object"
           },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
           "privacy": {
-            "default": "normal",
-            "title": "Privacy",
-            "type": "string"
+            "$ref": "#/components/schemas/MemoryPrivacy",
+            "default": "normal"
           },
           "project_id": {
             "anyOf": [
@@ -7239,20 +7518,26 @@
             "title": "Run Id"
           },
           "source": {
+            "const": "manual",
             "default": "manual",
             "title": "Source",
             "type": "string"
           },
           "source_ref": {
+            "title": "Source Ref",
+            "type": "null"
+          },
+          "valid_from": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Source Ref"
+            "title": "Valid From"
           }
         },
         "required": [
@@ -7273,12 +7558,21 @@
             "type": "string"
           },
           "memory_level": {
-            "title": "Memory Level",
-            "type": "string"
+            "$ref": "#/components/schemas/MemoryLevel"
           },
           "memory_type": {
-            "title": "Memory Type",
-            "type": "string"
+            "$ref": "#/components/schemas/MemoryType"
+          },
+          "registry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Id"
           },
           "rejection_reason": {
             "anyOf": [
@@ -7290,6 +7584,10 @@
               }
             ],
             "title": "Rejection Reason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus",
+            "default": "active"
           }
         },
         "required": [
@@ -21401,7 +21699,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/MemoryLevel"
                 },
                 {
                   "type": "null"
@@ -21431,9 +21729,49 @@
             "name": "agent_id",
             "required": false,
             "schema": {
-              "default": "default",
-              "title": "Agent Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MemoryStatus"
+                },
+                {
+                  "const": "all",
+                  "type": "string"
+                }
+              ],
+              "default": "active",
+              "title": "Status"
             }
           },
           {
@@ -21697,16 +22035,6 @@
         "operationId": "export_memories_api_v1_memory_export_get",
         "parameters": [
           {
-            "in": "query",
-            "name": "agent_id",
-            "required": false,
-            "schema": {
-              "default": "default",
-              "title": "Agent Id",
-              "type": "string"
-            }
-          },
-          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -21726,13 +22054,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MemoryItemResponse"
-                  },
-                  "title": "Response Export Memories Api V1 Memory Export Get",
-                  "type": "array"
+                  "type": "string"
                 }
               }
             },
@@ -21860,7 +22184,19 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Memory-Search-Status": {
+                "description": "Whether all requested retrieval channels completed.",
+                "schema": {
+                  "enum": [
+                    "ok",
+                    "partial"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "422": {
             "content": {
@@ -21986,6 +22322,90 @@
         ]
       }
     },
+    "/api/v1/memory/{memory_id}/confirm": {
+      "post": {
+        "operationId": "confirm_memory_api_v1_memory__memory_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryConfirmationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Memory",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
     "/api/v1/memory/{memory_id}/correct": {
       "post": {
         "operationId": "correct_memory_api_v1_memory__memory_id__correct_post",
@@ -21997,6 +22417,22 @@
             "schema": {
               "title": "Memory Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           },
           {
@@ -22130,6 +22566,142 @@
           }
         },
         "summary": "Get Memory History",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/{memory_id}/reject": {
+      "post": {
+        "operationId": "reject_memory_api_v1_memory__memory_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryItemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Memory",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/api/v1/memory/{memory_id}/versions": {
+      "get": {
+        "operationId": "get_memory_versions_api_v1_memory__memory_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemoryVersionResponse"
+                  },
+                  "title": "Response Get Memory Versions Api V1 Memory  Memory Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Memory Versions",
         "tags": [
           "memory"
         ]

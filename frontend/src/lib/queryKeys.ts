@@ -19,7 +19,9 @@ export type RagQueryListParams = {
 };
 
 export const queryKeys = {
-    assistant: { approval: (runId: string, approvalId: string) => ["assistant", "approval", runId, approvalId] as const },
+    assistant: {
+        approval: (runId: string, approvalId: string) => ["assistant", "approval", runId, approvalId] as const,
+    },
     auth: {
         all: ["auth"] as const,
         me: ["auth", "me"] as const,
@@ -117,9 +119,11 @@ export const queryKeys = {
     memory: {
         all: ["memory"] as const,
         list: (params?: Record<string, unknown>) => ["memory", "list", params ?? {}] as const,
-        detail: (memoryId: string) => ["memory", "detail", memoryId] as const,
-        audit: (offset = 0) => ["memory", "audit", offset] as const,
-        history: (memoryId: string, offset = 0) => ["memory", "history", memoryId, offset] as const,
+        detail: (memoryId: string, actorId = "") => ["memory", "detail", memoryId, actorId] as const,
+        audit: (offset = 0, actorId = "") => ["memory", "audit", offset, actorId] as const,
+        history: (memoryId: string, offset = 0, actorId = "") =>
+            ["memory", "history", memoryId, offset, actorId] as const,
+        versions: (memoryId: string, actorId = "") => ["memory", "versions", memoryId, actorId] as const,
         search: (query: string, params?: Record<string, unknown>) => ["memory", "search", query, params ?? {}] as const,
     },
     agent: {

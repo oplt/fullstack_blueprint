@@ -36,6 +36,21 @@ Run:
 backend/.venv/bin/python -m pytest backend/tests/evaluations/meetings -q
 ```
 
+## Memory
+
+`memory/cases.json` labels exact-identifier and preference retrieval in English,
+Dutch, French and Turkish. `memory/evaluation.py` runs the real ranking code on
+fixture candidates and reports Recall@5/10, MRR and nDCG@10. The suite does not
+call a model, embedding provider or database, so its scores measure ranking
+behavior on the fixture set only. Source authorization, extraction accuracy,
+end-to-end latency and costs need separate integration and live evaluations.
+
+Run:
+
+```bash
+backend/.venv/bin/python -m pytest backend/tests/evaluations/memory -q
+```
+
 ## Live model metrics
 
 Release targets such as assistant capability-selection accuracy and meeting

@@ -54,24 +54,38 @@ class ObjectStorage:
         )
 
     async def ensure_bucket(self) -> None:
-        if not self.is_configured or not settings.STORAGE_AUTO_CREATE_BUCKET:
+        if not self.is_configured:
             return
 
         def _ensure_bucket() -> None:
+            from botocore.exceptions import ClientError  # noqa: PLC0415 - optional storage extra
+
             try:
                 self._client.head_bucket(Bucket=settings.STORAGE_BUCKET)
-            except Exception:
-                create_kwargs: dict[str, Any] = {"Bucket": settings.STORAGE_BUCKET}
-                if settings.STORAGE_REGION != "us-east-1":
-                    create_kwargs["CreateBucketConfiguration"] = {
-                        "LocationConstraint": settings.STORAGE_REGION
-                    }
-                self._client.create_bucket(**create_kwargs)
+                return
+            except ClientError as exc:
+                code = str(exc.response.get("Error", {}).get("Code", ""))
+                if code not in {"404", "NoSuchBucket", "NotFound"}:
+                    raise ObjectStorageError(f"Storage bucket verification failed: {code}") from exc
+                if not settings.STORAGE_AUTO_CREATE_BUCKET:
+                    raise ObjectStorageError("Configured storage bucket does not exist") from exc
+            create_kwargs: dict[str, Any] = {"Bucket": settings.STORAGE_BUCKET}
+            if settings.STORAGE_REGION != "us-east-1":
+                create_kwargs["CreateBucketConfiguration"] = {
+                    "LocationConstraint": settings.STORAGE_REGION
+                }
+            self._client.create_bucket(**create_kwargs)
 
+        await asyncio.to_thread(_ensure_bucket)
+
+    async def check_connection(self) -> bool:
+        if not self.is_configured:
+            return False
         try:
-            await asyncio.to_thread(_ensure_bucket)
-        except Exception as exc:
-            logger.warning("failed to ensure storage bucket %s: %s", settings.STORAGE_BUCKET, exc)
+            await asyncio.to_thread(self._client.head_bucket, Bucket=settings.STORAGE_BUCKET)
+            return True
+        except Exception:
+            return False
 
     async def upload_bytes(
         self,

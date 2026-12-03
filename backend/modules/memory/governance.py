@@ -94,9 +94,9 @@ def provenance_payload(
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
+        **(extra or {}),
         "source": source,
         "source_ref": source_ref,
         "run_id": run_id,
         "consent_status": consent_status,
-        **(extra or {}),
     }

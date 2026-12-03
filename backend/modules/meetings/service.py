@@ -182,6 +182,8 @@ class MeetingsService:
         meeting = await self._owned(meeting_id, user_id, organization_id)
         if not consent_acknowledged:
             raise SpeechError(422, "Recording consent must be acknowledged")
+        speech = SpeechService(self.db)
+        await speech.ensure_recording_storage()
         meeting.metadata_json = {
             **(meeting.metadata_json or {}),
             "recording_consent": {
@@ -191,7 +193,7 @@ class MeetingsService:
             },
         }
         if not meeting.recording_id:
-            recording = await SpeechService(self.db).create_recording(
+            recording = await speech.create_recording(
                 user_id=user_id,
                 organization_id=meeting.organization_id,
                 payload=RecordingCreate(

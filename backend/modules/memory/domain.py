@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MemoryScoreKind = Literal[
+    "similarity", "relevance", "cosine_similarity", "cosine_distance", "opaque"
+]
 
 
 class MemoryLevel(StrEnum):
@@ -44,6 +48,12 @@ class MemoryStatus(StrEnum):
     ARCHIVED = "archived"
     EXPIRED = "expired"
     DELETED = "deleted"
+    QUARANTINED = "quarantined"
+    REJECTED = "rejected"
+    CONFIRMING = "confirming"
+    APPROVAL_UNCERTAIN = "approval_uncertain"
+    DELETE_PENDING = "delete_pending"
+    CORRECTED = "corrected"
 
 
 class ConsolidationOperation(StrEnum):
@@ -90,6 +100,11 @@ class MemorySource(StrEnum):
     SYSTEM = "system"
     REPO = "repo"
     API = "api"
+    MEETING = "meeting"
+    MESSAGING = "messaging"
+    MCP = "mcp"
+    AGENT = "agent"
+    LEGACY = "legacy"
 
 
 class MemoryPrivacy(StrEnum):
@@ -104,6 +119,8 @@ class MemoryOperation(StrEnum):
     UPDATE = "update"
     DELETE = "delete"
     FORGET = "forget"
+    CONFIRM = "confirm"
+    REJECT = "reject"
 
 
 class AgentScope(StrEnum):
@@ -132,10 +149,15 @@ class MemoryMetadata:
     scope: AgentScope | None = None
     event_type: str | None = None
     occurred_at: datetime | None = None
+    valid_from: datetime | None = None
     expires_at: datetime | None = None
+    consent_status: str | None = None
+    provenance: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:  # noqa: PLR0912 - serializes optional metadata fields
+        if self.extra:
+            raise ValueError("Arbitrary memory metadata is unsupported")
         payload: dict[str, Any] = {
             "memory_level": self.memory_level.value,
             "memory_type": self.memory_type.value,
@@ -167,14 +189,20 @@ class MemoryMetadata:
             payload["event_type"] = self.event_type
         if self.occurred_at:
             payload["occurred_at"] = self.occurred_at.isoformat()
+        if self.valid_from:
+            payload["valid_from"] = self.valid_from.isoformat()
         if self.expires_at:
             payload["expires_at"] = self.expires_at.isoformat()
-        if self.extra:
-            payload.update(self.extra)
+        if self.consent_status:
+            payload["consent_status"] = self.consent_status
+        if self.provenance:
+            payload["provenance"] = dict(self.provenance)
         return payload
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> MemoryMetadata:
+        provenance = data.get("provenance")
+
         def _datetime(value: Any) -> datetime | None:
             if not value:
                 return None
@@ -205,7 +233,10 @@ class MemoryMetadata:
             last_seen_at=_datetime(data.get("last_seen_at")),
             last_confirmed_at=_datetime(data.get("last_confirmed_at")),
             occurred_at=_datetime(data.get("occurred_at")),
+            valid_from=_datetime(data.get("valid_from")),
             expires_at=_datetime(data.get("expires_at")),
+            consent_status=data.get("consent_status"),
+            provenance=provenance if isinstance(provenance, dict) else {},
         )
 
 
@@ -217,6 +248,29 @@ class MemoryItem:
     score: float | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    score_kind: MemoryScoreKind = "similarity"
+    channel_ranks: dict[str, int] = field(default_factory=dict)
+    fusion_score: float = 0.0
+    relevance_score: float = 0.0
+    ranking_score: float | None = None
+    registry_id: str | None = None
+    status: str = "active"
+    content_available: bool = True
+    superseded_by: str | None = None
+    review_expires_at: datetime | None = None
+
+
+class MemorySearchStatus(StrEnum):
+    OK = "ok"
+    PARTIAL = "partial"
+    UNAVAILABLE = "unavailable"
+    DISABLED = "disabled"
+
+
+@dataclass(slots=True)
+class MemorySearchOutcome:
+    items: list[MemoryItem]
+    status: MemorySearchStatus
 
 
 @dataclass(slots=True)
@@ -226,6 +280,8 @@ class MemoryWriteResult:
     memory_type: MemoryType
     accepted: bool
     rejection_reason: str | None = None
+    status: str = "active"
+    registry_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -272,11 +328,33 @@ class MemoryCandidate(BaseModel):
     requires_confirmation: bool = False
     valid_from: datetime | None = None
     expires_at: datetime | None = None
+    occurred_at: datetime | None = None
+    confidence_rationale: str | None = Field(default=None, max_length=256)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_server_fields(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "last_confirmed_at" in value:
+            raise ValueError("last_confirmed_at is server-owned")
+        return value
 
     @field_validator("content")
     @classmethod
     def _normalize_content(cls, value: str) -> str:
         return " ".join(value.strip().split())
+
+    @field_validator("valid_from", "expires_at", "occurred_at")
+    @classmethod
+    def _require_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.utcoffset() is None:
+            raise ValueError("Memory timestamps must include a timezone")
+        return value.astimezone(UTC) if value is not None else None
+
+    @model_validator(mode="after")
+    def _check_validity_order(self) -> MemoryCandidate:
+        if self.valid_from and self.expires_at and self.valid_from >= self.expires_at:
+            raise ValueError("valid_from must precede expires_at")
+        return self
 
     @field_validator("entities", mode="before")
     @classmethod

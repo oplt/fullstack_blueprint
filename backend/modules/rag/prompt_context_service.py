@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import MemoryItem, MemorySearchRequest
+from backend.modules.memory.retrieval import MemoryContextBuilder, included_memory_items
 from backend.modules.memory.service import MemoryService
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.context import (
@@ -100,19 +101,42 @@ class PromptContextService:
             user_id=user_id,
             run_id=run_id,
         )
-        bounded_chunks = self.context_builder.trim_chunks_to_token_budget(
+        # Reserve room for the retrieval query and share one evidence budget across
+        # remembered and document content. Count UTF-8 bytes when no generation
+        # model is known; this bounds CJK and escaped JSON safely.
+        query_bytes = len(query.encode("utf-8"))
+        evidence_budget = max(0, self.rag_config.max_context_tokens - query_bytes - 512)
+        memory_budget = min(self.memory_config.context_token_budget, evidence_budget)
+        selection = MemoryContextBuilder(
+            self.memory, config=self.memory_config
+        ).select_context_block(
+            memories,
+            token_budget=memory_budget,
+            token_counter=lambda value: len(
+                render_reference_data("untrusted_memory", value).encode("utf-8")
+            ),
+        )
+        memory_context = selection.text
+        memories = included_memory_items(memories, selection.included_ids)
+        wrapped_memory = (
+            render_reference_data("untrusted_memory", memory_context) if memory_context else ""
+        )
+        document_budget = max(
+            0, self.rag_config.max_context_tokens - query_bytes - len(wrapped_memory.encode()) - 2
+        )
+        bounded_chunks = self.context_builder.select_context_for_generation(
             retrieval.chunks,
-            max_tokens=self.rag_config.max_context_tokens,
+            max_tokens=document_budget,
+            reserved_tokens=512,
             overlap_dedupe_threshold=getattr(
                 self.rag_config, "context_overlap_dedupe_threshold", 0.8
             ),
             ordering_policy=getattr(self.rag_config, "context_ordering_policy", "relevance"),
-        )
+            token_counter=lambda value: len(value.encode("utf-8")),
+        ).chunks
         document_context = self.context_builder.build_document_context_block(bounded_chunks)
         system_context = self.context_builder.assemble_agent_system_context(
-            memory_context=render_reference_data("untrusted_memory", memory_context)
-            if memory_context
-            else None,
+            memory_context=wrapped_memory or None,
             document_context=document_context or None,
         )
         reason = retrieval.degradation_reason

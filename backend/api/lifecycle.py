@@ -19,6 +19,18 @@ logger = logging.getLogger("backend.startup")
 _STARTUP_CHECK_TIMEOUT_SECONDS = 10.0
 
 
+async def _verify_storage_at_startup() -> None:
+    if not settings.STORAGE_BUCKET:
+        return
+    try:
+        async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
+            await object_storage.ensure_bucket()
+    except Exception:
+        if settings.STORAGE_REQUIRED:
+            raise
+        logger.warning("Optional object storage unavailable at startup")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
     logger.info(
@@ -51,8 +63,14 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
             validate_rag_config()
         if settings.MEMORY_ENABLED:
             from backend.modules.memory.config import validate_memory_config  # noqa: PLC0415 - memory-gated
+            from backend.modules.memory.provider import (  # noqa: PLC0415 - memory-gated
+                close_memory_providers,
+                initialize_memory_provider,
+            )
 
             validate_memory_config()
+            resources.push_async_callback(close_memory_providers)
+            await initialize_memory_provider()
         if settings.AI_MCP_ENABLED:
             from backend.modules.mcp.registry import validate_configuration  # noqa: PLC0415 - mcp-gated
 
@@ -80,9 +98,7 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
                     logger.warning("Local speech model preload failed: %s", type(exc).__name__)
 
             speech_warmup_task = asyncio.create_task(_warmup_speech())
-        if settings.STORAGE_BUCKET:
-            async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
-                await object_storage.ensure_bucket()
+        await _verify_storage_at_startup()
         async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
             await ping_redis()
         logger.info("Redis connection established url=%s", redact_url(settings.REDIS_URL))

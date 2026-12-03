@@ -120,8 +120,9 @@ async def test_search_uses_registry_owner_instead_of_external_memory_metadata() 
 
 
 @pytest.mark.asyncio
-async def test_cached_project_memory_is_filtered_after_membership_removal() -> None:
+async def test_project_memory_is_filtered_after_membership_removal() -> None:
     service = object.__new__(MemoryService)
+    service.config = SimpleNamespace(consent_required=False)
     service.registry_repo = SimpleNamespace(
         get_active_by_external_ids=AsyncMock(
             return_value=[

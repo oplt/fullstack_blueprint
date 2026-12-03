@@ -24,12 +24,23 @@ export function MemoryFiltersPanel({ workspace }: Props) {
         searchResultsQuery,
         submitSearch,
         isSearching,
+        runId,
+        setRunId,
+        status,
+        setStatus,
+        setSelectedId,
     } = workspace;
+    const resetScope = () => {
+        setOffset(0);
+        clearSearch();
+        setSelectedId(null);
+    };
+    const missingScope = (memoryLevel === "session" && !runId.trim()) || (memoryLevel === "project" && !projectId);
 
     return (
         <SectionCard
             title="Filters & search"
-            description="Scope by level, project and agent, then search retained memories."
+            description="Lists cover all accessible owned scopes. Search uses active memories and defaults to agent default when blank."
             action={
                 isSearching ? (
                     <Button variant="outline" size="sm" onClick={clearSearch} type="button">
@@ -46,8 +57,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                     value={memoryLevel}
                     onChange={(event) => {
                         setMemoryLevel(event.target.value);
-                        setOffset(0);
-                        clearSearch();
+                        resetScope();
                     }}
                 >
                     <option value="">All levels</option>
@@ -64,8 +74,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                         value={projectId}
                         onChange={(event) => {
                             setProjectId(event.target.value);
-                            setOffset(0);
-                            clearSearch();
+                            resetScope();
                         }}
                     >
                         <option value="">All projects</option>
@@ -81,8 +90,39 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                     value={agentId}
                     onChange={(event) => {
                         setAgentId(event.target.value);
-                        setOffset(0);
-                        clearSearch();
+                        resetScope();
+                    }}
+                    placeholder="All agents"
+                />
+                <FormField
+                    as="select"
+                    label="Memory status"
+                    value={status}
+                    onChange={(event) => {
+                        setStatus(event.target.value);
+                        resetScope();
+                    }}
+                >
+                    <option value="active">Active</option>
+                    <option value="pending_confirmation">Pending review</option>
+                    <option value="all">All states</option>
+                    <option value="superseded">Superseded</option>
+                    <option value="corrected">Corrected</option>
+                    <option value="expired">Expired</option>
+                    <option value="delete_pending">Deletion pending</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="quarantined">Quarantined</option>
+                    <option value="confirming">Confirmation in progress</option>
+                    <option value="approval_uncertain">Approval uncertain</option>
+                    <option value="deleted">Deleted</option>
+                </FormField>
+                <FormField
+                    label="Run ID"
+                    value={runId}
+                    placeholder="Required for session search"
+                    onChange={(event) => {
+                        setRunId(event.target.value);
+                        resetScope();
                     }}
                 />
                 <div className="flex min-w-0 items-end gap-2">
@@ -103,7 +143,9 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                         variant="default"
                         size="icon"
                         aria-label="Search memories"
-                        disabled={!searchQuery.trim() || searchResultsQuery.isLoading}
+                        disabled={
+                            !searchQuery.trim() || searchResultsQuery.isLoading || missingScope || status !== "active"
+                        }
                         onClick={submitSearch}
                         type="button"
                     >
@@ -111,6 +153,11 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                     </Button>
                 </div>
             </div>
+            {missingScope && (
+                <p role="status" className="text-sm text-muted-foreground">
+                    Choose a project or enter a run ID for scoped search.
+                </p>
+            )}
         </SectionCard>
     );
 }
