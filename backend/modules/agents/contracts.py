@@ -179,6 +179,7 @@ class RegisteredTool:
             tool_version=self.definition.version,
             parameters=data.model_dump(mode="json"),
             tenant_id=context.tenant_id,
+            organization_id=context.organization_id,
             run_id=context.run_id,
         )
         return data, digest
@@ -345,12 +346,14 @@ def immutable_action_hash(
     parameters: dict[str, Any],
     tenant_id: str,
     run_id: str,
+    organization_id: str | None = None,
 ) -> str:
     payload = {
         "tool_identifier": tool_identifier,
         "tool_version": tool_version,
         "parameters": parameters,
         "tenant_id": tenant_id,
+        "organization_id": organization_id,
         "run_id": run_id,
     }
     return hashlib.sha256(

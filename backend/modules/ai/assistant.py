@@ -7,6 +7,7 @@ no keyword classifier or manual assistant mode in this execution path.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from fastapi import HTTPException
@@ -20,7 +21,7 @@ from backend.modules.agents.contracts import (
     ToolExecutionDenied,
     TypedToolRegistry,
 )
-from backend.modules.agents.runtime import MAX_AGENT_TOOL_IDS, AgentDefinitionConfig, AgentRuntime
+from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
 from backend.modules.agents.tools import build_default_tool_registry
 from backend.modules.ai.assistant_context import AssistantExecutionScope
 from backend.modules.ai.assistant_events import AssistantProgressEvent
@@ -36,6 +37,7 @@ from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.identity.models import User
 
 logger = logging.getLogger(__name__)
+MIN_TOOL_TERM_LENGTH = 3
 
 
 @dataclass(slots=True)
@@ -68,7 +70,7 @@ def assistant_tool_enabled(identifier: str) -> bool:
     return _feature_enabled(identifier)
 
 
-async def discover_assistant_tools(
+async def discover_assistant_tools(  # noqa: C901
     user: User,
     *,
     mcp_connection_id: str | None = None,
@@ -105,7 +107,7 @@ async def discover_assistant_tools(
                 connection_id=mcp_connection_id,
                 organization_id=scope.organization_id,
                 prompt=prompt,
-                tool_limit=max(0, MAX_AGENT_TOOL_IDS - len(identifiers)),
+                tool_limit=max(0, settings.ASSISTANT_MAX_TOOLS - len(identifiers)),
             )
         except HTTPException as exc:
             if mcp_connection_id is not None:
@@ -134,6 +136,19 @@ async def discover_assistant_tools(
             continue
         authorized.append(identifier)
     identifiers = authorized
+    if len(identifiers) > settings.ASSISTANT_MAX_TOOLS:
+        terms = {
+            term
+            for term in re.findall(r"[a-z0-9_]{3,}", prompt.casefold())
+            if len(term) >= MIN_TOOL_TERM_LENGTH
+        }
+
+        def score(identifier: str) -> tuple[int, str]:
+            descriptor = registry.get(identifier).definition
+            haystack = f"{identifier} {descriptor.description}".casefold()
+            return (-sum(1 for term in terms if term in haystack), identifier)
+
+        identifiers = sorted(identifiers, key=score)[: settings.ASSISTANT_MAX_TOOLS]
     if mcp_connection_id is not None and not identifiers:
         raise HTTPException(409, "Selected connection has no available approved tools")
     descriptors = registry.descriptors(identifiers)

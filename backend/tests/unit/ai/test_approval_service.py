@@ -350,10 +350,15 @@ async def test_completed_approval_persists_dynamic_citations(monkeypatch):
 async def test_preview_returns_current_exact_operation_without_claiming(monkeypatch):
     session = _Session()
     state = _state()
-    state.pending_tool_call = {"name": "projects.create_task", "arguments": {"project_id": "project-1", "title": "Exact task"}}
+    state.pending_tool_call = {
+        "name": "projects.create_task",
+        "arguments": {"project_id": "project-1", "title": "Exact task"},
+    }
     repo = _Repo(workflow=_workflow(state), approval=_approval(), session=session)
     _install(monkeypatch, repo, session)
     monkeypatch.setattr(approval_service, "resolve_assistant_scope", AsyncMock())
-    preview = await approval_service.AssistantApprovalService(SimpleNamespace(id="user-1")).preview(run_id="run-1", approval_id="approval-1")
+    preview = await approval_service.AssistantApprovalService(SimpleNamespace(id="user-1")).preview(
+        run_id="run-1", approval_id="approval-1"
+    )
     assert preview["parameters"] == {"project_id": "project-1", "title": "Exact task"}
     repo.approved.assert_not_awaited()

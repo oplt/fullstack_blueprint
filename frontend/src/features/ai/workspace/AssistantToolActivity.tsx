@@ -5,6 +5,7 @@ import type { AssistantToolProgress } from "./streamChat";
 
 const ICONS = {
     running: LoaderCircle,
+    pending_approval: CircleAlert,
     completed: CheckCircle2,
     failed: CircleAlert,
 } as const;
@@ -31,6 +32,7 @@ export function AssistantToolActivity({ progress }: { progress: AssistantToolPro
                             className={cn(
                                 "size-3.5 shrink-0",
                                 item.status === "running" && "animate-spin text-link",
+                                item.status === "pending_approval" && "text-warning-deep",
                                 item.status === "completed" && "text-success",
                                 item.status === "failed" && "text-destructive-deep",
                             )}

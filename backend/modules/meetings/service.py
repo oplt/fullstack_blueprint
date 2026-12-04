@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import re
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -115,6 +116,10 @@ class MeetingsService:
                 and recording.organization_id != organization_id
             ):
                 raise SpeechError(403, "Recording belongs to another organization")
+            if recording.mode != "meeting":
+                raise SpeechError(409, "Only meeting-mode recordings can be attached")
+            if await self.repo.get_by_recording_id(payload.recording_id) is not None:
+                raise SpeechError(409, "Recording is already attached to a meeting")
         if payload.project_id:
             try:
                 await ProjectsService(self.db).get_project(user_id, payload.project_id)
@@ -139,6 +144,9 @@ class MeetingsService:
         await self._refresh_processing_state(meeting, user_id)
         return MeetingDetail(
             **MeetingResponse.model_validate(meeting).model_dump(),
+            unresolved_commitments=list(
+                (meeting.metadata_json or {}).get("unresolved_commitments") or []
+            ),
             participants=[
                 ParticipantResponse.model_validate(p)
                 for p in await self.repo.list_participants(meeting.id)
@@ -171,6 +179,28 @@ class MeetingsService:
         )
         return [MeetingResponse.model_validate(m) for m in meetings], total
 
+    async def search(
+        self,
+        user_id: str,
+        *,
+        query: str,
+        limit: int,
+        offset: int = 0,
+        organization_id: str | None = None,
+        project_id: str | None = None,
+        statuses: tuple[str, ...] | None = None,
+    ) -> tuple[list[MeetingResponse], int]:
+        meetings, total = await self.repo.search(
+            user_id,
+            query=query,
+            limit=limit,
+            offset=offset,
+            organization_id=organization_id,
+            project_id=project_id,
+            statuses=statuses,
+        )
+        return [MeetingResponse.model_validate(meeting) for meeting in meetings], total
+
     async def start(
         self,
         meeting_id: str,
@@ -180,8 +210,20 @@ class MeetingsService:
         consent_acknowledged: bool = False,
     ) -> MeetingResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        meeting = await self.db.scalar(
+            select(Meeting)
+            .where(Meeting.id == meeting.id, Meeting.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if meeting is None:
+            raise SpeechError(404, "Meeting not found")
         if not consent_acknowledged:
             raise SpeechError(422, "Recording consent must be acknowledged")
+        if meeting.status == "recording":
+            return MeetingResponse.model_validate(meeting)
+        if meeting.status not in {"scheduled", "failed"}:
+            raise SpeechError(409, "Meeting cannot be started from its current state")
         speech = SpeechService(self.db)
         await speech.ensure_recording_storage()
         meeting.metadata_json = {
@@ -215,6 +257,20 @@ class MeetingsService:
         self, meeting_id: str, user_id: str, organization_id: str | None = None
     ) -> MeetingResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        meeting = await self.db.scalar(
+            select(Meeting)
+            .where(Meeting.id == meeting.id, Meeting.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if meeting is None:
+            raise SpeechError(404, "Meeting not found")
+        if meeting.status == "processing" and meeting.ended_at is not None:
+            return MeetingResponse.model_validate(meeting)
+        if meeting.status != "recording":
+            raise SpeechError(409, "Meeting is not recording")
+        if not meeting.recording_id:
+            raise SpeechError(409, "Meeting has no recording to finalize")
         meeting.ended_at = datetime.now(UTC)
         if meeting.recording_id:
             try:
@@ -325,8 +381,9 @@ class MeetingsService:
             "transcript_version": canonical.version,
             "transcript_digest": digest,
             "edited_transcript_id": edited.id if edited else None,
-            "text": edited.text if edited else canonical.text,
+            "text": canonical.text,
             "canonical_text": canonical.text,
+            "note_text": edited.text if edited else None,
             "language": canonical.language,
             "segments": segments,
         }
@@ -892,7 +949,14 @@ class MeetingsService:
         position = 0
         seen: set[str] = set()
         existing_actions = await self.repo.list_actions(meeting.id)
-        existing_by_anchor: dict[tuple[str, str], MeetingActionProposal] = {}
+        anchor_target_counts = Counter(
+            (
+                tuple(sorted(str(ref.segment_id) for ref in commitment.evidence)),
+                (commitment.assignee_mention or commitment.speaker_label or "").casefold(),
+            )
+            for commitment in analysis.commitments
+        )
+        existing_by_anchor: dict[tuple[tuple[str, ...], str], MeetingActionProposal] = {}
         for existing_action in existing_actions:
             existing_evidence = [
                 str(item.get("segment_id"))
@@ -900,9 +964,12 @@ class MeetingsService:
                 if isinstance(item, dict) and item.get("segment_id")
             ]
             if existing_evidence:
-                existing_by_anchor[(existing_evidence[0], existing_action.assignee_id or "")] = (
-                    existing_action
-                )
+                existing_by_anchor[
+                    (
+                        tuple(sorted(existing_evidence)),
+                        existing_action.assignee_id or "",
+                    )
+                ] = existing_action
         for commitment in analysis.commitments:
             if commitment.status not in {"accepted", "suggested"}:
                 unresolved.append(
@@ -952,10 +1019,16 @@ class MeetingsService:
                     }
                 )
             evidence_ids = [item.segment_id for item in commitment.evidence]
-            anchor = evidence_ids[0] if evidence_ids else commitment.title
-            key = hashlib.sha256(
-                f"{meeting.id}:{anchor}:{assignee.user_id or ''}".encode()
-            ).hexdigest()[:32]
+            normalized_title = _normalize_title(commitment.title)
+            anchor = "|".join(sorted(evidence_ids)) or normalized_title
+            group = (
+                tuple(sorted(str(item) for item in evidence_ids)),
+                (commitment.assignee_mention or commitment.speaker_label or "").casefold(),
+            )
+            key_material = f"{meeting.id}:{anchor}:{assignee.user_id or ''}"
+            if anchor_target_counts[group] > 1:
+                key_material += f":{normalized_title}"
+            key = hashlib.sha256(key_material.encode()).hexdigest()[:32]
             if key in seen:
                 continue
             seen.add(key)
@@ -982,7 +1055,10 @@ class MeetingsService:
             existing = await self.repo.get_action_by_key(meeting.id, key)
             if existing is None:
                 existing = existing_by_anchor.get(
-                    (str(evidence_ids[0]) if evidence_ids else "", assignee.user_id or "")
+                    (
+                        tuple(sorted(str(item) for item in evidence_ids)),
+                        assignee.user_id or "",
+                    )
                 )
             if existing is None and evidence_ids:
                 protected_at_anchor = [
@@ -1009,10 +1085,91 @@ class MeetingsService:
                     )
                     continue
             if existing is not None:
-                if existing.status in {"executed", "executing", "approved"}:
+                previous_hash = existing.parameters_hash
+                revision_before = max(existing.revision or 1, 1)
+                unchanged = previous_hash == parameters_hash
+                if existing.status == "declined":
+                    unresolved.append(
+                        {
+                            "title": commitment.title,
+                            "status": "declined",
+                            "reason": (
+                                "A human declined this commitment; it will not be resurrected"
+                            ),
+                        }
+                    )
+                    continue
+                if existing.status == "executed":
+                    if existing.assignee_id != assignee.user_id:
+                        unresolved.append(
+                            {
+                                "title": commitment.title,
+                                "status": "executed",
+                                "reason": (
+                                    "Executed commitment remains auditable; "
+                                    "create a follow-up if it changed"
+                                ),
+                            }
+                        )
                     created.append(existing)
                     continue
+                if existing.status == "executing":
+                    if existing.assignee_id != assignee.user_id:
+                        unresolved.append(
+                            {
+                                "title": commitment.title,
+                                "status": "executing",
+                                "reason": (
+                                    "Commitment is already executing; "
+                                    "review the receipt before changing it"
+                                ),
+                            }
+                        )
+                    created.append(existing)
+                    continue
+                if existing.status == "approved" and not unchanged:
+                    existing.status = "proposed"
+                    existing.approved_by = None
+                    existing.approved_at = None
+                    existing.revision = max(existing.revision or 1, 1) + 1
+                    unresolved.append(
+                        {
+                            "title": commitment.title,
+                            "status": "needs_review",
+                            "reason": "Changed commitment invalidated the previous approval",
+                        }
+                    )
+                existing.analysis_version = version
+                existing.transcript_version = transcript_version
+                existing.evidence_json = evidence
+                existing.parameters_json = parameters
+                existing.parameters_hash = parameters_hash
+                existing.resolution_status = resolution_status
+                if previous_hash != parameters_hash and existing.revision == revision_before:
+                    existing.revision = revision_before + 1
+                created.append(existing)
+                continue
                 previous_hash = existing.parameters_hash
+                if existing.status == "approved" and previous_hash != parameters_hash:
+                    existing.status = "proposed"
+                    existing.approved_by = None
+                    existing.approved_at = None
+                    existing.revision = max(existing.revision or 1, 1) + 1
+                    unresolved.append(
+                        {
+                            "title": commitment.title,
+                            "status": "needs_review",
+                            "reason": "Changed commitment invalidated the previous approval",
+                        }
+                    )
+                    existing.analysis_version = version
+                    existing.transcript_version = transcript_version
+                    existing.evidence_json = evidence
+                    existing.parameters_json = parameters
+                    existing.parameters_hash = parameters_hash
+                    existing.resolution_status = resolution_status
+                    created.append(existing)
+                    continue
                 existing.title = commitment.title[:255]
                 existing.description = commitment.description
                 existing.assignee_id = assignee.user_id
@@ -1066,6 +1223,8 @@ class MeetingsService:
         meeting = await self._owned(meeting_id, user_id, organization_id)
         if meeting.status not in {"ready", "completed"}:
             raise SpeechError(409, "Meeting analysis is not ready for action approval")
+        if not expected_revisions:
+            raise SpeechError(409, "Expected revisions are required to approve actions")
         actions = await self.repo.get_actions(meeting.id, action_ids, for_update=True)
         if expected_revisions is not None and (
             set(expected_revisions) != set(action_ids)
@@ -1083,6 +1242,10 @@ class MeetingsService:
         registry = build_default_tool_registry()
         for action in actions:
             if action.status == "approved":
+                if action.approved_at is not None and action.approved_at < datetime.now(
+                    UTC
+                ) - timedelta(hours=24):
+                    raise SpeechError(409, "Approval expired; reload and review again")
                 continue
             if action.status != "proposed" or action.resolution_status != "resolved":
                 raise SpeechError(409, "Proposal needs review before approval")
@@ -1128,9 +1291,21 @@ class MeetingsService:
         user_id: str,
         action_ids: list[str],
         organization_id: str | None = None,
+        *,
+        expected_revisions: dict[str, int] | None = None,
     ) -> list[ActionProposalResponse]:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        if not expected_revisions:
+            raise SpeechError(409, "Expected revisions are required to decline actions")
         actions = await self.repo.get_actions(meeting.id, action_ids, for_update=True)
+        if (
+            set(expected_revisions) != set(action_ids)
+            or {action.id for action in actions} != set(action_ids)
+            or any(
+                expected_revisions[action.id] != max(action.revision or 1, 1) for action in actions
+            )
+        ):
+            raise SpeechError(409, "Proposal changed since review; reload before declining")
         for action in actions:
             if action.status in {"executed", "executing", "declined"}:
                 continue
@@ -1156,6 +1331,9 @@ class MeetingsService:
         if action.status in {"executed", "executing"}:
             raise SpeechError(409, "Executed or executing actions cannot be edited")
         changes = payload.model_dump(exclude_unset=True)
+        expected_revision = changes.pop("expected_revision", None)
+        if expected_revision is not None and expected_revision != max(action.revision or 1, 1):
+            raise SpeechError(409, "Proposal changed since review; reload before editing")
         reviewed = changes.pop("reviewed", False)
         if not changes and not reviewed:
             return ActionProposalResponse.model_validate(action)
@@ -1199,10 +1377,17 @@ class MeetingsService:
         if replay is not None:
             return replay
         actions = await self.repo.get_actions(meeting.id, action_ids)
-        if expected_revisions is not None and (
-            set(expected_revisions) != set(action_ids)
-            or {action.id for action in actions} != set(action_ids)
-            or any(expected_revisions[action.id] != action.revision for action in actions)
+        requires_execution = any(action.status in {"approved", "executing"} for action in actions)
+        if (requires_execution and not expected_revisions) or (
+            expected_revisions is not None
+            and (
+                set(expected_revisions) != set(action_ids)
+                or {action.id for action in actions} != set(action_ids)
+                or any(
+                    expected_revisions[action.id] != max(action.revision or 1, 1)
+                    for action in actions
+                )
+            )
         ):
             if request is not None:
                 request.status = "failed"
@@ -1258,13 +1443,35 @@ class MeetingsService:
                 tool_version=registered.definition.version,
             )
             if action.status == "executing":
-                cached = await PostgresExecutionLedger().get(execution_key)
+                workflow = await self.db.scalar(
+                    select(AiWorkflowRun).where(AiWorkflowRun.idempotency_key == execution_key)
+                )
+                if workflow is None:
+                    if action.updated_at and datetime.now(UTC) - action.updated_at < timedelta(
+                        minutes=5
+                    ):
+                        skipped.append(action.id)
+                    else:
+                        action.status = "failed"
+                        await self.db.commit()
+                        failed.append(action.id)
+                    continue
+                if workflow.user_id != actor.id or workflow.tenant_id != tenant_id:
+                    action.status = "failed"
+                    await self.db.commit()
+                    failed.append(action.id)
+                    continue
+                ledger = PostgresExecutionLedger(workflow_id=workflow.id)
+                cached = await ledger.get(execution_key)
                 if cached is not None:
                     reference = execution_reference(cached.output) or ""
                     action.status = "executed"
                     action.execution_ref = reference
                     await self.db.commit()
                     executed.append(action)
+                elif workflow.status in {"running", "pending", "awaiting_approval"}:
+                    # Another worker may still be executing this exact action.
+                    skipped.append(action.id)
                 else:
                     action.status = "failed"
                     await self.db.commit()
@@ -1292,7 +1499,14 @@ class MeetingsService:
             except ValueError:
                 failed.append(action.id)
                 continue
-            if not await self.repo.claim_action(meeting.id, action.id):
+            if not await self.repo.claim_action(
+                meeting.id,
+                action.id,
+                revision=revision,
+                parameters_hash=expected_hash,
+                approved_by=actor.id,
+                approval_cutoff=datetime.now(UTC) - timedelta(hours=24),
+            ):
                 failed.append(action.id)
                 continue
             await self.db.commit()
@@ -1302,6 +1516,7 @@ class MeetingsService:
                     tool_version=registered.definition.version,
                     parameters=parameters,
                     tenant_id=tenant_id,
+                    organization_id=meeting.organization_id,
                     run_id=execution_key,
                 )
                 workflow, approval = await self._ensure_action_workflow(

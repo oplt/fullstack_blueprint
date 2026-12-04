@@ -34,14 +34,11 @@ async def test_organization_scope_is_separate_from_the_personal_tenant(monkeypat
         "get_membership",
         AsyncMock(return_value=SimpleNamespace(role="member")),
     )
-    monkeypatch.setattr(ProjectsService, "get_project", AsyncMock())
-    scope = await resolve_assistant_scope(
-        SimpleNamespace(), user(), organization_id="org-1", project_id="project-1"
-    )
+    scope = await resolve_assistant_scope(SimpleNamespace(), user(), organization_id="org-1")
     assert isinstance(scope, AssistantExecutionScope)
     assert scope.tenant_id == "user-1"
     assert scope.organization_id == "org-1"
-    assert scope.project_id == "project-1"
+    assert scope.project_id is None
     assert scope.permissions == frozenset({READ_PERMISSION})
 
 
@@ -73,3 +70,61 @@ async def test_selected_project_requires_current_access(monkeypatch):
     monkeypatch.setattr(ProjectsService, "get_project", AsyncMock(side_effect=HTTPException(404)))
     with pytest.raises(HTTPException):
         await resolve_assistant_scope(SimpleNamespace(), user(), project_id="revoked-project")
+
+
+@pytest.mark.asyncio
+async def test_projects_are_rejected_in_organization_scope(monkeypatch):
+    monkeypatch.setattr(
+        OrganizationsRepository,
+        "get_membership",
+        AsyncMock(return_value=SimpleNamespace(role="member")),
+    )
+    with pytest.raises(HTTPException) as error:
+        await resolve_assistant_scope(
+            SimpleNamespace(),
+            user(),
+            organization_id="org-1",
+            project_id="personal-project",
+        )
+    assert error.value.status_code == 403
+
+
+class _Scalars:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def all(self):
+        return self.rows
+
+
+class _DocumentDb:
+    def __init__(self, rows):
+        self.rows = rows
+
+    async def scalars(self, _statement):
+        return _Scalars(self.rows)
+
+
+@pytest.mark.asyncio
+async def test_document_ids_are_bound_to_selected_organization(monkeypatch):
+    monkeypatch.setattr(
+        OrganizationsRepository,
+        "get_membership",
+        AsyncMock(return_value=SimpleNamespace(role="member")),
+    )
+    scope = await resolve_assistant_scope(
+        _DocumentDb(["doc-1"]),
+        user(),
+        organization_id="org-1",
+        document_ids=("doc-1",),
+    )
+    assert scope.document_ids == ("doc-1",)
+
+    with pytest.raises(HTTPException) as error:
+        await resolve_assistant_scope(
+            _DocumentDb(["doc-1"]),
+            user(),
+            organization_id="org-1",
+            document_ids=("doc-2",),
+        )
+    assert error.value.status_code == 403

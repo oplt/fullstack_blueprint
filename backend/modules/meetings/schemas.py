@@ -87,6 +87,7 @@ class MeetingResponse(BaseModel):
 
 
 class MeetingDetail(MeetingResponse):
+    unresolved_commitments: list[dict] = Field(default_factory=list)
     participants: list[ParticipantResponse] = Field(default_factory=list)
     decisions: list[DecisionResponse] = Field(default_factory=list)
     actions: list[ActionProposalResponse] = Field(default_factory=list)
@@ -133,6 +134,7 @@ class ApproveActionsRequest(BaseModel):
 
 class MeetingActionUpdate(BaseModel):
     reviewed: bool = False
+    expected_revision: PositiveInt | None = None
     title: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=5000)
     assignee_id: str | None = Field(default=None, max_length=64)

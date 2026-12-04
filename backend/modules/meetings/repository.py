@@ -93,6 +93,40 @@ class MeetingsRepository:
         )
         return list(result.scalars().all()), int(total or 0)
 
+    async def search(  # noqa: PLR0913
+        self,
+        user_id: str,
+        *,
+        query: str,
+        limit: int,
+        offset: int = 0,
+        organization_id: str | None = None,
+        project_id: str | None = None,
+        statuses: tuple[str, ...] | None = None,
+    ) -> tuple[list[Meeting], int]:
+        conditions = [Meeting.user_id == user_id, Meeting.deleted_at.is_(None)]
+        conditions.append(
+            Meeting.organization_id.is_(None)
+            if organization_id is None
+            else Meeting.organization_id == organization_id
+        )
+        if project_id:
+            conditions.append(Meeting.project_id == project_id)
+        if statuses:
+            conditions.append(Meeting.status.in_(statuses))
+        if query.strip():
+            pattern = f"%{query.strip()}%"
+            conditions.append(or_(Meeting.title.ilike(pattern), Meeting.summary.ilike(pattern)))
+        total = await self.db.scalar(select(func.count()).select_from(Meeting).where(*conditions))
+        result = await self.db.execute(
+            select(Meeting)
+            .where(*conditions)
+            .order_by(Meeting.created_at.desc(), Meeting.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.scalars().all()), int(total or 0)
+
     async def add_participant(self, meeting: Meeting, **values: Any) -> MeetingParticipant:
         participant = MeetingParticipant(meeting_id=meeting.id, **values)
         self.db.add(participant)
@@ -140,14 +174,26 @@ class MeetingsRepository:
     ) -> list[MeetingActionProposal]:
         if not action_ids:
             return []
-        statement = select(MeetingActionProposal).where(
-            MeetingActionProposal.meeting_id == meeting_id,
-            MeetingActionProposal.id.in_(action_ids),
-        ).order_by(MeetingActionProposal.id)
+        statement = (
+            select(MeetingActionProposal)
+            .where(
+                MeetingActionProposal.meeting_id == meeting_id,
+                MeetingActionProposal.id.in_(action_ids),
+            )
+            .order_by(MeetingActionProposal.id)
+        )
         if for_update:
             statement = statement.with_for_update().execution_options(populate_existing=True)
         result = await self.db.execute(statement)
         return list(result.scalars().all())
+
+    async def get_by_recording_id(self, recording_id: str) -> Meeting | None:
+        return await self.db.scalar(
+            select(Meeting).where(
+                Meeting.recording_id == recording_id,
+                Meeting.deleted_at.is_(None),
+            )
+        )
 
     async def next_analysis_version(self, meeting_id: str) -> int:
         result = await self.db.execute(
@@ -179,13 +225,26 @@ class MeetingsRepository:
         )
         await self.db.flush()
 
-    async def claim_action(self, meeting_id: str, action_id: str) -> bool:
+    async def claim_action(
+        self,
+        meeting_id: str,
+        action_id: str,
+        *,
+        revision: int,
+        parameters_hash: str,
+        approved_by: str,
+        approval_cutoff,
+    ) -> bool:
         result = await self.db.execute(
             update(MeetingActionProposal)
             .where(
                 MeetingActionProposal.id == action_id,
                 MeetingActionProposal.meeting_id == meeting_id,
                 MeetingActionProposal.status == "approved",
+                MeetingActionProposal.revision == revision,
+                MeetingActionProposal.parameters_hash == parameters_hash,
+                MeetingActionProposal.approved_by == approved_by,
+                MeetingActionProposal.approved_at > approval_cutoff,
             )
             .values(status="executing")
             .returning(MeetingActionProposal.id)

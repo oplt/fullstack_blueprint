@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -46,6 +48,7 @@ from backend.modules.ai.contracts import (
 from backend.modules.ai.dependencies import enforce_ai_generation_rate_limit
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.gateway import AiModelGateway
+from backend.modules.ai.models import AiRun
 from backend.modules.ai.providers import AiProviderRegistry
 from backend.modules.ai.routing import RoutingPolicy
 from backend.modules.ai.run_checkpoints import AssistantCheckpointWriter
@@ -82,6 +85,24 @@ def _requires_explicit_retrieval(payload: AiStreamRequest, page: AiPageContext |
     if payload.retrieval_mode == "required":
         return True
     return bool(page and (page.document_ids or page.recording_id or page.transcript_id))
+
+
+async def _replay_turn(run: AiRun):
+    yield AiRunStartedEvent(
+        run_id=run.id,
+        sequence=0,
+        provider_key=run.provider_key,
+        model=run.model_name,
+    )
+    yield AiRunCompletedEvent(
+        run_id=run.id,
+        sequence=1,
+        response=AiProviderResponse(
+            provider_key=run.provider_key,
+            model=run.model_name,
+            output_text=run.output_text or "",
+        ),
+    )
 
 
 @router.post("/stream")
@@ -140,6 +161,46 @@ async def stream_ai_run(
         if page_context and page_context.document_ids
         else None,
     )
+    turn = None
+    if payload.client_request_id:
+        request_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    "payload": payload.model_dump(mode="json", exclude={"client_request_id"}),
+                    "scope": scope.organization_id or "personal",
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
+        turn, turn_created, turn_mismatch = await service.admit_turn(
+            user_id=current_user.id,
+            scope_key=scope.organization_id or "personal",
+            client_request_id=payload.client_request_id,
+            request_hash=request_hash,
+        )
+        if turn_mismatch:
+            raise HTTPException(
+                status_code=409,
+                detail="The client request ID was reused for a different request",
+            )
+        if turn is not None and not turn_created:
+            if turn.run_id:
+                replay = await db.get(AiRun, turn.run_id)
+                if replay is not None and replay.status == "completed":
+                    return StreamingResponse(
+                        _replay_turn(replay),
+                        media_type="text/event-stream",
+                        headers={
+                            "Cache-Control": "no-cache, no-store",
+                            "X-AI-Stream-Protocol": "1",
+                            "X-AI-Conversation-Id": turn.conversation_id or "",
+                        },
+                    )
+            raise HTTPException(
+                status_code=409,
+                detail="This assistant turn is already admitted or running",
+            )
     policy = await context_policy(
         db,
         current_user.id,
@@ -306,6 +367,8 @@ async def stream_ai_run(
         user_prompt=payload.user_prompt,
         input_source=payload.source,
     )
+    if turn is not None:
+        await service.attach_turn_run(turn.id, run_id=run.id, conversation_id=conversation.id)
     await service.persist_message(
         conversation_id=conversation.id,
         user_id=current_user.id,
@@ -682,7 +745,9 @@ async def _generate_agent_stream(
         run_id=run.id,
     )
     cancellation_event = asyncio.Event()
-    progress_events: asyncio.Queue[AssistantProgressEvent] = asyncio.Queue()
+    progress_events: asyncio.Queue[AssistantProgressEvent] = asyncio.Queue(
+        maxsize=settings.AI_STREAM_QUEUE_MAX_EVENTS
+    )
     collected_sources = list(sources)
 
     async def on_progress(event: AssistantProgressEvent) -> None:

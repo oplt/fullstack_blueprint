@@ -74,6 +74,12 @@ async def _speech_repo(_context: ToolExecutionContext):
     return SessionLocal(), SpeechRepository
 
 
+def _selected_organization(context, requested: str | None) -> str | None:
+    if requested is not None and requested != context.organization_id:
+        raise ToolExecutionDenied("Requested organization is outside the run scope")
+    return context.organization_id
+
+
 async def _authorize_organization(db, user_id: str, organization_id: str | None) -> None:
     if organization_id is None:
         return
@@ -86,7 +92,7 @@ async def _authorize_organization(db, user_id: str, organization_id: str | None)
 async def list_recordings(payload: ListRecordingsInput, _context):
     db, repo_cls = await _speech_repo(_context)
     try:
-        organization_id = payload.organization_id or _context.organization_id
+        organization_id = _selected_organization(_context, payload.organization_id)
         await _authorize_organization(db, _context.user_id, organization_id)
         rows, _total = await repo_cls(db).list_recordings(
             _context.user_id,
@@ -130,7 +136,7 @@ async def list_recordings(payload: ListRecordingsInput, _context):
 async def get_transcript(payload: TranscriptInput, _context):
     db, repo_cls = await _speech_repo(_context)
     try:
-        organization_id = payload.organization_id or _context.organization_id
+        organization_id = _selected_organization(_context, payload.organization_id)
         await _authorize_organization(db, _context.user_id, organization_id)
         repo = repo_cls(db)
         transcript = await repo.get_transcript_for_user(

@@ -158,6 +158,29 @@ class AiConversation(Base):
     )
 
 
+class AiTurnRequest(Base):
+    """Durable admission record for one client assistant submission."""
+
+    __tablename__ = "ai_turn_requests"
+    __table_args__ = (
+        UniqueConstraint("actor_id", "scope_key", "client_request_id", name="uq_ai_turn_admission"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    scope_key: Mapped[str] = mapped_column(String(128))
+    client_request_id: Mapped[str] = mapped_column(String(64))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("ai_runs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="running", server_default="running")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
 class AiConversationMessage(Base):
     __tablename__ = "ai_messages"
 

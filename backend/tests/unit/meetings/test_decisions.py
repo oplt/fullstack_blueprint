@@ -243,10 +243,57 @@ async def test_stale_approved_parameters_are_not_executed() -> None:
     service.repo = AsyncMock()
     service.repo.get_actions.return_value = [action]
 
-    result = await service.execute(meeting.id, SimpleNamespace(id="user-1"), [action.id])
+    result = await service.execute(
+        meeting.id,
+        SimpleNamespace(id="user-1"),
+        [action.id],
+        expected_revisions={action.id: 1},
+    )
 
     assert result.executed == []
     assert result.failed == [action.id]
+
+
+@pytest.mark.asyncio
+async def test_recent_executing_action_without_workflow_is_not_failed() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.project_id = "project-1"
+    action = SimpleNamespace(
+        id="act-executing",
+        action_type="task.create",
+        title="Fix migration",
+        description=None,
+        priority="medium",
+        due_date=None,
+        assignee_id=None,
+        status="executing",
+        resolution_status="resolved",
+        approved_at=datetime.now(UTC),
+        requires_approval=True,
+        revision=1,
+        action_key="key-executing",
+        approved_by="user-1",
+        parameters_json={"project_id": "project-1"},
+        parameters_hash="hash",
+        evidence_json=[{"segment_id": "seg-1"}],
+        updated_at=datetime.now(UTC),
+    )
+    service._owned = AsyncMock(return_value=meeting)
+    service.repo = AsyncMock()
+    service.repo.get_actions.return_value = [action]
+    service.db.scalar = AsyncMock(return_value=None)
+
+    result = await service.execute(
+        meeting.id,
+        SimpleNamespace(id="user-1"),
+        [action.id],
+        expected_revisions={action.id: 1},
+    )
+
+    assert result.failed == []
+    assert result.skipped == [action.id]
+    assert action.status == "executing"
 
 
 @pytest.mark.asyncio

@@ -120,12 +120,14 @@ export type PendingApproval = Readonly<{
 export type AssistantToolProgress = Readonly<{
     id: string;
     toolIdentifier: string;
-    status: "running" | "completed" | "failed";
+    status: "running" | "pending_approval" | "completed" | "failed";
     message?: string;
 }>;
 
 const progressEvent = envelope.extend({
     tool_identifier: z.string().optional(),
+    tool_call_id: z.string().optional(),
+    attempt: z.number().int().optional(),
     message: z.string().optional(),
 });
 
@@ -147,6 +149,11 @@ export type ChatCitation = Readonly<{
     recordingId?: string;
     pageNumber?: number | null;
     indexRevisionId?: string | null;
+    transcriptId?: string;
+    transcriptVersion?: number;
+    segmentId?: string;
+    startMs?: number;
+    endMs?: number;
 }>;
 
 function wire(source?: VoiceSource) {
@@ -265,6 +272,11 @@ export async function streamChat(
                         recordingId: source.recordingId,
                         pageNumber: source.pageNumber ?? undefined,
                         indexRevisionId: source.indexRevisionId ?? undefined,
+                        transcriptId: source.transcriptId,
+                        transcriptVersion: source.transcriptVersion,
+                        segmentId: source.segmentId,
+                        startMs: source.startMs,
+                        endMs: source.endMs,
                     }));
                     retrieval = {
                         retrievalDegraded: parsed.retrieval_degraded ?? false,
@@ -285,20 +297,23 @@ export async function streamChat(
             }
             break;
             case "tool.started":
+            case "tool.pending_approval":
             case "tool.completed":
             case "tool.failed": {
                 const parsed = progressEvent.parse(payload);
                 const identifier = parsed.tool_identifier?.trim();
                 if (identifier) {
                     onProgress?.({
-                        id: identifier,
+                        id: parsed.tool_call_id ?? `${identifier}:${parsed.attempt ?? 0}`,
                         toolIdentifier: identifier,
                         status:
                             parsed.type === "tool.started"
                                 ? "running"
-                                : parsed.type === "tool.completed"
-                                  ? "completed"
-                                  : "failed",
+                                : parsed.type === "tool.pending_approval"
+                                  ? "pending_approval"
+                                  : parsed.type === "tool.completed"
+                                    ? "completed"
+                                    : "failed",
                         message: parsed.message,
                     });
                 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
@@ -22,7 +23,6 @@ from backend.modules.agents.contracts import (
     ToolExecutionResult,
     ToolSideEffect,
     TypedToolRegistry,
-    immutable_action_hash,
 )
 from backend.modules.agents.execution_ledger import (
     InMemoryToolExecutionLedger,
@@ -42,6 +42,8 @@ from backend.modules.ai.contracts import (
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 
 MAX_AGENT_TOOL_IDS = 64
+MAX_TOOL_RESULT_CHARS = 16_000
+logger = logging.getLogger(__name__)
 
 
 class AgentDefinitionConfig(BaseModel):
@@ -186,11 +188,12 @@ class AgentRuntime:
                             state.external_destination_id = registered.definition.destination_id
                         else:
                             state.internal_data_seen = True
+                        serialized = json.dumps(result.output, sort_keys=True)
                         state.messages.append(
                             {
                                 "role": AiMessageRole.TOOL.value,
                                 "tool_call_id": pending_tool_call["id"],
-                                "content": json.dumps(result.output, sort_keys=True),
+                                "content": serialized[:MAX_TOOL_RESULT_CHARS],
                             }
                         )
                         if isinstance(result.output, dict):
@@ -297,6 +300,16 @@ class AgentRuntime:
             state.last_error = str(exc)
             await self._checkpoint(state, checkpoint)
             return state, None
+        except Exception:
+            # Tool validation/denial and unexpected domain errors must still
+            # persist a terminal checkpoint instead of leaving stale workflow
+            # state for a later retry. The sanitized failure is logged, not
+            # returned to the model or persisted as raw exception text.
+            logger.exception("Agent turn failed safely")
+            state.status = "failed"
+            state.last_error = "Agent execution failed safely"
+            await self._checkpoint(state, checkpoint)
+            raise
 
     async def _execute_tool(
         self,
@@ -307,6 +320,7 @@ class AgentRuntime:
         progress_sink: ProgressSink | None = None,
     ) -> ToolExecutionResult:
         tool_identifier = tool_call["name"]
+        tool_call_id = str(tool_call.get("id") or "")
         if tool_identifier not in definition.tool_ids:
             raise ToolExecutionDenied("Tool is not allowed for this agent")
         parameters = tool_call.get("arguments", {})
@@ -317,6 +331,7 @@ class AgentRuntime:
                 type="tool.started",
                 run_id=context.run_id,
                 tool_identifier=tool_identifier,
+                tool_call_id=tool_call_id or None,
                 message="Running an authorized application tool.",
             ),
         )
@@ -328,8 +343,19 @@ class AgentRuntime:
                 definition=definition,
                 context=context,
                 progress_sink=progress_sink,
+                tool_call_id=tool_call_id,
             )
         except ToolApprovalRequired:
+            await self._emit(
+                progress_sink,
+                AssistantProgressEvent(
+                    type="tool.pending_approval",
+                    run_id=context.run_id,
+                    tool_identifier=tool_identifier,
+                    tool_call_id=tool_call_id or None,
+                    message="Waiting for explicit approval.",
+                ),
+            )
             raise
         except Exception:
             await self._emit(
@@ -338,6 +364,7 @@ class AgentRuntime:
                     type="tool.failed",
                     run_id=context.run_id,
                     tool_identifier=tool_identifier,
+                    tool_call_id=tool_call_id or None,
                     message="The requested operation could not be completed.",
                 ),
             )
@@ -352,14 +379,11 @@ class AgentRuntime:
         definition: AgentDefinitionConfig,
         context: ToolExecutionContext,
         progress_sink: ProgressSink | None,
+        tool_call_id: str = "",
     ) -> ToolExecutionResult:
-        idempotency_key = immutable_action_hash(
-            tool_identifier=tool_identifier,
-            tool_version=registered.definition.version,
-            parameters=parameters,
-            tenant_id=context.tenant_id,
-            run_id=context.run_id,
-        )
+        # Validate and canonicalize once. Execution identity must match the
+        # approval digest rather than the model's raw default/omitted JSON.
+        _, idempotency_key = registered.validate_action(parameters, context)
         # Read handlers recheck current resource access and connection consent.
         # Replay semantics come from metadata rather than an identifier prefix.
         if registered.definition.external:
@@ -374,7 +398,9 @@ class AgentRuntime:
             else None
         )
         if cached is not None:
-            await self._emit_tool_result(cached, context.run_id, progress_sink)
+            await self._emit_tool_result(
+                cached, context.run_id, progress_sink, tool_call_id=tool_call_id
+            )
             return cached
         max_attempts = registered.definition.retry_policy.max_attempts
         result: ToolExecutionResult | None = None
@@ -414,7 +440,9 @@ class AgentRuntime:
             raise RuntimeError("Tool execution completed without a result")
         if self.audit_sink is not None:
             await self.audit_sink.record(result, context)
-        await self._emit_tool_result(result, context.run_id, progress_sink)
+        await self._emit_tool_result(
+            result, context.run_id, progress_sink, tool_call_id=tool_call_id
+        )
         return result
 
     @staticmethod
@@ -428,6 +456,8 @@ class AgentRuntime:
         result: ToolExecutionResult,
         run_id: str,
         progress_sink: ProgressSink | None,
+        *,
+        tool_call_id: str = "",
     ) -> None:
         await cls._emit(
             progress_sink,
@@ -435,6 +465,7 @@ class AgentRuntime:
                 type="tool.completed",
                 run_id=run_id,
                 tool_identifier=result.tool_identifier,
+                tool_call_id=tool_call_id or None,
                 message="Tool completed.",
             ),
         )

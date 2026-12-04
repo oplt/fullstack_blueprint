@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 AssistantProgressType = Literal[
     "tool.started",
+    "tool.pending_approval",
     "tool.completed",
     "tool.failed",
     "sources.updated",
@@ -28,6 +29,8 @@ class AssistantProgressEvent(BaseModel):
     run_id: str
     sequence: int = 0
     tool_identifier: str | None = None
+    tool_call_id: str | None = None
+    attempt: int = 1
     message: str | None = None
     sources: list[dict] = Field(default_factory=list)
     retrieval_degraded: bool = False
@@ -46,6 +49,11 @@ _ALLOWED_SOURCE_KEYS = {
     "meetingId",
     "pageNumber",
     "indexRevisionId",
+    "transcriptId",
+    "transcriptVersion",
+    "segmentId",
+    "startMs",
+    "endMs",
     "url",
 }
 

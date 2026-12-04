@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from backend.core.config import settings
+from backend.core.processing_policy import PolicyViolation
 from backend.modules.agents.contracts import ToolExecutionContext, ToolExecutionDenied
 from backend.modules.meetings import tools
 from backend.modules.meetings.schemas import DecisionResponse
@@ -43,3 +44,62 @@ async def test_inaccessible_meeting_never_returns_evidence(monkeypatch):
             ToolExecutionContext(user_id="user-1", tenant_id="user-1", run_id="run-1"),
         )
     assert "private detail" not in str(error.value)
+
+
+@pytest.mark.asyncio
+async def test_meeting_egress_uses_resource_and_org_policy(monkeypatch):
+    detail = SimpleNamespace(recording_id="recording-1")
+    recording = SimpleNamespace(retention="private", metadata_json={})
+    db = SimpleNamespace()
+    monkeypatch.setattr(
+        tools,
+        "resolve_for_organization",
+        AsyncMock(
+            return_value=__import__(
+                "backend.core.processing_policy", fromlist=["ProcessingPolicy"]
+            ).ProcessingPolicy.LOCAL_ONLY
+        ),
+    )
+    monkeypatch.setattr(
+        tools.SpeechRepository,
+        "get_recording",
+        AsyncMock(return_value=recording),
+    )
+    monkeypatch.setattr(
+        tools,
+        "ensure_text_allowed",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(PolicyViolation("remote text", _args[0])),
+    )
+    context = ToolExecutionContext(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id="org-1",
+        run_id="run-1",
+        provider_key="openai_compatible",
+    )
+    with pytest.raises(PolicyViolation):
+        await tools._ensure_meeting_egress(db, detail, context)
+
+
+@pytest.mark.asyncio
+async def test_meeting_search_uses_server_side_finalized_filter(monkeypatch):
+    monkeypatch.setattr(settings, "MEETINGS_ENABLED", True)
+    search = AsyncMock(return_value=([], 0))
+    monkeypatch.setattr(tools.MeetingsService, "search", search)
+
+    output = await tools.search_meetings(
+        tools.MeetingSearchInput(query="roadmap", limit=5),
+        ToolExecutionContext(
+            user_id="user-1",
+            tenant_id="user-1",
+            run_id="run-1",
+            provider_key="local",
+        ),
+    )
+
+    assert output.meetings == []
+    search.assert_awaited_once()
+    kwargs = search.await_args.kwargs
+    assert kwargs["statuses"] == ("ready", "completed")
+    assert kwargs["query"] == "roadmap"
+    assert kwargs["limit"] == 5

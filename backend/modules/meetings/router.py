@@ -310,7 +310,11 @@ async def decline_actions(
 ) -> list[ActionProposalResponse]:
     try:
         return await _service(db).decline(
-            meeting_id, current_user.id, payload.action_ids, organization_id
+            meeting_id,
+            current_user.id,
+            payload.action_ids,
+            organization_id,
+            expected_revisions=payload.expected_revisions,
         )
     except SpeechError as exc:
         _raise(exc)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal
@@ -88,7 +89,30 @@ def _bounded_chunks(chunks: list[RetrievedChunk]) -> list[KnowledgeChunk]:
     return bounded
 
 
-async def knowledge_search(payload: KnowledgeSearchInput, context: ToolExecutionContext):
+async def _allowed_document_ids(db, context: ToolExecutionContext) -> set[str]:
+    from backend.modules.rag.models import RagDocument  # noqa: PLC0415
+
+    document_scope = (
+        RagDocument.organization_id == context.organization_id
+        if context.organization_id
+        else RagDocument.organization_id.is_(None)
+    )
+    return set(
+        (
+            await db.scalars(
+                select(RagDocument.id).where(
+                    RagDocument.user_id == context.user_id,
+                    RagDocument.deleted_at.is_(None),
+                    document_scope,
+                )
+            )
+        ).all()
+    )
+
+
+async def knowledge_search(  # noqa: C901
+    payload: KnowledgeSearchInput, context: ToolExecutionContext
+):
     """Retrieve owner-scoped evidence; never synthesize document content."""
 
     config = RagConfig.from_settings()
@@ -101,15 +125,23 @@ async def knowledge_search(payload: KnowledgeSearchInput, context: ToolExecution
     if context.project_id and payload.project_id not in {None, context.project_id}:
         raise ToolExecutionDenied("Search project is outside the selected scope")
     project_id = context.project_id or payload.project_id
-    document_ids = payload.document_ids or None
-    if context.document_ids is not None:
-        if document_ids and not set(document_ids).issubset(context.document_ids):
-            raise ToolExecutionDenied("Search documents are outside the selected scope")
-        document_ids = document_ids if document_ids is not None else list(context.document_ids)
-    if document_ids == []:
-        return KnowledgeSearchOutput(no_matches=True)
+    if context.organization_id and project_id:
+        raise ToolExecutionDenied("Projects are personal-only in organization scope")
 
     async with SessionLocal() as db:
+        allowed_document_ids = await _allowed_document_ids(db, context)
+        document_ids = payload.document_ids or None
+        if context.document_ids is not None:
+            context_docs = set(context.document_ids)
+            if document_ids and not set(document_ids).issubset(context_docs):
+                raise ToolExecutionDenied("Search documents are outside the selected scope")
+            document_ids = document_ids if document_ids is not None else list(context_docs)
+        if document_ids is None:
+            document_ids = list(allowed_document_ids)
+        elif not set(document_ids).issubset(allowed_document_ids):
+            raise ToolExecutionDenied("Search documents are outside the selected scope")
+        if document_ids == []:
+            return KnowledgeSearchOutput(no_matches=True)
         if project_id:
             try:
                 await ProjectsService(db).get_project(context.user_id, project_id)

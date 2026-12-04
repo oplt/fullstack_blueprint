@@ -11,9 +11,12 @@ from backend.core.processing_policy import PolicyViolation, ProcessingPolicy
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
     ToolApprovalRequired,
+    ToolDefinition,
     ToolExecutionContext,
     ToolExecutionDenied,
     ToolSideEffect,
+    TypedToolRegistry,
+    immutable_action_hash,
 )
 from backend.modules.agents.tools import (
     build_default_tool_registry,
@@ -30,6 +33,7 @@ from backend.modules.ai.contracts import (
 from backend.modules.projects import tools as project_tools
 from backend.modules.projects.tools import UpdateTaskInput
 from backend.modules.speech import tools as speech_tools
+from pydantic import BaseModel, Field
 
 
 def test_legacy_keyword_and_manual_mcp_helpers_are_removed():
@@ -240,9 +244,21 @@ async def test_speech_tool_revalidates_organization_membership(monkeypatch) -> N
         AsyncMock(return_value=None),
     )
     context = ToolExecutionContext(user_id="user", tenant_id="other", run_id="run")
-    with pytest.raises(ToolExecutionDenied, match="Organization access denied"):
+    with pytest.raises(ToolExecutionDenied, match="outside the run scope"):
         await speech_tools.list_recordings(
             speech_tools.ListRecordingsInput(organization_id="organization"), context
+        )
+    repo.list_recordings.assert_not_awaited()
+
+    scoped = ToolExecutionContext(
+        user_id="user",
+        tenant_id="other",
+        organization_id="organization",
+        run_id="run",
+    )
+    with pytest.raises(ToolExecutionDenied, match="Organization access denied"):
+        await speech_tools.list_recordings(
+            speech_tools.ListRecordingsInput(organization_id="organization"), scoped
         )
     repo.list_recordings.assert_not_awaited()
 
@@ -351,3 +367,42 @@ async def test_discovery_omits_schemas_without_execution_permission(monkeypatch)
         for descriptor in toolset.descriptors
     )
     assert "projects.create_task" not in toolset.tool_ids
+
+
+def test_equivalent_default_arguments_share_execution_identity():
+    class Input(BaseModel):
+        limit: int = Field(default=10, ge=1, le=20)
+
+    registry = TypedToolRegistry()
+    registry.register(
+        ToolDefinition(identifier="test.defaults", version=1),
+        input_model=Input,
+        output_model=Input,
+        handler=AsyncMock(),
+    )
+    context = ToolExecutionContext(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id="org-1",
+        run_id="run-1",
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    tool = registry.get("test.defaults")
+    _, omitted = tool.validate_action({}, context)
+    _, explicit = tool.validate_action({"limit": 10}, context)
+    assert omitted == explicit
+
+    other_org = context.model_copy(update={"organization_id": "org-2"})
+    _, different_scope = tool.validate_action({"limit": 10}, other_org)
+    assert different_scope != explicit
+    assert (
+        immutable_action_hash(
+            tool_identifier="test.defaults",
+            tool_version=1,
+            parameters={"limit": 10},
+            tenant_id="user-1",
+            organization_id="org-1",
+            run_id="run-1",
+        )
+        == explicit
+    )

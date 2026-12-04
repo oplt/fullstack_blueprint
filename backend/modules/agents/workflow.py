@@ -244,7 +244,10 @@ class AgentWorkflowService:
         )
 
     async def _authorize_pending_approval(
-        self, user: User, workflow: AiWorkflowRun, definition: AiAgentDefinition,
+        self,
+        user: User,
+        workflow: AiWorkflowRun,
+        definition: AiAgentDefinition,
         approval: AiToolApproval,
     ) -> None:
         scope = await self._resolve_scope(user, workflow)

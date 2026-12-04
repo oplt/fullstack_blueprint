@@ -7,9 +7,11 @@ from contextlib import aclosing
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
+from uuid import uuid4
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -21,7 +23,7 @@ from backend.modules.ai.contracts import (
     AiTextDeltaEvent,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
-from backend.modules.ai.models import AiConversation, AiConversationMessage, AiRun
+from backend.modules.ai.models import AiConversation, AiConversationMessage, AiRun, AiTurnRequest
 from backend.modules.ai.providers import BaseAiProvider
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.routing import ModelRegistry, estimate_cost_micros
@@ -165,6 +167,55 @@ class AiStreamService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = AiRepository(db)
+
+    async def admit_turn(
+        self,
+        *,
+        user_id: str,
+        scope_key: str,
+        client_request_id: str | None,
+        request_hash: str,
+    ) -> tuple[AiTurnRequest | None, bool, bool]:
+        """Claim a turn once per actor/scope/request id.
+
+        Returns (row, created, hash_mismatch).
+        """
+        if not client_request_id:
+            return None, False, False
+        inserted = await self.db.execute(
+            insert(AiTurnRequest)
+            .values(
+                id=str(uuid4()),
+                actor_id=user_id,
+                scope_key=scope_key,
+                client_request_id=client_request_id,
+                request_hash=request_hash,
+                status="running",
+                created_at=datetime.now(UTC),
+            )
+            .on_conflict_do_nothing(index_elements=["actor_id", "scope_key", "client_request_id"])
+            .returning(AiTurnRequest.id)
+        )
+        created = inserted.scalar_one_or_none() is not None
+        await self.db.commit()
+        row = await self.db.scalar(
+            select(AiTurnRequest).where(
+                AiTurnRequest.actor_id == user_id,
+                AiTurnRequest.scope_key == scope_key,
+                AiTurnRequest.client_request_id == client_request_id,
+            )
+        )
+        if row is not None and row.request_hash != request_hash:
+            return row, created, True
+        return row, created, False
+
+    async def attach_turn_run(self, turn_id: str, *, run_id: str, conversation_id: str) -> None:
+        turn = await self.db.get(AiTurnRequest, turn_id)
+        if turn is not None:
+            turn.run_id = run_id
+            turn.conversation_id = conversation_id
+            turn.status = "streaming"
+            await self.db.commit()
 
     async def ensure_conversation(
         self, user: User, conversation_id: str | None, *, title: str | None = None

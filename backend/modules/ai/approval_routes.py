@@ -18,9 +18,14 @@ class AssistantApprovalDecision(BaseModel):
 
 
 class AssistantApprovalResponse(BaseModel):
+    run_id: str
     status: str
     approval_id: str
     output_text: str | None = None
+    sources: list[dict[str, Any]] = []
+    receipts: list[dict[str, Any]] = []
+    revision: int | None = None
+    error_code: str | None = None
 
 
 class AssistantApprovalPreview(BaseModel):
@@ -33,8 +38,12 @@ class AssistantApprovalPreview(BaseModel):
 
 
 @router.get("/runs/{run_id}/approvals/{approval_id}", response_model=AssistantApprovalPreview)
-async def preview_assistant_approval(run_id: str, approval_id: str, current_user: User = Depends(get_current_user)):
-    return await AssistantApprovalService(current_user).preview(run_id=run_id, approval_id=approval_id)
+async def preview_assistant_approval(
+    run_id: str, approval_id: str, current_user: User = Depends(get_current_user)
+):
+    return await AssistantApprovalService(current_user).preview(
+        run_id=run_id, approval_id=approval_id
+    )
 
 
 @router.post(
@@ -52,4 +61,9 @@ async def decide_assistant_approval(
         approval_id=approval_id,
         approved=payload.approved,
     )
-    return AssistantApprovalResponse(status=status, approval_id=decided_id, output_text=output_text)
+    return AssistantApprovalResponse(
+        run_id=run_id,
+        status=status,
+        approval_id=decided_id,
+        output_text=output_text,
+    )

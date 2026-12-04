@@ -11,11 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.projects.service import ProjectsService
+from backend.modules.rag.models import RagDocument
 
 READ_PERMISSION = "ai.tool.read"
 WRITE_PERMISSION = "ai.tool.write"
@@ -69,7 +71,27 @@ async def resolve_assistant_scope(
         if membership.role not in {"owner", "admin"}:
             permissions = frozenset({READ_PERMISSION})
     if project_id:
+        if organization_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Projects are personal-only and cannot be selected in organization scope",
+            )
         await ProjectsService(db).get_project(user.id, project_id)
+    if document_ids:
+        requested = set(document_ids)
+        statement = select(RagDocument.id).where(
+            RagDocument.id.in_(requested),
+            RagDocument.user_id == user.id,
+            RagDocument.deleted_at.is_(None),
+        )
+        statement = statement.where(
+            RagDocument.organization_id == organization_id
+            if organization_id
+            else RagDocument.organization_id.is_(None)
+        )
+        allowed = set((await db.scalars(statement)).all())
+        if allowed != requested:
+            raise HTTPException(status_code=403, detail="Document access denied")
     return AssistantExecutionScope(
         user_id=user.id,
         tenant_id=user.id,

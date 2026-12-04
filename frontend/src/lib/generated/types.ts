@@ -1251,7 +1251,12 @@ export type AssistantApprovalPreview = {
 
 export type AssistantApprovalResponse = {
     "approval_id": string;
+    "error_code"?: string | null;
     "output_text"?: string | null;
+    "receipts"?: Array<Record<string, unknown>>;
+    "revision"?: number | null;
+    "run_id": string;
+    "sources"?: Array<Record<string, unknown>>;
     "status": string;
   };
 
@@ -1721,6 +1726,7 @@ export type MeetingActionUpdate = {
     "assignee_id"?: string | null;
     "description"?: string | null;
     "due_date"?: string | null;
+    "expected_revision"?: number | null;
     "priority"?: string | null;
     "reviewed"?: boolean;
     "title"?: string | null;
@@ -1763,6 +1769,7 @@ export type MeetingDetail = {
     "status": string;
     "summary"?: string | null;
     "title": string;
+    "unresolved_commitments"?: Array<Record<string, unknown>>;
   };
 
 export type MeetingListResponse = {

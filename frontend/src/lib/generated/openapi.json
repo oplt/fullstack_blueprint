@@ -3728,6 +3728,17 @@
             "title": "Approval Id",
             "type": "string"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
           "output_text": {
             "anyOf": [
               {
@@ -3739,12 +3750,46 @@
             ],
             "title": "Output Text"
           },
+          "receipts": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Receipts",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
           "status": {
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
+          "run_id",
           "status",
           "approval_id"
         ],
@@ -6516,6 +6561,18 @@
             ],
             "title": "Due Date"
           },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
           "priority": {
             "anyOf": [
               {
@@ -6799,6 +6856,14 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "unresolved_commitments": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Unresolved Commitments",
+            "type": "array"
           }
         },
         "required": [

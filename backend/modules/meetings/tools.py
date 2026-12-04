@@ -6,6 +6,7 @@ import logging
 
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal
+from backend.core.processing_policy import ensure_text_allowed, recording_policy, strictest
 from backend.modules.agents.contracts import (
     ToolDefinition,
     ToolExecutionContext,
@@ -13,8 +14,10 @@ from backend.modules.agents.contracts import (
     ToolSideEffect,
     TypedToolRegistry,
 )
+from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.meetings.schemas import ActionProposalResponse, DecisionResponse
 from backend.modules.meetings.service import MeetingsService
+from backend.modules.speech.repository import SpeechRepository
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -78,40 +81,62 @@ def _bounded_evidence(evidence: object) -> list[dict]:
     return bounded
 
 
+async def _ensure_meeting_egress(db, detail, context: ToolExecutionContext) -> None:
+    if context.provider_key is None:
+        raise ToolExecutionDenied("Meeting processing provider is required")
+    policy = await resolve_for_organization(db, context.organization_id)
+    if detail.recording_id:
+        recording = await SpeechRepository(db).get_recording(
+            detail.recording_id,
+            context.user_id,
+            organization_id=context.organization_id,
+        )
+        if recording is not None:
+            policy = strictest(policy, recording_policy(recording))
+    ensure_text_allowed(policy, provider_key=context.provider_key)
+
+
 async def _meeting_detail(context: ToolExecutionContext, meeting_id: str):
     _require_meetings()
     async with SessionLocal() as db:
         try:
-            return await MeetingsService(db).get(
+            detail = await MeetingsService(db).get(
                 meeting_id, context.user_id, organization_id=context.organization_id
             )
+            await _ensure_meeting_egress(db, detail, context)
+            return detail
+        except ToolExecutionDenied:
+            raise
         except Exception as exc:  # domain errors are deliberately not leaked
             raise ToolExecutionDenied("Meeting not found or inaccessible") from exc
 
 
 async def search_meetings(payload: MeetingSearchInput, context: ToolExecutionContext):
     _require_meetings()
-    query = payload.query.strip().casefold()
     async with SessionLocal() as db:
         try:
-            meetings, _total = await MeetingsService(db).list(
+            meetings, total = await MeetingsService(db).search(
                 context.user_id,
-                limit=_MAX_ITEMS,
+                query=payload.query,
+                limit=min(payload.limit, _MAX_ITEMS),
                 offset=0,
                 organization_id=context.organization_id,
+                statuses=("ready", "completed"),
             )
+            permitted = []
+            for meeting in meetings:
+                try:
+                    await _ensure_meeting_egress(db, meeting, context)
+                except ToolExecutionDenied:
+                    continue
+                permitted.append(meeting.model_dump(mode="json"))
+        except ToolExecutionDenied:
+            raise
         except Exception as exc:
             raise ToolExecutionDenied("Meetings are temporarily unavailable") from exc
-    matched = [
-        meeting.model_dump(mode="json")
-        for meeting in meetings
-        if not query
-        or query in meeting.title.casefold()
-        or (meeting.summary and query in meeting.summary.casefold())
-    ]
     return MeetingSearchOutput(
-        meetings=matched[: payload.limit],
-        matched=len(matched),
+        meetings=permitted,
+        matched=total,
         scanned=len(meetings),
     )
 

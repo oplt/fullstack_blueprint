@@ -172,6 +172,8 @@ class Settings(BaseSettings):
 
     # Messaging bridges (Telegram/WhatsApp). Disabled unless explicitly enabled.
     MESSAGING_ENABLED: bool = False
+    ASSISTANT_MAX_TOOLS: int = Field(default=16, ge=1, le=64)
+    AI_STREAM_QUEUE_MAX_EVENTS: int = Field(default=256, ge=16, le=10_000)
     MESSAGING_PUBLIC_BASE_URL: str = ""
     MESSAGING_TELEGRAM_TOKEN: str = ""
     MESSAGING_TELEGRAM_WEBHOOK_SECRET: str = ""

@@ -8,6 +8,11 @@ from backend.modules.agents.contracts import ToolExecutionContext, ToolExecution
 from backend.modules.rag import tools as rag_tools
 
 
+@pytest.fixture(autouse=True)
+def _document_scope(monkeypatch):
+    monkeypatch.setattr(rag_tools, "_allowed_document_ids", AsyncMock(return_value={"document-1"}))
+
+
 def context() -> ToolExecutionContext:
     return ToolExecutionContext(user_id="user-1", tenant_id="user-1", run_id="run-1")
 

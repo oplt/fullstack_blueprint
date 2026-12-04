@@ -10,6 +10,11 @@ export const aiCitationSchema = z.object({
     recordingId: z.string().optional(),
     pageNumber: z.number().nullable().optional(),
     indexRevisionId: z.string().nullable().optional(),
+    transcriptId: z.string().optional(),
+    transcriptVersion: z.number().optional(),
+    segmentId: z.string().optional(),
+    startMs: z.number().optional(),
+    endMs: z.number().optional(),
 });
 
 const aiArtifactSchema = z.object({

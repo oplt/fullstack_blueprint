@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -273,6 +274,18 @@ def _approved_action_executed(initial: AgentRunState, final: AgentRunState) -> b
     return len(final.completed_tool_call_ids) > len(initial.completed_tool_call_ids)
 
 
+async def _completed_receipt(approved: _ApprovedRun, run_id: str):
+    ledger = PostgresExecutionLedger(
+        workflow_id=approved.workflow_id,
+        run_id=run_id,
+        approval_id=approved.approval_id,
+    )
+    try:
+        return await ledger.get(approved.parameters_hash)
+    except Exception:
+        return None
+
+
 async def _mark_failure(*, run_id: str, approval_id: str) -> None:
     async with SessionLocal() as db:
         repo = AiRepository(db)
@@ -365,10 +378,23 @@ class AssistantApprovalService:
             state, _provider, _model = await _resume_approved(
                 run_id=run_id, user=self.user, approved=claimed
             )
+        except asyncio.CancelledError:
+            # The request may have been cancelled after a committed write. Leave
+            # the approval executing for durable reconciliation rather than
+            # falsely recording failure.
+            raise
         except HTTPException:
+            receipt = await _completed_receipt(claimed, run_id)
+            if receipt is not None:
+                await _finish_approval(claimed.approval_id, "completed")
+                return "completed", approval_id, None
             await _mark_failure(run_id=run_id, approval_id=claimed.approval_id)
             raise
         except Exception as exc:
+            receipt = await _completed_receipt(claimed, run_id)
+            if receipt is not None:
+                await _finish_approval(claimed.approval_id, "completed")
+                return "completed", approval_id, None
             await _mark_failure(run_id=run_id, approval_id=claimed.approval_id)
             raise HTTPException(
                 status_code=502, detail="Approved action could not be completed"
