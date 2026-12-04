@@ -122,8 +122,10 @@ async def create_agent_definition(
     payload: AiAgentDefinitionCreate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
-    _organization_id: str | None = Depends(get_authorized_organization_id),
+    organization_id: str | None = Depends(get_authorized_organization_id),
 ):
+    if organization_id and any(identifier.startswith("mcp_") for identifier in payload.tool_ids):
+        raise HTTPException(403, "MCP workflows require personal scope")
     definition = await AgentWorkflowService(db).create_definition(current_user, payload)
     return agent_definition_to_response(definition)
 

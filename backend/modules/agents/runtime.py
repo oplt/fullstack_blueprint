@@ -41,6 +41,8 @@ from backend.modules.ai.contracts import (
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 
+MAX_AGENT_TOOL_IDS = 64
+
 
 class AgentDefinitionConfig(BaseModel):
     key: str = Field(min_length=1, max_length=128)
@@ -48,7 +50,7 @@ class AgentDefinitionConfig(BaseModel):
     instructions: str = Field(default="", max_length=32_000)
     provider_key: str = "local"
     model_name: str
-    tool_ids: list[str] = Field(default_factory=list, max_length=64)
+    tool_ids: list[str] = Field(default_factory=list, max_length=MAX_AGENT_TOOL_IDS)
     max_steps: int = Field(default=8, ge=1, le=64)
     max_tool_calls: int = Field(default=8, ge=0, le=64)
     max_tokens: int = Field(default=16_000, ge=1)
@@ -108,6 +110,19 @@ class AgentRuntime:
             messages=[message.model_dump(mode="json") for message in messages],
             sources=sanitize_sources(initial_sources),
         )
+        state.internal_data_seen = state.internal_data_seen or bool(
+            state.sources
+            or project_id
+            or document_ids
+            or organization_id
+            or (len(state.messages) > 1 and state.external_destination_id is None)
+            or (
+                state.external_destination_id is None
+                and any(
+                    message.get("role") == AiMessageRole.TOOL.value for message in state.messages
+                )
+            )
+        )
         if organization_id is not None:
             state.organization_id = organization_id
         if processing_policy is not None:
@@ -139,6 +154,22 @@ class AgentRuntime:
                     if state.pending_tool_calls:
                         pending_tool_call = state.pending_tool_calls[0]
                         state.pending_tool_call = pending_tool_call
+                        registered = self.tools.authorize(pending_tool_call["name"], context)
+                        if registered.definition.external:
+                            destination = registered.definition.destination_id
+                            if (
+                                destination is None
+                                or state.internal_data_seen
+                                or (
+                                    state.external_destination_id is not None
+                                    and state.external_destination_id != destination
+                                )
+                            ):
+                                raise AiProviderError(
+                                    "External disclosure is unavailable in this run",
+                                    kind=AiErrorKind.INVALID_REQUEST,
+                                    provider_key=definition.provider_key,
+                                )
                         try:
                             result = await self._execute_tool(
                                 pending_tool_call,
@@ -151,6 +182,10 @@ class AgentRuntime:
                             state.approval = exc.request
                             await self._checkpoint(state, checkpoint)
                             return state, None
+                        if registered.definition.external:
+                            state.external_destination_id = registered.definition.destination_id
+                        else:
+                            state.internal_data_seen = True
                         state.messages.append(
                             {
                                 "role": AiMessageRole.TOOL.value,
@@ -332,10 +367,6 @@ class AgentRuntime:
                 current_policy(),
                 tool_identifier,
                 read_only=registered.definition.side_effect == ToolSideEffect.READ_ONLY,
-            )
-        if registered.definition.replay_policy == ReplayPolicy.NEVER_RETRY_UNKNOWN:
-            raise ToolExecutionDenied(
-                "External writes require durable dispatch reconciliation and are disabled"
             )
         cached = (
             await self.ledger.get(idempotency_key)

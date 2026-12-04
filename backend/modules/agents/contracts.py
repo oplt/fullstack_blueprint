@@ -59,6 +59,7 @@ class ToolDefinition(BaseModel):
     allowed_tenants: frozenset[str] = frozenset()
     side_effect: ToolSideEffect = ToolSideEffect.READ_ONLY
     external: bool = False
+    destination_id: str | None = None
     origin: ToolOrigin = ToolOrigin.NATIVE
     replay_policy: ReplayPolicy = ReplayPolicy.RETURN_COMPLETED
     timeout_seconds: float = Field(default=10.0, gt=0, le=300)
@@ -148,6 +149,16 @@ class ToolExecutionDenied(Exception):
     pass
 
 
+def require_supported_execution(definition: ToolDefinition) -> None:
+    if definition.replay_policy == ReplayPolicy.NEVER_RETRY_UNKNOWN or (
+        (definition.external or definition.origin != ToolOrigin.NATIVE)
+        and definition.side_effect != ToolSideEffect.READ_ONLY
+    ):
+        raise ToolExecutionDenied(
+            "External writes require durable dispatch reconciliation and are disabled"
+        )
+
+
 ToolHandler = Callable[[Any, ToolExecutionContext], Awaitable[Any]]
 
 
@@ -158,6 +169,19 @@ class RegisteredTool:
     output_model: type[BaseModel]
     handler: ToolHandler
     input_schema_override: dict[str, Any] | None = None
+
+    def validate_action(
+        self, parameters: dict[str, Any], context: ToolExecutionContext
+    ) -> tuple[BaseModel, str]:
+        data = TypeAdapter(self.input_model).validate_python(parameters)
+        digest = immutable_action_hash(
+            tool_identifier=self.definition.identifier,
+            tool_version=self.definition.version,
+            parameters=data.model_dump(mode="json"),
+            tenant_id=context.tenant_id,
+            run_id=context.run_id,
+        )
+        return data, digest
 
     @property
     def input_schema(self) -> dict[str, Any]:
@@ -265,11 +289,10 @@ class TypedToolRegistry:
     ) -> RegisteredTool:
         tool = self.get(identifier, version)
         definition = tool.definition
+        require_supported_execution(definition)
         if definition.allowed_tenants and context.tenant_id not in definition.allowed_tenants:
             raise ToolExecutionDenied("Tool is not available for this tenant")
-        if not context.is_admin and not definition.required_permissions.issubset(
-            context.permissions
-        ):
+        if not definition.required_permissions.issubset(context.permissions):
             raise ToolExecutionDenied("Tool permission denied")
         return tool
 
@@ -284,14 +307,7 @@ class TypedToolRegistry:
     ) -> ToolExecutionResult:
         tool = self.authorize(identifier, context, version)
         definition = tool.definition
-        validated_input = TypeAdapter(tool.input_model).validate_python(parameters)
-        parameters_hash = immutable_action_hash(
-            tool_identifier=identifier,
-            tool_version=definition.version,
-            parameters=validated_input.model_dump(mode="json"),
-            tenant_id=context.tenant_id,
-            run_id=context.run_id,
-        )
+        validated_input, parameters_hash = tool.validate_action(parameters, context)
         if (
             definition.approval_requirement != ApprovalRequirement.NEVER
             and parameters_hash not in context.approved_action_hashes
@@ -347,6 +363,8 @@ class AgentRunState:
     run_id: str
     organization_id: str | None = None
     processing_policy: str | None = None
+    internal_data_seen: bool = False
+    external_destination_id: str | None = None
     checkpoint_sequence: int = 0
     status: str = "running"
     step: int = 0

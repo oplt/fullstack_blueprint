@@ -11,7 +11,8 @@ const connection = (serverName: string, id = serverName): McpConnection => ({
     generation: 1,
     discovered_at: null,
     last_checked_at: null,
-    tools: [{ id: `${id}-tool`, name: "search", description: "", approved: true, version: 1 }],
+    tools: [{ id: `${id}-tool`, name: "search", description: "", approved: true, version: 1,
+        input_schema: { type: "object" }, fingerprint: "test" }],
 });
 
 describe("integration catalog", () => {

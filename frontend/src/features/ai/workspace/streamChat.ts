@@ -38,6 +38,7 @@ export type ChatContext = Readonly<{
     voiceSources?: readonly VoiceSource[];
     conversationId?: string | null;
     pageContext?: AssistantPageContext;
+    mcpConnectionId?: string;
 }>;
 
 /**
@@ -208,6 +209,7 @@ export async function streamChat(
                 client_request_id: command.requestId,
                 ...(command.conversationId ? { conversation_id: command.conversationId } : {}),
                 history: buildHistory(context?.history),
+                ...(context?.mcpConnectionId ? { mcp_connection_id: context.mcpConnectionId } : {}),
                 ...(context?.voiceSource ? { voice_source: wire(context.voiceSource) } : {}),
                 ...(context?.voiceSources?.length
                     ? { voice_sources: context.voiceSources.map((source) => wire(source)) }
@@ -300,6 +302,16 @@ export async function streamChat(
                         message: parsed.message,
                     });
                 }
+            }
+            break;
+            case "external.degraded": {
+                const parsed = progressEvent.parse(payload);
+                onProgress?.({
+                    id: "external.degraded",
+                    toolIdentifier: "External tools",
+                    status: "failed",
+                    message: parsed.message ?? "External tools unavailable.",
+                });
             }
             break;
             case "text.delta":

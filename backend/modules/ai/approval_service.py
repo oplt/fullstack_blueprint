@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
@@ -88,13 +89,20 @@ async def _owned_approval(repo, run_id: str, approval_id: str, user_id: str):
 
 def _validate_pending(state, approval, run_id, user_id, organization_id) -> None:
     pending = state.approval
-    if (pending is None or pending.approval_id != approval.id
+    if (
+        pending is None
+        or pending.approval_id != approval.id
         or pending.parameters_hash != approval.parameters_hash
         or pending.tool_identifier != approval.tool_identifier
-        or pending.tool_version != approval.tool_version or pending.tenant_id != user_id
-        or pending.run_id != run_id or state.run_id != run_id
-        or state.organization_id != organization_id):
-        raise HTTPException(status_code=409, detail="Approval no longer matches the proposed action")
+        or pending.tool_version != approval.tool_version
+        or pending.tenant_id != user_id
+        or pending.run_id != run_id
+        or state.run_id != run_id
+        or state.organization_id != organization_id
+    ):
+        raise HTTPException(
+            status_code=409, detail="Approval no longer matches the proposed action"
+        )
 
 
 async def _claim_decision(  # noqa: C901, PLR0912
@@ -203,6 +211,8 @@ async def _resume_approved(
             if config.get("document_ids") is not None
             else None,
         )
+    if config.get("restricted_external_context"):
+        scope = replace(scope, restricted_external_context=True)
     checkpoint = AssistantCheckpointWriter(
         user_id=user.id,
         run_id=run_id,
@@ -216,6 +226,7 @@ async def _resume_approved(
             "project_id": config.get("project_id"),
             "document_ids": config.get("document_ids"),
             "mcp_connection_id": config.get("mcp_connection_id"),
+            "restricted_external_context": scope.restricted_external_context is True,
             "input_source": config.get("input_source", "text"),
         },
     )
@@ -314,20 +325,33 @@ class AssistantApprovalService:
         async with SessionLocal() as db:
             repo = AiRepository(db)
             workflow, approval = await _owned_approval(repo, run_id, approval_id, self.user.id)
-            if (approval.status != "pending" or approval.expires_at <= datetime.now(UTC)):
-                raise HTTPException(status_code=409, detail="Approval is expired or already decided")
+            if approval.status != "pending" or approval.expires_at <= datetime.now(UTC):
+                raise HTTPException(
+                    status_code=409, detail="Approval is expired or already decided"
+                )
             state = _state_from_json(dict(workflow.state_json))
             config = dict(workflow.state_json.get("assistant_config") or {})
             _validate_pending(state, approval, run_id, self.user.id, config.get("organization_id"))
             call = state.pending_tool_call or {}
-            if call.get("name") != approval.tool_identifier or not assistant_tool_enabled(approval.tool_identifier):
+            if call.get("name") != approval.tool_identifier or not assistant_tool_enabled(
+                approval.tool_identifier
+            ):
                 raise HTTPException(status_code=409, detail="Pending operation is unavailable")
             parameters = dict(call.get("arguments") or {})
-            await resolve_assistant_scope(db, self.user, organization_id=config.get("organization_id"),
-                project_id=parameters.get("project_id") or config.get("project_id"))
-            return {"run_id": run_id, "approval_id": approval.id,
-                "tool_identifier": approval.tool_identifier, "tool_version": approval.tool_version,
-                "parameters": parameters, "expires_at": approval.expires_at}
+            await resolve_assistant_scope(
+                db,
+                self.user,
+                organization_id=config.get("organization_id"),
+                project_id=parameters.get("project_id") or config.get("project_id"),
+            )
+            return {
+                "run_id": run_id,
+                "approval_id": approval.id,
+                "tool_identifier": approval.tool_identifier,
+                "tool_version": approval.tool_version,
+                "parameters": parameters,
+                "expires_at": approval.expires_at,
+            }
 
     async def decide(
         self, *, run_id: str, approval_id: str, approved: bool

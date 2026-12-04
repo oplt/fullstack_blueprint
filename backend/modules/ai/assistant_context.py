@@ -21,15 +21,13 @@ READ_PERMISSION = "ai.tool.read"
 WRITE_PERMISSION = "ai.tool.write"
 
 
-def assistant_permissions(user: User) -> frozenset[str]:
+def assistant_permissions(_user: User) -> frozenset[str]:
     """Capabilities the authenticated user may propose through the assistant.
 
     Domain services still enforce ownership, roles and organization access; the
     registry enforces required permissions and approval requirements per tool.
     """
 
-    if getattr(user, "is_admin", False):
-        return frozenset({READ_PERMISSION, WRITE_PERMISSION})
     return frozenset({READ_PERMISSION, WRITE_PERMISSION})
 
 
@@ -41,6 +39,7 @@ class AssistantExecutionScope:
     permissions: frozenset[str]
     project_id: str | None = None
     document_ids: tuple[str, ...] | None = None
+    restricted_external_context: bool = False
 
     @classmethod
     def personal(cls, user: User) -> AssistantExecutionScope:
@@ -62,17 +61,20 @@ async def resolve_assistant_scope(
 ) -> AssistantExecutionScope:
     """Revalidate organization membership before trusting a requested scope."""
 
+    permissions = assistant_permissions(user)
     if organization_id:
         membership = await OrganizationsRepository(db).get_membership(organization_id, user.id)
         if membership is None:
             raise HTTPException(status_code=403, detail="Organization access denied")
+        if membership.role not in {"owner", "admin"}:
+            permissions = frozenset({READ_PERMISSION})
     if project_id:
         await ProjectsService(db).get_project(user.id, project_id)
     return AssistantExecutionScope(
         user_id=user.id,
         tenant_id=user.id,
         organization_id=organization_id,
-        permissions=assistant_permissions(user),
+        permissions=permissions,
         project_id=project_id,
         document_ids=document_ids,
     )

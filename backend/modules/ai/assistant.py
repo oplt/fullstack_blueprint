@@ -20,9 +20,10 @@ from backend.modules.agents.contracts import (
     ToolExecutionDenied,
     TypedToolRegistry,
 )
-from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
+from backend.modules.agents.runtime import MAX_AGENT_TOOL_IDS, AgentDefinitionConfig, AgentRuntime
 from backend.modules.agents.tools import build_default_tool_registry
 from backend.modules.ai.assistant_context import AssistantExecutionScope
+from backend.modules.ai.assistant_events import AssistantProgressEvent
 from backend.modules.ai.contracts import (
     AiMessage,
     AiMessageRole,
@@ -42,6 +43,7 @@ class AssistantToolset:
     registry: TypedToolRegistry
     tool_ids: list[str] = field(default_factory=list)
     descriptors: list[ToolDescriptor] = field(default_factory=list)
+    external_degraded: bool = False
 
 
 def _feature_enabled(identifier: str) -> bool:  # noqa: PLR0911
@@ -71,39 +73,55 @@ async def discover_assistant_tools(
     *,
     mcp_connection_id: str | None = None,
     scope: AssistantExecutionScope | None = None,
+    prompt: str = "",
 ) -> AssistantToolset:
     """Discover only tools that are enabled, authorized and executable now."""
 
     registry = build_default_tool_registry()
+    scope = scope or AssistantExecutionScope.personal(user)
     identifiers = [
         descriptor.identifier
         for descriptor in registry.descriptors()
-        if not descriptor.external and _feature_enabled(descriptor.identifier)
+        if mcp_connection_id is None
+        and not descriptor.external
+        and _feature_enabled(descriptor.identifier)
     ]
+    external_degraded = False
 
-    if settings.AI_ENABLED and settings.AI_MCP_ENABLED and settings.INTEGRATIONS_ENABLED:
-        from backend.modules.mcp.registry import enabled as mcp_enabled  # noqa: PLC0415
+    if scope.restricted_external_context and mcp_connection_id is not None:
+        raise HTTPException(403, "External tools cannot receive application context")
+    if (
+        not scope.restricted_external_context
+        and settings.AI_ENABLED
+        and settings.AI_MCP_ENABLED
+        and settings.INTEGRATIONS_ENABLED
+    ):
         from backend.modules.mcp.tools import register_mcp_tools  # noqa: PLC0415
 
-        if mcp_enabled():
-            try:
-                identifiers += await register_mcp_tools(
-                    registry,
-                    user.id,
-                    connection_id=mcp_connection_id,
-                )
-            except HTTPException as exc:
-                # A stale or revoked connection must not break unrelated tools.
-                if exc.status_code not in {403, 404, 409}:
-                    raise
-            except Exception:
-                # Optional external capability outages stay isolated from
-                # native tools and the core conversation.
-                logger.warning("MCP tool discovery unavailable", exc_info=True)
-    scope = scope or AssistantExecutionScope.personal(user)
+        try:
+            identifiers += await register_mcp_tools(
+                registry,
+                user.id,
+                connection_id=mcp_connection_id,
+                organization_id=scope.organization_id,
+                prompt=prompt,
+                tool_limit=max(0, MAX_AGENT_TOOL_IDS - len(identifiers)),
+            )
+        except HTTPException as exc:
+            if mcp_connection_id is not None:
+                raise
+            logger.warning("MCP tool discovery unavailable: %s", exc.status_code)
+            external_degraded = True
+        except Exception:
+            if mcp_connection_id is not None:
+                logger.warning("Selected MCP tool discovery unavailable")
+                raise HTTPException(503, "Selected connection is temporarily unavailable") from None
+            logger.warning("MCP tool discovery unavailable")
+            external_degraded = True
     context = ToolExecutionContext(
         user_id=scope.user_id,
         tenant_id=scope.tenant_id,
+        organization_id=scope.organization_id,
         run_id="discovery",
         permissions=scope.permissions,
         is_admin=user.is_admin,
@@ -116,8 +134,15 @@ async def discover_assistant_tools(
             continue
         authorized.append(identifier)
     identifiers = authorized
+    if mcp_connection_id is not None and not identifiers:
+        raise HTTPException(409, "Selected connection has no available approved tools")
     descriptors = registry.descriptors(identifiers)
-    return AssistantToolset(registry=registry, tool_ids=identifiers, descriptors=descriptors)
+    return AssistantToolset(
+        registry=registry,
+        tool_ids=identifiers,
+        descriptors=descriptors,
+        external_degraded=external_degraded,
+    )
 
 
 def _model_supports_tools(gateway: AiModelGateway, *, provider_key: str, model: str) -> bool:
@@ -212,12 +237,25 @@ class AssistantOrchestrator:
         scope = self.scope
         with use_policy(self.policy):
             toolset = self.toolset or await discover_assistant_tools(
-                self.user, mcp_connection_id=mcp_connection_id, scope=scope
+                self.user,
+                mcp_connection_id=mcp_connection_id,
+                scope=scope,
+                prompt=messages[-1].content or "" if messages else "",
+            )
+        if toolset.external_degraded and progress_sink is not None:
+            await progress_sink(
+                AssistantProgressEvent(
+                    type="external.degraded",
+                    run_id=run_id,
+                    message="External tools are temporarily unavailable.",
+                )
             )
 
         if not toolset.tool_ids or not _model_supports_tools(
             self.gateway, provider_key=provider_key, model=model
         ):
+            if mcp_connection_id is not None:
+                raise HTTPException(409, "Selected account requires a model with tool support")
             if initial_state is not None:
                 return initial_state, None
             # Keep conversational functionality truthful when the selected
@@ -235,6 +273,11 @@ class AssistantOrchestrator:
                 policy=self.policy,
             )
 
+        if mcp_connection_id is not None:
+            system_prompt += (
+                "\n\nThe user selected a specific external account. State whether you consulted "
+                "it, and only report account data supported by a successful tool result."
+            )
         definition = AgentDefinitionConfig(
             key="assistant",
             name="Application assistant",

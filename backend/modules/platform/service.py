@@ -276,9 +276,9 @@ class PlatformConfigService:
         await invalidate_platform_caches()
         return await self._load_platform_config()
 
-    async def ensure_module_enabled(self, module_key: str) -> None:
-        metadata = await self.get_platform_metadata()
-        if module_key not in metadata.enabled_modules:
+    async def ensure_module_enabled(self, module_key: str, *, fresh: bool = False) -> None:
+        config = await (self._load_platform_config() if fresh else self.get_platform_config())
+        if module_key not in config.enabled_modules:
             raise HTTPException(status_code=404, detail=f"Module `{module_key}` is not enabled")
 
     async def _upsert_setting(self, key: str, value: str, description: str) -> None:

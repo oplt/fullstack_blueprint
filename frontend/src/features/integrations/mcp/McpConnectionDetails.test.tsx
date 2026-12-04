@@ -14,10 +14,21 @@ const row: McpConnection = {
     discovered_at: null,
     last_checked_at: null,
     tools: [
-        { id: "first", name: "first", description: "", approved: true },
-        { id: "second", name: "second", description: "", approved: false },
+        { id: "first", name: "first", description: "", approved: true, input_schema: { type: "object" }, fingerprint: "abc" },
+        { id: "second", name: "second", description: "", approved: false, input_schema: { type: "object" }, fingerprint: "def" },
     ],
 };
+
+it("shows the reviewed schema and fingerprint before approval", () => {
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <McpConnectionDetails owner="owner" connection={row} onChanged={vi.fn()} />
+        </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getAllByText("Review arguments and revision")[0]);
+    expect(screen.getByText(/Fingerprint abc/)).toBeInTheDocument();
+    expect(screen.getAllByText(/"type": "object"/).length).toBeGreaterThan(0);
+});
 
 it("preserves a dirty consent draft and requires conflict review after a revision change", () => {
     const client = new QueryClient();

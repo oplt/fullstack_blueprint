@@ -1,4 +1,4 @@
-"""Admin-only MCP catalog endpoints; user tokens still go to existing connect API."""
+"""Deployment-scoped admin catalog; user tokens stay in personal connect APIs."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +13,7 @@ from backend.modules.mcp.configuration import (
     list_configurations,
     remove_configuration_with_audit,
 )
-from backend.modules.mcp.registry import enabled, servers
+from backend.modules.mcp.registry import descriptor_hash, enabled, servers
 from backend.modules.mcp.schemas import (
     DiscoveredTool,
     ServerConfigurationView,
@@ -31,7 +31,7 @@ async def _baseline(db: AsyncSession):
         raise HTTPException(404, "MCP is disabled")
     await PlatformConfigService(db).ensure_module_enabled("ai")
     try:
-        return servers()
+        return servers(for_review=True)
     except ValueError as exc:
         raise HTTPException(503, "Invalid deployment MCP configuration") from exc
 
@@ -60,12 +60,18 @@ async def put_configuration(
 async def discover_configuration(
     payload: ServerDiscoveryRequest,
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(get_admin_user),
+    admin: User = Depends(get_admin_user),
 ):
     await _baseline(db)
-    tools = await discover_server_tools(db, payload)
+    tools = await discover_server_tools(db, payload, principal=admin.id)
     return [
-        DiscoveredTool(name=t["name"], description=t["description"], input_schema=t["schema"])
+        DiscoveredTool(
+            name=t["name"],
+            description=t["description"],
+            input_schema=t["schema"],
+            output_schema=t.get("output_schema"),
+            fingerprint=descriptor_hash(t),
+        )
         for t in tools
     ]
 

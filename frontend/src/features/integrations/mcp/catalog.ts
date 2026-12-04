@@ -165,6 +165,8 @@ export function connectionStatus(entry: CatalogEntry): { label: string; tone: "s
         return { label: "Needs attention", tone: "warning" };
     }
     if (entry.server) return { label: "Not connected", tone: "neutral" };
+    if (entry.configuration?.status === "invalid")
+        return { label: "Configuration invalid", tone: "warning" };
     if (entry.configuration)
         return entry.configuration.enabled
             ? { label: "Configuration unavailable", tone: "warning" }

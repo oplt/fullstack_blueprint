@@ -29,6 +29,7 @@ from backend.modules.agents.contracts import (
     ToolExecutionDenied,
     ToolExecutionResult,
     ToolSideEffect,
+    require_supported_execution,
 )
 from backend.modules.ai.repository import AiRepository
 
@@ -68,12 +69,13 @@ class InMemoryToolExecutionLedger:
         self,
         *,
         idempotency_key: str,
-        definition: ToolDefinition,  # noqa: ARG002
+        definition: ToolDefinition,
         context: ToolExecutionContext,
         call: Callable[[ToolExecutionContext], Awaitable[ToolExecutionResult]],
         attempt: int = 1,
         allow_replay: bool = True,
     ) -> ToolExecutionResult:
+        require_supported_execution(definition)
         if allow_replay:
             cached = await self.get(idempotency_key)
             if cached is not None:
@@ -200,6 +202,7 @@ class PostgresExecutionLedger:
         attempt: int = 1,
         allow_replay: bool = True,
     ) -> ToolExecutionResult:
+        require_supported_execution(definition)
         workflow_id = self._resolve_workflow_id()
         async with SessionLocal() as db:
             repo = AiRepository(db)

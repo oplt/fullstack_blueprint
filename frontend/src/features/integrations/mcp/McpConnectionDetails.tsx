@@ -28,7 +28,8 @@ function statusLabel(connection: McpConnection): {
     label: string;
     variant: "success" | "warning" | "destructive" | "outline";
 } {
-    if (!connection.available) return { label: "Configuration changed", variant: "warning" };
+    if (!connection.available || connection.error_code === "auth_required")
+        return { label: "Reconnect required", variant: "warning" };
     if (connection.status === "connected") return { label: "Healthy", variant: "success" };
     if (connection.status === "unhealthy") return { label: "Needs attention", variant: "destructive" };
     return { label: connection.status, variant: "outline" };
@@ -59,7 +60,10 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
             if (kind === "test") return testConnection(connection.id);
             if (kind === "discover") return discover(connection.id);
             if (kind === "disconnect") return disconnect(connection.id);
-            return setConsent(connection.id, draft, connection.generation);
+            const reviewedGeneration = draftState?.generation ?? connection.generation;
+            if (reviewedGeneration !== connection.generation)
+                throw new Error("Review the changed tool catalog before saving");
+            return setConsent(connection.id, draft, reviewedGeneration);
         },
         onSuccess: (_result, kind) => {
             setError(null);
@@ -218,6 +222,30 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                                     </span>
                                 </span>
                             </label>
+                            <details className="mt-2 text-xs/4">
+                                <summary className="cursor-pointer">Review arguments and revision</summary>
+                                <p className="mt-2 text-muted-foreground">
+                                    External read only tool. Arguments are sent to {server?.display_name ?? connection.server_name}.
+                                    Revision {tool.version}. Fingerprint {tool.fingerprint}.
+                                </p>
+                                {!!tool.policy?.required_scopes?.length && (
+                                    <p className="text-muted-foreground">
+                                        Required provider scopes: {tool.policy.required_scopes.join(", ")}
+                                    </p>
+                                )}
+                                <p className="mt-2 font-medium">Input schema</p>
+                                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
+                                    {JSON.stringify(tool.input_schema, null, 2)}
+                                </pre>
+                                {tool.output_schema && (
+                                    <>
+                                        <p className="mt-2 font-medium">Output schema</p>
+                                        <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all">
+                                            {JSON.stringify(tool.output_schema, null, 2)}
+                                        </pre>
+                                    </>
+                                )}
+                            </details>
                         </div>
                     ))
                 )}

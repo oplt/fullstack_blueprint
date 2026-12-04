@@ -2,17 +2,31 @@
 
 import hashlib
 import json
+import logging
 from functools import lru_cache
 from importlib.util import find_spec
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from backend.core.config import settings
 from backend.core.safe_http import validate_url
 
 MAX_SERVERS = 32
+FINGERPRINT_FORMAT = 2
+BLOCKED_TOOL_NAMES = ("admin", "database", "filesystem", "file_system", "shell", "exec", "sudo")
+logger = logging.getLogger(__name__)
+
+
+class ReadToolPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: bool = True
+    effect: Literal["read_only"] = "read_only"
+    owner_scope: Literal["personal"] = "personal"
+    data_class: Literal["external_query"] = "external_query"
+    required_scopes: tuple[str, ...] = Field(default=(), max_length=16)
+    timeout_seconds: float | None = Field(default=None, gt=0, le=300)
 
 
 class Server(BaseModel):
@@ -27,9 +41,16 @@ class Server(BaseModel):
     setup_url: str | None = Field(default=None, max_length=2048)
     capabilities: frozenset[str] = Field(default_factory=frozenset, max_length=16)
     read_only_tools: frozenset[str] = Field(default_factory=frozenset, max_length=32)
+    read_tool_policies: dict[str, ReadToolPolicy] = Field(default_factory=dict, max_length=32)
     # Legacy configuration remains accepted but does not authorize any operation.
     tool_allowlist: frozenset[str] = frozenset()
     credential_ref: str | None = None
+
+    @model_validator(mode="after")
+    def policy_tools_are_allowlisted(self):
+        if not self.read_tool_policies.keys() <= self.read_only_tools:
+            raise ValueError("MCP policies require a locally allowlisted tool")
+        return self
 
     @property
     def endpoint_hash(self) -> str:
@@ -50,6 +71,19 @@ def security_fingerprint(server: Server) -> str:
             "transport": server.transport,
             "enabled": server.enabled,
             "read_only_tools": sorted(server.read_only_tools),
+            **(
+                {
+                    "read_tool_policies": {
+                        name: {
+                            **policy.model_dump(mode="json"),
+                            "required_scopes": sorted(set(policy.required_scopes)),
+                        }
+                        for name, policy in server.read_tool_policies.items()
+                    }
+                }
+                if server.read_tool_policies
+                else {}
+            ),
         }
     )
 
@@ -100,30 +134,37 @@ def _cached_servers(
     enabled_flag: bool,
     payload: str,
     allowed_hosts: tuple[str, ...],
+    for_review: bool = False,
 ) -> tuple[tuple[str, Server], ...]:
     if not enabled_flag:
         return ()
     values = TypeAdapter(list[Server]).validate_json(payload or "[]")
     if len(values) > MAX_SERVERS or len({v.name for v in values}) != len(values):
         raise ValueError("Invalid MCP server catalog")
+    if for_review:
+        return tuple((value.name, value) for value in values)
     result = {}
     for value in values:
         if not value.enabled:
             continue
         try:
             validate_server_configuration(value, allowed_hosts=set(allowed_hosts))
-        except ValueError as exc:
-            raise ValueError(f"Invalid MCP server {value.name}: {exc}") from exc
+        except ValueError:
+            logger.warning(
+                "MCP environment server skipped because its configuration is unavailable"
+            )
+            continue
         result[value.name] = value
     return tuple(result.items())
 
 
-def servers() -> dict[str, Server]:
+def servers(*, for_review: bool = False) -> dict[str, Server]:
     return dict(
         _cached_servers(
             enabled(),
             settings.AI_MCP_SERVERS_JSON or "",
             tuple(settings.AI_MCP_ALLOWED_HOSTS),
+            for_review,
         )
     )
 
@@ -145,27 +186,99 @@ def tool_id(connection_id: str, descriptor: dict) -> str:
 
 def descriptor_hash(descriptor: dict) -> str:
     """Executable metadata only; local revision fields never come from the server."""
-    return digest({key: descriptor[key] for key in ("name", "description", "schema")})
+    return digest(
+        {
+            "format": FINGERPRINT_FORMAT,
+            "name": descriptor["name"],
+            "description": descriptor["description"],
+            "schema": descriptor["schema"],
+            "output_schema": descriptor.get("output_schema"),
+            "annotations": descriptor.get("annotations", {}),
+            "metadata": descriptor.get("metadata", {}),
+        }
+    )
 
 
-def revision_catalog(catalog: list[dict], previous: list[dict]) -> list[dict]:
+def executable_name(server: Server, name: str) -> bool:
+    policy = server.read_tool_policies.get(name)
+    return (
+        name in server.read_only_tools
+        and (policy is None or policy.enabled)
+        and not any(part in name.lower() for part in BLOCKED_TOOL_NAMES)
+    )
+
+
+def tool_scopes_allowed(server: Server, name: str, scopes: list[str]) -> bool:
+    policy = server.read_tool_policies.get(name)
+    return policy is None or set(policy.required_scopes).issubset(scopes)
+
+
+def tool_timeout(server: Server, name: str) -> float:
+    policy = server.read_tool_policies.get(name)
+    timeout = policy.timeout_seconds if policy else None
+    return (
+        min(settings.AI_MCP_CALL_TIMEOUT_SECONDS, timeout)
+        if timeout
+        else settings.AI_MCP_CALL_TIMEOUT_SECONDS
+    )
+
+
+def executable_tool(server: Server, descriptor: dict) -> bool:
+    return (
+        descriptor.get("fingerprint_format") == FINGERPRINT_FORMAT
+        and not descriptor.get("removed", False)
+        and executable_name(server, descriptor.get("name", ""))
+    )
+
+
+def tool_revision_hash(descriptor: dict, server_fingerprint: str) -> str:
+    return digest(
+        {
+            "descriptor": descriptor_hash(descriptor),
+            "version": descriptor.get("version", 1),
+            "server": server_fingerprint,
+        }
+    )
+
+
+def revision_catalog(
+    catalog: list[dict], previous: list[dict], *, account_changed: bool = False
+) -> list[dict]:
     old = {item["name"]: item for item in previous}
     result = []
     for item in catalog:
         prior = old.get(item["name"])
         version = prior.get("version", 1) if prior else 1
-        if prior and descriptor_hash(prior) != descriptor_hash(item):
+        if prior and (
+            account_changed
+            or prior.get("removed")
+            or descriptor_hash(prior) != descriptor_hash(item)
+        ):
             version += 1
         result.append({**item, "version": version})
+    active = {item["name"] for item in catalog}
+    result.extend(
+        {
+            "name": item["name"],
+            "version": item.get("version", 1),
+            "removed": True,
+            "fingerprint_format": FINGERPRINT_FORMAT,
+        }
+        for item in previous
+        if item["name"] not in active
+    )
     return result
 
 
 class ManagedServer(Server):
     revision: str = Field(min_length=1, max_length=36)
     authorization_revision: str = Field(default="", max_length=36)
+    legacy_empty_epoch: bool = False
 
     @property
     def endpoint_hash(self) -> str:
+        if not self.authorization_revision and not self.legacy_empty_epoch:
+            return super().endpoint_hash
         return digest(
             {"configuration": security_fingerprint(self), "revision": self.authorization_revision}
         )

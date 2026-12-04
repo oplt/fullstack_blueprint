@@ -16,7 +16,7 @@ from weakref import WeakValueDictionary
 import httpx
 
 from backend.core.config import settings
-from backend.core.http_response_limits import BoundedResponseStream
+from backend.core.http_response_limits import BoundedResponseStream, ResponseBudget
 
 DNS_TIMEOUT = 3.0
 CONNECT_TIMEOUT = 3.0
@@ -27,6 +27,7 @@ MAX_DNS_NAME_LENGTH = 253
 MAX_URL_WHITESPACE_CODEPOINT = 32
 DELETE_CODEPOINT = 127
 IPV6_SOCKADDR_LENGTH = 4
+MAX_PROTOCOL_HEADERS_BYTES = 16_384
 
 BLOCKED_IPV6_NETWORKS = (
     ipaddress.ip_network("64:ff9b::/96"),
@@ -62,6 +63,8 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
         allowed_hosts: set[str],
         allowed_origin: str | None = None,
         max_response_bytes: int | None = None,
+        response_budget: ResponseBudget | None = None,
+        max_request_bytes: int | None = None,
     ):
         self.allowed_hosts = allowed_hosts
         self.allowed_origin = (
@@ -70,6 +73,8 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
             else None
         )
         self.max_response_bytes = max_response_bytes
+        self.response_budget = response_budget
+        self.max_request_bytes = max_request_bytes
         self.transport = httpx.AsyncHTTPTransport(
             verify=True,
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=0),
@@ -85,6 +90,7 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
             self.allowed_origin.port,
         ):
             raise UnsafeTargetError("Connection origin does not match authorized server")
+        self._validate_request_size(request)
         hostname = url.raw_host.decode("ascii")
         addresses = await resolve_public_ips(hostname, url.port or 443)
         headers = httpx.Headers(request.headers)
@@ -108,23 +114,39 @@ class PinnedHttpsTransport(httpx.AsyncBaseTransport):
                     raise UnsafeTargetError("External response exceeds byte limit")
                 if not isinstance(response.stream, httpx.AsyncByteStream):
                     raise UnsafeTargetError("Expected asynchronous response stream")
-                response.stream = BoundedResponseStream(response.stream, self.max_response_bytes)
+                response.stream = BoundedResponseStream(
+                    response.stream, self.max_response_bytes, self.response_budget
+                )
             except (ValueError, TypeError):
                 await response.aclose()
                 raise UnsafeTargetError("External response violates resource limits") from None
         return response
 
+    def _validate_request_size(self, request: httpx.Request) -> None:
+        if self.max_request_bytes is not None:
+            try:
+                body_size = len(request.content)
+            except httpx.RequestNotRead:
+                raise UnsafeTargetError(
+                    "Streaming protocol request bodies are prohibited"
+                ) from None
+            headers_size = sum(len(key) + len(value) + 4 for key, value in request.headers.raw)
+            if body_size > self.max_request_bytes or headers_size > MAX_PROTOCOL_HEADERS_BYTES:
+                raise UnsafeTargetError("External request violates resource limits")
+
     async def aclose(self) -> None:
         await self.transport.aclose()
 
 
-def secure_http_client_factory(
+def secure_http_client_factory(  # noqa: PLR0913
     headers: dict[str, str] | None = None,
     timeout: httpx.Timeout | None = None,
     auth: httpx.Auth | None = None,
     *,
     allowed_origin: str | None = None,
     max_response_bytes: int | None = None,
+    response_budget: ResponseBudget | None = None,
+    max_request_bytes: int | None = None,
 ) -> httpx.AsyncClient:
     """Create the restricted HTTPX client used by optional outbound adapters."""
     return httpx.AsyncClient(
@@ -135,6 +157,8 @@ def secure_http_client_factory(
             allowed_hosts=set(settings.AI_MCP_ALLOWED_HOSTS),
             allowed_origin=allowed_origin,
             max_response_bytes=max_response_bytes,
+            response_budget=response_budget,
+            max_request_bytes=max_request_bytes,
         ),
         trust_env=False,
         follow_redirects=False,

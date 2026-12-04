@@ -28,7 +28,7 @@ const fullscreenPanelClass =
 // eslint-disable-next-line complexity
 export function AiAssistantHost() {
     const { t } = useTranslation();
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated, currentUser } = useAuth();
     const configuration = useApplicationConfiguration();
     const { data: metadata } = usePlatformMetadata();
     const {
@@ -123,6 +123,8 @@ export function AiAssistantHost() {
                         }
                     >
                         <AiChatWindow
+                            mcpEnabled={metadata?.available_features?.includes("mcp") === true}
+                            mcpOwnerId={currentUser?.id}
                             presentation={presentation}
                             speechEnabled={speechEnabled}
                             speechLimits={speechLimits}

@@ -36,7 +36,12 @@ const AiConversationsPage = lazy(() => import("../features/ai/conversations/AiCo
 const AiUsagePage = lazy(() => import("../features/ai/usage/AiUsagePage"));
 const RagView = lazy(() => import("../features/rag/RagView").then((m) => ({ default: m.default })));
 const MemoryView = lazy(() => import("../features/memory/MemoryView").then((m) => ({ default: m.default })));
-const AgentView = lazy(() => import("../features/agents/AgentView").then((m) => ({ default: m.default })));
+const AgentView = lazy(() => import("../features/agents/AgentView").then(({ default: View }) => ({
+    default: function AgentRoute() {
+        const { currentUser } = useAuth();
+        return <View key={currentUser?.id} owner={currentUser?.id} />;
+    },
+})));
 
 type ManagedRoute = {
     path: string;

@@ -194,12 +194,46 @@ class IntegrationRegistry:
         )
         if row is None or not row.encrypted_credentials:
             raise HTTPException(status_code=404, detail="Integration not found")
-        refreshed = await refresher(self.cipher.decrypt(row.encrypted_credentials))
+        previous = row.encrypted_credentials
+        credentials = self.cipher.decrypt(previous)
+        await self.db.rollback()
+        refreshed = await refresher(credentials)
+        row = await self._active_credential_for_update(tenant_id, integration_id)
+        if row is None or row.encrypted_credentials != previous:
+            await self.db.rollback()
+            raise HTTPException(409, "Integration credentials changed during refresh")
         row.encrypted_credentials = self.cipher.encrypt(refreshed)
         row.health_status = "unknown"
         row.updated_at = datetime.now(UTC)
         await self.audit(tenant_id, row.id, user_id, "credentials_refreshed", {})
         return row
+
+    async def _active_credential_for_update(
+        self, tenant_id: str, integration_id: str
+    ) -> TenantIntegration | None:
+        return await self.db.scalar(
+            select(TenantIntegration)
+            .where(
+                TenantIntegration.id == integration_id,
+                TenantIntegration.tenant_id == tenant_id,
+                TenantIntegration.status == "active",
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    async def rewrap_credentials(self, *, tenant_id: str, integration_id: str) -> bool:
+        """Rewrite an old envelope in the caller's transaction without remote I/O."""
+        row = await self._active_credential_for_update(tenant_id, integration_id)
+        if row is None or not row.encrypted_credentials:
+            return False
+        ciphertext = row.encrypted_credentials
+        credentials = self.cipher.decrypt(ciphertext)
+        if self.cipher.uses_active_key(ciphertext):
+            return False
+        row.encrypted_credentials = self.cipher.encrypt(credentials)
+        await self.audit(tenant_id, row.id, None, "mcp.credentials_rewrapped", {})
+        return True
 
     async def audit(
         self,

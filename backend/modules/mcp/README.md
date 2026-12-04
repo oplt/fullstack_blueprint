@@ -29,9 +29,12 @@ enablement flags; setting invented environment variables does not enable them.
 
 Existing budgets are `AI_MCP_CONNECT_TIMEOUT_SECONDS` (3),
 `AI_MCP_DISCOVERY_TIMEOUT_SECONDS` (10), `AI_MCP_CALL_TIMEOUT_SECONDS` (30),
-`AI_MCP_MAX_CONCURRENT_CALLS` (5 per process), `AI_MCP_MAX_RESPONSE_BYTES`
-(1048576), and argument/schema byte limits (65536 each). The SDK operation timeout
-includes semaphore wait. Agent/run deadlines may impose a shorter upper bound.
+`AI_MCP_MAX_CONCURRENT_CALLS` (5 across workers), `AI_MCP_MAX_RESPONSE_BYTES`
+(1048576 per response), and argument/schema byte limits (65536 each). Redis
+enforces deployment, server host, and principal quotas before opening a session.
+Saturation returns 429 with `Retry-After`. An unavailable limiter returns 503.
+The deadline includes admission and session work. Agent/run deadlines may impose
+a shorter upper bound.
 
 Never place bearer tokens in server URLs, browser storage, or source control.
 Users supply tokens through the connection dialog; credentials are encrypted by
@@ -49,9 +52,16 @@ Consent updates require `version`, the reviewed connection generation, on
 `PUT /api/v1/mcp/connections/{id}/tools`. Missing versions receive 422; stale
 versions receive 409. Refresh and review a conflicting draft before resubmission.
 Tool IDs identify a connection and remote name. Tool `version` increments when
-the schema or description changes; any such change removes its prior consent.
-Every invocation still verifies the descriptor in the same remote session before
-dispatch. There is no catalog/session cache that weakens this check.
+bounded remote metadata changes or a removed name reappears. Removed entries stay
+as tombstones; legacy fingerprint formats cannot execute until rediscovery and
+approval. Every invocation verifies the descriptor in the same remote session,
+then rechecks local authorization immediately before `call_tool`. No database
+transaction can atomically cancel a request already sent to the server.
+
+Tool schemas use a bounded Draft 2020-12 subset. References may point to local
+definitions via JSON Pointer. Alternate dialects, schema IDs and anchors,
+regex keywords, unique array checks and unevaluated keywords are rejected.
+Argument limits cover UTF-8 bytes, depth, collection size and validation work.
 
 Credential rotation verifies the candidate outside a database transaction, locks
 the integration before the connection, checks generation, and clears approvals.
@@ -74,10 +84,12 @@ There is no assistant mode and no `mcp:` prompt prefix: MCP is an authorized
 capability selected by the model like any other tool. External tools are only
 discovered when MCP is enabled and the active processing policy permits external
 read-only tools. Their metadata and results are untrusted data; credentials are
-resolved at call time and never exposed to the model. Conversation and page
-context remain available for tool selection under the same processing policy,
-and confidential page or voice sources still tighten that policy before any
-provider or external call.
+resolved at call time and never exposed to the model. Fresh personal chats can
+select one account explicitly. Such turns reject application context and prior
+conversation history. The runtime blocks outbound calls after native retrieval
+and blocks switching personal destinations within one run. Confidential page or
+voice sources tighten processing policy before any provider or external call.
+Sensitive application data remains ineligible for MCP disclosure.
 
 MCP workflows remain restricted to one personal connection without native tools.
 Definitions bind reviewed descriptor fingerprints server-side; execution checks
@@ -86,9 +98,28 @@ require recreating the definition after review. External writes remain denied
 because durable dispatch/outcome reconciliation is not implemented. Native and
 external read replays execute authorization again rather than return cached data.
 
+Administrators can add `read_tool_policies` to an allowlisted tool to disable it,
+require verified provider scopes, or shorten its timeout. Policies apply to one
+personal destination and change the authorization fingerprint. Manually entered
+tokens do not establish verified scopes. The scope requirement fails closed
+until the integration records a verified grant.
+
+## Provider verification
+
+The [Google Workspace tool reference](https://developers.google.com/workspace/guides/mcp-server-tools)
+documents the Gmail, Drive, and Calendar read tools suggested by the presets.
+The [Google endpoint guide](https://developers.google.com/workspace/guides/configure-mcp-servers#handle-user-approvals-with-form-elicitation)
+describes the limited `/mcp/v1self` fallback for hosts without form elicitation.
+The [GitHub remote guide](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md#url-path-parameters)
+documents the `/readonly` suffix. These references establish the suggested
+configuration. Release acceptance still requires live discovery and restricted
+account tests for each provider, including a denied access case.
+Slack, Microsoft, and Notion remain configuration presets.
+
 ## Upgrade and troubleshooting
 
-No database schema migration is required for these corrections. Catalog revisions
+Apply Alembic revision `0036` for ordered health attempts, pagination indexes,
+and existing environment override fingerprint compatibility. Catalog revisions
 live in the existing JSON column, and revocation timestamps remain on the shared
 integration row. Existing descriptor-derived IDs are intentionally not transferred
 to new name-derived IDs: rediscover and reapprove tools, then recreate affected
@@ -100,13 +131,27 @@ Configure `INTEGRATION_CREDENTIAL_PREVIOUS_KEYS_JSON` with retained prior secret
 when changing the active key. Keep legacy JWT/MCP keys until existing ciphertext
 has been explicitly rewritten and verified; changing a key does not rewrite rows.
 
+On a trusted deployment shell, run:
+
+```sh
+backend/.venv/bin/python -m backend.scripts.mcp_credentials rewrap --owner USER_ID --connection CONNECTION_ID
+backend/.venv/bin/python -m backend.scripts.mcp_credentials revoke --owner USER_ID --connection CONNECTION_ID
+```
+
+Rewrap verifies the envelope before writing and can be repeated safely. Retain
+old keys until every active envelope and the required backups have been verified.
+Revoke clears local access even when MCP and AI are disabled. Provider tokens
+must be revoked separately with the provider. Audit records remain available for
+the deployment's retention process. This command never purges the records.
+
 For 409, refresh the catalog and review consent or recreate a stale agent
 definition. For 502, check remote reachability and credentials; responses are
 sanitized. For 403, check effective organization/source processing policy before
 changing permissions. Audit persistence failures increment
 `mcp_audit_failures_total` and log a payload-free warning. Existing operation
 metrics include outcome counters, duration, queue wait, and active sessions with
-bounded labels. Apply network egress controls in addition to transport checks.
+bounded labels. The MCP Overview dashboard shows stage latency, saturation and
+audit failures. Apply network egress controls in addition to transport checks.
 
 ## Protocol test server
 

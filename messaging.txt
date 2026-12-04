@@ -1,0 +1,389 @@
+ MESSAGING BRIDGE PRODUCTION AUDIT
+ROLE AND OBJECTIVE
+Act as a senior Python/FastAPI, PostgreSQL, distributed systems, React/TypeScript and AI security engineer. Implement the fixes below in the existing repository. Deliver a secure, reliable, extensible phone-to-application and application-to-phone messaging capability. Preserve Telegram Bot API and official WhatsApp Cloud API only. Do not copy Troop's workforce system; reuse Blueprint's existing AI gateway, assistant, approval, speech, RAG, memory, identity, organization and audit services. Do not invent a second assistant or tool runtime.
+
+
+WHAT ALREADY EXISTS — KEEP IT
+- backend/modules/messaging/{adapters,admission,commands,diagnostics,envelopes,errors,http_client,installations,metrics,models,pairing,policies,providers,readiness,router,schemas,send_limits,service,supervisor,webhooks,worker}.py
+- Explicit provider installations, encrypted credentials, Telegram webhook secret, Meta HMAC, bounded envelopes, owner-scoped link/history, phone proof + browser confirmation, generation/binding fencing, per-account dedupe and receipts, queue leases, per-link FIFO, rate limits, diagnostics, independent heartbeat, safe uncertain state, retention, adapter registry.
+- Migrations 0014, 0017–0019, 0021–0023 cover messaging. Current migration head appears to be 0026_meeting_action_transcript_version; run alembic heads before adding revisions. Never edit deployed revisions or drop/recreate production tables.
+- Frontend already uses generated OpenAPI types, shared API client, TanStack Query, shadcn/Lucide, installation settings, pairing, filtered history, readiness and admin diagnostics.
+- Supported commands: plain text, /ask, /help, /status, /unlink confirm. The worker explicitly calls AiRunService.run_prompt with retrieval_query=None, document_ids=[], review_required=False, origin='messaging'. This is intentionally a text-only bridge, not the current workspace assistant. Missing roadmap capabilities must be delivered behind separate flags, after P0/P1 safety fixes.
+- Existing tests under backend/tests/{unit,integration,contracts}/messaging, backend/tests/migrations/test_messaging_fencing.py, frontend/src/features/messaging/*.test.tsx and frontend/e2e/messaging.spec.ts. Extend, do not delete, these tests.
+
+PRIORITY RULES
+P0 = safety/data integrity/authorization or duplicate/delivery hazards. P1 = reliability, operations, performance, correctness. P2 = roadmap feature gaps. Do P0/P1 first; keep optional features off until gates pass. Each fix requires a regression test that fails before and passes after. Run PostgreSQL concurrency tests using separate committed sessions and barriers, not SQLite or sleeps. No exactly-once claims about external APIs. Never auto-resend an ambiguous delivery. Do not silently relax CSRF, policy, identity checks or rate limits. Preserve default disabled behavior and WhatsApp opt-in.
+
+====================================================================
+P0-01 — BIND OUTBOUND BROWSER INTENT TO THE ACTUAL PHONE (confirmed contract gap)
+====================================================================
+Evidence: schemas.py:67-71 SendRequest carries provider/text/request_id only; router.py:221-232 passes these to queue_outbound. service.py:756-793 resolves the currently active link and constructs its idempotency key from the CURRENT binding_epoch. Channel already exposes binding_id (service.py:162); JobResponse exposes binding_id. frontend/src/api/messaging.ts:73-77 and MessagingChannels.tsx SendForm send only provider/text/request_id. A stale tab opened on phone A can submit after disconnect/relink to B; same request ID can also enqueue twice across epochs. Worker fencing cannot repair misbound admission.
+Files: schemas.py, service.py, router.py, models.py, migration, frontend/src/api/messaging.ts, MessagingChannels.tsx, generated contract, existing queue/scoped_delivery tests.
+Fix: require expected binding_id for ALL owner outbound sends, not only resend. Resolve owner + request id before inspecting current binding. Persist a durable owner-scoped idempotency record (owner_user_id, request_id unique, canonical payload hash including provider + expected binding + text, job_id, expires_at) or explicit job columns with equivalent uniqueness. Retention of idempotency should cover retry horizon, not depend on relink. Exact retry returns original job; mismatch 409. Never re-target. Require binding confirmation at the UI; invalidate draft attempt on user/binding change. For other callers update together; no unsafe legacy fallback. Existing historical jobs need not be guessed/backfilled as original browser request IDs unless safely parseable; migrate conservatively.
+
+```python
+# schemas.py — add to existing model
+class SendRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra='forbid')
+    provider: Provider
+    text: str = Field(min_length=1, max_length=1800)
+    request_id: UUID
+    binding_id: str = Field(min_length=3, max_length=128)
+
+# service.py — pattern inside existing owner-locked transaction
+fingerprint = sha256(canonical_json({
+    'provider': provider, 'binding_id': binding_id, 'text': text,
+}).encode()).hexdigest()
+previous = await lookup_owner_request(db, user_id, request_id)  # implement
+if previous:
+    if previous.payload_hash != fingerprint:
+        raise HTTPException(409, 'Request ID already used for a different message')
+    return await load_original_owner_job(db, previous)
+link = await lock_current_owner_link(db, user_id, provider)  # use existing locks
+if f'{link.id}:{link.binding_epoch}' != binding_id:
+    raise HTTPException(409, 'Phone connection changed; review the destination again')
+# Existing capacity/policy checks; create job and idempotency record atomically.
+```
+```tsx
+// messaging.ts + MessagingChannels.tsx — use generated request shape
+const request = { provider: channel.provider, text: value,
+  request_id: attempt.id, binding_id: channel.binding_id! };
+// Disable send without a binding ID; reset attempt and draft on binding change.
+// Mutation retries reuse EXACT request payload, not a new channel's binding.
+```
+Tests: stale A->B tab cannot send to B; lost 202 + relink + retry returns original job or safe retained tombstone; reuse with changed text/provider/binding 409; 2 tabs simultaneous duplicate only one job; another user cannot retrieve by request ID. Include original authenticated owner and current connection in resend path (P2-01).
+
+====================================================================
+P0-02 — FIX RECEIPT / SEND COMPLETION LOCK INVERSION (confirmed deadlock pattern)
+====================================================================
+Evidence: service.py:633-671 inserts receipt (holds row/unique-index transaction lock) THEN takes job FOR UPDATE. worker.py:674-703 updates/locks job THEN calls reconcile_receipts, which locks receipt rows (service.py:674-692). Concurrent replay of an already-existing receipt, a receipt transaction and acceptance/maintenance can create competing lock order. New uncommitted inserts may be invisible to SELECT under READ COMMITTED, so do not claim every first-receipt race deadlocks; test concurrent duplicate receipt and acceptance/cleanup. Also _apply_receipts handles all receipts in one ingress transaction and updates installation beforehand. Separate persistence from correlation to remove reverse order entirely.
+Files: service.py, worker.py, models.py, tests/integration/messaging/test_scoped_delivery.py, test_reliability.py.
+Fix: webhook transaction durably inserts receipt and commits without acquiring job locks. Reconcile from a separate transaction (bounded periodic worker or explicit after-commit best effort), strictly job -> receipt everywhere. Acceptance can commit provider ID first; reconciliation failure must not undo known acceptance. Keep scoped receipt uniqueness; retain receipts arriving early. Never acknowledge before durable insertion. Avoid locking unrelated installations during receipt-only processing.
+```python
+# service.py — ingress pattern
+async def persist_receipts(db, resolved, receipts):
+    for receipt in receipts:
+        await db.execute(insert(MessagingReceipt).values(
+            # existing scoped columns, timestamp, status, id
+        ).on_conflict_do_nothing(index_elements=[
+            'installation_scope', 'provider', 'provider_message_id', 'status'
+        ]))
+    # No job SELECT FOR UPDATE here; caller commits inbox and receipts.
+# worker: commit known acceptance first, then reconcile in a fresh transaction.
+# reconciliation: lock candidate job via SKIP LOCKED, then lock unapplied receipts.
+```
+Test early receipts, concurrent duplicate receipt, acceptance + recovery + cleanup, out-of-order success/failure, crash between acceptance and reconciliation. Use lock_timeout/test timeout; assert no deadlock and no evidence loss.
+
+====================================================================
+P0-03 — CLOSE CLAIM FENCING / LEASE RACES ON EVERY STATE UPDATE
+====================================================================
+Evidence: worker.py:384-410 _fail_generation reads claim without FOR UPDATE then ORM writes by primary key, allowing recovery/rotation/disconnect between read and commit. generate():471-489 direct ORM changes for outbound/help/status; 518-522 direct job.ai_run_id write before inference; _resume_generation:420-423 clears run id via ORM; completion updates at 433-445, 566-579 check token and state but omit unexpired lease. _load_claimed validates lease only at read time. A stale worker can overwrite cancelled/reclaimed work or associate the wrong run. _fail_orphan also terminalizes expired claims rather than letting recovery decide. _recover_expired:185-196 can fail a ready_to_send row with a live claim merely due to age. Fix every path, not just successful delivery.
+Files: worker.py, models.py, test_generation_recovery.py, test_queue.py, test_reliability.py, test_scoped_delivery.py.
+```python
+async def transition_claim(db, job_id, token, states, **values):
+    changed = await db.execute(update(MessagingJob).where(
+        MessagingJob.id == job_id,
+        MessagingJob.claim_token == token,
+        MessagingJob.status.in_(states),
+        MessagingJob.lease_expires_at > func.now(),
+    ).values(**values).returning(MessagingJob.id))
+    return changed.scalar_one_or_none() is not None
+# Use for help/status, run reservation, failed run reset, retry, completion;
+# if False: rollback, stop; never perform external I/O or audit success.
+```
+Use DB time consistently for claims and leases, not unsynchronized worker clocks. For updates needing attempt count, acquire row lock and recheck predicate under lock; commit before network calls. Expired claims left for recovery; recovery atomically fences them. Make age handling explicit: claim query includes deadline, recovery expires only unclaimed/expired work, final send rechecks deadline. Distinguish queue-age expiry from revoked channel. Never resurrect cancelled rows. Late provider success is a special send-token-based evidence transition already supported; preserve it, never allow stale inference success to authorize delivery. Add DB CHECKs for valid state combinations only after cleaning old rows.
+Regression: pause worker after read, revoke or recover + reclaim in second session, resume old worker for each branch. Assert token, binding, cancellation and new run ID remain intact. Expired claim cannot start provider I/O. Tests must cover all fail/help/status/resume paths.
+
+====================================================================
+P0-04 — NEVER SEND AFTER SLOW GATE / BINDING CHANGE; PRESERVE KNOWN PROVIDER SUCCESS
+====================================================================
+Evidence: worker.py:755-786 calls _authorize_send (commits sending state) BEFORE Redis admit_send; gate may block for 2s, then provider call starts with old credentials/binding. _authorize_send:669-670 refresh starts another DB transaction; crash before send gives false uncertainty. record_send_result is called BEFORE _record_success: unexpected circuit instrumentation failure or cancellation can lose accepted provider ID. In _record_failure a known failed send can also be delayed by instrumentation. Some post-authorization race is unavoidable; minimize it, distinguish pre-I/O and possible I/O.
+Files: worker.py, send_limits.py, models.py, test_send_limits.py, test_scoped_delivery.py.
+Fix: derive a credential-free gate identity from claim in short transaction; apply bounded Redis gate before final send authorization. Revalidate exact binding, generation, owner, policy, deadline and WhatsApp window under locks immediately before irreversible call. Do not hold DB transaction across network I/O; no extra refresh round trip after commit. Materialize immutable delivery context before commit. Durable send-attempt token and phase; once I/O may have begun, ambiguous outcomes remain uncertain. Gate denial before I/O is safely retryable, not uncertain. On provider success persist provider ID/timestamp FIRST, then best-effort metrics/circuit update/audit. Redis failures must never erase known success. Separate admission budget from actual provider attempts; cap gate retries by deadline. If DB unavailable after success, bounded persistence retry with same send token (never repeat provider call).
+```python
+# illustrative ordering, not a drop-in replacement
+scope = await load_gate_scope(job_id, token)
+await admit_send(scope.provider, scope.account_scope)
+ctx = await authorize_and_snapshot(job_id, token)  # last DB fence; sending token
+if ctx is None:
+    return
+try:
+    async with asyncio.timeout(settings.MESSAGING_SEND_TIMEOUT_SECONDS):
+        result = await adapter.send(client, ctx.address, ctx.body, ctx.credentials)
+except DeliveryError as exc:
+    await persist_delivery_failure(ctx, exc)
+    await best_effort_circuit_update(ctx, exc)
+else:
+    await persist_known_acceptance(ctx, result)  # no provider retry
+    await best_effort_circuit_update(ctx, None)
+```
+Test revocation during Redis gate => zero provider calls; cancellation before/after authorization; success followed by Redis/circuit error still accepted; provider timeout => uncertain; late success matches send_token only. Document residual post-commit revocation race honestly.
+
+====================================================================
+P0-05 — MAKE INGRESS LOCKING / DEDUPE ACCOUNT-SAFE AND BOUNDED
+====================================================================
+Evidence: service.py:528 sorts by phone address, while admission.py:lock_link locks owner -> installation -> link. Batch spanning owners holds multiple owner locks and shared installation lock until commit. Concurrent owner B request can hold B while waiting on installation held by batch for A; batch then waits on B. Multiple batches also risk inverted order. Installation observation at 549-563 holds installation lock until receipts and commit. _ingest_one:424-436 unconditionally matches legacy inbox scope for every explicit account; identical Telegram update_id across bots can falsely dedupe a legitimate message when historical legacy rows exist. _link_matches_event:413-418 does not check installation_scope, despite event-scoped identity. models.py:85-89 active address uniqueness is provider+address globally, not account-scoped; deliberate deployment constraint or missing multi-tenant support, not silently change.
+Files: service.py, admission.py, pairing.py, models.py, migrations 0021/0022 (read only), router.py, scoped delivery and webhook tests.
+Fix: authenticate entire envelope before work; persist/commit per event or per owner in deterministic order, never hold one owner's lock while acquiring another's. HTTP 503 on transient admission/DB failure; previously committed events replay idempotently. Keep event + job + quota outcome atomic. Recheck installation generation inside each transaction; avoid stale ORM snapshot. For legacy rows, match only verified account scope; quarantine truly ambiguous historical records and fail closed only where documented; no global wildcard collision. Scope check in link matching and lock refresh. Explicitly decide one active address globally vs per verified account; preserve current stricter global rule until tenant-aware design and migration. Add scoped uniqueness and test migration if relaxing later.
+```python
+# ingress coordinator sketch: one transaction per event, sorted only for deterministic traversal
+for event in batch.events:
+    async with SessionLocal() as event_db:
+        async with event_db.begin():
+            # re-resolve authenticated account snapshot/generation, owner lock, link lock
+            outcome = await ingest_one_atomic(event_db, authenticated_account, event)
+        summary = summary.merge(outcome)
+# Catch transient DB errors at HTTP boundary, return 503; retry dedupes committed events.
+```
+Tests: two owners, same installation, simultaneous send and multi-event webhook; batch partial failure replay; same update_id across different verified bot accounts, historical legacy row; stale scope after env rotation; duplicate unlink cannot revoke new binding. No silent loss of messages from a different account.
+
+====================================================================
+P0-06 — ENFORCE ORGANIZATION POLICY AND EXPLICIT ACCESS SCOPE BEFORE ADDING TOOLS
+====================================================================
+Evidence: policies.py:external_delivery_allowed calls resolve_policy() without organization policy. installations.py stores tenant_id but active_installations/list_channels/pairing are deployment-scoped, as README explicitly acknowledges. core/processing_policy.py:61-73 supports organization policy; current assistant.py:194-277 uses scope tenant/organization/project/document IDs, permissions and policy. Text-only personal deployment may be intentional; exposing organization RAG/memory/workflows through existing bridge would bypass its policy and access scope. This is a rollout blocker, not proof of existing cross-org document exfiltration (retrieval currently disabled).
+Files: messaging/models.py, policies.py, installations.py, pairing.py, admission.py, service.py, readiness.py, worker.py, router.py; backend/core/processing_policy.py, backend/modules/ai/assistant.py and assistant_context.py, organization module and existing permission resolver. Use actual current organization membership models/functions from HEAD. Frontend installation/pairing forms.
+Fix: introduce explicit personal vs organization installation scope and capability grant. Persist immutable owner, tenant, org, project (where allowed), scope and version on jobs. Personal bridge cannot access organization resources by default; org bridge requires membership and permission, not admin status alone. Resolve strictest deployment + current org + requested policy on admission AND execution AND egress. Never assume a phone caller may use browser's admin privileges. For org policy local_only, reject external messaging egress even when inference is local; ensure receipt and opt-out administrative handling is independent of generation. Scope health/history/pair options/diagnostics appropriately. Existing deployment installations stay personal/deployment-only until explicitly migrated; default deny org capabilities.
+```python
+# policy pattern — use canonical organization ACL resolver, not untrusted payload IDs
+scope = await resolve_verified_messaging_scope(db, owner_id, binding_id)
+policy = resolve_policy(organization_policy=scope.organization_policy)
+if not allows_cloud_text(policy):
+    raise HTTPException(403, 'External messaging delivery blocked by policy')
+with use_policy(policy):
+    # invoke existing bounded AI service with scope and local provider
+    ...
+```
+Tests: wrong tenant installation/pair/history denied; membership removal and policy tightening after enqueue block output and tool actions; no personal-to-org implicit access; scope cannot be chosen by prompt text; org admin cannot access unrelated owners' conversations. Preserve deployment admin aggregate diagnostics only.
+
+====================================================================
+P1-01 — FIX WORKER LIFECYCLE, DRAIN AND MAINTENANCE STARVATION
+====================================================================
+Evidence: supervisor.py:supervise owns httpx.AsyncClient in try block; finally drains only AFTER async-with exits and closes client. Active delivery tasks can fail during graceful shutdown. fill counts already-done tasks until next polling pass; cleanup up to 20 batches and recover run synchronously in claim loop, delaying intake; heartbeat loop not supervised if unexpected exception escapes. worker.py:835-851 cleanup swallows exceptions and supervisor schedules next run in one hour even on failure. worker.py:802-833 only active-state query then sets terminal-state metrics to zero: misleading gauge.
+Files: supervisor.py, worker.py, metrics.py, tests/integration/messaging/test_supervisor.py, infra/docker-compose.yml, README.
+```python
+async with httpx.AsyncClient(...) as client:
+    try:
+        await claim_loop(client, stopped, running)
+    finally:
+        stopped.set()
+        await drain(running)  # client stays open until jobs finish/cancel
+# Then cancel/await maintenance and heartbeat, dispose engine and Redis.
+```
+Use structured concurrency with independently supervised recovery/cleanup tasks (bounded one per type per replica; advisory leader lock for expensive maintenance if measured). Backoff failed maintenance and surface unhealthy age; no silent one-hour pause. Wake claim loop on slot completion and use adaptive idle polling; retain DB polling as durable fallback. Ensure shutdown stops claiming, drains within Compose grace incl cancellation cleanup, preserves uncertain semantics. Correct gauge to active only or actually query terminal counts; distinguish counters vs gauges. Worker health requires recent progress/maintenance plus heartbeat, not heartbeat alone. Test fake client is open during drain, hung task bounded cancellation, DB outage then recovery, cleanup failure rescheduled, terminal gauge semantics, multiple replicas.
+
+====================================================================
+P1-02 — SEPARATE GENERATION/DELIVERY RETRIES; DEADLINE AND AI RUN RECOVERY
+====================================================================
+Evidence: worker.py:281-324 one attempt_count shared for generation and delivery; 384-410 generation retry doesn't check remaining queue age; 728-746 delivery does. claim lacks age predicate. _resume_generation returns None if run absent, clears failed/cancelled run ID; running run becomes ai_generation_uncertain. Need verify AiRunService in backend/modules/ai/runs.py persists initial run before provider and handles cancellation/idempotency; README admits shared budget. Claim path may consume last attempt before delivery; recovery can discard completed reply at exhausted budget. These are reliability/semantics issues, not proof of duplicated external delivery.
+Files: worker.py, models.py, backend/modules/ai/runs.py, schemas.py, errors.py, migration, readiness, config, README.
+Fix explicit generation_attempt_count, delivery_attempt_count, admission deferrals, immutable deadline_at (server DB time), prompt_version_id snapshot and stable run correlation. Split counters and configure limits; migrate legacy counts conservatively (never grant fresh retries to uncertain rows). Recovery should reuse completed run only if correct owner, origin, job correlation, prompt snapshot, nonempty output and valid scope. If initial run absent after reserved ID, distinguish proven pre-I/O from ambiguous, keep ID where safe. For crashed running run, fail closed or resume via canonical durable AI execution; no unbounded retries. If delivery never started and completed generation valid, allow separate delivery budget subject to deadline. Use Retry-After without truncating provider requirement; jitter with cap on locally generated delay. Do not set pending if next_attempt_at beyond deadline. Avoid silently returning empty/truncated answers as successful tasks; preserve current 1800-character text limit and show explicit continuation/truncation notice.
+```python
+# claim predicate addition
+MessagingJob.deadline_at > func.now()
+# choose counter by stage; atomic increment and lease claim
+# retry decision
+retry_at = db_now + timedelta(seconds=delay)
+if retry_at >= job.deadline_at or stage_attempts >= stage_limit:
+    await terminal_failure(...)
+else:
+    await fenced_reschedule(..., next_attempt_at=retry_at)
+```
+Tests: expired pending never claimed even before maintenance; expired live claim not stolen; generation succeeded at final generation attempt still eligible for delivery; repeated 429 not rerun inference; crash after AI commit reuses output; crash before durable run reserve; old/new lease races; usage idempotency.
+
+====================================================================
+P1-03 — ISOLATE PROVIDER SEND GATES, CLASSIFY FAILURES, BACKPRESSURE
+====================================================================
+Evidence: send_limits.py:_keys(provider) global provider circuit + one-second counter. worker.py:770-784 records ALL DeliveryError after provider starts as failure, including recipient/window/permanent auth/429. Five failures from a single installation block every bot/phone on that provider. success deletes failure counter even if concurrent failures are still relevant; _FAILURE extends circuit. Fixed window can burst at boundary. Current admission counts SQL aggregates per event and global soft cap; verify at scale rather than assert measured latency.
+Files: send_limits.py, worker.py, providers.py, admission.py, models.py, settings, tests/unit/messaging/test_send_limits.py.
+Fix hierarchical global emergency cap + per verified account/installation and recipient pacing as required by provider. Redis key uses hash of nonsecret scope, never raw token/phone. Redis cluster-compatible hash tags for multi-key Lua. Use token bucket/sliding limiter with atomic TTL, bounded jitter; honor provider Retry-After for the affected scope. Circuit opens on transient transport/server failures only, separate rate limit cooldown and invalid-credential health. Permanent recipient issues do not open global breaker. Half-open bounded probes; no failure reset from unrelated account. Redis gate fail closed; record known success before telemetry (P0-04). Distinguish transient installation overload (retry with 503 or explicit durable deferred queue policy) from intentional owner abuse throttle; show dropped outcomes to owner without content leakage. Keep global soft cap unless hard cap needed; if hard required use transactionally maintained slots, not SELECT COUNT followed by insert across owners.
+```python
+scope_key = sha256(f'{provider}:{account_scope}'.encode()).hexdigest()[:32]
+prefix = f'ga:messaging:send:{{{scope_key}}}'
+# Lua atomically checks account cooldown, rate tokens and half-open permit.
+# Classify errors by code, retryability, uncertainty; not bool failed for everything.
+```
+Tests: account A failure cannot block B, 429 honors retry, Redis outage no provider calls, half-open concurrency, local gate deferral does not consume delivery attempts, fixed workload rate benchmark.
+
+====================================================================
+P1-04 — WEBHOOK PROVISION / REVOCATION RACES AND HEALTH TRUTHFULNESS
+====================================================================
+Evidence: webhooks.py:23-59 reads generation and credentials, releases DB, makes external setWebhook/inspect, then conditional UPDATE. Rotation or revoke during that remote call can still mutate external webhook using old config even if DB UPDATE fails. provision only excludes revoked not revoking. installations.py:462-543 commits status=revoking, clears ciphertext and makes remote call, then finalizes; crash can strand revoking indefinitely. rotate_installation:411-451 does not reset last_webhook_at/webhook_status, so old generation's observed/configured state can look current. API health router.py:358-379 aggregates any healthy/unhealthy/mismatch per provider across installations, not current user's linked installation; frontend needsProviderRepair uses that provider aggregate. Current readiness is configuration-only except explicit inference probe.
+Files: installations.py, webhooks.py, router.py, schemas.py, diagnostics.py, frontend/MessagingChannels.tsx, InstallationCard.tsx, MessagingSettings.tsx, tests/test_installation_security.py and test_diagnostics.py.
+Fix durable admin operation intent/idempotency (generation, kind, status, started_at), serialize external mutation per verified account using dedicated operation lease/fence; do NOT hold SQL transaction during HTTP. If remote mutation ambiguous, mark needs_reconciliation and probe actual remote config, do not assume compensation succeeded. Revocation local remains immediate; allow explicit admin finalize/reconcile stuck revoking without credentials, remote removal documented. Reset webhook state on rotation; last observation bound to generation. Probe results fenced by generation; inspect GET must not alter remote state. Return owner-specific selected installation health (configured vs observed vs stale/mismatch); provider-wide counts only admin. Distinguish configuration-ready, inference tested, last test time, actual provider delivery. No raw secrets in errors.
+```python
+# rotation within existing transaction
+installation.generation += 1
+installation.webhook_status = 'unconfigured'
+installation.last_webhook_at = None
+# store observed_generation with any webhook proof; compare current generation.
+# admin op state machine: pending -> executing -> completed | reconciliation_required
+```
+Tests: rotate during configure, revoke during configure, crash before finalizing revoke, two concurrent configure attempts, unhealthy unrelated installation not shown as user's linked channel broken, old observation invalid after rotation. Explicit admin-only repair workflow with audit.
+
+====================================================================
+P1-05 — WHATSAPP WEBHOOK ROUTING AND RECEIPT CORRELATION EDGE CASES
+====================================================================
+Evidence: router.py:546-585 parses bounded envelope and resolves every phone partition before ingestion. Installation-specific callback passes the entire phone_ids set to resolve_installation, which requires exactly one phone id (installations.py:187). Generic callback rejects whole envelope if one phone is unknown/revoked; in a multi-phone Meta app this can reject otherwise valid traffic. Normalizes full payload again per partition. The generic resolver decrypts credentials before authentication on explicit installation path; Telegram can compare digest before decrypt. service.py:633-658 dedupes receipts by status, not event time; invalid first timestamp can prevent a later legitimate receipt of same status being recorded. _reduce_success_receipt sets delivered_at to read timestamp when read arrives first, then ignores actual earlier delivered event; that is inaccurate timing (not a status regression). Receipt correlation has no recipient field; account-scoped provider message ID is the primary positive evidence. Verify against official provider contracts for supported callback configurations.
+Files: router.py, envelopes.py, installations.py, providers.py, service.py, models.py, adapter tests, test_webhook_security.py, test_scoped_delivery.py.
+Fix: support one verified Meta app callback with many known phone IDs only if the app-level signature is verified against the correct app secret before accepting any partition. Partition once and normalize only matching values. Unknown phone within an authenticated known app is durable ignored event/metric, not rejection of known phones; unknown/untrusted app and wrong signature fail closed. Installation-specific endpoint can retain explicit single-account contract; document setup for multi-phone apps. Keep bounded total node/event size and invalid JSON/deep nesting rejection. Validate receipt timestamp before dedupe insertion; if storing invalid evidence, isolate it from valid uniqueness. Track earliest proven delivered timestamp separately from read timestamp; preserve strongest status and conflict evidence. Store validated recipient ID if available and require it matches immutable recipient before applying; do not guess missing IDs. Reconcile independently as P0-02. Check Telegram secret digest before decrypting; sanitize decryption failure and return retryable 503 for corrupted valid install rather than secret-dependent error details. Ensure provider ingress does not log query verify tokens, raw payloads or credentials (review proxy/access logs, Sentry/OTel, error hooks).
+```python
+# receipt reducer sketch
+if receipt.status == 'delivered':
+    job.delivered_at = min(filter(None, [job.delivered_at, receipt.event_at]))
+if receipt.status == 'read':
+    job.read_at = min(filter(None, [job.read_at, receipt.event_at]))
+# read implies delivery status but not exact delivered_at; leave timestamp unknown until evidence.
+# Rank reduction is separate from evidence timestamp updates.
+```
+Tests: signed mixed registered/unregistered phones, incorrect app signature rejects all, scoped callback cannot inject other account, invalid timestamp then valid same status, read before delivered, receipt duplicate and contradictory evidence, no secret in errors/logs.
+
+====================================================================
+P1-06 — RETENTION, PRIVACY AND AUDIT CONSISTENCY
+====================================================================
+Evidence: service.py:831-881 deletes messaging-origin AiRun rows by age regardless of whether an active job references them (ai_run_id is plain nullable String in models.py:185). Under default queue age much shorter than 30 days this is unlikely, but configurable retention or long outage can erase recovery evidence. Cleanup deletes receipts by dedupe retention which is shorter than message history; document retained delivery summary vs event history. Audit calls after job commit (worker.py:410,706,752) are separate, so crash can lose audit despite successful state change. Current DB content includes phone addresses, message bodies, replies, run prompts/output. Existing audit/README explicitly admits backup/provider retention limitations.
+Files: service.py, worker.py, models.py, backend/modules/ai/models.py and runs.py, integration audit service, migration, README.
+Fix: use immutable run/job origin correlation and exclude active references in cleanup; verify related AI usage/approvals foreign keys before deletion, never delete other AI runs. Use transactional audit/outbox for critical state changes; existing integration registry audit should be in same DB transaction where possible, external exporters idempotent. Batch cleanup deterministic ORDER BY retention timestamp/id, separate transaction per bounded batch, avoid deadlock with receipt/job locks; retention validation against provider replay and retry horizons. Retain minimal non-content idempotency tombstone for P0-01. Provide owner export/delete capability through existing privacy mechanisms; explicitly include consent, revoke, retention controls, provider copies and backups. Never log text/address; audit only IDs, bounded enum outcomes. Optional application-layer message encryption may be added after key rotation and search/export design; do not claim current content is encrypted just because credentials are. Document database and backup encryption assumptions.
+```python
+active_reference = select(MessagingJob.id).where(
+    MessagingJob.ai_run_id == AiRun.id,
+    MessagingJob.status.in_(ACTIVE_QUEUE_STATUSES),
+).exists()
+# add ~active_reference and origin filter to cleanup selection; use locks/constraints
+# to prevent cleanup racing newly attached active references.
+```
+Tests: active run survives cleanup, unrelated assistant run survives, terminal expired content deleted, audit survives crash after commit, retention and dedupe tombstones, owner deletion isolation, no sensitive log values.
+
+====================================================================
+P1-07 — QUERY AND CAPACITY BOTTLENECKS; BENCHMARK BEFORE REFACTORING
+====================================================================
+Evidence: admission.py uses count queries for owner/day, installation/minute, per link and entire active queue; claim uses correlated anti-exists plus ORDER BY and SKIP LOCKED (worker.py:281-324); models.py existing indexes include link_id/created_at, status/next_attempt_at/created_at, status/lease_expires_at. README reports only one SQL statement for idle claim with 1,000 terminal jobs, not production throughput. Multiple health pollers issue aggregate queries; cleanup/recovery separate but currently block claim loop. These are potential bottlenecks requiring measurement, not measured p95 failures.
+Files: admission.py, worker.py, models.py, diagnostics.py, router.py, supervisor.py, infra/monitoring (discover existing config), new benchmark scripts/tests.
+Fix: gather EXPLAIN (ANALYZE, BUFFERS) for claim, owner quota and queue diagnostics on disposable PostgreSQL with 100k–1m terminal rows, 1k–10k active rows, varied owners/links. Candidate partial indexes below: only retain when query plans demonstrate benefit, align order and predicates with actual query. Avoid redundant indexes and full count on every admission when a transactional counter/slot or bounded EXISTS suffices. For soft cap use bounded check; for exact cap use serialized slot accounting. Add stage concurrency controls based on AI gateway/pool capacity, separate inference and send dispatch to avoid slow inference exhausting delivery slots; preserve per-link ordering and fences. Track oldest ready, oldest pending, queue wait, generation, send, retry, receipt lag and p95 without identifying labels. Test pool checkout saturation, memory, shutdown, 429/5xx, failure recovery. Set service SLOs with measured baseline rather than inventing performance claims.
+```sql
+-- Candidate only; use actual migration naming and EXPLAIN before committing
+CREATE INDEX ix_msg_active_link_order ON messaging_jobs(link_id, created_at, id)
+WHERE status IN ('pending','generating','ready_to_send','sending');
+CREATE INDEX ix_msg_claim_due ON messaging_jobs(next_attempt_at, created_at, id)
+WHERE status IN ('pending','ready_to_send');
+```
+Consider concurrent index creation for large deployed tables in Alembic autocommit block; test fresh upgrade and rollback. Avoid using time-dependent partial predicates with now(). Keep DB-poll durability; LISTEN/NOTIFY may wake workers, never replace durable queue. Acceptance: report p50/p95/p99, throughput, SQL counts, CPU/RSS and pool waits under realistic test workload, with commands and hardware context.
+
+====================================================================
+P1-08 — FRONTEND CONSISTENCY, SETUP AND ERROR UX
+====================================================================
+Evidence: frontend/src/features/messaging/MessagingSettings.tsx HealthSummary polls [...queryKeys.messaging.health,userId]; MessagingChannels.tsx also has health status logic and refreshes the base key. Verify both query keys match and consolidate duplicate polling if present. SendForm's attemptRef keyed only by text (not binding), addressed in P0-01. ResendMessage.tsx intentionally disabled (P2-01). Router readiness is configuration-only and test uses exact 'Ready' response (readiness.py), can fail for valid model/prompt that returns formatting/additional words. The UI copy says workspace assistant though current execution is text prompt only. Credentials and setup are split across installation, readiness, pairing. Health errors need user-specific actionable reasons.
+Files: frontend/src/features/messaging/{MessagingSettings,MessagingChannels,MessagingInstallations,InstallationCard,PairingPanel,AiReadiness,MessagingHistory,MessagingDiagnostics,ResendMessage}.tsx, messagingModel.ts, frontend/src/api/messaging.ts, frontend/src/lib/queryKeys.ts (verify actual path), generated types, DESIGN.md, frontend/src/index.css, existing unit/e2e tests.
+Fix: single user-scoped query key/fetch for health, no duplicated polling; pause background polling, abort stale queries on identity changes; invalidate channels/history/readiness on pairing/rotation/revoke. Make status UI distinguish queued, generating, provider accepted, delivered/read, failed and uncertain; no optimistic 'sent' badge. Show exact destination hint and stale binding conflict requiring review. Provide setup checklist for admin configure installation -> webhook -> AI readiness -> pairing -> test message. Show last successful probe and setup codes, not provider raw errors. For readiness, distinguish model reachable from deterministic response format; fixed safe test and bounded response, never phone message. Preserve user draft on transient error but never replay across bindings. Provide pagination/filter consistency, empty/loading/error states, keyboard navigation, accessible labels, confirm destructive actions. Keep styling based on DESIGN.md + existing index.css, shared shadcn/Lucide primitives; do not add MUI, separate CSS, or duplicate component variants. Regenerate OpenAPI/types and run contract checker. Unit tests for account switch, expired pair, health cache, stale send, uncertain state and 403/409/429; Playwright real API/mock provider test.
+
+====================================================================
+P1-09 — PROVIDER LIFECYCLE, COMPLIANCE AND DEPLOYMENT GATES
+====================================================================
+Current README already says WhatsApp Cloud API only, 24-hour service window, templates absent, actual contract eligibility unverified, opt-in and human escalation needed. Do not treat this as implemented legal compliance. Official docs to verify at implementation time: https://core.telegram.org/bots/api ; https://developers.facebook.com/docs/whatsapp/cloud-api/ ; https://whatsappbusiness.com/policy/ ; https://whatsappbusiness.com/terms-and-conditions/ . Current audit did not independently verify their latest terms. General-purpose AI access may have jurisdiction and platform constraints; no production enablement until operator confirms applicability. No unofficial personal account automation. Telegram bots cannot send to arbitrary phone numbers; recipients must first initiate or link private chat. WhatsApp phone number ID is business sender, not recipient.
+Files: README.md, .env.example (locate), backend/core/config.py, messaging policies/providers/installations, infra/docker-compose.yml, Makefile, CI workflows, frontend setup.
+Fix: add explicit admin rollout acknowledgement/feature flags for WhatsApp, recorded consent categories, approved template allowlist (P2-05), opt-out processing before normal AI generation, immediate queue cancellation and re-consent controls, human escalation route. Verify actual provider token scopes, graph version support and expiration, webhook registration; make no live sends in CI. Redact token paths/query strings across reverse proxy, tracing and exception reporting. Add integration runbook with public HTTPS callback, secret manager, rotation, disaster recovery, provider deactivation, queue recovery, on-call alerts. Verify API+worker config parity, migration gate, health/readiness and local endpoint reachability from container, no tokens in unrelated Celery worker. Use controlled staging provider accounts only with explicit operator authorization. Document Telegram and WhatsApp smoke test for pair, send, reply, receipt, revoke, duplicate webhook, restart, timeout, 429. Keep default disabled until signoff.
+
+====================================================================
+P2 ROADMAP — DELIVER INDEPENDENTLY GATED FEATURES AFTER P0/P1
+====================================================================
+These items are missing/incomplete by design in current README and code. Implement behind feature flags, deny by default, do not claim complete until acceptance tests pass. Do not turn a text-only bridge into an unbounded remote administration interface. Prioritize P2-01 through P2-04; P2-05/06 and new providers can follow.
+
+P2-01 — SAFE MANUAL RESEND, CANCELLATION, DELIVERY RECONCILIATION
+Current ResendMessage.tsx explicitly says unavailable until owner-scoped endpoint checks immutable original binding. Implement POST /messages/{job_id}/resend (request_id, expected binding_id, explicit acknowledgment of possible duplicate), optional cancel endpoint for unsent jobs. Owner-only original job lookup, uncertain/eligible failure state only, same installation scope, generation, epoch, recipient, message content, current policy/window and permissions; do not send old data to new link. New job with parent_job_id, durable idempotency and audit; original untouched. For uncertain sends show warning and require operator/user check. No automatic resend. Cancel only pending/generating/ready_to_send with state transition fencing; sending can be uncertain, not guaranteed cancelled. Add frontend explicit dialog and immutable recipient hint. Files: router.py, schemas.py, service.py, models.py, worker.py, ResendMessage.tsx, MessagingHistory.tsx, API generated types.
+```python
+# under owner/installation/link locks, verify original before new job
+if original.status != 'uncertain' or original.binding_id != expected_binding:
+    raise HTTPException(409, 'Original phone binding or state changed')
+if original.recipient_address != link.address or original.installation_generation != link.generation:
+    raise HTTPException(409, 'Original destination is no longer authorized')
+# call P0-01 owner-scoped idempotent queue admission with original body, new request ID
+```
+Tests: changed recipient blocked, original uncertain remains immutable, exact retry one new job, wrong owner 404, no resend on unconfirmed acknowledgment.
+
+P2-02 — UNIFIED ASSISTANT INTENT ROUTING, RAG AND OPT-IN CONVERSATION MEMORY
+Evidence: worker.py:532-544 always invokes AiRunService.run_prompt with retrieval disabled and no tools; commands.py plain text -> ask; README explicitly excludes RAG, cross-message memory, MCP/workflow actions. Current AI assistant has AssistantOrchestrator.execute (backend/modules/ai/assistant.py:194-277), assistant_context.py, assistant_prompt.py, assistant_events.py, backend/modules/agents/service.py and router.py, and memory/service.py. Latest commit modifies memory, so inspect actual current conversation and memory interfaces; do not assume earlier AgentService API. Use existing durable assistant turn entrypoint, not raw tool execution or a parallel chat loop. Add a channel transport facade that translates normalized inbound messages to canonical assistant request with trusted owner/scope, stable source ID and channel metadata. LLM can choose ordinary question vs scoped RAG vs permitted task proposal without users selecting modes. Read-only tools allowed only through explicit per-link grants; default general conversation only. No user/admin authorization from LLM output. Opt-in bounded session context isolated by tenant+owner+binding_epoch+installation_scope; reset/revoke scope on relink; no cross-user or browser conversation leakage. Reuse existing memory retrieval/extraction with consent and retention; no embedding private content externally contrary to policy. For RAG, document/project ACL and source attribution; render concise answer with citations safe to expose on linked phone, no signed storage URLs or arbitrary tool data. If scope missing, ask user to configure scope, not search all documents. Respect local model tool capability; no simulated tool execution. Files: new thin messaging/assistant_bridge.py, worker.py, policies.py, models.py, backend/modules/ai/{assistant,assistant_context,assistant_prompt,assistant_events}.py, agents/service.py, memory/service.py and RAG modules, frontend connection permissions UI.
+```python
+# Proposed transport contract (implement adapter to actual current assistant entrypoint)
+@dataclass(frozen=True)
+class MessagingTurn:
+    source_job_id: str
+    owner_id: str
+    binding_id: str
+    tenant_id: str
+    organization_id: str | None
+    project_id: str | None
+    text: str
+# trusted scope loaded from DB; user text ONLY in user role
+turn = await build_verified_turn(job_id, token)
+result = await canonical_assistant_submit(turn, allowed_tool_ids=grants.read_only_tools)
+# persist canonical turn/run ID and checkpoint; return answer OR approval request.
+```
+Tests: plain chat, intent-driven document lookup, no matching docs, denied doc ACL, scope switch, injection in phone text/document, unsupported local model, conversation reset, crash/retry no duplicate turn, memory opt-out, no automatic data egress.
+
+P2-03 — PHONE-INITIATED APPLICATION COMMANDS / MCP / HUMAN APPROVAL
+Current commands.py only help/status/ask/unlink. User's main goal is bidirectional commands between local LLM/app and phone, not simply chat. Reuse existing assistant tool discovery and execution ledger, backend/modules/ai/approval_service.py and approval_routes.py, agents/service.py, current MCP module, calendar/projects/notifications services. First offer explicit read-only tools (own tasks, own calendar, own scoped documents), then proposal-only write actions. Add registry metadata per tool: scope, permissions, risk, data classification, required approval, supported channels, idempotency. High risk / external writes must require canonical authenticated browser approval (default). Optionally support phone confirmation for explicitly low-risk tools only with second factor/recent auth as policy dictates; never accept arbitrary 'yes' as authorization. Exact action hash binds immutable canonical args, owner, tenant, tool/version, target, job/run, binding, expiry, nonce, policy version. One-time consumption and current ACL recheck at execution. Approval notification should be minimal, with authenticated in-app deep link; no secret tokens or unrestricted signed action URLs. Revoke/disconnect/expiration invalidates pending phone proposals. Keep LLM outside execution authority, no shell/SQL/arbitrary URL/network tools, no admin-level permission inheritance. Idempotent action ledger and outbox for result notifications. Do not duplicate existing approval database/runtime; inspect and extend source-channel metadata and policy gates.
+```python
+# pseudocode: canonical service owns actual approval record and state
+proposal = await assistant_propose(turn, allowed_tools=verified_grants)
+if proposal.requires_approval:
+    await canonical_approval_service.create_bound_request(
+        action=proposal.action, owner_id=scope.owner_id,
+        tenant_id=scope.tenant_id, source_job_id=job.id,
+        binding_id=job.binding_id, action_hash=canonical_hash(proposal.action),
+    )
+    # Queue safe notification, await separate authenticated approval; no side effect here.
+# Canonical runtime claims approved action exactly once, revalidates scope, executes tool.
+```
+Frontend: per-link capability grants, pending approvals with exact args and scope, action status timeline; use existing AssistantActionCard/useAssistantApproval patterns. Add optional Telegram callback adapter only after callback sender/chat/nonce/action binding and replay protections; WhatsApp interactive messages only if permitted provider format and user consent. Tests: prompt injection cannot execute, approval changed args denied, wrong phone/owner denied, expiry/revoke, double approval race, tool failure, crash after side effect, MCP disabled/allowlist, audit. Never expose approval tokens via logs or provider message history.
+
+P2-04 — APP/AGENT/SCHEDULED OUTBOUND NOTIFICATIONS
+Current POST /messages and queue_outbound cover authenticated manual sends; no reviewed canonical messaging tool/action registered in assistant discovery, no demonstrated scheduled trigger integration. Search registry and events before adding duplicate. Add typed messaging.send capability to existing application event/outbox and approved tool registry. Require explicit owner+binding+text/template, validated consent, idempotency key derived from event/run/node, allowed policy, minimal data. LLM can propose sending to a linked channel, but no arbitrary destination phone number or token, no direct provider calls from agent. Scheduled notification preferences (channel, categories, time zone, quiet hours, pause, digest) and opt-out; use existing notification/event scheduler (Celery where appropriate), durable outbox bridges to messaging queue, not a second cron framework. Return status accepted vs delivered to originating workflow without blocking synchronous execution. Deduplicate event retries. Files: messaging/service.py, assistant/tool registry, existing events/notifications/workers, frontend messaging settings and notification preference UI. Tests: approved workflow sends once, scheduled digest honors Europe/Brussels DST/quiet hours, revoked binding skipped, duplicate event safe, explicit manual send unaffected.
+
+P2-05 — WHATSAPP APPROVED TEMPLATES AND CONSENT
+Current worker enforces window_open for all messages, so outside-window messages impossible even with approved templates. Do not weaken existing window for free-form text. Add type discriminator text/template with immutable approved template key, language and typed parameters, verified installation/tenant template catalog, approved status, opt-in purpose and locale, explicit allowlist; validate recipient window and consent at enqueue and delivery. Provider wire code uses official template payload; no LLM-created arbitrary templates or substitution of unapproved text. Track approval status/refresh, failure codes and human support/opt-out. Verify terms and local region before enablement. Files: providers.py, adapters.py, schemas.py, service.py, worker.py, policies.py, models.py, installations.py, frontend templates/settings. Tests: expired window free-form blocked, approved template allowed only if opted in, unknown/unapproved template rejected, no injection in parameters, revoke/opt-out before send, fake provider fixtures. Keep disabled until actual provider approval.
+
+P2-06 — VOICE, DOCUMENT AND IMAGE MESSAGES
+Current Incoming model contains text only. No voice/attachments normalization, download or transcription in messaging. Integrate with existing speech module (backend/modules/speech/service.py/router.py and durable speech jobs) and RAG ingestion pipeline, not new transcription engine. Add media metadata event type and durable child job. Fetch only from fixed provider APIs with authenticated provider media ID; Telegram file URL contains token, WhatsApp media URL must be verified, no arbitrary URLs/redirects. Enforce max bytes, duration, allowed mime + content sniffing, streaming download cap, malware scan/quarantine, storage encryption, retention, no media processing until consent and policy allow. Reuse existing speech transcription with trusted local provider, transcript treated as untrusted user input. Voice command flows through same intent/approval runtime; meeting recording remains separate workflow and never implicitly executes tasks from long conversation. Documents/images ingested into owner-authorized scope only on explicit request; avoid automatic broad RAG indexing. Files: providers.py/adapters.py/models.py, new media_bridge.py, existing speech and RAG services, frontend media history consent controls. Tests: oversize media/SSRF/redirect, stale media link, duplicate event, transcript injection, policy local-only external egress block, cleanup and cancellation; no real media API in CI.
+
+P2-07 — EXTENSIBILITY AND MULTI-TENANT PROVIDERS
+Existing adapters.py already has typed registry; do not replace it. Introduce protocol/capability flags for text, media, receipts, interactive actions, templates and webhook setup; generalize hardcoded provider literals in send_limits/commands/UI only after new provider is added; public generated contracts remain discriminated and bounded. Discord/Slack optional after core reliability. Multi-org installation requires P0-06 policy and tenant design, active identity uniqueness migration, per-tenant quotas, consent and audit. No automatic remote discovery/installation. Keep one link per owner/provider unless product requires multiple; document migration/UX for explicit binding selection. Tests: adapter contract conformance, mock provider with unsupported capability returns clear error, tenant isolation, no secret fallback.
+
+
+VALIDATION COMMANDS (adapt to actual project Makefile/CI; run from correct directory)
+```sh
+git status --short
+git rev-parse HEAD
+git log -5 --oneline
+# backend
+cd backend
+uv sync --locked --all-extras
+uv run alembic heads
+# use dedicated disposable/test PostgreSQL + Redis, never production
+uv run alembic upgrade head
+uv run alembic check
+uv run pytest tests/unit/messaging tests/integration/messaging tests/contracts/messaging tests/migrations/test_messaging_fencing.py -q
+uv run pytest tests/integration/agents tests/unit/agents tests/unit/ai tests/security/ai -q
+uv run ruff check modules/messaging tests/unit/messaging tests/integration/messaging
+uv run ruff format --check modules/messaging tests/unit/messaging tests/integration/messaging
+# inspect pyproject/Makefile for repository type checker and full CI commands; run them
+cd ../frontend
+npm ci
+npm run test -- --run
+npm run build
+# Run existing typecheck/lint/OpenAPI generation/check-api-contract/design-system/e2e scripts as defined in package.json
+# Run frontend/e2e/messaging.spec.ts via existing Playwright configuration
+cd ..
+# Full repository CI / security scanner / compose configuration validation using existing targets
+# Review generated OpenAPI and TypeScript diff; no secrets in output.
+```
+Test matrix: PostgreSQL multi-session races; Redis outage/429/5xx; crash after reserve/generate/send authorization/provider acceptance/receipt insert; late success; worker SIGTERM; owner relink/credential rotate/revoke; account switch; mixed provider callbacks; org ACL/policy; idempotency retention; fresh + upgrade migration; default flags disabled; mocked provider transport; controlled staging end-to-end. Use test timeouts and deterministic synchronization, no real provider or LLM network calls in automated test suite. Live staging tests require explicit operator credentials and consent. Report benchmark numbers only when measured.
+
+ACCEPTANCE CRITERIA
+- No stale browser or worker operation can redirect a message to another phone. Same owner request never creates duplicate job across binding changes.
+- No unsafe stale claim mutation; no automatic resend after possible provider acceptance; receipt correlation converges after crash/replay without lock inversion.
+- Worker shutdown keeps HTTP client alive until drain; independent maintenance and heartbeat; clear error and deadline semantics; provider account isolation.
+- Credentials and private content never exposed via logs or non-owner endpoints; organization policy and scope deny by default; local_only never sends external messages.
+- Existing Telegram/WhatsApp text flow still works with a linked account and local OpenAI-compatible inference; provider acceptance distinguished from device delivery/read.
+- Assistant, RAG, memory, tools, approvals, notifications, templates and media are only exposed when individually implemented and tested with explicit permissions and consent. Current text-only fallback remains functional.
+- API contract generated, frontend respects DESIGN.md/index.css and shared components, all focused and full CI tests pass or actual failures documented. Staging and legal/platform gates remain explicit. Do not push commits unless user explicitly requests it in Codex session.
+
+END OF CODEX PROMPT

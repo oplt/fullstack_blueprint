@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,77 +14,20 @@ from backend.core.processing_policy import current_policy, resolve_policy, stric
 from backend.modules.agents.contracts import (
     AgentRunState,
     ToolApprovalRequest,
-    ToolDefinition,
     ToolExecutionContext,
-    ToolExecutionResult,
+    ToolExecutionDenied,
 )
+from backend.modules.agents.execution_ledger import PostgresExecutionLedger
 from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
 from backend.modules.agents.tools import build_default_tool_registry
 from backend.modules.agents.workflow_definitions import WorkflowStatus
+from backend.modules.ai.assistant_context import AssistantExecutionScope, resolve_assistant_scope
 from backend.modules.ai.gateway import AiModelGateway
-from backend.modules.ai.models import AiAgentDefinition, AiWorkflowRun
+from backend.modules.ai.models import AiAgentDefinition, AiToolApproval, AiWorkflowRun
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.schemas import AiAgentDefinitionCreate
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
-from backend.modules.identity.organizations.repository import OrganizationsRepository
-
-
-class DatabaseToolExecutionLedger:
-    def __init__(self, repository: AiRepository, workflow_id: str) -> None:
-        self.repository = repository
-        self.workflow_id = workflow_id
-
-    async def get(self, idempotency_key: str) -> ToolExecutionResult | None:
-        row = await self.repository.get_tool_execution_by_key(idempotency_key)
-        if row is None or row.status != "completed" or row.output_json is None:
-            return None
-        return ToolExecutionResult(
-            tool_identifier=row.tool_identifier,
-            tool_version=row.tool_version,
-            output=row.output_json,
-            idempotency_key=row.idempotency_key,
-            attempts=row.attempts,
-        )
-
-    async def put(self, result: ToolExecutionResult) -> None:
-        existing = await self.repository.get_tool_execution_by_key(result.idempotency_key)
-        if existing is not None:
-            return
-        await self.repository.create_tool_execution(
-            workflow_run_id=self.workflow_id,
-            tool_identifier=result.tool_identifier,
-            tool_version=result.tool_version,
-            input_hash=result.audit_metadata.get("parameters_hash", result.idempotency_key),
-            idempotency_key=result.idempotency_key,
-            side_effect=result.audit_metadata.get("side_effect", "read_only"),
-            status="completed",
-            attempts=result.attempts,
-            input_json={},
-            output_json=result.output,
-            completed_at=datetime.now(UTC),
-        )
-
-    async def execute(
-        self,
-        *,
-        idempotency_key: str,
-        definition: ToolDefinition,  # noqa: ARG002
-        context: ToolExecutionContext,
-        call: Callable[[ToolExecutionContext], Awaitable[ToolExecutionResult]],
-        attempt: int = 1,
-        allow_replay: bool = True,
-    ) -> ToolExecutionResult:
-        """Workflow runs keep their request-scoped session and commit model."""
-
-        if allow_replay:
-            cached = await self.get(idempotency_key)
-            if cached is not None:
-                return cached
-        result = await call(context)
-        result.attempts = attempt
-        await self.put(result)
-        return result
 
 
 class AgentWorkflowService:
@@ -105,9 +48,15 @@ class AgentWorkflowService:
                 )
             from backend.modules.mcp.tools import validate_mcp_tool_ids  # noqa: PLC0415
 
-            configuration["mcp_descriptor_hashes"] = await validate_mcp_tool_ids(
-                self.db, user.id, external_ids
-            )
+            fingerprints = await validate_mcp_tool_ids(self.db, user.id, external_ids)
+            if (
+                payload.reviewed_mcp_fingerprints is not None
+                and payload.reviewed_mcp_fingerprints != fingerprints
+            ):
+                raise HTTPException(
+                    409, "MCP tools changed; refresh and review the current revisions"
+                )
+            configuration["mcp_descriptor_hashes"] = fingerprints
         limits = {
             "max_steps": settings.AI_AGENT_MAX_STEPS,
             "max_tool_calls": settings.AI_AGENT_MAX_TOOL_CALLS,
@@ -219,6 +168,7 @@ class AgentWorkflowService:
         )
         if definition is None:
             raise HTTPException(status_code=404, detail="Agent definition not found")
+        await self._authorize_pending_approval(user, workflow, definition, approval)
         if not await self.repo.approve_tool_approval(approval.id, workflow.id, user.id, now):
             raise HTTPException(status_code=409, detail="Approval is expired or already decided")
         transitioned = await self.repo.transition_workflow(
@@ -236,6 +186,7 @@ class AgentWorkflowService:
             workflow,
             definition,
             approved_hashes=frozenset({approval.parameters_hash}),
+            approval_id=approval.id,
         )
         return workflow
 
@@ -253,6 +204,7 @@ class AgentWorkflowService:
         )
         if definition is None:
             raise HTTPException(status_code=404, detail="Agent definition not found")
+        await self._resolve_scope(user, workflow)
         transitioned = await self.repo.transition_workflow(
             workflow.id,
             expected_statuses={WorkflowStatus.PENDING.value, WorkflowStatus.FAILED.value},
@@ -286,6 +238,54 @@ class AgentWorkflowService:
         await self.db.refresh(workflow)
         return workflow
 
+    async def _resolve_scope(self, user: User, workflow: AiWorkflowRun) -> AssistantExecutionScope:
+        return await resolve_assistant_scope(
+            self.db, user, organization_id=workflow.state_json.get("organization_id")
+        )
+
+    async def _authorize_pending_approval(
+        self, user: User, workflow: AiWorkflowRun, definition: AiAgentDefinition,
+        approval: AiToolApproval,
+    ) -> None:
+        scope = await self._resolve_scope(user, workflow)
+        state = _state_from_json(workflow.state_json)
+        request = state.approval
+        pending = state.pending_tool_call or {}
+        if (
+            request is None
+            or request.approval_id != approval.id
+            or request.tool_identifier != approval.tool_identifier
+            or request.tool_version != approval.tool_version
+            or request.parameters_hash != approval.parameters_hash
+            or approval.execution_context_hash != approval.parameters_hash
+            or request.tenant_id != scope.tenant_id
+            or request.run_id != state.run_id
+            or pending.get("name") != approval.tool_identifier
+            or approval.tool_identifier not in definition.tool_ids_json
+        ):
+            raise HTTPException(409, "Approval no longer matches the pending workflow action")
+        context = ToolExecutionContext(
+            user_id=scope.user_id,
+            tenant_id=scope.tenant_id,
+            organization_id=scope.organization_id,
+            permissions=scope.permissions,
+            run_id=state.run_id,
+        )
+        # External reads never ask for mutation approval. Use the same native
+        # registry authorization as dispatch before consuming the approval.
+        try:
+            tool = build_default_tool_registry().authorize(
+                approval.tool_identifier, context, approval.tool_version
+            )
+        except (KeyError, ToolExecutionDenied):
+            raise HTTPException(403, "Workflow tool permission denied") from None
+        try:
+            _, digest = tool.validate_action(pending.get("arguments", {}), context)
+        except ValidationError:
+            raise HTTPException(409, "Pending workflow arguments are invalid") from None
+        if digest != approval.parameters_hash:
+            raise HTTPException(409, "Pending workflow arguments changed after review")
+
     async def _execute(
         self,
         user: User,
@@ -293,15 +293,15 @@ class AgentWorkflowService:
         definition: AiAgentDefinition,
         *,
         approved_hashes: frozenset[str] = frozenset(),
+        approval_id: str | None = None,
     ) -> None:
         state = workflow.state_json
-        organization_id = state.get("organization_id")
-        if organization_id is not None:
-            membership = await OrganizationsRepository(self.db).get_membership(
-                organization_id, user.id
-            )
-            if membership is None:
-                raise HTTPException(403, "Workflow organization access was revoked")
+        try:
+            scope = await self._resolve_scope(user, workflow)
+        except HTTPException:
+            await self._fail_setup(workflow)
+            raise
+        organization_id = scope.organization_id
         if (
             any(value.startswith("mcp_") for value in definition.tool_ids_json)
             and "processing_policy" not in state
@@ -313,7 +313,12 @@ class AgentWorkflowService:
         )
         with use_policy(policy):
             await self._execute_authorized(
-                user, workflow, definition, approved_hashes=approved_hashes
+                user,
+                workflow,
+                definition,
+                scope=scope,
+                approved_hashes=approved_hashes,
+                approval_id=approval_id,
             )
 
     async def _execute_authorized(
@@ -322,7 +327,9 @@ class AgentWorkflowService:
         workflow: AiWorkflowRun,
         definition: AiAgentDefinition,
         *,
+        scope: AssistantExecutionScope,
         approved_hashes: frozenset[str] = frozenset(),
+        approval_id: str | None = None,
     ) -> None:
         state = _state_from_json(workflow.state_json)
         provider = AiModelGateway()
@@ -337,6 +344,7 @@ class AgentWorkflowService:
                 await register_mcp_tools(
                     registry,
                     user.id,
+                    organization_id=state.organization_id,
                     allowed_ids=set(definition.tool_ids_json),
                     expected_fingerprints=fingerprints,
                 )
@@ -346,7 +354,7 @@ class AgentWorkflowService:
         runtime = AgentRuntime(
             provider=provider,
             tools=registry,
-            ledger=DatabaseToolExecutionLedger(self.repo, workflow.id),
+            ledger=PostgresExecutionLedger(workflow_id=workflow.id, approval_id=approval_id),
         )
 
         async def checkpoint(next_state: AgentRunState) -> None:
@@ -413,10 +421,11 @@ class AgentWorkflowService:
                     timeout_seconds=definition.timeout_seconds,
                 ),
                 run_id=state.run_id,
-                user_id=user.id,
-                tenant_id=user.id,
+                user_id=scope.user_id,
+                tenant_id=scope.tenant_id,
+                organization_id=scope.organization_id,
                 messages=[],
-                permissions=frozenset({"ai.tool.read"}),
+                permissions=scope.permissions,
                 is_admin=user.is_admin,
                 approved_action_hashes=approved_hashes,
                 initial_state=state,
@@ -456,6 +465,8 @@ def _state_to_json(state: AgentRunState) -> dict[str, Any]:
         "run_id": state.run_id,
         "organization_id": state.organization_id,
         "processing_policy": state.processing_policy,
+        "internal_data_seen": state.internal_data_seen,
+        "external_destination_id": state.external_destination_id,
         "checkpoint_sequence": state.checkpoint_sequence,
         "status": state.status,
         "step": state.step,
@@ -480,6 +491,8 @@ def _state_from_json(payload: dict[str, Any]) -> AgentRunState:
         run_id=payload["run_id"],
         organization_id=payload.get("organization_id"),
         processing_policy=payload.get("processing_policy"),
+        internal_data_seen=bool(payload.get("internal_data_seen", False)),
+        external_destination_id=payload.get("external_destination_id"),
         checkpoint_sequence=int(payload.get("checkpoint_sequence", payload.get("step", 0))),
         status=payload.get("status", "running"),
         step=int(payload.get("step", 0)),

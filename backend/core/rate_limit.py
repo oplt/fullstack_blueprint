@@ -28,7 +28,9 @@ if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[1]) then
 end
 local ttl_ms = tonumber(ARGV[2]) * 1000
 redis.call('ZADD', KEYS[1], now_ms + ttl_ms, ARGV[3])
-redis.call('PEXPIRE', KEYS[1], ttl_ms + 1000)
+if redis.call('PTTL', KEYS[1]) < ttl_ms + 1000 then
+    redis.call('PEXPIRE', KEYS[1], ttl_ms + 1000)
+end
 return 1
 """
 _RELEASE_CONCURRENCY_LEASE = """
@@ -199,7 +201,9 @@ async def reserve_audio_quota(
         return True
 
 
-async def acquire_concurrency_lease(key: str, limit: int, ttl_seconds: int) -> str | None:
+async def acquire_concurrency_lease(
+    key: str, limit: int, ttl_seconds: int, *, fail_closed: bool = False
+) -> str | None:
     """Acquire a per-request Redis lease, returning its id or None when full."""
 
     if limit <= 0:
@@ -213,7 +217,7 @@ async def acquire_concurrency_lease(key: str, limit: int, ttl_seconds: int) -> s
         )
         return lease if int(acquired) == 1 else None
     except Exception:
-        if not settings.RATE_LIMIT_FAIL_OPEN:
+        if fail_closed or not settings.RATE_LIMIT_FAIL_OPEN:
             raise _service_unavailable() from None
         logger.warning("concurrency lease acquire skipped (redis unavailable)")
         return lease
@@ -230,11 +234,14 @@ async def release_concurrency_lease(key: str, lease: str) -> None:
 
 @asynccontextmanager
 async def distributed_concurrency_slot(
-    *, key: str, limit: int, ttl_seconds: int
+    *, key: str, limit: int, ttl_seconds: int, fail_closed: bool = False
 ) -> AsyncIterator[None]:
     """Reusable distributed admission control backed by Redis leases."""
 
-    lease = await acquire_concurrency_lease(key, limit, ttl_seconds)
+    if fail_closed:
+        lease = await acquire_concurrency_lease(key, limit, ttl_seconds, fail_closed=True)
+    else:
+        lease = await acquire_concurrency_lease(key, limit, ttl_seconds)
     if lease is None:
         raise ConcurrencyLimitExceeded(key)
     try:

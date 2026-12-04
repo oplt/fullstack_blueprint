@@ -8,6 +8,7 @@ from backend.core.processing_policy import ProcessingPolicy, current_policy, str
 from backend.modules.ai import stream_routes
 from backend.modules.ai.schemas import AiStreamRequest
 from backend.modules.mcp import registry
+from backend.modules.mcp.service import McpService
 from fastapi import HTTPException
 
 
@@ -27,6 +28,8 @@ def route(monkeypatch):
         lambda *_args, **_kwargs: (SimpleNamespace(key="local"), None, "test"),
     )
     monkeypatch.setattr(registry, "enabled", lambda: True)
+    monkeypatch.setattr(stream_routes, "_model_supports_tools", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(McpService, "preflight", AsyncMock())
     monkeypatch.setattr(
         stream_routes,
         "_resolve_assistant_context",
@@ -57,7 +60,7 @@ def route(monkeypatch):
         return await stream_routes.stream_ai_run(
             AiStreamRequest(**kwargs),
             SimpleNamespace(),
-            db=None,
+            db=SimpleNamespace(rollback=AsyncMock()),
             current_user=SimpleNamespace(id="user"),
             _rate_limit=None,
             organization_id=None,
@@ -67,10 +70,7 @@ def route(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("retrieval", ["auto", "required"])
-async def test_mcp_connection_scope_uses_the_unified_capability_pipeline(
-    route, monkeypatch, retrieval
-):
+async def test_mcp_connection_scope_uses_the_unified_capability_pipeline(route, monkeypatch):
     seen = {}
 
     async def generate(*_args, **kwargs):
@@ -80,13 +80,32 @@ async def test_mcp_connection_scope_uses_the_unified_capability_pipeline(
     monkeypatch.setattr(stream_routes, "_generate_agent_stream", generate)
     response = await route(
         user_prompt="find issues",
-        retrieval_mode=retrieval,
+        retrieval_mode="auto",
         mcp_connection_id="selected",
     )
     assert [chunk async for chunk in response.body_iterator] == ["done"]
     assert seen["mcp_connection_id"] == "selected"
-    expected_retrieval = retrieval == "required"
-    assert stream_routes._resolve_assistant_context.await_count == int(expected_retrieval)
+    assert stream_routes._resolve_assistant_context.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_external_connection_rejects_internal_retrieval(route):
+    with pytest.raises(HTTPException) as error:
+        await route(
+            user_prompt="find issues", retrieval_mode="required", mcp_connection_id="selected"
+        )
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [404, 409, 503])
+async def test_selected_connection_failure_stops_before_stream(route, monkeypatch, status):
+    preflight = AsyncMock(side_effect=HTTPException(status, "Connection unavailable"))
+    monkeypatch.setattr(McpService, "preflight", preflight)
+    with pytest.raises(HTTPException) as error:
+        await route(user_prompt="find issues", mcp_connection_id="selected")
+    assert error.value.status_code == status
+    preflight.assert_awaited_once_with("user", "selected")
 
 
 @pytest.mark.asyncio

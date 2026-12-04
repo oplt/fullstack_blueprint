@@ -1,7 +1,7 @@
 """Bounded MCP operation labels; no account, tool name, arguments or result labels."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from time import perf_counter
 
 from prometheus_client import Counter, Gauge, Histogram
@@ -13,6 +13,22 @@ duration = Histogram(
 active_sessions = Gauge("mcp_active_sessions", "Active MCP client sessions")
 queue_wait = Histogram("mcp_queue_wait_seconds", "MCP process concurrency wait")
 audit_failures = Counter("mcp_audit_failures_total", "MCP audit persistence failures")
+admission_rejections = Counter(
+    "mcp_admission_rejections_total", "MCP admission denials", ("reason",)
+)
+tool_failures = Counter("mcp_tool_failures_total", "MCP call failures", ("reason",))
+stage_duration = Histogram("mcp_stage_duration_seconds", "MCP stage duration", ("stage",))
+schema_bytes = Histogram(
+    "mcp_model_schema_bytes",
+    "Bytes of selected MCP tool schemas",
+    buckets=(0, 1024, 4096, 16384, 65536, 131072),
+)
+
+
+@contextmanager
+def measure_stage(stage: str):
+    with stage_duration.labels(stage=stage).time():
+        yield
 
 
 @asynccontextmanager

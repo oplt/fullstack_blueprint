@@ -36,6 +36,21 @@ describe("streamChat backend wire adapter", () => {
 describe("structured conversation transport", () => {
     beforeEach(() => mock.mockReset());
 
+    it("sends an explicitly selected account and reports automatic discovery failure", async () => {
+        mock.mockResolvedValue(response([
+            { ...base, sequence: 1, type: "external.degraded", message: "External tools are temporarily unavailable." },
+            { ...base, sequence: 2, type: "run.completed", response: { output_text: "done" } },
+        ]));
+        const progress = vi.fn();
+        await streamChat("search", vi.fn(), new AbortController().signal,
+            { mcpConnectionId: "connection" }, progress);
+        const body = JSON.parse(String(mock.mock.calls[0]?.[1]?.body));
+        expect(body.mcp_connection_id).toBe("connection");
+        expect(progress).toHaveBeenCalledWith(expect.objectContaining({
+            id: "external.degraded", status: "failed",
+        }));
+    });
+
     it("never sends manual assistant mode or retrieval mode fields", async () => {
         mock.mockResolvedValue(
             response([{ ...base, sequence: 1, type: "run.completed", response: { output_text: "done" } }]),

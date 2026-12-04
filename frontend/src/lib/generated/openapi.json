@@ -665,6 +665,21 @@
             "title": "Provider Key",
             "type": "string"
           },
+          "reviewed_mcp_fingerprints": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "maxProperties": 32,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Mcp Fingerprints"
+          },
           "timeout_seconds": {
             "default": 60.0,
             "exclusiveMinimum": 0.0,
@@ -3896,6 +3911,33 @@
         "title": "AuditLogResponse",
         "type": "object"
       },
+      "AuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AuditPage",
+        "type": "object"
+      },
       "AuditView": {
         "properties": {
           "action": {
@@ -4748,6 +4790,33 @@
         "title": "ConnectRequest",
         "type": "object"
       },
+      "ConnectionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConnectionPage",
+        "type": "object"
+      },
       "ConnectionView": {
         "properties": {
           "available": {
@@ -5013,6 +5082,17 @@
             "title": "Description",
             "type": "string"
           },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
           "input_schema": {
             "additionalProperties": true,
             "title": "Input Schema",
@@ -5021,6 +5101,18 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema"
           }
         },
         "required": [
@@ -12437,6 +12529,58 @@
         "title": "RagSourcePreviewResponse",
         "type": "object"
       },
+      "ReadToolPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "data_class": {
+            "const": "external_query",
+            "default": "external_query",
+            "title": "Data Class",
+            "type": "string"
+          },
+          "effect": {
+            "const": "read_only",
+            "default": "read_only",
+            "title": "Effect",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "owner_scope": {
+            "const": "personal",
+            "default": "personal",
+            "title": "Owner Scope",
+            "type": "string"
+          },
+          "required_scopes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Required Scopes",
+            "type": "array"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 300.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          }
+        },
+        "title": "ReadToolPolicy",
+        "type": "object"
+      },
       "RecordingAudioResponse": {
         "properties": {
           "expires_in": {
@@ -13150,7 +13294,6 @@
           },
           "endpoint": {
             "maxLength": 2048,
-            "minLength": 1,
             "title": "Endpoint",
             "type": "string"
           },
@@ -13165,6 +13308,14 @@
             "maxItems": 32,
             "title": "Read Only Tools",
             "type": "array"
+          },
+          "read_tool_policies": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReadToolPolicy"
+            },
+            "maxProperties": 32,
+            "title": "Read Tool Policies",
+            "type": "object"
           },
           "revision": {
             "anyOf": [
@@ -13195,6 +13346,16 @@
               "database"
             ],
             "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "default": "disabled",
+            "enum": [
+              "available",
+              "disabled",
+              "invalid"
+            ],
+            "title": "Status",
             "type": "string"
           },
           "transport": {
@@ -13281,6 +13442,14 @@
             "maxItems": 32,
             "title": "Read Only Tools",
             "type": "array"
+          },
+          "read_tool_policies": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReadToolPolicy"
+            },
+            "maxProperties": 32,
+            "title": "Read Tool Policies",
+            "type": "object"
           },
           "setup_url": {
             "anyOf": [
@@ -13827,13 +13996,37 @@
             "title": "Description",
             "type": "string"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
           },
+          "input_schema": {
+            "additionalProperties": true,
+            "title": "Input Schema",
+            "type": "object"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ReadToolPolicy"
           },
           "version": {
             "default": 1,
@@ -13845,6 +14038,8 @@
           "id",
           "name",
           "description",
+          "input_schema",
+          "fingerprint",
           "approved"
         ],
         "title": "ToolView",
@@ -19582,6 +19777,94 @@
         ]
       }
     },
+    "/api/v1/mcp/connections/page": {
+      "get": {
+        "operationId": "connection_page_api_v1_mcp_connections_page_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connection Page",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/api/v1/mcp/connections/{cid}": {
       "delete": {
         "operationId": "disconnect_api_v1_mcp_connections__cid__delete",
@@ -19690,6 +19973,93 @@
           }
         },
         "summary": "Activity",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/connections/{cid}/activity/page": {
+      "get": {
+        "operationId": "activity_page_api_v1_mcp_connections__cid__activity_page_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity Page",
         "tags": [
           "mcp"
         ]

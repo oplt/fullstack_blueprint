@@ -4,13 +4,31 @@ from unittest.mock import AsyncMock
 import pytest
 from backend.api.router import build_api_router
 from backend.core.config import Settings, settings
+from backend.modules.agents.contracts import ToolExecutionContext, ToolExecutionDenied
+from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.mcp import registry
 from backend.modules.mcp import service as mcp_service
-from backend.modules.mcp.client import _result_payload, check_schema, descriptor, validate_arguments
+from backend.modules.mcp import tools as mcp_tools
+from backend.modules.mcp.client import (
+    _list,
+    _result_payload,
+    check_schema,
+    descriptor,
+    validate_arguments,
+)
 from backend.modules.mcp.models import McpConnection
-from backend.modules.mcp.registry import Server, tool_id
+from backend.modules.mcp.registry import (
+    Server,
+    descriptor_hash,
+    executable_tool,
+    revision_catalog,
+    tool_id,
+    tool_revision_hash,
+)
 from backend.modules.mcp.router import router as mcp_router
 from backend.modules.mcp.schemas import ToolConsent
+from backend.modules.mcp.tools import RemoteArguments, handler
+from fastapi import HTTPException
 from jsonschema import ValidationError
 from pydantic import SecretStr
 from pydantic import ValidationError as PydanticValidationError
@@ -60,6 +78,52 @@ def test_explicit_read_only_allowlist_and_blocklist():
     )
 
 
+@pytest.mark.asyncio
+async def test_personal_connection_rejects_organization_scope_before_database_access():
+    execute = handler("owner", "connection", "tool", "revision")
+    context = ToolExecutionContext(
+        user_id="owner",
+        tenant_id="owner",
+        organization_id="org",
+        run_id="run",
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    with pytest.raises(ToolExecutionDenied):
+        await execute(RemoteArguments({}), context)
+
+
+@pytest.mark.asyncio
+async def test_platform_outage_is_a_transient_mcp_error(monkeypatch):
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(mcp_tools, "SessionLocal", Session)
+    monkeypatch.setattr(
+        mcp_tools,
+        "PlatformConfigService",
+        lambda _db: SimpleNamespace(ensure_module_enabled=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        mcp_tools,
+        "McpService",
+        lambda _db: SimpleNamespace(execute=AsyncMock(side_effect=HTTPException(503))),
+    )
+    context = ToolExecutionContext(
+        user_id="owner",
+        tenant_id="owner",
+        run_id="run",
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    with pytest.raises(AiProviderError) as error:
+        await handler("owner", "connection", "tool", "revision")(RemoteArguments({}), context)
+    assert error.value.kind == AiErrorKind.TRANSIENT
+    assert error.value.retryable
+
+
 def test_json_schema_and_argument_validation():
     validate_arguments({"query": "hello"}, SCHEMA)
     with pytest.raises(ValidationError):
@@ -91,6 +155,83 @@ def test_schema_reference_cycles_are_rejected():
                 "properties": {"value": {"$ref": "#/$defs/loop"}},
             }
         )
+
+
+def test_schema_rejects_resource_rebinding_and_non_json_arguments():
+    for keyword in ("$id", "$schema", "$anchor", "uniqueItems"):
+        with pytest.raises(ValueError):
+            check_schema({"type": "object", "properties": {"x": {keyword: True}}})
+    with pytest.raises(ValueError):
+        validate_arguments({"x": float("nan")}, {"type": "object"})
+
+
+def test_local_schema_pointer_preserves_empty_property_name():
+    schema = {
+        "type": "object",
+        "$defs": {"": {"type": "string"}},
+        "properties": {"value": {"$ref": "#/$defs/"}},
+    }
+    validate_arguments({"value": "ok"}, schema)
+    with pytest.raises(ValidationError):
+        validate_arguments({"value": 7}, schema)
+
+
+def test_local_schema_pointer_decodes_escaped_segments_only():
+    schema = {
+        "type": "object",
+        "$defs": {"a/b": {"type": "string"}},
+        "properties": {"value": {"$ref": "#/$defs/a~1b"}},
+    }
+    validate_arguments({"value": "ok"}, schema)
+    with pytest.raises(ValueError):
+        check_schema({"type": "object", "properties": {"x": {"$ref": "#/$defs/a~2b"}}})
+    with pytest.raises(ValueError):
+        check_schema({"type": "object", "properties": {"x": {"$ref": "#/$defs/%2F"}}})
+
+
+def test_descriptor_revision_tracks_full_metadata_and_removal():
+    base = {
+        "name": "search",
+        "description": "a" * 1000,
+        "schema": SCHEMA,
+        "output_schema": None,
+        "annotations": {},
+        "fingerprint_format": 2,
+    }
+    changed = {**base, "description": base["description"] + "changed"}
+    assert descriptor_hash(base) != descriptor_hash(changed)
+    assert descriptor_hash(base) != descriptor_hash({**base, "output_schema": {"type": "object"}})
+    first = revision_catalog([base], [])
+    removed = revision_catalog([], first)
+    assert not executable_tool(SERVER, removed[0])
+    revived = revision_catalog([base], removed)
+    assert tool_revision_hash(revived[0], SERVER.endpoint_hash) != tool_revision_hash(
+        first[0], SERVER.endpoint_hash
+    )
+
+
+@pytest.mark.asyncio
+async def test_duplicate_remote_name_rejected_even_when_first_descriptor_is_invalid():
+    session = SimpleNamespace(
+        list_tools=AsyncMock(
+            side_effect=[
+                SimpleNamespace(
+                    tools=[
+                        SimpleNamespace(
+                            name="search", description="", inputSchema={"type": "array"}
+                        )
+                    ],
+                    nextCursor="next",
+                ),
+                SimpleNamespace(
+                    tools=[SimpleNamespace(name="search", description="", inputSchema=SCHEMA)],
+                    nextCursor=None,
+                ),
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="Duplicate MCP tool name"):
+        await _list(session, SERVER)
 
 
 def test_identifier_binds_connection_and_name_but_not_descriptor_revision():
@@ -173,6 +314,29 @@ def test_security_fingerprint_ignores_cosmetic_metadata_but_tracks_authorization
     permission = base.model_copy(update={"read_only_tools": {"search", "list"}})
     assert base.endpoint_hash == cosmetic.endpoint_hash
     assert base.endpoint_hash != permission.endpoint_hash
+
+
+@pytest.mark.usefixtures("enable_mcp")
+def test_allowlist_removal_disables_only_affected_environment_server(monkeypatch):
+    monkeypatch.setattr(settings, "AI_MCP_ALLOWED_HOSTS", ["keep.example"])
+    monkeypatch.setattr(
+        settings,
+        "AI_MCP_SERVERS_JSON",
+        '[{"name":"keep","endpoint":"https://keep.example/mcp","enabled":true},'
+        '{"name":"remove","endpoint":"https://remove.example/mcp","enabled":true},'
+        '{"name":"disabled","endpoint":"https://keep.example/mcp"}]',
+    )
+    assert set(registry.servers()) == {"keep"}
+    assert set(registry.servers(for_review=True)) == {"keep", "remove", "disabled"}
+
+
+def test_read_tool_policy_changes_authorization_and_restricts_scopes():
+    policy = registry.ReadToolPolicy(required_scopes=("issues:read",), timeout_seconds=2)
+    server = SERVER.model_copy(update={"read_tool_policies": {"search": policy}})
+    assert server.endpoint_hash != SERVER.endpoint_hash
+    assert not registry.tool_scopes_allowed(server, "search", [])
+    assert registry.tool_scopes_allowed(server, "search", ["issues:read"])
+    assert registry.tool_timeout(server, "search") == 2
 
 
 def test_mcp_allowed_hosts_accepts_json_and_comma_separated_values(monkeypatch):

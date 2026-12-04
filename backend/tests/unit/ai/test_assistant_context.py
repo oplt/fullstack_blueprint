@@ -42,6 +42,18 @@ async def test_organization_scope_is_separate_from_the_personal_tenant(monkeypat
     assert scope.tenant_id == "user-1"
     assert scope.organization_id == "org-1"
     assert scope.project_id == "project-1"
+    assert scope.permissions == frozenset({READ_PERMISSION})
+
+
+@pytest.mark.asyncio
+async def test_organization_write_capability_requires_owner_or_admin_role(monkeypatch):
+    monkeypatch.setattr(
+        OrganizationsRepository,
+        "get_membership",
+        AsyncMock(return_value=SimpleNamespace(role="admin")),
+    )
+    scope = await resolve_assistant_scope(SimpleNamespace(), user(), organization_id="org-1")
+    assert WRITE_PERMISSION in scope.permissions
 
 
 @pytest.mark.asyncio

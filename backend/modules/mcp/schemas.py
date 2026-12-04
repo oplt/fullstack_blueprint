@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from backend.modules.mcp.registry import ReadToolPolicy
+
 
 class ConnectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -29,8 +31,12 @@ class ToolView(BaseModel):
     id: str
     name: str
     description: str
+    input_schema: dict
+    output_schema: dict | None = None
+    fingerprint: str
     approved: bool
     version: int = 1
+    policy: ReadToolPolicy = Field(default_factory=ReadToolPolicy)
 
 
 class ConnectionView(BaseModel):
@@ -57,6 +63,16 @@ class AuditView(BaseModel):
     metadata: dict
 
 
+class AuditPage(BaseModel):
+    items: list[AuditView]
+    next_cursor: str | None = None
+
+
+class ConnectionPage(BaseModel):
+    items: list[ConnectionView]
+    next_cursor: str | None = None
+
+
 class ServerConfigurationWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -73,6 +89,8 @@ class ServerConfigurationWrite(BaseModel):
         default_factory=list,
         max_length=32,
     )
+
+    read_tool_policies: dict[str, ReadToolPolicy] = Field(default_factory=dict, max_length=32)
 
     capabilities: list[str] = Field(
         default_factory=list,
@@ -99,13 +117,17 @@ class DiscoveredTool(BaseModel):
     name: str
     description: str
     input_schema: dict
+    output_schema: dict | None = None
+    fingerprint: str | None = None
     approved: bool = False
 
 
 class ServerConfigurationView(ServerConfigurationWrite):
     name: str
+    endpoint: str = Field(max_length=2048)
     revision: str | None
     source: Literal["environment", "database"]
+    status: Literal["available", "disabled", "invalid"] = "disabled"
 
     # Response does not expose a writable concurrency field.
     expected_revision: str | None = Field(

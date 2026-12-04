@@ -12,6 +12,7 @@ AssistantProgressType = Literal[
     "tool.failed",
     "sources.updated",
     "approval.required",
+    "external.degraded",
 ]
 
 

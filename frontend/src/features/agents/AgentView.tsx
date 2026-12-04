@@ -11,10 +11,11 @@ import { AgentRunDetails } from "./AgentRunDetails";
 import { buildAgentTraceSteps } from "./agentTraceModel";
 import { useApplicationConfiguration } from "../../app/configuration";
 import { capabilityAvailability, serverStateFromPlatformMetadata } from "../../lib/capabilities";
+import { McpWorkflowConfiguration } from "./McpWorkflowConfiguration";
 
 const AGENT_TABS = ["configure", "run", "trace", "sources", "output"] as const;
 
-export default function AgentView() {
+export default function AgentView({ owner }: { owner?: string }) {
     const { data: platform } = usePlatformMetadata();
     const configuration = useApplicationConfiguration();
     const serverState = serverStateFromPlatformMetadata(platform);
@@ -123,6 +124,9 @@ export default function AgentView() {
                         selectedTemplate={selectedTemplate}
                         onContinue={() => setTab("run")}
                     />
+                    {tab === "configure" && owner && platform?.available_features.includes("mcp") && (
+                        <McpWorkflowConfiguration owner={owner} />
+                    )}
                 </TabsPanel>
                 <TabsPanel value="run">
                     <AgentRunPanel

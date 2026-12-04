@@ -22,4 +22,4 @@ async def test_connect_rejects_configuration_changed_during_remote_verification(
         await svc.connect("owner", ConnectRequest(server_name="test"))
     assert error.value.status_code == 409
     database.commit.assert_not_awaited()
-    database.execute.assert_not_awaited()
+    assert database.execute.await_count == 2  # catalog and owner reservation only

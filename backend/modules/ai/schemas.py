@@ -249,6 +249,7 @@ class AiAgentDefinitionCreate(RequestModel):
     provider_key: str = Field(default="local", min_length=2, max_length=64)
     model_name: str = Field(min_length=2, max_length=128)
     tool_ids: list[str] = Field(default_factory=list, max_length=64)
+    reviewed_mcp_fingerprints: dict[str, str] | None = Field(default=None, max_length=32)
     configuration: dict[str, Any] = Field(default_factory=dict)
     max_steps: int = Field(default=8, ge=1, le=64)
     max_tool_calls: int = Field(default=8, ge=0, le=64)

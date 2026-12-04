@@ -8,5 +8,12 @@ SERVER = Server(
     read_only_tools={"search"},
 )
 CATALOG = [
-    {"name": "search", "description": "read", "schema": {"type": "object", "properties": {}}}
+    {
+        "name": "search",
+        "description": "read",
+        "schema": {"type": "object", "properties": {}},
+        "output_schema": None,
+        "annotations": {},
+        "fingerprint_format": 2,
+    }
 ]

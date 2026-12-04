@@ -4,12 +4,45 @@ import pytest
 from backend.core.config import settings
 from backend.modules.mcp.configuration import (
     effective_catalog,
+    list_configurations,
     remove_configuration,
     save_configuration,
 )
+from backend.modules.mcp.models import McpServerConfiguration
 from backend.modules.mcp.registry import Server
 from backend.modules.mcp.schemas import ServerConfigurationWrite
 from fastapi import HTTPException
+
+
+@pytest.mark.asyncio
+async def test_environment_cosmetic_override_and_reset_keep_identity(migrated_db, monkeypatch):
+    _, db = migrated_db
+    monkeypatch.setattr(settings, "AI_MCP_ALLOWED_HOSTS", ["tools.example.com"])
+    env = Server(name="test", endpoint="https://tools.example.com/mcp", enabled=True)
+    baseline = {env.name: env}
+    saved = await save_configuration(
+        db,
+        baseline,
+        env.name,
+        ServerConfigurationWrite(endpoint=env.endpoint, enabled=True, display_name="Renamed"),
+        None,
+    )
+    await db.commit()
+    assert (await effective_catalog(db, baseline))[env.name].endpoint_hash == env.endpoint_hash
+    await remove_configuration(db, baseline, env.name, saved.revision, reset_override=True)
+    await db.commit()
+    assert (await effective_catalog(db, baseline))[env.name].endpoint_hash == env.endpoint_hash
+
+
+@pytest.mark.asyncio
+async def test_invalid_override_is_visible_to_admin_and_unavailable_for_execution(migrated_db):
+    _, db = migrated_db
+    db.add(McpServerConfiguration(name="broken", revision="test-revision", configuration={}))
+    await db.commit()
+    [row] = await list_configurations(db, {})
+    assert row.name == "broken"
+    assert row.status == "invalid"
+    assert "broken" not in await effective_catalog(db, {})
 
 
 @pytest.mark.asyncio

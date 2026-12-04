@@ -8,14 +8,29 @@ MAX_JSON_DEPTH = 64
 MAX_JSON_ELEMENTS = 10_000
 
 
+class ResponseBudget:
+    def __init__(self, maximum: int):
+        self.remaining = maximum
+
+    def consume(self, size: int) -> None:
+        self.remaining -= size
+        if self.remaining < 0:
+            raise ValueError("External operation exceeds aggregate byte limit")
+
+
 class BoundedResponseStream(httpx.AsyncByteStream):
-    def __init__(self, stream: httpx.AsyncByteStream, maximum: int):
+    def __init__(
+        self, stream: httpx.AsyncByteStream, maximum: int, budget: ResponseBudget | None = None
+    ):
         self.stream = stream
         self.maximum = maximum
+        self.budget = budget
         self.total = self.depth = self.elements = 0
         self.quoted = self.escaped = False
 
     def inspect(self, chunk: bytes) -> None:
+        if self.budget is not None:
+            self.budget.consume(len(chunk))
         self.total += len(chunk)
         if self.total > self.maximum:
             raise ValueError("External response exceeds byte limit")

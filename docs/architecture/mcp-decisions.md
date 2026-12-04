@@ -29,12 +29,17 @@ frontend/src/features/ai/workspace/     explicit connection selection and stream
 Primitive connection state is captured before rollback. Integration locks precede
 connection locks. External I/O occurs after transaction release. Generation guards
 prevent late network responses from overwriting consent, rotation, or revocation.
-The dispatch check establishes ordering; immediate remote cancellation is not
-guaranteed after dispatch. Results are withheld if consent changes during a call.
+Admission checks run before SDK initialization; a fresh authorization check runs
+after same-session discovery and immediately before `call_tool`. No database lock
+crosses network I/O. Process-local revocation signals cancel queued operations
+best-effort; the database check covers other workers. This minimizes the race
+but cannot atomically cancel an HTTP request already sent. Results are withheld
+if consent or credentials change.
 
 Stable name-based identities require independent descriptor binding. Executable
-fingerprints exclude local revision metadata and include name, schema and
-description. Catalog changes invalidate consent; workflow definitions capture
+fingerprints include full bounded description, input/output schemas, annotations
+and a format version. Workflow bindings include the local monotonic tool revision.
+Catalog changes invalidate consent; workflow definitions capture
 fingerprints server-side and reject changed revisions even after reapproval.
 There is no automatic transfer of old hashed-ID consent or workflow definitions.
 
@@ -58,27 +63,24 @@ and the integration row already records revocation time.
 | P0-05 pending calls | Existing queue/checkpoint implementation verified with the three-call approval regression. |
 | P0-06 replay/writes | Native read authorization replay fixed; external writes remain disabled. Durable external-action state and provider reconciliation remain unimplemented. |
 | P0-07 credentials | Existing versioned shared cipher and previous-key support verified. Automated credential rewrite/key-rotation jobs remain absent. |
-| P1-01 concurrency | Existing process semaphore includes wait in timeout; no distributed/per-principal MCP admission limits. |
-| P1-02 discovery | Conservative same-session descriptor revalidation retained. No reliable server revision protocol or authorized session reuse implemented. |
-| P1-03/04 transport | Existing raw-body/JSON/schema work limits, compression rejection, origin restriction and DNS pinning retained and tested. No live TLS/egress or decompression-compatible deployment test. |
-| P1-05 classification | Administrator read allowlist plus denylist retained; no richer per-tool data-class/scope policy model. |
-| P1-06 identities | Stable ID, persisted catalog version, consent invalidation and workflow fingerprint binding implemented. Older workflows require explicit recreation. |
-| P1-07 observability | Existing bounded operation/queue/session/audit-failure metrics retained. Full requested dashboard, denial/schema/cache metrics and correlation audit expansion remain absent. |
-| P1-08 OAuth | Not implemented: no PKCE/state storage, issuer/resource validation, provider configuration, or concurrent refresh workflow. No OAuth capability is enabled. |
-| P1-09 accounts | One personal connection per configured server; no organization ownership or multiple-account schema/migration. |
-| P1-10 revocation | Soft revocation, credential invalidation, retained activity and reconnect implemented. Configurable retention purge and disabled-feature HTTP maintenance route remain absent. |
-| P1-11 selection | Native assistant still has its existing bounded hardcoded tool/keyword selection. Dynamic authorized capability selection remains unimplemented. |
-| P1-12 mixed workflows | Existing single-external/no-mixing restriction retained; no cross-tool classified data-flow authorization. |
-| P1-13 writes | Disabled; depends on durable dispatch, provider idempotency, exact destination approval and unknown-outcome handling. |
-| P1-14 frontend state | Existing shared invalidation and conflict review retained; clean draft revision reset fixed. Full conflict/health-mutation E2E coverage remains absent. |
-| P1-15 chat | Existing capability-gated fetching retained; explicit mode sent, unavailable selection kept visible and blocked on send. |
-| P1-16/17 tests | PostgreSQL lifecycle/races and real SDK protocol tests added; browser OAuth/account-switching/write-approval matrix cannot pass with these features unimplemented. |
-| P1-18 performance | No performance claims or benchmarks. Revalidation retained for correctness; larger quotas, catalog selection and distributed limits remain unimplemented. |
-| P1-19 optional deployment | Existing disabled-by-default capability and optional dependency retained; startup catalog/key/SDK validation added. Advanced deployment profiles remain unsupported. |
-| P1-20 documentation | Module guide, architecture/status and verification report added; guide includes isolated protocol test server. |
-| P2-01/02 protocol/server | Resources/prompts and authenticated inbound MCP server are not implemented. Server export needs scoped client tokens and explicit per-tool export policy. |
-| P2-03/04 providers/messaging | Curated server configuration retained; no new verified provider adapters or messaging-agent execution. Existing messaging transport is unchanged. |
-| P2-05/06 UI expansion | Existing personal connection UI retained; no OAuth/account/organization/write-approval or MCP agent-configuration UI expansion. |
+| P1-01 health ordering | Health-attempt fence and unchanged-catalog behavior implemented; PostgreSQL race tests pass. |
+| P1-02 catalog identity | Canonical fingerprint and security epoch implemented; configuration tests pass. Deployment reset/upgrade scenarios still need broader verification. |
+| P1-03 bounds | Active/archived keyset pages, exact account lookup, and bounded relevance selection implemented; focused tests pass. No prompt growth benchmark. |
+| P1-04 admission | Redis principal/server/global leases fail closed and release on cancellation; disposable Redis tests pass. No latency or throughput benchmark. |
+| P1-05 results/errors | Typed remote errors and bounded structured results implemented. Platform 503 now maps to a transient AI error. Full audit-failure and provider-error matrix remains open. |
+| P1-06 transport | Local TLS, origin and response-budget contract tests pass. Deployment egress ACL and live provider transport remain unverified. |
+| P1-07 credentials | Owner-scoped rewrap/revoke maintenance CLI and disabled-feature cleanup implemented; PostgreSQL test passes. No retention/purge policy. |
+| P1-08 OAuth | Open. No PKCE/state store, registered GitHub host app, token exchange, or refresh flow. OAuth remains unavailable. |
+| P1-09 accounts | Open. One personal connection per server; no multiple-account or organization ownership migration. |
+| P1-10 providers | [Google tool reference](https://developers.google.com/workspace/guides/mcp-server-tools) and [GitHub remote configuration](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) were checked for preset names and read-only endpoints. No authenticated live tools/list or provider smoke tests; presets remain suggestions. |
+| P1-11 frontend | Consent revision guard, schema review, activity pagination and connection selection are implemented; focused Vitest tests pass. Browser account-switch and accessibility checks remain open. |
+| P1-12 policy/metrics | Curated read-only tool policy, bounded metric labels and dashboard exist. Rich destination/effect policy and production alert validation remain open. |
+| P2-01 external writes | Unavailable. The typed registry rejects external writes before handlers run. Durable provider receipts, unknown-outcome reconciliation, exact action review, and live provider tests are missing. |
+| P2-02 mixed workflows | Unavailable. Definitions still reject native/MCP mixtures and multiple external connections. Scoped transfer policy and resumed multi-connection authorization are missing. |
+| P2-03 resources/prompts | Unavailable. No approved resource URI/consent model, bounded resource reader, prompt trust boundary, or revocation-aware RAG connector exists. |
+| P2-04 inbound server | Unavailable. No separate inbound capability, verified client token issuer/audience, export allowlist, or authenticated SDK protocol tests exist. |
+| P2-05 messaging/meetings/RAG | Existing native modules remain separate. No authenticated MCP account selection, external action approval, or revocation-aware ingestion is wired into them. |
+| P2-06 MCP Apps | Optional and unavailable. No isolated UI origin, CSP/bridge, or sandbox tests exist. |
 
 These are missing implementations, not claims that provider credentials alone
 would complete them. They must remain unavailable until their security controls

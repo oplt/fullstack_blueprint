@@ -199,6 +199,9 @@ export type ApiPaths = {
   "/api/v1/mcp/connections/{cid}/activity": {
     get: {"operationId":"activity_api_v1_mcp_connections__cid__activity_get","tags":["mcp"]};
   };
+  "/api/v1/mcp/connections/{cid}/activity/page": {
+    get: {"operationId":"activity_page_api_v1_mcp_connections__cid__activity_page_get","tags":["mcp"]};
+  };
   "/api/v1/mcp/connections/{cid}/credentials": {
     patch: {"operationId":"rotate_credentials_api_v1_mcp_connections__cid__credentials_patch","tags":["mcp"]};
   };
@@ -210,6 +213,9 @@ export type ApiPaths = {
   };
   "/api/v1/mcp/connections/{cid}/tools": {
     put: {"operationId":"consent_api_v1_mcp_connections__cid__tools_put","tags":["mcp"]};
+  };
+  "/api/v1/mcp/connections/page": {
+    get: {"operationId":"connection_page_api_v1_mcp_connections_page_get","tags":["mcp"]};
   };
   "/api/v1/mcp/servers": {
     get: {"operationId":"list_servers_api_v1_mcp_servers_get","tags":["mcp"]};
@@ -742,6 +748,7 @@ export type AiAgentDefinitionCreate = {
     "model_name": string;
     "name": string;
     "provider_key"?: string;
+    "reviewed_mcp_fingerprints"?: Record<string, string> | null;
     "timeout_seconds"?: number;
     "tool_ids"?: Array<string>;
   };
@@ -1260,6 +1267,11 @@ export type AuditLogResponse = {
     "user_id": string | null;
   };
 
+export type AuditPage = {
+    "items": Array<AuditView>;
+    "next_cursor"?: string | null;
+  };
+
 export type AuditView = {
     "action": string;
     "created_at": string;
@@ -1427,6 +1439,11 @@ export type ConfigSettingsUpdateRequest = {
     "items": Array<ConfigEntryUpdate>;
   };
 
+export type ConnectionPage = {
+    "items": Array<ConnectionView>;
+    "next_cursor"?: string | null;
+  };
+
 export type ConnectionView = {
     "available": boolean;
     "discovered_at": string | null;
@@ -1480,8 +1497,10 @@ export type DecisionResponse = {
 export type DiscoveredTool = {
     "approved"?: boolean;
     "description": string;
+    "fingerprint"?: string | null;
     "input_schema": Record<string, unknown>;
     "name": string;
+    "output_schema"?: Record<string, unknown> | null;
   };
 
 export type EffectiveFeatureFlagResponse = {
@@ -2701,6 +2720,15 @@ export type RagSourcePreviewResponse = {
     "table_row_start"?: number | null;
   };
 
+export type ReadToolPolicy = {
+    "data_class"?: string;
+    "effect"?: string;
+    "enabled"?: boolean;
+    "owner_scope"?: string;
+    "required_scopes"?: Array<string>;
+    "timeout_seconds"?: number | null;
+  };
+
 export type RecordingAudioResponse = {
     "expires_in": number;
     "recording_id": string;
@@ -2819,9 +2847,11 @@ export type ServerConfigurationView = {
     "endpoint": string;
     "name": string;
     "read_only_tools"?: Array<string>;
+    "read_tool_policies"?: Record<string, ReadToolPolicy>;
     "revision": string | null;
     "setup_url"?: string | null;
     "source": "environment" | "database";
+    "status"?: "available" | "disabled" | "invalid";
     "transport"?: string;
   };
 
@@ -2834,6 +2864,7 @@ export type ServerConfigurationWrite = {
     "endpoint": string;
     "expected_revision"?: string | null;
     "read_only_tools"?: Array<string>;
+    "read_tool_policies"?: Record<string, ReadToolPolicy>;
     "setup_url"?: string | null;
     "transport"?: string;
   };
@@ -2929,8 +2960,12 @@ export type ToolConsent = {
 export type ToolView = {
     "approved": boolean;
     "description": string;
+    "fingerprint": string;
     "id": string;
+    "input_schema": Record<string, unknown>;
     "name": string;
+    "output_schema"?: Record<string, unknown> | null;
+    "policy"?: ReadToolPolicy;
     "version"?: number;
   };
 

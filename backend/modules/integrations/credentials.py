@@ -62,6 +62,12 @@ class IntegrationSecretCipher:
             key_id=self.key_id, ciphertext=ciphertext
         ).model_dump_json()
 
+    def uses_active_key(self, ciphertext: str) -> bool:
+        return (
+            ciphertext.startswith("{")
+            and EncryptedCredentialEnvelope.model_validate_json(ciphertext).key_id == self.key_id
+        )
+
     def decrypt(self, ciphertext: str) -> dict[str, str]:
         try:
             if ciphertext.startswith("{"):

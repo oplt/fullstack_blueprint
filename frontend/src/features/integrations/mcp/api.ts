@@ -1,5 +1,8 @@
 import { apiFetch } from "@/lib/api";
+import { listMcpConnections } from "@/api/mcpConnections";
 import type {
+    AuditPage,
+    ConnectionPage,
     ConnectionView,
     CredentialUpdateRequest,
     ServerConfigurationView,
@@ -12,7 +15,6 @@ import type {
 export type McpServer = ServerView;
 export type McpConnection = ConnectionView;
 export type McpTool = ConnectionView["tools"][number];
-export type McpAudit = { action: string; created_at: string; metadata: Record<string, unknown> };
 export type McpServerConfiguration = ServerConfigurationView;
 export type McpServerConfigurationWrite = ServerConfigurationWrite;
 
@@ -24,7 +26,7 @@ export const discoverConfiguration = (payload: ServerDiscoveryRequest) =>
     });
 const path = (id: string) => `${base}/connections/${encodeURIComponent(id)}`;
 export const listServers = (signal?: AbortSignal) => apiFetch<McpServer[]>(`${base}/servers`, { signal });
-export const listConnections = (signal?: AbortSignal) => apiFetch<McpConnection[]>(`${base}/connections`, { signal });
+export const listConnections = listMcpConnections;
 export const connect = (serverName: string, bearerToken: string | null) =>
     apiFetch<McpConnection>(`${base}/connections`, {
         method: "POST",
@@ -40,8 +42,16 @@ export const setConsent = (id: string, toolIds: string[], version: number) =>
         body: JSON.stringify({ tool_ids: toolIds, version }),
     });
 export const disconnect = (id: string) => apiFetch<void>(path(id), { method: "DELETE" });
-export const listActivity = (id: string, signal?: AbortSignal) =>
-    apiFetch<McpAudit[]>(`${path(id)}/activity`, { signal });
+export const listActivity = (id: string, cursor: string | null, signal?: AbortSignal) =>
+    apiFetch<AuditPage>(
+        `${path(id)}/activity/page${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+        { signal },
+    );
+export const listArchivedConnections = (cursor: string | null, signal?: AbortSignal) =>
+    apiFetch<ConnectionPage>(
+        `${base}/connections/page?archived=true${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+        { signal },
+    );
 export const listConfigurations = (signal?: AbortSignal) =>
     apiFetch<McpServerConfiguration[]>(`${base}/admin/servers`, { signal });
 export const saveConfiguration = (name: string, payload: McpServerConfigurationWrite) =>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { AssistantHeader } from "./AssistantHeader";
 import { cn } from "@/lib/utils";
 import type { SpeechLimits } from "@/shared/speech/types";
@@ -11,7 +13,9 @@ import { useAssistantApproval } from "./useAssistantApproval";
 import { AssistantActionCard } from "./AssistantActionCard";
 import { AssistantToolActivity } from "./AssistantToolActivity";
 import { streamChat, type AssistantToolProgress, type ChatContextMessage } from "./streamChat.ts";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
+import { listMcpConnections } from "@/api/mcpConnections";
+import { queryKeys } from "@/lib/queryKeys";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import type { AiMessage } from "./types";
 import {
@@ -40,6 +44,8 @@ type Props = {
     /** Resume a conversation from elsewhere in the app (for example AI Studio). */
     resumeChatId?: string | null;
     onResumeHandled?: () => void;
+    mcpEnabled?: boolean;
+    mcpOwnerId?: string;
 };
 type PendingUpdate = { controller: AbortController; content: string };
 type PendingTurn = { user: StoredMessage; assistant: AiMessage };
@@ -63,8 +69,18 @@ function ChatWorkspace({
     onActivityChange,
     resumeChatId,
     onResumeHandled,
+    mcpEnabled = false,
+    mcpOwnerId,
 }: Props) {
     const { t } = useTranslation();
+    const [selectedMcpId, setSelectedMcpId] = useState("");
+    const mcpAvailable = mcpEnabled && !!mcpOwnerId;
+    const mcpConnections = useQuery({
+        queryKey: queryKeys.mcp.connections(mcpOwnerId ?? ""),
+        queryFn: ({ signal }) => listMcpConnections(signal),
+        enabled: mcpAvailable,
+        staleTime: 15_000,
+    });
     const {
         workspace,
         storageKey,
@@ -134,6 +150,7 @@ function ChatWorkspace({
         request.current?.abort();
         request.current = null;
         clearPending();
+        setSelectedMcpId("");
         // External store changes intentionally cancel an in-flight turn.
         setTurn(null);
     }, [activeChatId, clearPending]);
@@ -202,6 +219,7 @@ function ChatWorkspace({
 
     function switchChat(id: string) {
         cancelTurn();
+        setSelectedMcpId("");
         setApprovalError("");
         setError("");
         stickToBottom.current = true;
@@ -218,6 +236,7 @@ function ChatWorkspace({
             return;
         }
         cancelTurn();
+        setSelectedMcpId("");
         setApprovalError("");
         setError("");
         stickToBottom.current = true;
@@ -260,6 +279,10 @@ function ChatWorkspace({
     async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[]) {
         const voiceSource = voiceSources?.[0];
         const contextForRun = contextEnabled ? pageContext : undefined;
+        if (selectedMcpId && (contextForRun || voiceSources?.length || chat.messages.length || chat.serverConversationId)) {
+            setError("External accounts require a new text conversation without application context.");
+            return;
+        }
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
         const current = workspace.chats.find((item) => item.id === workspace.activeId);
         if (!current) return;
@@ -309,6 +332,7 @@ function ChatWorkspace({
                     ...(voiceSource ? { voiceSource } : {}),
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
+                    ...(selectedMcpId ? { mcpConnectionId: selectedMcpId } : {}),
                 },
                 (progress) => {
                     if (request.current !== controller) return;
@@ -344,13 +368,16 @@ function ChatWorkspace({
                 true,
             );
             setApprovalError("");
-        } catch {
+        } catch (cause) {
             if (request.current === controller && !controller.signal.aborted) {
-                setError(
-                    t("ai.chat.responseFailed", {
+                setError(cause instanceof ApiError && selectedMcpId
+                    ? cause.status === 404 ? "Selected account is unavailable. Choose another account."
+                    : cause.status === 409 ? "Selected account or model needs review. Refresh the connection or choose another model."
+                    : cause.status === 403 ? "External account use is blocked in this context. Start a new personal chat."
+                    : "External account is temporarily unavailable. Try again later."
+                    : t("ai.chat.responseFailed", {
                         defaultValue: "The AI response could not be completed. Your draft has been kept.",
-                    }),
-                );
+                    }));
             }
         } finally {
             if (request.current === controller) {
@@ -440,6 +467,27 @@ function ChatWorkspace({
                 </div>
             )}
             <AssistantToolActivity progress={toolProgress} />
+            {(selectedMcpId || (mcpAvailable && chat.messages.length === 0)) && !generating && (
+                <label className="flex items-center gap-2 text-xs/4">
+                    External account
+                    <NativeSelect
+                        className="min-w-0 flex-1"
+                        value={selectedMcpId}
+                        onChange={(event) => setSelectedMcpId(event.target.value)}
+                        disabled={!selectedMcpId && (mcpConnections.isPending || mcpConnections.isError || !!(contextEnabled && pageContext))}
+                    >
+                        <option value="">Automatic tools</option>
+                        {mcpConnections.data?.filter((item) => item.status === "connected" && item.available && item.tools.some((tool) => tool.approved)).map((item) => (
+                            <option key={item.id} value={item.id}>{item.server_name}</option>
+                        ))}
+                    </NativeSelect>
+                </label>
+            )}
+            {mcpAvailable && mcpConnections.isError && (
+                <p role="alert" className="text-xs/4 text-destructive-deep">
+                    External accounts could not be loaded. Refresh before selecting one.
+                </p>
+            )}
             {error && (
                 <p role="alert" className="text-xs/4 text-destructive-deep">
                     {error}

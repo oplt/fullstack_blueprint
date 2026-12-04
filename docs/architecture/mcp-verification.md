@@ -1,5 +1,56 @@
 # MCP change and verification report
 
+## 2026-12-04 P2 gate review
+
+The requested P2 features remain unavailable. P1-08 OAuth, P1-09
+multiple/organization accounts, and P1-10 live provider verification are still
+open; no GitHub host app is registered for this deployment. The release order in
+`mcp.txt` places external writes and mixed workflows after those controls. The
+inbound server, resources/prompts and MCP Apps also lack their own authentication,
+consent and sandbox contracts. No external write or inbound MCP capability was
+enabled in this review.
+
+The focused command
+`backend/.venv/bin/python -m pytest -q
+backend/tests/unit/agents/test_external_write_gate.py
+backend/tests/unit/agents/test_workflow_authorization.py
+backend/tests/unit/agents/test_mixed_assistant_tools.py
+backend/tests/architecture/test_optional_capability_routes.py
+backend/tests/security/ai/test_mcp_authorization.py`
+passed: 18 tests and 2 subtests. It verifies the current external-write denial,
+workflow/scope restrictions and optional-route behavior; it is not acceptance
+proof for P2 implementation. Exact missing controls are listed in the [P2 status
+table](mcp-decisions.md#work-remaining-from-the-requested-platform).
+
+## 2026-12-04 P1 checkpoint
+
+Working tree on `4fdf639` (uncommitted changes preserved). P1-05 now maps a
+platform 503 during MCP execution to a safe, retryable transient AI error rather
+than an invalid request. The regression in
+`backend/tests/unit/mcp/test_module.py::test_platform_outage_is_a_transient_mcp_error`
+failed before the fix and passed afterward.
+
+Checks executed for this checkpoint:
+
+| Check | Result |
+| --- | --- |
+| MCP unit module and error tests | 31 passed. |
+| MCP TLS, transport and admission tests with default environment | 9 passed, 2 skipped for missing Redis. |
+| Admission tests against disposable Redis | 3 passed. |
+| Maintenance, catalog bounds and server configuration tests against disposable pgvector PostgreSQL | 8 passed. |
+| Four focused frontend MCP test files | 15 passed. |
+| `npm run typecheck` | Passed. |
+| Ruff lint and format checks on changed Python files | Passed. |
+
+The disposable Redis and PostgreSQL containers were stopped after testing.
+GitHub is the selected provider for later OAuth and live interoperability work,
+but no host GitHub App or OAuth App is registered yet. P1-08 OAuth and P1-09
+multiple/organization accounts remain unavailable. P1-10 has documentation
+review only; no authenticated provider session was run. See the [current P1
+status](mcp-decisions.md#work-remaining-from-the-requested-platform). This
+checkpoint does not establish production readiness or include performance
+measurements.
+
 Date: 2026-11-30. This is a correctness/security hardening pass, not completion of
 the entire integration platform requested in `mcp.txt`. The detailed remaining
 capabilities and prerequisites are in [implementation status](mcp-decisions.md).

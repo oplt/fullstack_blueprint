@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
@@ -9,7 +9,9 @@ from backend.modules.mcp.configuration_routes import (
 )
 from backend.modules.mcp.registry import enabled
 from backend.modules.mcp.schemas import (
+    AuditPage,
     AuditView,
+    ConnectionPage,
     ConnectionView,
     ConnectRequest,
     CredentialUpdateRequest,
@@ -40,8 +42,18 @@ async def list_servers(_user: User = Depends(get_current_user), svc: McpService 
 async def list_connections(
     user: User = Depends(get_current_user), svc: McpService = Depends(service)
 ):
-    catalog = await svc.catalog()
-    return [svc.view(row, catalog) for row in await svc.repo.list(user.id)]
+    return await svc.list_connections(user.id)
+
+
+@router.get("/connections/page", response_model=ConnectionPage)
+async def connection_page(
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+    archived: bool = False,
+    cursor: str | None = Query(None, max_length=64),
+    limit: int = Query(20, ge=1, le=50),
+):
+    return await svc.connection_page(user.id, archived=archived, cursor=cursor, limit=limit)
 
 
 @router.post("/connections", response_model=ConnectionView, status_code=201)
@@ -107,8 +119,15 @@ async def disconnect(
 async def activity(
     cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
 ):
-    row = await svc.owned(user.id, cid, allow_revoked=True)
-    return [
-        AuditView(action=e.action, created_at=e.created_at, metadata=e.metadata_json)
-        for e in await svc.repo.activity(user.id, row.integration_id)
-    ]
+    return (await svc.activities(user.id, cid, cursor=None, limit=50)).items
+
+
+@router.get("/connections/{cid}/activity/page", response_model=AuditPage)
+async def activity_page(
+    cid: str,
+    user: User = Depends(get_current_user),
+    svc: McpService = Depends(service),
+    cursor: str | None = Query(None, max_length=64),
+    limit: int = Query(20, ge=1, le=50),
+):
+    return await svc.activities(user.id, cid, cursor=cursor, limit=limit)

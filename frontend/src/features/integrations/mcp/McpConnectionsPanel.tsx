@@ -18,7 +18,7 @@ import {
 import { McpConfigurationDialog } from "./McpConfigurationDialog";
 import { providerPresets } from "./providerCatalog";
 import { buildCatalog, connectionStatus, filterCatalog, type CatalogEntry } from "./catalog";
-import { McpActivityLog } from "./McpActivityLog";
+import { McpAccountActivity } from "./McpAccountActivity";
 import { McpConnectionDialog } from "./McpConnectionDialog";
 import { McpConnectionDetails } from "./McpConnectionDetails";
 import { useMcpRefresh } from "./useMcpConnections";
@@ -137,6 +137,7 @@ function SelectedService({
                         </Button>
                     )}
                     <McpConnectionDetails
+                        key={entry.connection.id}
                         owner={owner}
                         connection={entry.connection}
                         server={entry.server}
@@ -300,43 +301,6 @@ function Catalog({
     );
 }
 
-function Activity({
-    owner,
-    connections,
-    servers,
-}: {
-    owner: string;
-    connections: readonly McpConnection[];
-    servers: readonly McpServer[];
-}) {
-    const [selectedId, setSelectedId] = useState<string | null>(null);
-    const selected = connections.find((row) => row.id === selectedId) ?? connections[0];
-    if (!selected)
-        return (
-            <p role="status" className="text-sm text-muted-foreground">
-                No connected accounts yet.
-            </p>
-        );
-    return (
-        <section aria-label="Connection activity" className="flex min-w-0 flex-col gap-4">
-            <div className="flex flex-wrap gap-2">
-                {connections.map((row) => (
-                    <Button
-                        key={row.id}
-                        type="button"
-                        variant={selected.id === row.id ? "secondary" : "outline"}
-                        aria-pressed={selected.id === row.id}
-                        onClick={() => setSelectedId(row.id)}
-                    >
-                        {servers.find((server) => server.name === row.server_name)?.display_name ?? row.server_name}
-                    </Button>
-                ))}
-            </div>
-            <McpActivityLog key={selected.id} owner={owner} id={selected.id} />
-        </section>
-    );
-}
-
 // Preserve independent loading/error states for the three scoped queries.
 // eslint-disable-next-line complexity
 function ConnectedCatalog({ owner, view, isAdmin }: { owner: string; view: View; isAdmin: boolean }) {
@@ -380,7 +344,7 @@ function ConnectedCatalog({ owner, view, isAdmin }: { owner: string; view: View;
             </div>
         );
     }
-    if (view === "activity") return <Activity owner={owner} connections={connections.data} servers={servers.data} />;
+    if (view === "activity") return <McpAccountActivity owner={owner} connections={connections.data} servers={servers.data} />;
     return (
         <Catalog
             owner={owner}

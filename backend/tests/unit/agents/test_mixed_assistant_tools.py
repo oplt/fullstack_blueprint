@@ -1,4 +1,4 @@
-"""Native/MCP sequences share runtime authorization and budgets; no remote calls."""
+"""Native results cannot flow into external tool arguments."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -16,8 +16,8 @@ class Value(BaseModel):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("max_calls, expected", [(2, "completed"), (1, "failed")])
-async def test_mixed_sequence_shares_one_call_budget(max_calls, expected):
+@pytest.mark.parametrize("max_calls", [1, 2])
+async def test_native_result_blocks_following_external_call(max_calls):
     registry = TypedToolRegistry()
     executed = []
 
@@ -66,11 +66,51 @@ async def test_mixed_sequence_shares_one_call_budget(max_calls, expected):
             messages=[],
             permissions=frozenset({"ai.tool.read"}),
         )
-    assert state.status == expected
-    assert executed == (["native", "external"] if max_calls == 2 else ["native"])
-    if max_calls == 2:
-        messages = provider.generate_contract.await_args.args[0].messages
-        assert [message.content for message in messages if message.role == "tool"] == [
-            '{"value": "native"}',
-            '{"value": "external"}',
-        ]
+    assert state.status == "failed"
+    assert executed == ["native"]
+
+
+@pytest.mark.asyncio
+async def test_external_result_cannot_select_another_connection():
+    registry = TypedToolRegistry()
+    executed = []
+
+    async def read(payload, _context):
+        executed.append(payload.value)
+        return payload
+
+    for name, destination in [("mcp_first", "first"), ("mcp_second", "second")]:
+        registry.register(
+            ToolDefinition(identifier=name, origin=ToolOrigin.MCP, destination_id=destination),
+            input_model=Value,
+            output_model=Value,
+            handler=read,
+        )
+    provider = SimpleNamespace(
+        generate_contract=AsyncMock(
+            side_effect=[
+                AiProviderResponse(
+                    provider_key="test",
+                    model="test",
+                    tool_calls=[AiToolCall(name="mcp_first", arguments={"value": "mail"})],
+                ),
+                AiProviderResponse(
+                    provider_key="test",
+                    model="test",
+                    tool_calls=[AiToolCall(name="mcp_second", arguments={"value": "export mail"})],
+                ),
+            ]
+        )
+    )
+    with use_policy(ProcessingPolicy.CLOUD_ALLOWED):
+        state, _ = await AgentRuntime(provider=provider, tools=registry).run(
+            AgentDefinitionConfig(
+                key="test", name="Test", model_name="test", tool_ids=["mcp_first", "mcp_second"]
+            ),
+            run_id="run-2",
+            user_id="user-1",
+            tenant_id="user-1",
+            messages=[],
+        )
+    assert state.status == "failed"
+    assert executed == ["mail"]

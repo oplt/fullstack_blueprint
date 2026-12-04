@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import log_request_audit_event
 from backend.modules.mcp import client
+from backend.modules.mcp.errors import remote_error
 from backend.modules.mcp.models import McpConnection, McpServerConfiguration
 from backend.modules.mcp.policy import require_remote
 from backend.modules.mcp.registry import (
@@ -33,6 +34,8 @@ _CATALOG_LOCK = 617934520
 
 
 def _managed(row: McpServerConfiguration) -> ManagedServer:
+    if not isinstance(row.configuration, dict):
+        raise ValueError("Invalid MCP configuration")
     return ManagedServer.model_validate(
         {**row.configuration, "name": row.name, "revision": row.revision}
     )
@@ -81,6 +84,13 @@ async def effective_catalog(db: AsyncSession, baseline: dict[str, Server]) -> di
 
 
 def _view(server: Server, revision: str | None) -> ServerConfigurationView:
+    status = "disabled"
+    if server.enabled:
+        try:
+            validate_server_configuration(server)
+            status = "available"
+        except ValueError:
+            status = "invalid"
     return ServerConfigurationView(
         name=server.name,
         endpoint=server.endpoint,
@@ -90,10 +100,12 @@ def _view(server: Server, revision: str | None) -> ServerConfigurationView:
         transport=server.transport,
         enabled=server.enabled,
         read_only_tools=sorted(server.read_only_tools),
+        read_tool_policies=server.read_tool_policies,
         capabilities=sorted(server.capabilities),
         setup_url=server.setup_url,
         revision=revision,
         source="database" if revision else "environment",
+        status=status,
     )
 
 
@@ -102,7 +114,16 @@ async def list_configurations(
 ) -> list[ServerConfigurationView]:
     result = {name: _view(server, None) for name, server in baseline.items()}
     for row in await _rows(db):
-        result[row.name] = _view(_managed(row), row.revision)
+        try:
+            result[row.name] = _view(_managed(row), row.revision)
+        except ValueError:
+            result[row.name] = ServerConfigurationView(
+                name=row.name,
+                endpoint="",
+                revision=row.revision,
+                source="database",
+                status="invalid",
+            )
     return [result[name] for name in sorted(result)]
 
 
@@ -140,6 +161,8 @@ async def save_configuration(
     data["authorization_revision"] = (
         str(uuid4()) if security_changed else getattr(previous, "authorization_revision", "")
     )
+    if not security_changed and getattr(previous, "legacy_empty_epoch", False):
+        data["legacy_empty_epoch"] = True
     if existing is None:
         db.add(
             McpServerConfiguration(
@@ -198,9 +221,13 @@ async def disable_configuration(
     current = next((item for item in configurations if item.name == name), None)
     if current is None:
         raise HTTPException(404, "MCP server configuration not found")
+    if not current.endpoint:
+        raise HTTPException(409, "Repair or remove the invalid configuration")
     payload = ServerConfigurationWrite.model_validate(
         {
-            **current.model_dump(exclude={"name", "revision", "source", "expected_revision"}),
+            **current.model_dump(
+                exclude={"name", "revision", "source", "expected_revision", "status"}
+            ),
             "enabled": False,
             "expected_revision": expected_revision,
         }
@@ -224,18 +251,20 @@ async def remove_configuration(
         raise HTTPException(409, "Server configuration changed; reload before saving")
     if name in baseline and not reset_override:
         raise HTTPException(409, "Disable this server or explicitly reset its environment override")
-    await db.execute(
-        update(McpConnection)
-        .where(McpConnection.server_name == name)
-        .values(
-            approved=[],
-            generation=McpConnection.generation + 1,
+    previous = _previous_server(row, baseline, name)
+    fallback = baseline.get(name)
+    if previous is None or fallback is None or previous.endpoint_hash != fallback.endpoint_hash:
+        await db.execute(
+            update(McpConnection)
+            .where(McpConnection.server_name == name)
+            .values(approved=[], generation=McpConnection.generation + 1, endpoint_hash="")
         )
-    )
     await db.execute(delete(McpServerConfiguration).where(McpServerConfiguration.name == name))
 
 
-async def discover_server_tools(db: AsyncSession, payload: ServerDiscoveryRequest) -> list[dict]:
+async def discover_server_tools(
+    db: AsyncSession, payload: ServerDiscoveryRequest, *, principal: str
+) -> list[dict]:
     """Bounded administrator discovery with a temporary, non-persisted credential."""
     require_remote()
     server = Server(name="administrator-preview", endpoint=payload.endpoint, auth=payload.auth)
@@ -252,10 +281,13 @@ async def discover_server_tools(db: AsyncSession, payload: ServerDiscoveryReques
     await db.rollback()
     try:
         return await client.discover(
-            server, {"Authorization": f"Bearer {token}"} if token else {}, review=True
+            server,
+            {"Authorization": f"Bearer {token}"} if token else {},
+            review=True,
+            principal=principal,
         )
     except Exception as exc:
-        raise HTTPException(502, "MCP discovery failed; check endpoint and credentials") from exc
+        raise remote_error(exc) from None
 
 
 async def remove_configuration_with_audit(  # noqa: PLR0913

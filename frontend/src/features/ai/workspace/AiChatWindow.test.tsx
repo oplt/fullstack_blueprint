@@ -4,12 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const streamMock = vi.hoisted(() => ({ streamChat: vi.fn() }));
+const mcpMock = vi.hoisted(() => ({ listConnections: vi.fn() }));
 
 vi.mock("./streamChat.ts", () => ({
     streamChat: streamMock.streamChat,
     buildAssistantCommand: vi.fn(),
 }));
 vi.mock("@/features/identity/authContext", () => ({ useAuth: () => ({ currentUser: { id: "user-1" } }) }));
+vi.mock("@/api/mcpConnections", () => ({ listMcpConnections: mcpMock.listConnections }));
 vi.mock("@/shared/speech/useInlineVoice", () => ({
     useInlineVoice: () => ({
         waveformRef: { current: null },
@@ -28,12 +30,12 @@ vi.mock("@/shared/speech/useInlineVoice", () => ({
 import { AiChatWindow } from "./AiChatWindow";
 import { AiConversationsProvider } from "./conversationStore";
 
-function renderWindow() {
+function renderWindow(mcpEnabled = false) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = render(
         <QueryClientProvider client={client}>
             <AiConversationsProvider>
-                <AiChatWindow />
+                <AiChatWindow mcpEnabled={mcpEnabled} mcpOwnerId="user-1" />
             </AiConversationsProvider>
         </QueryClientProvider>,
     );
@@ -57,6 +59,24 @@ describe("AiChatWindow", () => {
         expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
         expect(screen.queryByRole("option", { name: /documents/i })).not.toBeInTheDocument();
         expect(screen.queryByLabelText(/assistant mode/i)).not.toBeInTheDocument();
+    });
+
+    it("narrows a fresh chat to a reviewed account", async () => {
+        mcpMock.listConnections.mockResolvedValue([{
+            id: "connection", server_name: "github", status: "connected", available: true,
+            tools: [{ id: "tool", approved: true }],
+        }]);
+        streamMock.streamChat.mockResolvedValue({
+            content: "answer", conversationId: "conv-1", citations: [],
+            retrieval: { retrievalDegraded: false, noMatches: false, memoryDegraded: false },
+        });
+        const user = userEvent.setup();
+        renderWindow(true);
+        await screen.findByRole("option", { name: "github" });
+        await user.selectOptions(screen.getByLabelText("External account"), "connection");
+        await user.type(screen.getByLabelText("AI message"), "find issues{Enter}");
+        await waitFor(() => expect(streamMock.streamChat).toHaveBeenCalledTimes(1));
+        expect(streamMock.streamChat.mock.calls[0]?.[3]).toMatchObject({ mcpConnectionId: "connection" });
     });
 
     it("submits every command through the same unified pipeline", async () => {

@@ -18,6 +18,7 @@ import { ApiError } from "@/lib/api";
 import { saveConfiguration, type McpServerConfiguration, type McpServerConfigurationWrite } from "./api";
 import { providerPresets } from "./providerCatalog";
 import { McpConfigurationDiscovery } from "./McpConfigurationDiscovery";
+import type { ReadToolPolicy } from "@/lib/generated/types";
 
 type Props = {
     title: string;
@@ -58,6 +59,8 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
     const [description, setDescription] = useState(existing?.description ?? "");
     const [auth, setAuth] = useState<"bearer" | "none">(existing?.auth ?? "bearer");
     const [tools, setTools] = useState(existing?.read_only_tools?.join("\n") ?? preset.tools.join("\n"));
+    const [policies, setPolicies] = useState<Record<string, ReadToolPolicy>>(existing?.read_tool_policies ?? {});
+    const [policyTool, setPolicyTool] = useState("");
     const [capabilities, setCapabilities] = useState(existing?.capabilities?.join(", ") ?? "");
     const [setupUrl, setSetupUrl] = useState(existing?.setup_url ?? preset.setupUrl);
     const [active, setActive] = useState(existing?.enabled ?? true);
@@ -69,6 +72,10 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
         if (pending || !enabled) return;
         setPending(true);
         setError(null);
+        const reviewedNames = splitList(tools);
+        const readPolicies = Object.fromEntries(
+            Object.entries(policies).filter(([tool]) => reviewedNames.includes(tool)),
+        );
         const payload: McpServerConfigurationWrite = {
             endpoint: endpoint.trim(),
             display_name: displayName.trim(),
@@ -76,7 +83,8 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
             auth,
             transport: "streamable_http",
             enabled: active,
-            read_only_tools: splitList(tools),
+            read_only_tools: reviewedNames,
+            ...(Object.keys(readPolicies).length ? { read_tool_policies: readPolicies } : {}),
             capabilities: splitList(capabilities),
             setup_url: setupUrl.trim() || null,
             expected_revision: existing?.revision ?? null,
@@ -196,6 +204,21 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
                             </p>
                         </div>
                         <details className="rounded-md border border-border p-3">
+                            <summary className="cursor-pointer text-sm font-medium">Read tool policy</summary>
+                            <div className="mt-3 grid gap-2">
+                                <Label htmlFor="mcp-policy-tool">Tool to configure</Label>
+                                <NativeSelect id="mcp-policy-tool" value={policyTool}
+                                    onChange={(event) => setPolicyTool(event.target.value)}>
+                                    <option value="">Select a tool</option>
+                                    {splitList(tools).map((tool) => <option key={tool}>{tool}</option>)}
+                                </NativeSelect>
+                                {policyTool && splitList(tools).includes(policyTool) && (
+                                    <ToolPolicyFields key={policyTool} policy={policies[policyTool] ?? {}}
+                                        onChange={(policy) => setPolicies((current) => ({ ...current, [policyTool]: policy }))} />
+                                )}
+                            </div>
+                        </details>
+                        <details className="rounded-md border border-border p-3">
                             <summary className="cursor-pointer text-sm font-medium">
                                 Advanced configuration <ChevronDown aria-hidden="true" className="inline size-3" />
                             </summary>
@@ -269,5 +292,31 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
                 </form>
             </DialogContent>
         </Dialog>
+    );
+}
+
+function ToolPolicyFields({ policy, onChange }: { policy: ReadToolPolicy; onChange: (value: ReadToolPolicy) => void }) {
+    const [scopes, setScopes] = useState(policy.required_scopes?.join(", ") ?? "");
+    return (
+        <div className="grid gap-2">
+            <label className="flex items-center gap-2">
+                <Checkbox checked={policy.enabled ?? true}
+                    onCheckedChange={(checked) => onChange({ ...policy, enabled: checked === true })} />
+                Allow this read tool
+            </label>
+            <Label htmlFor="mcp-policy-scopes">Required provider scopes</Label>
+            <Input id="mcp-policy-scopes" value={scopes} onChange={(event) => {
+                setScopes(event.target.value);
+                onChange({ ...policy, required_scopes: splitList(event.target.value) });
+            }} />
+            <Label htmlFor="mcp-policy-timeout">Timeout in seconds</Label>
+            <Input id="mcp-policy-timeout" type="number" min={0.1} max={300} step={0.1}
+                value={policy.timeout_seconds ?? ""}
+                onChange={(event) => onChange({
+                    ...policy,
+                    timeout_seconds: event.target.value ? event.target.valueAsNumber : null,
+                })} />
+            <p className="text-xs text-muted-foreground">Personal accounts only. Scopes require a verified account grant.</p>
+        </div>
     );
 }
