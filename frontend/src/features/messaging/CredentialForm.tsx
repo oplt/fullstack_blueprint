@@ -58,7 +58,9 @@ export function CredentialForm({
             save.reset();
         },
     });
-    const valid = credentialsValid(form);
+    const valid =
+        credentialsValid(form) &&
+        (form.scope !== "organization" || form.organization_id.trim().length > 0);
     const pending = save.isPending;
 
     useEffect(() => {
@@ -85,14 +87,53 @@ export function CredentialForm({
         <form className="grid gap-3" onSubmit={submit}>
             <fieldset disabled={save.isPending} className="grid min-w-0 gap-3">
                 {!rotating && (
-                    <FormField
-                        id={`label-${provider}`}
-                        label="Label (optional)"
-                        required={false}
-                        maxLength={120}
-                        value={form.label}
-                        onChange={(event) => setForm({ ...form, label: event.target.value })}
-                    />
+                    <>
+                        <FormField
+                            id={`label-${provider}`}
+                            label="Label (optional)"
+                            required={false}
+                            maxLength={120}
+                            value={form.label}
+                            onChange={(event) => setForm({ ...form, label: event.target.value })}
+                        />
+                        <FormField
+                            id={`scope-${provider}`}
+                            as="select"
+                            label="Installation scope"
+                            value={form.scope}
+                            onChange={(event) =>
+                                setForm({
+                                    ...form,
+                                    scope: event.target.value as typeof form.scope,
+                                })
+                            }
+                        >
+                            <option value="deployment">Deployment (existing behavior)</option>
+                            <option value="personal">Personal (owner only)</option>
+                            <option value="organization">Organization (members only)</option>
+                        </FormField>
+                        {form.scope === "organization" && (
+                            <FormField
+                                id={`organization-${provider}`}
+                                label="Organization ID"
+                                required
+                                maxLength={64}
+                                value={form.organization_id}
+                                onChange={(event) =>
+                                    setForm({ ...form, organization_id: event.target.value })
+                                }
+                            />
+                        )}
+                        <label className="flex items-start gap-2">
+                            <Checkbox
+                                checked={form.allow_text}
+                                onCheckedChange={(value) =>
+                                    setForm({ ...form, allow_text: Boolean(value) })
+                                }
+                            />
+                            Allow text messages through this installation.
+                        </label>
+                    </>
                 )}
                 <p className="text-sm text-muted-foreground">{CREDENTIAL_GUIDANCE[provider]}</p>
                 <CredentialFields

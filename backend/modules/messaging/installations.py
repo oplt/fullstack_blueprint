@@ -13,11 +13,13 @@ from datetime import UTC, datetime
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import and_, delete, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.modules.identity.organizations.models import OrganizationMember
+from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.service import IntegrationRegistry, IntegrationSecretCipher
 
 from .adapters import get_adapter
@@ -137,19 +139,55 @@ async def list_installations(db: AsyncSession, *, provider: Provider | None = No
     return list((await db.scalars(statement)).all())
 
 
-async def active_installations(db: AsyncSession, provider: Provider) -> list[MessagingInstallation]:
-    rows = (
-        await db.scalars(
-            select(MessagingInstallation)
+async def active_installations(
+    db: AsyncSession, provider: Provider, *, user_id: str | None = None
+) -> list[MessagingInstallation]:
+    statement = select(MessagingInstallation).where(
+        MessagingInstallation.provider == provider,
+        MessagingInstallation.status.in_(("active", "degraded")),
+    )
+    if user_id is not None:
+        membership = (
+            select(OrganizationMember.id)
             .where(
-                MessagingInstallation.provider == provider,
-                MessagingInstallation.status.in_(("active", "degraded")),
+                OrganizationMember.organization_id == MessagingInstallation.organization_id,
+                OrganizationMember.user_id == user_id,
             )
-            .order_by(MessagingInstallation.created_at)
-            .limit(50)
+            .exists()
         )
-    ).all()
+        statement = statement.where(
+            or_(
+                MessagingInstallation.scope == "deployment",
+                and_(
+                    MessagingInstallation.scope == "personal",
+                    MessagingInstallation.owner_user_id == user_id,
+                ),
+                and_(
+                    MessagingInstallation.scope == "organization",
+                    membership,
+                ),
+            )
+        )
+    rows = (await db.scalars(statement.order_by(MessagingInstallation.created_at).limit(50))).all()
     return list(rows)
+
+
+async def ensure_installation_manager(
+    db: AsyncSession,
+    installation: MessagingInstallation,
+    actor_user_id: str | None,
+) -> None:
+    """Organization installations require org management, not deployment admin alone."""
+    if actor_user_id is None:
+        return
+    if installation.scope == "organization":
+        membership = await OrganizationsRepository(db).get_membership(
+            installation.organization_id or "", actor_user_id
+        )
+        if membership is None or membership.role not in {"owner", "admin"}:
+            raise HTTPException(403, "Organization administrator access required")
+    elif installation.scope == "personal" and installation.owner_user_id != actor_user_id:
+        raise HTTPException(403, "Installation owner access required")
 
 
 async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
@@ -179,16 +217,16 @@ async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
         )
         if row is None:
             return None
+        if provider == "telegram" and not secrets_equal(row.webhook_secret_digest, webhook_secret):
+            # Do not decrypt credentials for an unauthenticated Telegram request.
+            return None
         credentials = installation_credentials(row)
-        if provider == "telegram":
-            if not secrets_equal(row.webhook_secret_digest, webhook_secret):
-                return None
-        elif raw is not None:
+        if raw is not None:
             if phone_ids is not None and phone_ids != {credentials.whatsapp_phone_id}:
                 return None
             if not get_adapter(provider).authenticate(raw, signature, credentials):
                 return None
-        elif not secrets_equal(row.webhook_secret_digest, verify_token):
+        elif provider == "whatsapp" and not secrets_equal(row.webhook_secret_digest, verify_token):
             return None
         return ResolvedInstallation(provider, row, credentials, webhook_secret, verify_token)
 
@@ -281,7 +319,7 @@ def _audit(db: AsyncSession):
     return IntegrationRegistry(db)
 
 
-async def create_installation(  # noqa: PLR0913
+async def create_installation(  # noqa: C901, PLR0913
     db: AsyncSession,
     *,
     provider: Provider,
@@ -289,8 +327,26 @@ async def create_installation(  # noqa: PLR0913
     label: str,
     owner_user_id: str,
     tenant_id: str | None = None,
+    scope: str = "deployment",
+    organization_id: str | None = None,
+    project_id: str | None = None,
+    allow_text: bool = True,
     client: httpx.AsyncClient | None = None,
 ) -> MessagingInstallation:
+    if scope not in {"deployment", "personal", "organization"}:
+        raise HTTPException(422, "Unsupported installation scope")
+    if scope == "organization":
+        if not organization_id:
+            raise HTTPException(422, "Organization installation requires an organization")
+        membership = await OrganizationsRepository(db).get_membership(
+            organization_id, owner_user_id
+        )
+        if membership is None or membership.role not in {"owner", "admin"}:
+            raise HTTPException(403, "Organization administrator access required")
+    elif organization_id:
+        raise HTTPException(422, "Only organization installations may carry an organization")
+    if project_id and scope != "personal":
+        raise HTTPException(422, "Project scope is available only for personal installations")
     if not credentials_configured(provider, credentials):
         raise HTTPException(422, "Provider credentials are incomplete or invalid")
     await db.rollback()
@@ -320,7 +376,11 @@ async def create_installation(  # noqa: PLR0913
         id=uid(),
         provider=provider,
         owner_user_id=owner_user_id,
-        tenant_id=tenant_id or DEPLOYMENT_TENANT,
+        tenant_id=organization_id or tenant_id or DEPLOYMENT_TENANT,
+        organization_id=organization_id,
+        project_id=project_id,
+        scope=scope,
+        allow_text=allow_text,
         label=label.strip()[:120],
         status="active",
         health_status="healthy",
@@ -378,8 +438,10 @@ async def rotate_installation(
     installation: MessagingInstallation,
     credentials: ProviderCredentials,
     *,
+    actor_user_id: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> None:
+    await ensure_installation_manager(db, installation, actor_user_id)
     if installation.provider not in {"telegram", "whatsapp"}:
         raise HTTPException(422, "Unsupported provider")
     if not credentials_configured(installation.provider, credentials):  # type: ignore[arg-type]
@@ -425,6 +487,10 @@ async def rotate_installation(
         else credentials.whatsapp_verify_token
     )
     installation.webhook_secret_digest = digest_secret(secret)
+    # A rotated generation invalidates every prior webhook observation.
+    installation.webhook_status = "unconfigured"
+    installation.last_webhook_at = None
+    installation.webhook_observed_generation = None
     await db.execute(
         update(MessagingLink)
         .where(MessagingLink.installation_id == installation.id)
@@ -470,6 +536,7 @@ async def revoke_installation(
     )
     if current is None:
         raise HTTPException(404, "Provider installation not found")
+    await ensure_installation_manager(db, current, actor_user_id)
     installation = current
     identifier, provider = installation.id, installation.provider
     expected_callback = (
@@ -539,6 +606,36 @@ async def revoke_installation(
         update(MessagingInstallation)
         .where(MessagingInstallation.id == identifier, MessagingInstallation.status == "revoking")
         .values(status="revoked", webhook_status=state)
+    )
+    await db.commit()
+
+
+async def finalize_revocation(
+    db: AsyncSession, installation: MessagingInstallation, *, actor_user_id: str | None
+) -> None:
+    """Finish a stuck local revocation without requiring remote credentials."""
+    current = await db.scalar(
+        select(MessagingInstallation)
+        .where(MessagingInstallation.id == installation.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        raise HTTPException(404, "Provider installation not found")
+    await ensure_installation_manager(db, current, actor_user_id)
+    if current.status != "revoking":
+        raise HTTPException(409, "Installation is not awaiting revocation finalization")
+    current.status = "revoked"
+    current.webhook_status = "operator_removal_required"
+    current.operation_status = "completed"
+    current.operation_error = None
+    current.operation_kind = None
+    await _audit(db).audit(
+        current.tenant_id or DEPLOYMENT_TENANT,
+        None,
+        actor_user_id,
+        "messaging.installation_revocation_finalized",
+        {"installation_id": current.id},
     )
     await db.commit()
 

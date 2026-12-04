@@ -3,13 +3,13 @@
 from dataclasses import dataclass
 from typing import Literal
 
-CommandName = Literal["help", "status", "ask", "unlink", "unknown"]
+CommandName = Literal["help", "status", "ask", "unlink", "stop", "optout", "unknown"]
 CommandScope = Literal["read", "inference", "link_management"]
 
 
 @dataclass(frozen=True, slots=True)
 class CommandSpec:
-    name: Literal["help", "status", "ask", "unlink"]
+    name: Literal["help", "status", "ask", "unlink", "stop", "optout"]
     scope: CommandScope
     usage: str
     description: str
@@ -33,6 +33,18 @@ COMMANDS: dict[str, CommandSpec] = {
         "/unlink confirm",
         "disconnect this phone and cancel queued messages",
         exact_confirmation="confirm",
+    ),
+    "stop": CommandSpec(
+        "stop",
+        "link_management",
+        "/stop",
+        "opt out immediately and cancel queued replies",
+    ),
+    "optout": CommandSpec(
+        "optout",
+        "link_management",
+        "/optout",
+        "opt out immediately and cancel queued replies",
     ),
 }
 

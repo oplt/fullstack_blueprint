@@ -176,7 +176,13 @@ class Settings(BaseSettings):
     MESSAGING_TELEGRAM_TOKEN: str = ""
     MESSAGING_TELEGRAM_WEBHOOK_SECRET: str = ""
     MESSAGING_TELEGRAM_BOT_USERNAME: str = ""
+    MESSAGING_RESEND_ENABLED: bool = False
+    MESSAGING_CANCEL_ENABLED: bool = False
     MESSAGING_WHATSAPP_ENABLED: bool = False
+    # Required operator acknowledgement before production WhatsApp rollout.
+    MESSAGING_WHATSAPP_ROLLOUT_ACKNOWLEDGED: bool = False
+    # Comma-separated consent categories reviewed for this deployment.
+    MESSAGING_WHATSAPP_CONSENT_CATEGORIES: str = ""
     MESSAGING_WHATSAPP_TOKEN: str = ""
     MESSAGING_WHATSAPP_PHONE_ID: str = ""
     MESSAGING_WHATSAPP_APP_SECRET: str = ""
@@ -196,10 +202,13 @@ class Settings(BaseSettings):
     MESSAGING_SEND_TIMEOUT_SECONDS: float = Field(default=15.0, gt=0, le=60)
     MESSAGING_LEASE_SECONDS: int = Field(default=120, ge=10, le=3600)
     MESSAGING_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=20)
+    MESSAGING_MAX_DELIVERY_ATTEMPTS: int = Field(default=5, ge=1, le=20)
     MESSAGING_RETRY_BASE_SECONDS: int = Field(default=5, ge=1, le=300)
     MESSAGING_RETRY_MAX_SECONDS: int = Field(default=900, ge=1, le=86_400)
     MESSAGING_WORKER_CONCURRENCY: int = Field(default=4, ge=1, le=64)
     MESSAGING_PROVIDER_SEND_RATE_PER_SECOND: int = Field(default=10, ge=1, le=1000)
+    MESSAGING_GLOBAL_SEND_RATE_PER_SECOND: int = Field(default=50, ge=1, le=5000)
+    MESSAGING_RECIPIENT_SEND_RATE_PER_SECOND: int = Field(default=1, ge=1, le=100)
     MESSAGING_WORKER_POLL_SECONDS: float = Field(default=1.0, gt=0, le=60)
     MESSAGING_PER_LINK_PENDING_LIMIT: int = Field(default=20, ge=1, le=1000)
     MESSAGING_PER_LINK_RATE_LIMIT: int = Field(default=10, ge=1, le=1000)
@@ -837,6 +846,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 "MESSAGING_CREDENTIAL_KEY must be at least 32 characters when messaging is enabled"
             )
+        self._validate_messaging_rollout()
         if self.REQUIRE_EMAIL_VERIFICATION and not self.SMTP_HOST:
             raise ValueError("Configure SMTP before requiring email verification")
         if not self.COOKIE_SECURE:
@@ -851,6 +861,18 @@ class Settings(BaseSettings):
             raise ValueError("Public rate limits must be positive in production")
         self._validate_production_logging()
         self._validate_production_origins()
+
+    def _validate_messaging_rollout(self) -> None:
+        if not self.MESSAGING_WHATSAPP_ENABLED:
+            return
+        if not self.MESSAGING_WHATSAPP_ROLLOUT_ACKNOWLEDGED:
+            raise ValueError(
+                "Set MESSAGING_WHATSAPP_ROLLOUT_ACKNOWLEDGED=true after operator review"
+            )
+        if not self.MESSAGING_WHATSAPP_CONSENT_CATEGORIES.strip():
+            raise ValueError(
+                "Record reviewed MESSAGING_WHATSAPP_CONSENT_CATEGORIES before enabling WhatsApp"
+            )
 
     def _validate_production_logging(self) -> None:
         if self.RATE_LIMIT_FAIL_OPEN:

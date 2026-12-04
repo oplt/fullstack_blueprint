@@ -39,7 +39,7 @@ async def seed_pair(db, *, expired=False):
 
 async def test_confirmation_preserves_phone_proof_time_and_is_idempotent(migrated_db, monkeypatch):
     _, db = migrated_db
-    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda: None)
+    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda *_args: None)
     monkeypatch.setattr(settings, "MESSAGING_CREDENTIAL_KEY", SecretStr("x" * 32))
     monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
     monkeypatch.setattr(settings, "MESSAGING_ENABLED", True)
@@ -63,7 +63,7 @@ async def test_pending_confirmation_expires(migrated_db):
 
 async def test_changed_installation_generation_rejects_confirmation(migrated_db, monkeypatch):
     _, db = migrated_db
-    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda: None)
+    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda *_args: None)
     monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
     monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_ENABLED", True)
     pair, _ = await seed_pair(db)
@@ -82,7 +82,7 @@ async def test_changed_installation_generation_rejects_confirmation(migrated_db,
 
 async def test_changed_installation_scope_rejects_confirmation(migrated_db, monkeypatch):
     _, db = migrated_db
-    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda: None)
+    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda *_args: None)
     monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
     monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_ENABLED", True)
     pair, _ = await seed_pair(db)

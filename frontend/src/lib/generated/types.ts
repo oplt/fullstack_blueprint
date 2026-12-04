@@ -333,6 +333,9 @@ export type ApiPaths = {
   "/api/v1/messaging/installations/{installation_id}": {
     delete: {"operationId":"revoke_installation_route_api_v1_messaging_installations__installation_id__delete","tags":["messaging","messaging"]};
   };
+  "/api/v1/messaging/installations/{installation_id}/revocation/finalize": {
+    post: {"operationId":"finalize_revocation_route_api_v1_messaging_installations__installation_id__revocation_finalize_post","tags":["messaging","messaging"]};
+  };
   "/api/v1/messaging/installations/{installation_id}/rotate": {
     post: {"operationId":"rotate_installation_route_api_v1_messaging_installations__installation_id__rotate_post","tags":["messaging","messaging"]};
   };
@@ -343,9 +346,18 @@ export type ApiPaths = {
     get: {"operationId":"inspect_webhook_api_v1_messaging_installations__installation_id__webhook_get","tags":["messaging","messaging"]};
     post: {"operationId":"configure_webhook_api_v1_messaging_installations__installation_id__webhook_post","tags":["messaging","messaging"]};
   };
+  "/api/v1/messaging/installations/{installation_id}/webhook/reconcile": {
+    post: {"operationId":"reconcile_webhook_api_v1_messaging_installations__installation_id__webhook_reconcile_post","tags":["messaging","messaging"]};
+  };
   "/api/v1/messaging/messages": {
     get: {"operationId":"messages_api_v1_messaging_messages_get","tags":["messaging","messaging"]};
     post: {"operationId":"send_api_v1_messaging_messages_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/messages/{job_id}/cancel": {
+    post: {"operationId":"cancel_message_api_v1_messaging_messages__job_id__cancel_post","tags":["messaging","messaging"]};
+  };
+  "/api/v1/messaging/messages/{job_id}/resend": {
+    post: {"operationId":"resend_message_api_v1_messaging_messages__job_id__resend_post","tags":["messaging","messaging"]};
   };
   "/api/v1/messaging/pair": {
     post: {"operationId":"pair_api_v1_messaging_pair_post","tags":["messaging","messaging"]};
@@ -1300,6 +1312,7 @@ export type backend__modules__messaging__schemas__JobResponse = {
     "error": string | null;
     "id": string;
     "installation_id"?: string | null;
+    "parent_job_id"?: string | null;
     "provider": "telegram" | "whatsapp";
     "provider_accepted_at"?: string | null;
     "provider_message_id"?: string | null;
@@ -1405,8 +1418,14 @@ export type Channel = {
     "binding_id"?: string | null;
     "configured": boolean;
     "delivery_allowed"?: boolean;
+    "installation_health"?: string | null;
     "installation_hint"?: string | null;
     "installation_id"?: string | null;
+    "installation_last_checked_at"?: string | null;
+    "installation_last_webhook_at"?: string | null;
+    "installation_operation_status"?: string | null;
+    "installation_webhook_stale"?: boolean;
+    "installation_webhook_status"?: string | null;
     "installations"?: Array<InstallationOption>;
     "last_inbound_at"?: string | null;
     "link_status"?: string;
@@ -1622,8 +1641,12 @@ export type IngestionResult = {
   };
 
 export type InstallationCreate = {
+    "allow_text"?: boolean;
     "label"?: string;
+    "organization_id"?: string | null;
+    "project_id"?: string | null;
     "provider": "telegram" | "whatsapp";
+    "scope"?: "deployment" | "personal" | "organization";
     "telegram_bot_username"?: string | null;
     "telegram_token"?: string | null;
     "telegram_webhook_secret"?: string | null;
@@ -1658,6 +1681,7 @@ export type InstallationTestResult = {
   };
 
 export type InstallationView = {
+    "allow_text"?: boolean;
     "callback_url"?: string | null;
     "created_at": string;
     "error_code"?: string | null;
@@ -1667,9 +1691,15 @@ export type InstallationView = {
     "label": string;
     "last_checked_at"?: string | null;
     "last_webhook_at"?: string | null;
+    "operation_error"?: string | null;
+    "operation_status"?: string | null;
+    "organization_id"?: string | null;
+    "project_id"?: string | null;
     "provider": "telegram" | "whatsapp";
     "remote_account_hint"?: string | null;
+    "scope"?: "deployment" | "personal" | "organization";
     "status": string;
+    "webhook_observed_generation"?: number | null;
     "webhook_path": string;
     "webhook_secret_configured": boolean;
     "webhook_status"?: string;
@@ -1898,6 +1928,7 @@ export type MessagePage = {
   };
 
 export type MessagingHealth = {
+    "cancel_enabled"?: boolean;
     "degraded_reasons"?: Array<string>;
     "enabled": boolean;
     "installations": number;
@@ -1905,6 +1936,8 @@ export type MessagingHealth = {
     "oldest_queue_seconds"?: number;
     "processing_policy_allowed"?: boolean;
     "providers"?: Array<ProviderHealth>;
+    "resend_enabled"?: boolean;
+    "whatsapp_rollout_acknowledged"?: boolean;
     "worker_healthy": boolean;
   };
 
@@ -2473,8 +2506,13 @@ export type ProposedAction = {
 
 export type ProviderHealth = {
     "credential_status": string;
+    "last_checked_at"?: string | null;
+    "last_webhook_at"?: string | null;
     "linked": boolean;
+    "operation_status"?: string | null;
     "provider": "telegram" | "whatsapp";
+    "selected_installation_id"?: string | null;
+    "webhook_stale"?: boolean;
     "webhook_status": string;
     "window_open"?: boolean | null;
   };
@@ -2794,6 +2832,12 @@ export type RelatedNoteResponse = {
     "title": string;
   };
 
+export type ResendRequest = {
+    "acknowledge_duplicate": boolean;
+    "binding_id": string;
+    "request_id": string;
+  };
+
 export type ResendVerificationRequest = {
     "email": string;
   };
@@ -2833,6 +2877,7 @@ export type SegmentUploadResponse = {
   };
 
 export type SendRequest = {
+    "binding_id": string;
     "provider": "telegram" | "whatsapp";
     "request_id": string;
     "text": string;
@@ -3126,6 +3171,10 @@ export type WebhookTestResponse = {
 export type WebhookView = {
     "callback_url": string | null;
     "error_code"?: string | null;
+    "generation"?: number | null;
     "last_event_at": string | null;
+    "observed_generation"?: number | null;
+    "operation_error"?: string | null;
+    "operation_status"?: string | null;
     "status": string;
   };

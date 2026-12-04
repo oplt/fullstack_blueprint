@@ -81,17 +81,27 @@ async def test_unexpected_generation_error_is_permanent(monkeypatch):
 
 
 async def test_send_timeout_marks_delivery_uncertain_without_retry(monkeypatch):
-    job = MessagingJob(id="job-1", provider="telegram")
-    authorize = AsyncMock(return_value=("telegram", "123", "hello", object(), job))
+    context = worker.DeliveryContext(
+        job_id="job-1",
+        token="claim-1",  # noqa: S106 - test send token
+        provider="telegram",
+        address="123",
+        body="hello",
+        credentials=object(),
+    )
+    monkeypatch.setattr(
+        worker, "_load_gate_scope", AsyncMock(return_value=worker.SendScope("telegram", "scope"))
+    )
+    monkeypatch.setattr(worker, "_authorize_send", AsyncMock(return_value=context))
     record_failure = AsyncMock()
+    circuit = AsyncMock(side_effect=RuntimeError("redis unavailable"))
 
     async def stalled_send(_client, _address, _text, _credentials):
         await asyncio.sleep(1)
 
-    monkeypatch.setattr(worker, "_authorize_send", authorize)
     monkeypatch.setattr(worker, "_record_failure", record_failure)
     monkeypatch.setattr(worker, "admit_send", AsyncMock())
-    monkeypatch.setattr(worker, "record_send_result", AsyncMock())
+    monkeypatch.setattr(worker, "record_send_result", circuit)
     monkeypatch.setattr(worker, "get_adapter", lambda _provider: SimpleNamespace(send=stalled_send))
     monkeypatch.setattr(worker.settings, "MESSAGING_SEND_TIMEOUT_SECONDS", 0.001)
 

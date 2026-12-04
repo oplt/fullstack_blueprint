@@ -62,6 +62,7 @@ class Receipt:
     provider_message_id: str
     status: ReceiptStatus
     timestamp: datetime
+    recipient: str | None = None
 
 
 @dataclass(slots=True)
@@ -262,12 +263,18 @@ def _normalize_whatsapp_statuses(batch: NormalizedBatch, statuses: list) -> None
             ):
                 batch.invalid += 1
                 continue
+            recipient = item.get("recipient_id")
+            if recipient is not None and (
+                not isinstance(recipient, str) or not _WHATSAPP_ADDRESS_PATTERN.fullmatch(recipient)
+            ):
+                recipient = None
             batch.receipts.append(
                 Receipt(
                     "whatsapp",
                     key,
                     "accepted" if status == "sent" else status,  # type: ignore[arg-type]
                     _timestamp(item["timestamp"]),
+                    recipient,
                 )
             )
         except (KeyError, TypeError, ValueError, OverflowError, AttributeError, OSError):

@@ -16,6 +16,8 @@ from backend.modules.platform.service import PlatformConfigService
 
 from .policies import external_delivery_allowed
 
+MAX_READINESS_OUTPUT_LENGTH = 200
+
 
 def prompt_valid(version: AiPromptVersion) -> bool:
     return "user_message" in template_variables(
@@ -80,7 +82,21 @@ async def test_inference(db: AsyncSession, user) -> bool:
                 commit=True,
                 origin="messaging_readiness_test",
             )
-        return bool(re.fullmatch(r"ready[.!]?", (run.output_text or "").strip(), re.IGNORECASE))
+        output = (run.output_text or "").strip()
+        # Distinguish a reachable model from exact punctuation/format. Accept a
+        # bounded response containing the readiness marker; reject long prose,
+        # empty output and error text.
+        return (
+            bool(output)
+            and len(output) <= MAX_READINESS_OUTPUT_LENGTH
+            and bool(
+                re.match(
+                    r"^\W*(?:the\s+assistant\s+is\s+)?ready\b",
+                    output,
+                    re.IGNORECASE,
+                )
+            )
+        )
     except Exception:
         await db.rollback()
         raise HTTPException(503, "Assistant inference test failed") from None

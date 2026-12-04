@@ -27,14 +27,22 @@ export function MessagingInstallations({
         staleTime: 0,
     });
     async function refresh() {
-        await client.invalidateQueries({ queryKey: queryKeys.messaging.installations(userId) });
-        await client.invalidateQueries({ queryKey: queryKeys.messaging.health });
+        await Promise.all([
+            client.invalidateQueries({ queryKey: queryKeys.messaging.installations(userId) }),
+            client.invalidateQueries({ queryKey: queryKeys.messaging.channels(userId) }),
+            client.invalidateQueries({ queryKey: queryKeys.messaging.messages(userId) }),
+            client.invalidateQueries({ queryKey: queryKeys.messaging.health(userId) }),
+            client.invalidateQueries({ queryKey: queryKeys.messaging.readiness(userId) }),
+        ]);
     }
     async function create(form: FormState) {
         if (form.provider !== provider) throw new Error("Credential form provider mismatch");
         const input: InstallationInput = {
             provider: form.provider,
             label: form.label,
+            scope: form.scope,
+            organization_id: form.scope === "organization" ? form.organization_id.trim() : null,
+            allow_text: form.allow_text,
             ...credentialsOf(form),
         };
         await messagingApi.createInstallation(input);

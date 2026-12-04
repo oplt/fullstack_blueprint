@@ -4,12 +4,20 @@ from datetime import timedelta
 import pytest
 from backend.core.config import settings
 from backend.modules.ai.models import AiRun
+from backend.modules.capabilities.models import IntegrationAuditEvent
+from backend.modules.identity.models import User
 from backend.modules.messaging import service, worker
-from backend.modules.messaging.models import MessagingInbox, MessagingJob, MessagingReceipt, now
+from backend.modules.messaging.models import (
+    MessagingInbox,
+    MessagingJob,
+    MessagingOutboundRequest,
+    MessagingReceipt,
+    now,
+)
 from backend.modules.messaging.providers import Incoming, NormalizedBatch, Receipt
 from backend.tests.factories.messaging import seed_account
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -100,15 +108,131 @@ async def test_receipt_before_acceptance_and_late_failure(messaging_db, monkeypa
     assert job.error == "delivery_evidence_conflict"
 
 
-async def test_failure_after_acceptance_does_not_retry_send(messaging_db, monkeypatch):
+async def test_receipt_ingest_commits_while_matching_job_is_locked(messaging_db):
+    db, sessions = messaging_db
+    link, bot = await seed_account(db, provider="whatsapp")
+    job = await seed_sending(db, link)
+    job.status = "accepted"
+    job.provider_message_id = "remote-message"
+    await db.commit()
+
+    async with sessions() as locked, sessions() as webhook:
+        await locked.execute(
+            select(MessagingJob).where(MessagingJob.id == "send").with_for_update()
+        )
+        await webhook.execute(text("SET LOCAL lock_timeout = '400ms'"))
+        try:
+            await asyncio.wait_for(
+                service.ingest_events(
+                    webhook,
+                    bot,
+                    NormalizedBatch(
+                        receipts=[Receipt("whatsapp", "remote-message", "read", now())]
+                    ),
+                ),
+                2,
+            )
+        finally:
+            await locked.rollback()
+
+    receipt = await db.scalar(select(MessagingReceipt))
+    assert receipt is not None and receipt.applied_at is None
+
+
+async def test_acceptance_survives_reconciliation_failure(messaging_db, monkeypatch):
     db, sessions = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
     await seed_sending(db, link)
+    await service.ingest_events(
+        db, bot, NormalizedBatch(receipts=[Receipt("whatsapp", "remote-message", "read", now())])
+    )
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+
+    async def fail_reconciliation(_db, _job):
+        raise RuntimeError("reconciliation unavailable")
+
+    monkeypatch.setattr(worker, "reconcile_receipts", fail_reconciliation)
+    await worker._record_success("send", "attempt", "remote-message")
+    job = await db.get(MessagingJob, "send", populate_existing=True)
+    assert job.status == "accepted" and job.provider_message_id == "remote-message"
+    assert (await db.scalar(select(MessagingReceipt))).applied_at is None
+
+    await db.rollback()
+    async with sessions() as repair:
+        await service.reconcile_pending_receipts(repair)
+        await repair.commit()
+    assert (await db.get(MessagingJob, "send", populate_existing=True)).delivery_status == "read"
+
+
+async def test_duplicate_receipt_acceptance_and_maintenance_converge(messaging_db, monkeypatch):
+    db, sessions = messaging_db
+    link, bot = await seed_account(db, provider="whatsapp")
+    await seed_sending(db, link)
+    receipt = Receipt("whatsapp", "remote-message", "read", now())
+    await service.ingest_events(db, bot, NormalizedBatch(receipts=[receipt]))
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+    ready = asyncio.Barrier(3)
+
+    async def replay():
+        async with sessions() as session:
+            await session.execute(text("SET LOCAL lock_timeout = '2s'"))
+            await ready.wait()
+            await service.ingest_events(session, bot, NormalizedBatch(receipts=[receipt]))
+
+    async def accept():
+        await ready.wait()
+        await worker._record_success("send", "attempt", "remote-message")
+
+    async def maintain():
+        async with sessions() as session:
+            await session.execute(text("SET LOCAL lock_timeout = '2s'"))
+            await ready.wait()
+            await service.reconcile_pending_receipts(session)
+            await session.commit()
+            await service.cleanup(session)
+
+    await asyncio.wait_for(asyncio.gather(replay(), accept(), maintain()), 5)
+    async with sessions() as repair:
+        await service.reconcile_pending_receipts(repair)
+        await repair.commit()
+    job = await db.get(MessagingJob, "send", populate_existing=True)
+    receipts = (await db.scalars(select(MessagingReceipt))).all()
+    assert job.status == "accepted" and job.delivery_status == "read"
+    assert len(receipts) == 1 and receipts[0].applied_at is not None
+
+
+async def test_worker_cleanup_counts_expired_outbound_requests(messaging_db, monkeypatch):
+    db, sessions = messaging_db
+    link, _ = await seed_account(db)
+    user_id = link.user_id
+    record = MessagingOutboundRequest(
+        owner_user_id=user_id,
+        request_id="expired-request",
+        payload_hash="0" * 64,
+        expires_at=now() - timedelta(days=1),
+    )
+    db.add(record)
+    await db.commit()
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+    errors = []
+    monkeypatch.setattr(worker.logger, "exception", lambda *args: errors.append(args))
+
+    await worker._cleanup_loop()
+
+    assert not errors
+    db.expire_all()
+    assert await db.get(MessagingOutboundRequest, (user_id, "expired-request")) is None
+
+
+async def test_failure_after_acceptance_does_not_retry_send(messaging_db, monkeypatch):
+    db, sessions = messaging_db
+    link, bot = await seed_account(db, provider="whatsapp")
+    job = await seed_sending(db, link)
     monkeypatch.setattr(worker, "SessionLocal", sessions)
     await worker._record_success("send", "attempt", "remote-message")
     receipt = Receipt("whatsapp", "remote-message", "failed", now())
     await service.ingest_events(db, bot, NormalizedBatch(receipts=[receipt, receipt]))
-    job = await db.get(MessagingJob, "send", populate_existing=True)
+    await db.refresh(job)
     assert (job.status, job.delivery_status) == ("accepted", "failed")
     assert await db.scalar(select(func.count()).select_from(MessagingReceipt)) == 1
 
@@ -240,3 +364,160 @@ async def test_phone_unlink_requires_exact_confirmation_and_is_idempotent(messag
     await db.refresh(link)
     assert first.accepted == 1 and replay.duplicates == 1
     assert link.status == "revoked"
+
+
+async def test_cleanup_preserves_active_messaging_ai_run(messaging_db):
+    db, _ = messaging_db
+    link, _ = await seed_account(db)
+    old = now() - timedelta(days=366)
+    db.add_all(
+        [
+            AiRun(
+                id="old-active-run",
+                user_id=link.user_id,
+                provider_key="openai_compatible",
+                model_name="test",
+                origin="messaging",
+                created_at=old,
+            ),
+            AiRun(
+                id="old-terminal-run",
+                user_id=link.user_id,
+                provider_key="openai_compatible",
+                model_name="test",
+                origin="messaging",
+                created_at=old,
+            ),
+            AiRun(
+                id="old-other-run",
+                user_id=link.user_id,
+                provider_key="openai_compatible",
+                model_name="test",
+                origin="application",
+                created_at=old,
+            ),
+            MessagingJob(
+                id="active-reference",
+                link_id=link.id,
+                installation_id=link.installation_id,
+                installation_scope=link.installation_scope,
+                installation_generation=link.generation,
+                binding_epoch=link.binding_epoch,
+                recipient_address=link.address,
+                provider=link.provider,
+                event_key="active-reference",
+                direction="inbound",
+                text="active",
+                status="generating",
+                ai_run_id="old-active-run",
+                next_attempt_at=now(),
+            ),
+            MessagingJob(
+                id="terminal-reference",
+                link_id=link.id,
+                installation_id=link.installation_id,
+                installation_scope=link.installation_scope,
+                installation_generation=link.generation,
+                binding_epoch=link.binding_epoch,
+                recipient_address=link.address,
+                provider=link.provider,
+                event_key="terminal-reference",
+                direction="inbound",
+                text="terminal",
+                status="accepted",
+                ai_run_id="old-terminal-run",
+                next_attempt_at=now(),
+            ),
+        ]
+    )
+    await db.commit()
+
+    await service.cleanup(db)
+
+    assert await db.get(AiRun, "old-active-run") is not None
+    assert await db.get(AiRun, "old-terminal-run") is None
+    assert await db.get(AiRun, "old-other-run") is not None
+
+
+async def test_acceptance_audit_is_committed_with_job_state(messaging_db, monkeypatch):
+    db, sessions = messaging_db
+    link, _ = await seed_account(db, provider="whatsapp")
+    await seed_sending(db, link)
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+
+    await worker._record_success("send", "attempt", "remote-message")
+
+    event = await db.scalar(
+        select(IntegrationAuditEvent).where(
+            IntegrationAuditEvent.action == "messaging.message_accepted"
+        )
+    )
+    assert event is not None
+    assert event.metadata_json["job_id"] == "send"
+    assert "remote-message" not in (event.metadata_json or {})
+
+
+async def test_owner_deletion_is_isolated_to_their_messaging_data(messaging_db):
+    db, _ = messaging_db
+    first, _ = await seed_account(db)
+    second, _ = await seed_account(db, "2")
+    for link in (first, second):
+        db.add(
+            MessagingJob(
+                id=f"delete-{link.id}",
+                link_id=link.id,
+                installation_id=link.installation_id,
+                installation_scope=link.installation_scope,
+                installation_generation=link.generation,
+                binding_epoch=link.binding_epoch,
+                recipient_address=link.address,
+                provider=link.provider,
+                event_key=f"delete-{link.id}",
+                direction="inbound",
+                text="private",
+                status="accepted",
+                next_attempt_at=now(),
+            )
+        )
+    await db.commit()
+
+    await db.execute(delete(User).where(User.id == first.user_id))
+    await db.commit()
+
+    assert await db.get(MessagingJob, f"delete-{first.id}") is None
+    assert await db.get(MessagingJob, f"delete-{second.id}") is not None
+
+
+async def test_stop_opts_out_immediately_and_cancels_queued_work(messaging_db):
+    db, _ = messaging_db
+    link, bot = await seed_account(db)
+    db.add(
+        MessagingJob(
+            id="queued-before-stop",
+            link_id=link.id,
+            installation_id=link.installation_id,
+            installation_scope=link.installation_scope,
+            installation_generation=link.generation,
+            binding_epoch=link.binding_epoch,
+            recipient_address=link.address,
+            provider=link.provider,
+            event_key="queued-before-stop",
+            direction="inbound",
+            text="hello",
+            status="pending",
+            next_attempt_at=now(),
+        )
+    )
+    await db.commit()
+
+    result = await service.ingest_events(
+        db,
+        bot,
+        NormalizedBatch(events=[Incoming("telegram", link.address, "stop-1", "/stop", now())]),
+    )
+
+    await db.refresh(link)
+    assert result.accepted == 1
+    assert link.status == "revoked"
+    fresh = await db.get(MessagingJob, "queued-before-stop", populate_existing=True)
+    assert fresh.status == "cancelled"

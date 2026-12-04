@@ -45,5 +45,16 @@ messaging_queue_depth = Gauge(
     "messaging_queue_depth", "Jobs by bounded processing state", ("status",)
 )
 messaging_oldest_pending_seconds = Gauge(
-    "messaging_oldest_pending_seconds", "Age of oldest queued job"
+    "messaging_oldest_pending_seconds", "Age of oldest pending job"
+)
+messaging_oldest_ready_seconds = Gauge(
+    "messaging_oldest_ready_seconds", "Age of oldest due ready-to-send job"
+)
+messaging_receipt_lag_seconds = Gauge(
+    "messaging_receipt_lag_seconds", "Age of oldest unapplied receipt"
+)
+messaging_queue_wait_ms = Histogram(
+    "messaging_queue_wait_ms",
+    "Time from job admission to worker claim",
+    buckets=(10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000),
 )

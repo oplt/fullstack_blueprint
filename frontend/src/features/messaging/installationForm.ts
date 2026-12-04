@@ -2,9 +2,14 @@ import type { InstallationCredentials, Provider } from "@/api/messaging";
 
 export type FormState = TelegramFormState | WhatsAppFormState;
 
+export type InstallationScope = "deployment" | "personal" | "organization";
+
 export type TelegramFormState = {
     provider: "telegram";
     label: string;
+    scope: InstallationScope;
+    organization_id: string;
+    allow_text: boolean;
     telegram_token: string;
     telegram_webhook_secret: string;
 };
@@ -12,6 +17,9 @@ export type TelegramFormState = {
 export type WhatsAppFormState = {
     provider: "whatsapp";
     label: string;
+    scope: InstallationScope;
+    organization_id: string;
+    allow_text: boolean;
     whatsapp_token: string;
     whatsapp_phone_id: string;
     whatsapp_app_secret: string;
@@ -39,11 +47,22 @@ export function emptyForm(provider: "whatsapp"): WhatsAppFormState;
 export function emptyForm(provider: Provider): FormState;
 export function emptyForm(provider: Provider): FormState {
     if (provider === "telegram") {
-        return { provider, label: "", telegram_token: "", telegram_webhook_secret: "" };
+        return {
+            provider,
+            label: "",
+            scope: "deployment",
+            organization_id: "",
+            allow_text: true,
+            telegram_token: "",
+            telegram_webhook_secret: "",
+        };
     }
     return {
         provider,
         label: "",
+        scope: "deployment",
+        organization_id: "",
+        allow_text: true,
         whatsapp_token: "",
         whatsapp_phone_id: "",
         whatsapp_app_secret: "",

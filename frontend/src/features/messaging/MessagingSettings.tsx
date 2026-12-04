@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ShieldCheck } from "lucide-react";
+import { Activity, CheckCircle2, Circle, ShieldCheck } from "lucide-react";
 import { messagingApi, type MessagingHealth } from "@/api/messaging";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,9 @@ import { MessagingHistory } from "./MessagingHistory";
 import { errorText, safeCode } from "./messagingModel";
 
 function HealthBadges({ health }: { health: MessagingHealth }) {
+    const whatsappConfigured = health.providers?.some(
+        (item) => item.provider === "whatsapp" && item.credential_status !== "unconfigured",
+    );
     return (
         <div className="flex flex-wrap items-center gap-2">
             <Badge variant={health.enabled ? "success" : "outline"}>
@@ -28,6 +31,9 @@ function HealthBadges({ health }: { health: MessagingHealth }) {
             <Badge variant={health.processing_policy_allowed ? "success" : "warning"}>
                 External delivery: {health.processing_policy_allowed ? "allowed" : "blocked"}
             </Badge>
+            {whatsappConfigured && !health.whatsapp_rollout_acknowledged && (
+                <Badge variant="warning">WhatsApp rollout not acknowledged</Badge>
+            )}
         </div>
     );
 }
@@ -43,16 +49,58 @@ function ProviderStates({ providers }: { providers: MessagingHealth["providers"]
     ));
 }
 
+function SetupChecklist({ health }: { health: MessagingHealth }) {
+    const providers = health.providers ?? [];
+    const configured = providers.some((item) => item.credential_status !== "unconfigured");
+    const webhook = providers.some((item) => ["configured", "observed"].includes(item.webhook_status));
+    const linked = providers.some((item) => item.linked);
+    const steps = [
+        { done: configured, label: "Configure a provider installation" },
+        { done: webhook, label: "Register or observe the provider webhook" },
+        { done: health.local_inference_ready, label: "Publish a local assistant prompt and test inference" },
+        { done: linked, label: "Pair your phone in the channel below" },
+        { done: false, label: "Send a test message and check its delivery state" },
+    ];
+    return (
+        <div className="grid gap-2">
+            <h3 className="text-sm font-medium">Setup checklist</h3>
+            <ol aria-label="Messaging setup checklist" className="grid gap-1 text-sm text-muted-foreground">
+                {steps.map((step) => (
+                    <li key={step.label} className="flex items-start gap-2">
+                        {step.done ? (
+                            <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-success" />
+                        ) : (
+                            <Circle aria-hidden="true" className="mt-0.5 size-4" />
+                        )}
+                        <span>{step.label}</span>
+                    </li>
+                ))}
+            </ol>
+        </div>
+    );
+}
+
 function HealthDetails({ health }: { health: MessagingHealth }) {
+    const lastProbe = (health.providers ?? [])
+        .map((item) => item.last_checked_at)
+        .filter((value): value is string => Boolean(value))
+        .sort()
+        .at(-1);
     return (
         <div className="grid gap-2">
             <HealthBadges health={health} />
+            <SetupChecklist health={health} />
             {(health.oldest_queue_seconds ?? 0) > 0 && (
                 <p className="text-sm text-muted-foreground">
                     Oldest queued message: {health.oldest_queue_seconds} seconds
                 </p>
             )}
             <ProviderStates providers={health.providers} />
+            {lastProbe && (
+                <p className="text-xs text-muted-foreground">
+                    Last credential probe: {new Date(lastProbe).toLocaleString()}
+                </p>
+            )}
             {Boolean(health.degraded_reasons?.length) && (
                 <p className="text-sm text-muted-foreground">
                     Degraded: {health.degraded_reasons?.map(safeCode).join(", ")}
@@ -64,7 +112,7 @@ function HealthDetails({ health }: { health: MessagingHealth }) {
 
 function HealthSummary({ userId }: { userId: string }) {
     const health = useQuery({
-        queryKey: [...queryKeys.messaging.health, userId],
+        queryKey: queryKeys.messaging.health(userId),
         queryFn: ({ signal }) => messagingApi.health(signal),
         refetchInterval: 30_000,
         refetchIntervalInBackground: false,
@@ -90,7 +138,7 @@ export function MessagingSettings() {
             <div className="grid gap-1">
                 <h2 className="text-lg font-semibold">Messaging channels</h2>
                 <p className="text-sm text-muted-foreground">
-                    Connect your phone to the workspace assistant and manage secure two-way messaging.
+                    Connect your phone to the local text assistant and manage secure two-way messaging.
                 </p>
             </div>
             <MessagingChannels userId={currentUser.id} isAdmin={isAdmin} />

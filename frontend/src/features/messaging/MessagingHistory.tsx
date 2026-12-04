@@ -1,4 +1,4 @@
-import { ResendMessage } from "./ResendMessage";
+import { CancelMessage, ResendMessage } from "./ResendMessage";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { useState } from "react";
@@ -12,7 +12,7 @@ import { SectionCard } from "@/components/Section";
 import { queryKeys } from "@/lib/queryKeys";
 import { EmptyState } from "@/components/Feedback";
 
-import { errorText, safeCode, STATUS_LABELS, PROVIDER_LABELS } from "./messagingModel";
+import { DELIVERY_LABELS, errorText, safeCode, STATUS_LABELS, PROVIDER_LABELS } from "./messagingModel";
 
 const STATUSES: JobStatus[] = [
     "pending",
@@ -48,7 +48,9 @@ function MessageRow({ message, channel, userId }: { message: Message; channel?: 
                 <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">AI: {message.reply}</p>
             )}
             {message.delivery_status && (
-                <p className="text-xs text-muted-foreground">Delivery: {safeCode(message.delivery_status)}</p>
+                <p className="text-xs text-muted-foreground">
+                    Delivery: {DELIVERY_LABELS[message.delivery_status] ?? safeCode(message.delivery_status)}
+                </p>
             )}
             {message.provider_accepted_at && (
                 <p className="text-xs text-muted-foreground">
@@ -65,7 +67,8 @@ function MessageRow({ message, channel, userId }: { message: Message; channel?: 
                     Delivery could not be confirmed. Check the phone before explicitly sending a new message.
                 </p>
             )}
-            {message.status === "uncertain" && <ResendMessage message={message} channel={channel} userId={userId} />}
+            <ResendMessage message={message} channel={channel} userId={userId} />
+            <CancelMessage message={message} userId={userId} />
             {message.error && <p className="text-xs text-muted-foreground">Error: {safeCode(message.error)}</p>}
         </article>
     );

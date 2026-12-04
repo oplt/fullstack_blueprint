@@ -65,7 +65,7 @@ async def test_idle_claim_does_not_run_recovery_queries(migrated_db, monkeypatch
         statements.clear()
         async with worker.SessionLocal() as session:
             await worker._recover_expired(session)
-        assert len(statements) == 6
+        assert len(statements) == 8
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", capture)
 
@@ -147,6 +147,7 @@ async def test_final_generation_attempt_crash_fails_and_unblocks_binding(migrate
                 text="first",
                 status="generating",
                 attempt_count=2,
+                generation_attempt_count=2,
                 lease_expires_at=now() - timedelta(seconds=1),
                 claim_token=str(uuid4()),
             ),
@@ -239,7 +240,7 @@ async def test_daily_quota_is_atomic_across_providers(migrated_db, monkeypatch):
         ],
     )
     await db.commit()
-    monkeypatch.setattr(service, "ensure_external_delivery_allowed", lambda: None)
+    monkeypatch.setattr(service, "ensure_external_delivery_allowed", lambda *_args: None)
     monkeypatch.setattr(service, "configured", lambda _provider: True)
     monkeypatch.setattr(service, "_link_credentials", AsyncMock(return_value=ProviderCredentials()))
     monkeypatch.setattr(service, "_audit", AsyncMock())
@@ -258,6 +259,7 @@ async def test_daily_quota_is_atomic_across_providers(migrated_db, monkeypatch):
                     provider=provider,
                     text="approved",
                     request_id=str(uuid4()),
+                    binding_id=f"quota-{provider}:0",
                 )
                 return 200
             except HTTPException as exc:

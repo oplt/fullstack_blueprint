@@ -1,14 +1,16 @@
 import { Button } from "@/components/ui/button";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { messagingApi } from "@/api/messaging";
+import { queryKeys } from "@/lib/queryKeys";
 import { safeCode } from "./messagingModel";
 
 export function AiReadiness({ userId }: { userId: string }) {
     const probe = useMutation({ mutationFn: messagingApi.testReadiness });
     const readiness = useQuery({
-        queryKey: ["messaging", "readiness", userId],
+        queryKey: queryKeys.messaging.readiness(userId),
         queryFn: ({ signal }) => messagingApi.readiness(signal),
         refetchInterval: 30_000,
+        refetchIntervalInBackground: false,
     });
     if (readiness.isPending) return <p role="status">Checking assistant readiness…</p>;
     if (readiness.isError) return <p role="alert">Assistant readiness could not be checked.</p>;
@@ -33,7 +35,7 @@ export function AiReadiness({ userId }: { userId: string }) {
             </Button>
             {probe.isSuccess && (
                 <p role="status">
-                    {probe.data ? "Local inference succeeded." : "The assistant returned an empty response."}
+                    {probe.data ? "Local inference succeeded." : "The assistant replied without the expected bounded readiness marker."}
                 </p>
             )}
             {probe.isError && <p role="alert">Assistant test failed. Check local inference setup.</p>}

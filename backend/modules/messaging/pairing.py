@@ -23,22 +23,24 @@ from .models import MessagingInstallation, MessagingLink, MessagingPair, now, ui
 from .policies import (
     ACTIVE_LINK_STATUS,
     PAIR_TOKEN_LENGTH,
+    MessagingAccessDenied,
     _audit,
     digest,
     eligible,
     ensure_external_delivery_allowed,
+    installation_policy,
 )
 from .providers import Incoming, Provider, configured
 
 
-async def create_pair(
+async def create_pair(  # noqa: C901
     db: AsyncSession, user_id: str, provider: Provider, installation_id: str | None = None
 ):
     if not settings.MESSAGING_ENABLED or (
         provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED
     ):
         raise HTTPException(503, "Channel unavailable")
-    if not configured(provider) and not await active_installations(db, provider):
+    if not configured(provider) and not await active_installations(db, provider, user_id=user_id):
         raise HTTPException(503, "Channel unavailable")
     ensure_external_delivery_allowed()
     # Serialize pairing creation/revocation for the same owner.
@@ -59,7 +61,7 @@ async def create_pair(
     )
     if existing:
         raise HTTPException(409, "Disconnect the existing channel first")
-    installations = await active_installations(db, provider)
+    installations = await active_installations(db, provider, user_id=user_id)
     installation = next((row for row in installations if row.id == installation_id), None)
     if installation_id and installation is None:
         raise HTTPException(404, "Provider installation unavailable")
@@ -67,6 +69,12 @@ async def create_pair(
         if len(installations) != 1:
             raise HTTPException(422, "Select a provider installation")
         installation = installations[0]
+    if installation is not None:
+        try:
+            policy = await installation_policy(db, installation, user_id)
+        except MessagingAccessDenied as exc:
+            raise HTTPException(403, exc.code) from None
+        ensure_external_delivery_allowed(policy)
     if installation is None:
         credentials = env_credentials(provider)
         installation_scope = credential_scope(provider, credentials)
@@ -190,7 +198,9 @@ async def _confirmed_link(db: AsyncSession, user_id: str, pair: MessagingPair) -
     raise HTTPException(409, "Pairing request was already used")
 
 
-async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> MessagingLink:
+async def confirm_pair(  # noqa: C901
+    db: AsyncSession, user_id: str, pair_id: str
+) -> MessagingLink:
     ensure_external_delivery_allowed()
     user = await db.scalar(
         select(User)
@@ -214,6 +224,12 @@ async def confirm_pair(db: AsyncSession, user_id: str, pair_id: str) -> Messagin
             .with_for_update()
             .execution_options(populate_existing=True)
         )
+    if installation is not None:
+        try:
+            policy = await installation_policy(db, installation, user_id)
+        except MessagingAccessDenied as exc:
+            raise HTTPException(403, exc.code) from None
+        ensure_external_delivery_allowed(policy)
     pair = await db.scalar(
         select(MessagingPair)
         .where(MessagingPair.digest == pair_id, MessagingPair.user_id == user_id)

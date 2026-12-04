@@ -17,6 +17,9 @@ JobStatus = Literal[
     "cancelled",
 ]
 Direction = Literal["inbound", "outbound"]
+InstallationScope = Literal["deployment", "personal", "organization"]
+MIN_BINDING_ID_LENGTH = 3
+MAX_BINDING_ID_LENGTH = 128
 
 
 class InstallationOption(BaseModel):
@@ -35,6 +38,12 @@ class Channel(BaseModel):
     window_open: bool | None = None
     installation_hint: str | None = None
     installation_id: str | None = None
+    installation_health: str | None = None
+    installation_webhook_status: str | None = None
+    installation_webhook_stale: bool = False
+    installation_operation_status: str | None = None
+    installation_last_checked_at: datetime | None = None
+    installation_last_webhook_at: datetime | None = None
     link_status: str = "unlinked"
     installations: list[InstallationOption] = Field(default_factory=list)
 
@@ -69,11 +78,13 @@ class SendRequest(BaseModel):
     provider: Provider
     text: str = Field(min_length=1, max_length=1800)
     request_id: UUID
+    binding_id: str = Field(min_length=MIN_BINDING_ID_LENGTH, max_length=MAX_BINDING_ID_LENGTH)
 
 
 class JobResponse(BaseModel):
     binding_id: str | None = None
     installation_id: str | None = None
+    parent_job_id: str | None = None
     model_config = ConfigDict(from_attributes=True)
     id: str
     provider: Provider
@@ -88,6 +99,13 @@ class JobResponse(BaseModel):
     provider_accepted_at: datetime | None = None
     delivered_at: datetime | None = None
     read_at: datetime | None = None
+
+
+class ResendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    binding_id: str = Field(min_length=MIN_BINDING_ID_LENGTH, max_length=MAX_BINDING_ID_LENGTH)
+    acknowledge_duplicate: bool
 
 
 class MessagePage(BaseModel):
@@ -136,6 +154,10 @@ class InstallationCreate(_CredentialInput):
     provider: Provider
     label: str = Field(default="", max_length=120)
     telegram_bot_username: str | None = Field(default=None, max_length=128)
+    scope: InstallationScope = "deployment"
+    organization_id: str | None = Field(default=None, max_length=64)
+    project_id: str | None = Field(default=None, max_length=64)
+    allow_text: bool = True
 
 
 class InstallationRotate(_CredentialInput):
@@ -145,6 +167,9 @@ class InstallationRotate(_CredentialInput):
 class InstallationView(BaseModel):
     webhook_status: str = "unknown"
     last_webhook_at: datetime | None = None
+    webhook_observed_generation: int | None = None
+    operation_status: str | None = None
+    operation_error: str | None = None
     callback_url: str | None = None
     id: str
     provider: Provider
@@ -152,6 +177,10 @@ class InstallationView(BaseModel):
     status: str
     health_status: str
     generation: int
+    scope: InstallationScope = "deployment"
+    organization_id: str | None = None
+    project_id: str | None = None
+    allow_text: bool = True
     remote_account_hint: str | None = None
     webhook_secret_configured: bool
     webhook_path: str
@@ -170,6 +199,10 @@ class WebhookView(BaseModel):
     status: str
     last_event_at: datetime | None
     error_code: str | None = None
+    generation: int | None = None
+    observed_generation: int | None = None
+    operation_status: str | None = None
+    operation_error: str | None = None
 
 
 class ProviderHealth(BaseModel):
@@ -178,10 +211,18 @@ class ProviderHealth(BaseModel):
     webhook_status: str
     linked: bool
     window_open: bool | None = None
+    selected_installation_id: str | None = None
+    webhook_stale: bool = False
+    operation_status: str | None = None
+    last_checked_at: datetime | None = None
+    last_webhook_at: datetime | None = None
 
 
 class MessagingHealth(BaseModel):
     enabled: bool
+    whatsapp_rollout_acknowledged: bool = False
+    resend_enabled: bool = False
+    cancel_enabled: bool = False
     worker_healthy: bool
     installations: int
     degraded_reasons: list[str] = Field(default_factory=list)

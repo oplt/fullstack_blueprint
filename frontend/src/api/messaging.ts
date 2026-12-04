@@ -9,6 +9,8 @@ import type {
     MessagingHealth as ApiHealth,
     MessagePage as ApiMessagePage,
     backend__modules__messaging__schemas__JobResponse as ApiMessage,
+    ResendRequest,
+    SendRequest,
     WebhookView as ApiWebhook,
 } from "@/lib/generated/types";
 import { apiFetch } from "@/lib/api";
@@ -70,10 +72,19 @@ export const messagingApi = {
     cancelPair: (pairId: string) =>
         apiFetch<void>(`/messaging/pair/${encodeURIComponent(pairId)}`, { method: "DELETE" }),
     disconnect: (provider: Provider) => apiFetch<void>(`/messaging/channels/${provider}`, { method: "DELETE" }),
-    send: (provider: Provider, text: string, request_id: string) =>
+    send: (request: SendRequest) =>
         apiFetch<Message>("/messaging/messages", {
             method: "POST",
-            body: JSON.stringify({ provider, text, request_id }),
+            body: JSON.stringify(request),
+        }),
+    resend: (jobId: string, request: ResendRequest) =>
+        apiFetch<Message>(`/messaging/messages/${encodeURIComponent(jobId)}/resend`, {
+            method: "POST",
+            body: JSON.stringify(request),
+        }),
+    cancel: (jobId: string) =>
+        apiFetch<Message>(`/messaging/messages/${encodeURIComponent(jobId)}/cancel`, {
+            method: "POST",
         }),
     testReadiness: () => apiFetch<boolean>("/messaging/readiness/test", { method: "POST" }),
     readiness: (signal?: AbortSignal) => apiFetch<string[]>("/messaging/readiness", { signal, cache: "no-store" }),

@@ -4573,6 +4573,17 @@
             "title": "Delivery Allowed",
             "type": "boolean"
           },
+          "installation_health": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Health"
+          },
           "installation_hint": {
             "anyOf": [
               {
@@ -4594,6 +4605,57 @@
               }
             ],
             "title": "Installation Id"
+          },
+          "installation_last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Last Checked At"
+          },
+          "installation_last_webhook_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Last Webhook At"
+          },
+          "installation_operation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Operation Status"
+          },
+          "installation_webhook_stale": {
+            "default": false,
+            "title": "Installation Webhook Stale",
+            "type": "boolean"
+          },
+          "installation_webhook_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Webhook Status"
           },
           "installations": {
             "items": {
@@ -5813,11 +5875,40 @@
       "InstallationCreate": {
         "additionalProperties": false,
         "properties": {
+          "allow_text": {
+            "default": true,
+            "title": "Allow Text",
+            "type": "boolean"
+          },
           "label": {
             "default": "",
             "maxLength": 120,
             "title": "Label",
             "type": "string"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "provider": {
             "enum": [
@@ -5825,6 +5916,16 @@
               "whatsapp"
             ],
             "title": "Provider",
+            "type": "string"
+          },
+          "scope": {
+            "default": "deployment",
+            "enum": [
+              "deployment",
+              "personal",
+              "organization"
+            ],
+            "title": "Scope",
             "type": "string"
           },
           "telegram_bot_username": {
@@ -6121,6 +6222,11 @@
       },
       "InstallationView": {
         "properties": {
+          "allow_text": {
+            "default": true,
+            "title": "Allow Text",
+            "type": "boolean"
+          },
           "callback_url": {
             "anyOf": [
               {
@@ -6188,6 +6294,50 @@
             ],
             "title": "Last Webhook At"
           },
+          "operation_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Error"
+          },
+          "operation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Status"
+          },
+          "organization_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "provider": {
             "enum": [
               "telegram",
@@ -6207,9 +6357,30 @@
             ],
             "title": "Remote Account Hint"
           },
+          "scope": {
+            "default": "deployment",
+            "enum": [
+              "deployment",
+              "personal",
+              "organization"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "webhook_observed_generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Observed Generation"
           },
           "webhook_path": {
             "title": "Webhook Path",
@@ -7720,6 +7891,11 @@
       },
       "MessagingHealth": {
         "properties": {
+          "cancel_enabled": {
+            "default": false,
+            "title": "Cancel Enabled",
+            "type": "boolean"
+          },
           "degraded_reasons": {
             "items": {
               "type": "string"
@@ -7756,6 +7932,16 @@
             },
             "title": "Providers",
             "type": "array"
+          },
+          "resend_enabled": {
+            "default": false,
+            "title": "Resend Enabled",
+            "type": "boolean"
+          },
+          "whatsapp_rollout_acknowledged": {
+            "default": false,
+            "title": "Whatsapp Rollout Acknowledged",
+            "type": "boolean"
           },
           "worker_healthy": {
             "title": "Worker Healthy",
@@ -10828,9 +11014,44 @@
             "title": "Credential Status",
             "type": "string"
           },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "last_webhook_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Webhook At"
+          },
           "linked": {
             "title": "Linked",
             "type": "boolean"
+          },
+          "operation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Status"
           },
           "provider": {
             "enum": [
@@ -10839,6 +11060,22 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "selected_installation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Installation Id"
+          },
+          "webhook_stale": {
+            "default": false,
+            "title": "Webhook Stale",
+            "type": "boolean"
           },
           "webhook_status": {
             "title": "Webhook Status",
@@ -12992,6 +13229,33 @@
         "title": "RelatedNoteResponse",
         "type": "object"
       },
+      "ResendRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledge_duplicate": {
+            "title": "Acknowledge Duplicate",
+            "type": "boolean"
+          },
+          "binding_id": {
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "binding_id",
+          "acknowledge_duplicate"
+        ],
+        "title": "ResendRequest",
+        "type": "object"
+      },
       "ResendVerificationRequest": {
         "additionalProperties": false,
         "properties": {
@@ -13221,6 +13485,12 @@
       "SendRequest": {
         "additionalProperties": false,
         "properties": {
+          "binding_id": {
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Binding Id",
+            "type": "string"
+          },
           "provider": {
             "enum": [
               "telegram",
@@ -13244,7 +13514,8 @@
         "required": [
           "provider",
           "text",
-          "request_id"
+          "request_id",
+          "binding_id"
         ],
         "title": "SendRequest",
         "type": "object"
@@ -15063,6 +15334,17 @@
             ],
             "title": "Error Code"
           },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
           "last_event_at": {
             "anyOf": [
               {
@@ -15074,6 +15356,39 @@
               }
             ],
             "title": "Last Event At"
+          },
+          "observed_generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Generation"
+          },
+          "operation_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Error"
+          },
+          "operation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Status"
           },
           "status": {
             "title": "Status",
@@ -15162,6 +15477,17 @@
               }
             ],
             "title": "Installation Id"
+          },
+          "parent_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Job Id"
           },
           "provider": {
             "enum": [
@@ -23451,6 +23777,58 @@
         ]
       }
     },
+    "/api/v1/messaging/installations/{installation_id}/revocation/finalize": {
+      "post": {
+        "operationId": "finalize_revocation_route_api_v1_messaging_installations__installation_id__revocation_finalize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "installation_id",
+            "required": true,
+            "schema": {
+              "title": "Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finalize Revocation Route",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messaging/installations/{installation_id}/rotate": {
       "post": {
         "operationId": "rotate_installation_route_api_v1_messaging_installations__installation_id__rotate_post",
@@ -23695,6 +24073,65 @@
         ]
       }
     },
+    "/api/v1/messaging/installations/{installation_id}/webhook/reconcile": {
+      "post": {
+        "operationId": "reconcile_webhook_api_v1_messaging_installations__installation_id__webhook_reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "installation_id",
+            "required": true,
+            "schema": {
+              "title": "Installation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconcile Webhook",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
     "/api/v1/messaging/messages": {
       "get": {
         "operationId": "messages_api_v1_messaging_messages_get",
@@ -23929,6 +24366,134 @@
           }
         },
         "summary": "Send",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/messages/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_message_api_v1_messaging_messages__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/backend__modules__messaging__schemas__JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Message",
+        "tags": [
+          "messaging",
+          "messaging"
+        ]
+      }
+    },
+    "/api/v1/messaging/messages/{job_id}/resend": {
+      "post": {
+        "operationId": "resend_message_api_v1_messaging_messages__job_id__resend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/backend__modules__messaging__schemas__JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend Message",
         "tags": [
           "messaging",
           "messaging"

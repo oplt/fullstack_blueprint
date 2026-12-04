@@ -99,7 +99,16 @@ def test_prompt_readiness_enforces_role_boundary(user_template, system_template,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("output", "expected"), [("Ready.", True), ("ready", True), ("No", False), ("", False)]
+    ("output", "expected"),
+    [
+        ("Ready.", True),
+        ("ready", True),
+        ("The assistant is ready.", True),
+        ("Not ready", False),
+        ("No", False),
+        ("", False),
+        ("ready " + "x" * 300, False),
+    ],
 )
 async def test_readiness_test_requires_expected_response(monkeypatch, output, expected):
     monkeypatch.setattr(messaging_readiness, "readiness", AsyncMock(return_value=[]))

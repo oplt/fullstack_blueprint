@@ -42,6 +42,13 @@ def test_send_schema_rejects_extra_fields_and_bad_request_ids() -> None:
         SendRequest(provider="telegram", text="hi", request_id="not-a-uuid", extra=1)
 
 
+def test_send_schema_requires_reviewed_binding() -> None:
+    with pytest.raises(ValidationError):
+        SendRequest(
+            provider="telegram", text="hi", request_id="00000000-0000-0000-0000-000000000001"
+        )
+
+
 def test_installation_schema_keeps_secrets_write_only() -> None:
     payload = InstallationCreate(provider="telegram", telegram_token="secret-token")  # noqa: S106
     credentials = payload.to_credentials()

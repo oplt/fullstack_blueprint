@@ -289,7 +289,7 @@ it("renders late receipt status even when no jobs are pending", async () => {
         next_cursor: null,
     });
     renderSettings(authValue());
-    expect(await screen.findByText("Delivery: read")).toBeInTheDocument();
+    expect(await screen.findByText("Delivery: Read by recipient")).toBeInTheDocument();
     expect(screen.getByText(/Delivered:/)).toBeInTheDocument();
 });
 

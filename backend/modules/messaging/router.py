@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Literal, cast
 from uuid import UUID
 
@@ -22,7 +23,11 @@ from .diagnostics import QueueDiagnostics
 from .envelopes import BatchTooLarge, InvalidEnvelope, whatsapp_values
 from .installations import (
     ResolvedInstallation,
+    active_installations,
     create_installation,
+    ensure_installation_manager,
+    finalize_revocation,
+    installation_credentials,
     list_installations,
     resolve_installation,
     revoke_installation,
@@ -53,10 +58,11 @@ from .schemas import (
     PairStatus,
     PairView,
     ProviderHealth,
+    ResendRequest,
     SendRequest,
     WebhookView,
 )
-from .webhooks import provision
+from .webhooks import provision, reconcile
 
 logger = logging.getLogger(__name__)
 CHALLENGE_MAX_LENGTH = 128
@@ -110,6 +116,10 @@ def installation_view(row: MessagingInstallation) -> InstallationView:
         status=row.status,
         health_status=row.health_status,
         generation=row.generation,
+        scope=row.scope,  # type: ignore[arg-type]
+        organization_id=row.organization_id,
+        project_id=row.project_id,
+        allow_text=row.allow_text,
         remote_account_hint=row.remote_account_hint,
         webhook_secret_configured=bool(row.webhook_secret_digest),
         webhook_path=f"{WEBHOOK_PATH_PREFIX}/{row.provider}/{row.id}",
@@ -121,6 +131,9 @@ def installation_view(row: MessagingInstallation) -> InstallationView:
         error_code=row.error_code,
         webhook_status=row.webhook_status,
         last_webhook_at=row.last_webhook_at,
+        webhook_observed_generation=row.webhook_observed_generation,
+        operation_status=row.operation_status,
+        operation_error=row.operation_error,
     )
 
 
@@ -229,6 +242,7 @@ async def send(
         provider=payload.provider,
         text=payload.text,
         request_id=str(payload.request_id),
+        binding_id=payload.binding_id,
     )
 
 
@@ -257,6 +271,40 @@ async def messages(  # noqa: PLR0913, PLR0917
     )
 
 
+@router.post("/messages/{job_id}/resend", response_model=JobResponse, status_code=202)
+async def resend_message(
+    job_id: str,
+    payload: ResendRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    await check_rate_limit(f"messaging:resend:{user.id}", 10, 60)
+    job = await service.resend_message(
+        db,
+        user_id=user.id,
+        job_id=job_id,
+        request_id=str(payload.request_id),
+        binding_id=payload.binding_id,
+        acknowledge_duplicate=payload.acknowledge_duplicate,
+    )
+    return JobResponse.model_validate(job).model_copy(
+        update={"binding_id": f"{job.link_id}:{job.binding_epoch}"}
+    )
+
+
+@router.post("/messages/{job_id}/cancel", response_model=JobResponse)
+async def cancel_message(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    await check_rate_limit(f"messaging:cancel:{user.id}", 20, 60)
+    job = await service.cancel_message(db, user_id=user.id, job_id=job_id)
+    return JobResponse.model_validate(job).model_copy(
+        update={"binding_id": f"{job.link_id}:{job.binding_epoch}"}
+    )
+
+
 @router.get("/diagnostics", response_model=QueueDiagnostics)
 async def diagnostics(db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)):
     return await service.queue_diagnostics(db)
@@ -281,6 +329,10 @@ async def create_installation_route(
         credentials=credentials,
         label=payload.label,
         owner_user_id=admin.id,
+        scope=payload.scope,
+        organization_id=payload.organization_id,
+        project_id=payload.project_id,
+        allow_text=payload.allow_text,
     )
     identifier = row.id
     await provision(db, row, configure=True)
@@ -296,6 +348,7 @@ async def test_installation_route(
 ):
     await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
+    await ensure_installation_manager(db, row, admin.id)
     healthy = await test_installation(db, row)
     return InstallationTestResult(
         healthy=healthy, error_code=None if healthy else "health_check_failed"
@@ -313,7 +366,7 @@ async def rotate_installation_route(
     row = await service.installation_or_404(db, installation_id)
     if payload.expected_generation is not None and row.generation != payload.expected_generation:
         raise HTTPException(409, "Installation changed; reload before rotating")
-    await rotate_installation(db, row, payload.to_credentials())
+    await rotate_installation(db, row, payload.to_credentials(), actor_user_id=admin.id)
     await provision(db, row, configure=True)
     await db.refresh(row)
     return installation_view(row)
@@ -324,9 +377,9 @@ async def configure_webhook(
     installation_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(admin_user)
 ):
     await _limit_provider_probe(admin)
-    return await provision(
-        db, await service.installation_or_404(db, installation_id), configure=True
-    )
+    row = await service.installation_or_404(db, installation_id)
+    await ensure_installation_manager(db, row, admin.id)
+    return await provision(db, row, configure=True)
 
 
 @router.get("/installations/{installation_id}/webhook", response_model=WebhookView)
@@ -334,9 +387,32 @@ async def inspect_webhook(
     installation_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(admin_user)
 ):
     await _limit_provider_probe(admin)
-    return await provision(
-        db, await service.installation_or_404(db, installation_id), configure=False
-    )
+    row = await service.installation_or_404(db, installation_id)
+    await ensure_installation_manager(db, row, admin.id)
+    return await provision(db, row, configure=False)
+
+
+@router.post("/installations/{installation_id}/webhook/reconcile", response_model=WebhookView)
+async def reconcile_webhook(
+    installation_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(admin_user),
+):
+    await _limit_provider_probe(admin)
+    row = await service.installation_or_404(db, installation_id)
+    await ensure_installation_manager(db, row, admin.id)
+    return await reconcile(db, row)
+
+
+@router.post("/installations/{installation_id}/revocation/finalize", status_code=204)
+async def finalize_revocation_route(
+    installation_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(admin_user),
+):
+    row = await service.installation_or_404(db, installation_id)
+    await finalize_revocation(db, row, actor_user_id=admin.id)
+    return Response(status_code=204)
 
 
 @router.delete("/installations/{installation_id}", status_code=204)
@@ -374,10 +450,22 @@ async def messaging_health(
     }
     links = (await db.scalars(select(MessagingLink).where(MessagingLink.user_id == user.id))).all()
     by_provider = {link.provider: link for link in links if link.status == "active"}
-    providers = [
-        _provider_health(provider, installations.get(provider), by_provider.get(provider))
-        for provider in registered_providers()
-    ]
+    selected_ids = {link.installation_id for link in by_provider.values() if link.installation_id}
+    selected_rows = {}
+    if selected_ids:
+        selected_rows = {
+            row.id: row
+            for row in (
+                await db.scalars(
+                    select(MessagingInstallation).where(MessagingInstallation.id.in_(selected_ids))
+                )
+            ).all()
+        }
+    providers = []
+    for provider in registered_providers():
+        link = by_provider.get(provider)
+        selected = selected_rows.get(link.installation_id) if link else None
+        providers.append(_provider_health(provider, installations.get(provider), link, selected))
     if not any(item.credential_status != "unconfigured" for item in providers):
         reasons.append("provider_not_configured")
     oldest = await db.scalar(
@@ -387,6 +475,9 @@ async def messaging_health(
     )
     return MessagingHealth(
         enabled=settings.MESSAGING_ENABLED,
+        whatsapp_rollout_acknowledged=settings.MESSAGING_WHATSAPP_ROLLOUT_ACKNOWLEDGED,
+        resend_enabled=settings.MESSAGING_RESEND_ENABLED,
+        cancel_enabled=settings.MESSAGING_CANCEL_ENABLED,
         worker_healthy=await _worker_healthy(),
         installations=sum(item[0] for item in installations.values()),
         degraded_reasons=reasons,
@@ -406,8 +497,40 @@ async def messaging_health(
 
 
 def _provider_health(
-    provider: Provider, state: tuple | None, link: MessagingLink | None
+    provider: Provider,
+    state: tuple | None,
+    link: MessagingLink | None,
+    selected: MessagingInstallation | None = None,
 ) -> ProviderHealth:
+    if selected is not None:
+        credential_status = (
+            selected.health_status
+            if selected.health_status in {"healthy", "unhealthy"}
+            else "unverified"
+        )
+        webhook_stale = bool(
+            selected.webhook_observed_generation is not None
+            and selected.webhook_observed_generation != selected.generation
+        )
+        webhook_status = (
+            "mismatch"
+            if webhook_stale
+            or selected.webhook_status == "mismatch"
+            or selected.operation_status == "needs_reconciliation"
+            else selected.webhook_status
+        )
+        return ProviderHealth(
+            provider=provider,
+            credential_status=credential_status,
+            webhook_status=webhook_status,
+            linked=True,
+            window_open=service.window_open(link) if link else None,
+            selected_installation_id=selected.id,
+            webhook_stale=webhook_stale,
+            operation_status=selected.operation_status,
+            last_checked_at=selected.last_checked_at,
+            last_webhook_at=selected.last_webhook_at,
+        )
     _, healthy, unhealthy, configured_webhook, observed, mismatch = state or (
         0,
         False,
@@ -440,15 +563,48 @@ def _provider_health(
         webhook_status=webhook_status,
         linked=link is not None,
         window_open=service.window_open(link) if link else None,
+        selected_installation_id=link.installation_id if link else None,
     )
 
 
+def _timestamp(value) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 async def _worker_healthy() -> bool:
+    """Heartbeat must be recent and maintenance must have progressed."""
+    max_heartbeat_age = max(60, settings.MESSAGING_WORKER_HEARTBEAT_SECONDS * 3)
+    max_recovery_age = max(120, settings.MESSAGING_LEASE_SECONDS * 2)
     try:
         from backend.core.cache import get_redis_client  # noqa: PLC0415
 
+        redis = get_redis_client()
         async with asyncio.timeout(2):
-            async for _key in get_redis_client().scan_iter(match="ga:messaging:worker:health:*"):
+            async for key in redis.scan_iter(match="ga:messaging:worker:health:*"):
+                raw = await redis.get(key)
+                if not raw:
+                    continue
+                try:
+                    payload = json.loads(raw)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+                heartbeat = _timestamp(payload.get("heartbeat_at"))
+                recovery = _timestamp(payload.get("recovery_at"))
+                if heartbeat is None or recovery is None:
+                    continue
+                current = datetime.now(UTC)
+                if (current - heartbeat).total_seconds() > max_heartbeat_age:
+                    continue
+                if (current - recovery).total_seconds() > max_recovery_age:
+                    continue
                 return True
     except Exception:
         return False
@@ -484,10 +640,16 @@ async def _resolve_telegram(request: Request, db: AsyncSession) -> ResolvedInsta
 async def telegram(request: Request, db: AsyncSession = Depends(get_db)):
     if not settings.MESSAGING_ENABLED:
         raise HTTPException(404, "Channel unavailable")
-    resolved = await _resolve_telegram(request, db)
-    batch = get_adapter("telegram").normalize(
-        parse_body(await raw_body(request)), resolved.credentials, settings.MESSAGING_MAX_EVENTS
-    )
+    try:
+        resolved = await _resolve_telegram(request, db)
+        batch = get_adapter("telegram").normalize(
+            parse_body(await raw_body(request)),
+            resolved.credentials,
+            settings.MESSAGING_MAX_EVENTS,
+        )
+    except DBAPIError as exc:
+        logger.error("Messaging webhook authentication failed")
+        raise HTTPException(503, "Messaging inbox temporarily unavailable") from exc
     return await _ingest(db, resolved, batch)
 
 
@@ -497,15 +659,21 @@ async def telegram_installation(
 ):
     if not settings.MESSAGING_ENABLED:
         raise HTTPException(404, "Channel unavailable")
-    secret = request.headers.get(TELEGRAM_SECRET_HEADER, "")
-    resolved = await resolve_installation(
-        db, "telegram", installation_id=installation_id, webhook_secret=secret
-    )
-    if resolved is None:
-        raise HTTPException(403, "Invalid webhook authentication")
-    batch = get_adapter("telegram").normalize(
-        parse_body(await raw_body(request)), resolved.credentials, settings.MESSAGING_MAX_EVENTS
-    )
+    try:
+        secret = request.headers.get(TELEGRAM_SECRET_HEADER, "")
+        resolved = await resolve_installation(
+            db, "telegram", installation_id=installation_id, webhook_secret=secret
+        )
+        if resolved is None:
+            raise HTTPException(403, "Invalid webhook authentication")
+        batch = get_adapter("telegram").normalize(
+            parse_body(await raw_body(request)),
+            resolved.credentials,
+            settings.MESSAGING_MAX_EVENTS,
+        )
+    except DBAPIError as exc:
+        logger.error("Messaging webhook authentication failed")
+        raise HTTPException(503, "Messaging inbox temporarily unavailable") from exc
     return await _ingest(db, resolved, batch)
 
 
@@ -543,6 +711,47 @@ async def whatsapp_challenge_installation(
     return await _whatsapp_challenge(request, db, installation_id)
 
 
+async def _whatsapp_app_partitions(
+    db: AsyncSession, raw: bytes, signature: str, phone_ids: set[str]
+) -> tuple[list[ResolvedInstallation], int] | None:
+    """Authenticate one Meta app signature, then partition known phone IDs.
+
+    Returns None when no active installation's app secret validates the
+    signature. Unknown phone IDs under a valid app are ignored rather than
+    rejecting the whole callback.
+    """
+    rows = await active_installations(db, "whatsapp")
+    credentials_by_id = {}
+    verified_secret = None
+    for row in rows:
+        try:
+            credentials = installation_credentials(row)
+        except HTTPException:
+            continue
+        credentials_by_id[row.id] = credentials
+        if get_adapter("whatsapp").authenticate(raw, signature, credentials):
+            verified_secret = credentials.whatsapp_app_secret
+            break
+    if verified_secret is None:
+        return None
+    partitions = []
+    known: set[str] = set()
+    for row in rows:
+        credentials = credentials_by_id.get(row.id)
+        if credentials is None:
+            try:
+                credentials = installation_credentials(row)
+            except HTTPException:
+                continue
+        if not equals(credentials.whatsapp_app_secret, verified_secret):
+            continue
+        if row.account_scope not in phone_ids:
+            continue
+        known.add(row.account_scope)
+        partitions.append(ResolvedInstallation("whatsapp", row, credentials, "", ""))
+    return partitions, len(phone_ids - known)
+
+
 async def _whatsapp_ingest(
     request: Request, db: AsyncSession, installation_id: str | None
 ) -> IngestionResult:
@@ -557,24 +766,31 @@ async def _whatsapp_ingest(
     except InvalidEnvelope as exc:
         raise HTTPException(400, "Invalid WhatsApp envelope") from exc
     signature = request.headers.get(WHATSAPP_SIGNATURE_HEADER, "")
-    partitions = []
-    for selected_ids in (
-        [phone_ids] if installation_id else [{phone} for phone in sorted(phone_ids)]
-    ):
-        resolved = await resolve_installation(
-            db,
-            "whatsapp",
-            installation_id=installation_id,
-            raw=raw,
-            signature=signature,
-            phone_ids=selected_ids,
-        )
-        if resolved is None:
-            raise HTTPException(403, "Invalid webhook authentication")
-        partitions.append(resolved)
-    if not partitions:
+    unknown_phone_ids = 0
+    try:
+        if installation_id:
+            resolved = await resolve_installation(
+                db,
+                "whatsapp",
+                installation_id=installation_id,
+                raw=raw,
+                signature=signature,
+                phone_ids=phone_ids,
+            )
+            if resolved is None:
+                raise HTTPException(403, "Invalid webhook authentication")
+            partitions = [resolved]
+        else:
+            authenticated = await _whatsapp_app_partitions(db, raw, signature, phone_ids)
+            if authenticated is None:
+                raise HTTPException(403, "Invalid webhook authentication")
+            partitions, unknown_phone_ids = authenticated
+    except DBAPIError as exc:
+        logger.error("Messaging webhook authentication failed")
+        raise HTTPException(503, "Messaging inbox temporarily unavailable") from exc
+    if not partitions and not unknown_phone_ids:
         raise HTTPException(400, "WhatsApp phone number id is missing")
-    summary = service.IngestSummary()
+    summary = service.IngestSummary(ignored=unknown_phone_ids)
     for resolved in partitions:
         batch = get_adapter("whatsapp").normalize(
             payload, resolved.credentials, settings.MESSAGING_MAX_EVENTS

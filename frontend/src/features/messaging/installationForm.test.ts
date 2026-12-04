@@ -19,6 +19,7 @@ describe("provider credential forms", () => {
     it("requires a complete WhatsApp phone identity and valid Graph version", () => {
         expect(emptyForm("whatsapp")).toHaveProperty("whatsapp_graph_version", "");
         const form: WhatsAppFormState = {
+            ...emptyForm("whatsapp"),
             provider: "whatsapp",
             label: "",
             whatsapp_token: "access-token",

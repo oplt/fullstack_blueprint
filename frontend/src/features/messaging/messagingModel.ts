@@ -16,6 +16,14 @@ export const STATUS_LABELS: Record<JobStatus, string> = {
     cancelled: "Cancelled",
 };
 
+export const DELIVERY_LABELS: Record<string, string> = {
+    accepted: "Provider accepted",
+    delivered: "Delivered to device",
+    read: "Read by recipient",
+    failed: "Delivery failed",
+    uncertain: "Delivery uncertain — never auto-retried",
+};
+
 const PENDING_STATUSES: JobStatus[] = ["pending", "generating", "ready_to_send", "sending"];
 
 export function isPending(status: JobStatus): boolean {

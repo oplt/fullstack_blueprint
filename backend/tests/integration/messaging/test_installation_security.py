@@ -197,7 +197,12 @@ async def test_authorized_send_keeps_original_recipient_and_releases_locks(
     db, sessions = messaging_db
     link, resolved = await seed_account(db)
     job = await service.queue_outbound(
-        db, user_id=link.user_id, provider="telegram", text="approved text", request_id=str(uuid4())
+        db,
+        user_id=link.user_id,
+        provider="telegram",
+        text="approved text",
+        request_id=str(uuid4()),
+        binding_id=f"{link.id}:{link.binding_epoch}",
     )
     monkeypatch.setattr(worker, "SessionLocal", sessions)
     claim = await worker.claim()
@@ -227,7 +232,12 @@ async def test_expired_or_rebound_claim_cannot_send(messaging_db, monkeypatch):
     db, sessions = messaging_db
     link, _ = await seed_account(db)
     job = await service.queue_outbound(
-        db, user_id=link.user_id, provider="telegram", text="approved text", request_id=str(uuid4())
+        db,
+        user_id=link.user_id,
+        provider="telegram",
+        text="approved text",
+        request_id=str(uuid4()),
+        binding_id=f"{link.id}:{link.binding_epoch}",
     )
     monkeypatch.setattr(worker, "SessionLocal", sessions)
     claim = await worker.claim()
@@ -238,4 +248,13 @@ async def test_expired_or_rebound_claim_cannot_send(messaging_db, monkeypatch):
     await db.commit()
     assert await worker._authorize_send(*claim) is None
     await db.refresh(job)
-    assert job.status == "failed" and job.claim_token is None
+    assert job.status == "ready_to_send" and job.claim_token == claim[1]
+    async with sessions() as recovery:
+        await worker._recover_expired(recovery)
+    await db.refresh(job)
+    assert job.status == "ready_to_send" and job.claim_token is None
+    replacement = await worker.claim()
+    assert replacement is not None
+    assert await worker.generate(*replacement) is False
+    await db.refresh(job)
+    assert job.status == "failed" and job.error == "channel_unavailable"

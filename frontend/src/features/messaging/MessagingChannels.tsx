@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2, MessageCircle, RefreshCcw, Send, Settings2, Unlink } from "lucide-react";
-import { useCallback, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { messagingApi, type Channel, type MessagingHealth, type Pair, type Provider } from "@/api/messaging";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,15 @@ function availabilityStatus(channel: Channel): Status | null {
 }
 
 function needsProviderRepair(channel: Channel, health?: MessagingHealth): boolean {
+    if (channel.installation_id) {
+        return (
+            channel.installation_health === "unhealthy" ||
+            channel.installation_webhook_status === "mismatch" ||
+            channel.installation_webhook_stale === true ||
+            channel.installation_operation_status === "needs_reconciliation"
+        );
+    }
+    // Environment-managed singleton: only provider-wide health is available.
     const state = health?.providers?.find((item) => item.provider === channel.provider);
     return state?.credential_status === "unhealthy" || state?.webhook_status === "mismatch";
 }
@@ -116,21 +125,26 @@ function useRefreshMessaging(userId: string) {
         await Promise.all([
             client.invalidateQueries({ queryKey: queryKeys.messaging.channels(userId) }),
             client.invalidateQueries({ queryKey: queryKeys.messaging.messages(userId) }),
-            client.invalidateQueries({ queryKey: queryKeys.messaging.health }),
+            client.invalidateQueries({ queryKey: queryKeys.messaging.health(userId) }),
+            client.invalidateQueries({ queryKey: queryKeys.messaging.readiness(userId) }),
         ]);
     }, [client, userId]);
 }
 
-type SendAttempt = { text: string; id: string };
+type SendAttempt = { userId: string; provider: Provider; bindingId: string; text: string; id: string };
 
 function sendAllowed(channel: Channel): boolean {
-    return channel.configured && channel.linked && channel.window_open !== false && channel.delivery_allowed !== false;
+    return !!channel.binding_id && channel.configured && channel.linked && channel.window_open !== false && channel.delivery_allowed !== false;
 }
 
-function getSendAttempt(attemptRef: MutableRefObject<SendAttempt | null>, text: string): SendAttempt {
+function getSendAttempt(
+    attemptRef: MutableRefObject<SendAttempt | null>, userId: string,
+    provider: Provider, bindingId: string, text: string,
+): SendAttempt {
     const previous = attemptRef.current;
-    if (previous?.text === text) return previous;
-    const next = { text, id: crypto.randomUUID() };
+    if (previous?.text === text && previous.userId === userId && previous.provider === provider
+        && previous.bindingId === bindingId) return previous;
+    const next = { userId, provider, bindingId, text, id: crypto.randomUUID() };
     attemptRef.current = next;
     return next;
 }
@@ -146,19 +160,26 @@ function SendForm({
 }) {
     const [text, setText] = useState("");
     const refresh = useRefreshMessaging(userId);
+    useEffect(() => {
+        const previous = attemptRef.current;
+        if (previous && (previous.userId !== userId || previous.provider !== channel.provider
+            || previous.bindingId !== channel.binding_id)) attemptRef.current = null;
+    }, [attemptRef, userId, channel.provider, channel.binding_id]);
     const send = useMutation({
-        mutationFn: (value: { text: string; id: string }) => messagingApi.send(channel.provider, value.text, value.id),
-        onSuccess: async () => {
+        mutationFn: (attempt: SendAttempt) => messagingApi.send({
+            provider: attempt.provider, text: attempt.text, request_id: attempt.id, binding_id: attempt.bindingId,
+        }),
+        onSuccess: async (_job, attempt) => {
             setText("");
-            attemptRef.current = null;
+            if (attemptRef.current?.id === attempt.id) attemptRef.current = null;
             await refresh();
         },
     });
     const allowed = sendAllowed(channel);
     function submit() {
         const value = text.trim();
-        if (!allowed || !value || send.isPending) return;
-        send.mutate(getSendAttempt(attemptRef, value));
+        if (!allowed || !channel.binding_id || !value || send.isPending) return;
+        send.mutate(getSendAttempt(attemptRef, userId, channel.provider, channel.binding_id, value));
     }
     return (
         <form
@@ -247,7 +268,8 @@ function ChannelDetails({
             )}
             {channel.linked ? (
                 <>
-                    <SendForm channel={channel} userId={userId} attemptRef={attemptRef} />
+                    <SendForm key={`${userId}:${channel.binding_id ?? "unlinked"}`}
+                        channel={channel} userId={userId} attemptRef={attemptRef} />
                     <Disconnect channel={channel} userId={userId} />
                 </>
             ) : channel.configured ? (
@@ -454,7 +476,7 @@ export function MessagingChannels({ userId, isAdmin = false }: { userId: string;
         refetchIntervalInBackground: false,
     });
     const health = useQuery({
-        queryKey: [...queryKeys.messaging.health, userId],
+        queryKey: queryKeys.messaging.health(userId),
         queryFn: ({ signal }) => messagingApi.health(signal),
         refetchInterval: 30_000,
         refetchIntervalInBackground: false,
