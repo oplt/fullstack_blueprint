@@ -5,15 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
+from backend.core.config import settings
 from backend.core.processing_policy import (
     current_policy,
     ensure_external_tool_allowed,
 )
+from backend.core.vectors import estimate_tokens
 from backend.modules.agents.contracts import (
     AgentRunState,
     ReplayPolicy,
@@ -42,8 +45,62 @@ from backend.modules.ai.contracts import (
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 
 MAX_AGENT_TOOL_IDS = 64
-MAX_TOOL_RESULT_CHARS = 16_000
+MAX_TOOL_RESULT_BYTES = 32_000
+_PRESERVED_TOOL_KEYS = frozenset(
+    {
+        "truncated",
+        "total",
+        "returned",
+        "has_more",
+        "offset",
+        "degraded",
+        "no_matches",
+        "reason",
+        "receipt",
+        "idempotency_key",
+        "meeting_id",
+        "source",
+    }
+)
 logger = logging.getLogger(__name__)
+
+
+def _estimated_request_tokens(
+    definition: AgentDefinitionConfig,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+) -> int:
+    """Conservative pre-call input estimate from the exact serialized request."""
+
+    payload = json.dumps(
+        {"instructions": definition.instructions, "messages": messages, "tools": tools},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return estimate_tokens(payload)
+
+
+def _serialize_tool_output(output: Any) -> str:
+    """Bound tool output without producing invalid JSON.
+
+    Pagination/count/receipt keys survive truncation so the model can request a
+    smaller page instead of seeing a cut-off document.
+    """
+
+    serialized = json.dumps(output, ensure_ascii=False, sort_keys=True)
+    if len(serialized.encode("utf-8")) <= MAX_TOOL_RESULT_BYTES:
+        return serialized
+    if isinstance(output, dict):
+        compact = {key: value for key, value in output.items() if key in _PRESERVED_TOOL_KEYS}
+        compact["truncated"] = True
+        compact["message"] = "Tool result was truncated; request a smaller page."
+        serialized = json.dumps(compact, ensure_ascii=False, sort_keys=True)
+        if len(serialized.encode("utf-8")) <= MAX_TOOL_RESULT_BYTES:
+            return serialized
+    return json.dumps(
+        {"truncated": True, "message": "Tool result was truncated; request a smaller page."},
+        ensure_ascii=False,
+    )
 
 
 class AgentDefinitionConfig(BaseModel):
@@ -58,6 +115,10 @@ class AgentDefinitionConfig(BaseModel):
     max_tokens: int = Field(default=16_000, ge=1)
     max_cost_micros: int | None = Field(default=None, ge=0)
     timeout_seconds: float = Field(default=60.0, gt=0, le=3600)
+    context_window: int | None = Field(default=None, ge=1)
+    max_output_tokens: int | None = Field(default=None, ge=1)
+    input_cost_per_million: int = Field(default=0, ge=0)
+    output_cost_per_million: int = Field(default=0, ge=0)
 
 
 class ToolAuditSink(Protocol):
@@ -131,6 +192,14 @@ class AgentRuntime:
             state.processing_policy = processing_policy
         if not state.pending_tool_calls and state.pending_tool_call is not None:
             state.pending_tool_calls = [state.pending_tool_call]
+        if not state.selected_tools:
+            state.selected_tools = [
+                {
+                    "identifier": identifier,
+                    "version": self.tools.get(identifier).definition.version,
+                }
+                for identifier in definition.tool_ids
+            ]
         state.status = "running"
         context = ToolExecutionContext(
             user_id=user_id,
@@ -145,13 +214,27 @@ class AgentRuntime:
             is_admin=is_admin,
             approved_action_hashes=approved_action_hashes,
         )
+        last_mark = time.monotonic()
 
+        async def checkpoint_state(target: AgentRunState) -> None:
+            nonlocal last_mark
+            now = time.monotonic()
+            target.elapsed_ms += int((now - last_mark) * 1000)
+            last_mark = now
+            await self._checkpoint(target, checkpoint)
+
+        if state.elapsed_ms >= definition.timeout_seconds * 1000:
+            state.status = "failed"
+            state.last_error = "Agent execution deadline exceeded"
+            await checkpoint_state(state)
+            return state, None
+        remaining_timeout = max(0.1, definition.timeout_seconds - state.elapsed_ms / 1000)
         try:
-            async with asyncio.timeout(definition.timeout_seconds):
+            async with asyncio.timeout(remaining_timeout):
                 while state.pending_tool_calls or state.step < definition.max_steps:
                     if cancellation_event and cancellation_event.is_set():
                         state.status = "cancelled"
-                        await self._checkpoint(state, checkpoint)
+                        await checkpoint_state(state)
                         return state, None
                     if state.pending_tool_calls:
                         pending_tool_call = state.pending_tool_calls[0]
@@ -182,18 +265,23 @@ class AgentRuntime:
                         except ToolApprovalRequired as exc:
                             state.status = "awaiting_approval"
                             state.approval = exc.request
-                            await self._checkpoint(state, checkpoint)
+                            await checkpoint_state(state)
                             return state, None
                         if registered.definition.external:
                             state.external_destination_id = registered.definition.destination_id
+                            state.provenance_labels = list(
+                                dict.fromkeys([*state.provenance_labels, f"mcp:{destination}"])
+                            )
                         else:
                             state.internal_data_seen = True
-                        serialized = json.dumps(result.output, sort_keys=True)
+                            state.provenance_labels = list(
+                                dict.fromkeys([*state.provenance_labels, "native"])
+                            )
                         state.messages.append(
                             {
                                 "role": AiMessageRole.TOOL.value,
                                 "tool_call_id": pending_tool_call["id"],
-                                "content": serialized[:MAX_TOOL_RESULT_CHARS],
+                                "content": _serialize_tool_output(result.output),
                             }
                         )
                         if isinstance(result.output, dict):
@@ -207,10 +295,47 @@ class AgentRuntime:
                             state.pending_tool_calls[0] if state.pending_tool_calls else None
                         )
                         state.approval = None
-                        await self._checkpoint(state, checkpoint)
+                        await checkpoint_state(state)
                         continue
 
                     state.step += 1
+                    tool_schemas = self.tools.schemas(definition.tool_ids)
+                    estimated_input = _estimated_request_tokens(
+                        definition, state.messages, tool_schemas
+                    )
+                    remaining_tokens = definition.max_tokens - state.total_tokens
+                    output_cap = min(
+                        definition.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
+                        remaining_tokens - estimated_input,
+                    )
+                    if definition.context_window is not None:
+                        output_cap = min(
+                            output_cap,
+                            definition.context_window - estimated_input,
+                        )
+                    if output_cap <= 0 or (
+                        definition.context_window is not None
+                        and estimated_input + output_cap > definition.context_window
+                    ):
+                        raise AiProviderError(
+                            "Estimated request exceeds the model context or token budget",
+                            kind=AiErrorKind.BUDGET_EXCEEDED,
+                            provider_key=definition.provider_key,
+                        )
+                    if definition.max_cost_micros is not None:
+                        estimated_cost = state.estimated_cost_micros + round(
+                            (
+                                estimated_input * definition.input_cost_per_million
+                                + output_cap * definition.output_cost_per_million
+                            )
+                            / 1_000_000
+                        )
+                        if estimated_cost > definition.max_cost_micros:
+                            raise AiProviderError(
+                                "Estimated request exceeds the agent cost budget",
+                                kind=AiErrorKind.BUDGET_EXCEEDED,
+                                provider_key=definition.provider_key,
+                            )
                     request = AiProviderRequest(
                         model=definition.model_name,
                         messages=[
@@ -226,8 +351,9 @@ class AgentRuntime:
                                 description=tool["description"],
                                 parameters=tool["parameters"],
                             )
-                            for tool in self.tools.schemas(definition.tool_ids)
+                            for tool in tool_schemas
                         ],
+                        max_output_tokens=output_cap,
                         metadata={
                             "run_id": run_id,
                             "user_id": user_id,
@@ -268,7 +394,7 @@ class AgentRuntime:
                     state.output_json = response.output_json
                     if not response.tool_calls:
                         state.status = "completed"
-                        await self._checkpoint(state, checkpoint)
+                        await checkpoint_state(state)
                         return state, response
                     state.tool_calls += len(response.tool_calls)
                     if state.tool_calls > definition.max_tool_calls:
@@ -281,24 +407,27 @@ class AgentRuntime:
                         call.model_dump(mode="json") for call in response.tool_calls
                     ]
                     state.pending_tool_call = state.pending_tool_calls[0]
-                    await self._checkpoint(state, checkpoint)
+                    await checkpoint_state(state)
                 state.status = "failed"
                 state.last_error = "Agent maximum step limit reached"
-                await self._checkpoint(state, checkpoint)
+                await checkpoint_state(state)
                 return state, None
         except TimeoutError:
             state.status = "failed"
             state.last_error = "Agent execution timed out"
-            await self._checkpoint(state, checkpoint)
+            await checkpoint_state(state)
             return state, None
         except asyncio.CancelledError:
             state.status = "cancelled"
-            await self._checkpoint(state, checkpoint)
+            await checkpoint_state(state)
             raise
         except AiProviderError as exc:
             state.status = "failed"
             state.last_error = str(exc)
-            await self._checkpoint(state, checkpoint)
+            state.last_error_kind = exc.kind.value
+            state.last_error_reason = exc.reason
+            state.last_error_retryable = exc.retryable
+            await checkpoint_state(state)
             return state, None
         except Exception:
             # Tool validation/denial and unexpected domain errors must still
@@ -308,7 +437,7 @@ class AgentRuntime:
             logger.exception("Agent turn failed safely")
             state.status = "failed"
             state.last_error = "Agent execution failed safely"
-            await self._checkpoint(state, checkpoint)
+            await checkpoint_state(state)
             raise
 
     async def _execute_tool(
@@ -384,6 +513,7 @@ class AgentRuntime:
         # Validate and canonicalize once. Execution identity must match the
         # approval digest rather than the model's raw default/omitted JSON.
         _, idempotency_key = registered.validate_action(parameters, context)
+        context.idempotency_key = idempotency_key
         # Read handlers recheck current resource access and connection consent.
         # Replay semantics come from metadata rather than an identifier prefix.
         if registered.definition.external:
@@ -392,49 +522,81 @@ class AgentRuntime:
                 tool_identifier,
                 read_only=registered.definition.side_effect == ToolSideEffect.READ_ONLY,
             )
-        cached = (
-            await self.ledger.get(idempotency_key)
-            if registered.definition.replay_policy == ReplayPolicy.RETURN_COMPLETED
-            else None
-        )
-        if cached is not None:
-            await self._emit_tool_result(
-                cached, context.run_id, progress_sink, tool_call_id=tool_call_id
-            )
-            return cached
+        read_only = registered.definition.side_effect == ToolSideEffect.READ_ONLY
+        if not read_only and registered.definition.replay_policy != ReplayPolicy.REVALIDATE_READ:
+            cached = await self.ledger.get(idempotency_key)
+            if cached is not None:
+                await self._emit_tool_result(
+                    cached, context.run_id, progress_sink, tool_call_id=tool_call_id
+                )
+                return cached
         max_attempts = registered.definition.retry_policy.max_attempts
         result: ToolExecutionResult | None = None
         for attempt in range(1, max_attempts + 1):
             try:
-                result = await asyncio.wait_for(
-                    self.ledger.execute(
-                        idempotency_key=idempotency_key,
-                        definition=registered.definition,
-                        context=context,
-                        attempt=attempt,
-                        allow_replay=(
-                            registered.definition.replay_policy == ReplayPolicy.RETURN_COMPLETED
-                        ),
-                        call=lambda bound: self.tools.execute(
+                if read_only:
+                    # Fresh ACL on every read; no durable cache and no
+                    # transaction held across the handler's own storage work.
+                    result = await asyncio.wait_for(
+                        self.tools.execute(
                             tool_identifier,
                             parameters,
-                            bound,
+                            context,
                             idempotency_key=idempotency_key,
                         ),
-                    ),
-                    timeout=min(
-                        definition.timeout_seconds,
-                        registered.definition.timeout_seconds,
-                    ),
-                )
+                        timeout=min(
+                            definition.timeout_seconds,
+                            registered.definition.timeout_seconds,
+                        ),
+                    )
+                else:
+                    result = await asyncio.wait_for(
+                        self.ledger.execute(
+                            idempotency_key=idempotency_key,
+                            definition=registered.definition,
+                            context=context,
+                            attempt=attempt,
+                            allow_replay=(
+                                registered.definition.replay_policy == ReplayPolicy.RETURN_COMPLETED
+                            ),
+                            call=lambda bound: self.tools.execute(
+                                tool_identifier,
+                                parameters,
+                                bound,
+                                idempotency_key=idempotency_key,
+                            ),
+                        ),
+                        timeout=min(
+                            definition.timeout_seconds,
+                            registered.definition.timeout_seconds,
+                        ),
+                    )
                 result.attempts = attempt
                 break
+            except (ToolApprovalRequired, ToolExecutionDenied):
+                raise
             except Exception as exc:
-                if (
-                    registered.definition.side_effect != ToolSideEffect.READ_ONLY
-                    or attempt >= max_attempts
-                    or not self._is_retryable_tool_error(exc, registered.definition.retry_policy)
-                ):
+                retryable = self._is_retryable_tool_error(exc, registered.definition.retry_policy)
+                if attempt >= max_attempts or not retryable:
+                    if read_only and retryable:
+                        # A transient read outage is recoverable evidence
+                        # degradation; let the model choose another authorized
+                        # read or explain the limitation. Writes stay closed.
+                        result = ToolExecutionResult(
+                            tool_identifier=tool_identifier,
+                            tool_version=registered.definition.version,
+                            output={
+                                "degraded": True,
+                                "reason": "read_unavailable",
+                                "message": (
+                                    "This read is temporarily unavailable; try another "
+                                    "authorized read or state the limitation."
+                                ),
+                            },
+                            idempotency_key=idempotency_key,
+                            attempts=attempt,
+                        )
+                        break
                     raise
         if result is None:
             raise RuntimeError("Tool execution completed without a result")

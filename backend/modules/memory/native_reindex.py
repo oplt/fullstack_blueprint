@@ -33,7 +33,7 @@ class NativeMemoryReindexer:
         self.sessions = sessions
         self.config = config
 
-    async def run(
+    async def run(  # noqa: C901
         self, *, apply: bool = False, limit: int | None = None, missing_only: bool = False
     ) -> ReindexReport:
         async with self.sessions() as db:

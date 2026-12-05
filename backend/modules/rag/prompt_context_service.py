@@ -75,25 +75,56 @@ class PromptContextService:
         document_ids: list[str] | None,
         top_k: int | None,
         include_memory: bool = True,
+        include_retrieval: bool = True,
+        organization_id: str | None = None,
     ) -> PromptContextOutcome:
-        retrieval_result, memory_result = await asyncio.gather(
-            self._retrieve(
-                query=query,
-                user_id=user_id,
-                project_id=project_id,
-                document_ids=document_ids,
-                top_k=top_k,
-            ),
-            self._recall_memory(
-                query=query,
-                user_id=user_id,
-                agent_id=agent_id,
-                run_id=run_id,
-                project_id=project_id,
-                include_memory=include_memory,
-            ),
-            return_exceptions=True,
-        )
+        if self._sessions is not None and self._owns_memory:
+            retrieval_result, memory_result = await asyncio.gather(
+                self._retrieve(
+                    query=query,
+                    user_id=user_id,
+                    project_id=project_id,
+                    document_ids=document_ids,
+                    top_k=top_k,
+                    include_retrieval=include_retrieval,
+                    organization_id=organization_id,
+                ),
+                self._recall_memory(
+                    query=query,
+                    user_id=user_id,
+                    agent_id=agent_id,
+                    run_id=run_id,
+                    project_id=project_id,
+                    include_memory=include_memory,
+                ),
+                return_exceptions=True,
+            )
+        else:
+            # Injected services can share the caller's AsyncSession. Run serially
+            # and preserve independent degradation instead of concurrent DB use.
+            try:
+                retrieval_result = await self._retrieve(
+                    query=query,
+                    user_id=user_id,
+                    project_id=project_id,
+                    document_ids=document_ids,
+                    top_k=top_k,
+                    include_retrieval=include_retrieval,
+                    organization_id=organization_id,
+                )
+            except Exception as exc:
+                retrieval_result = exc
+            try:
+                memory_result = await self._recall_memory(
+                    query=query,
+                    user_id=user_id,
+                    agent_id=agent_id,
+                    run_id=run_id,
+                    project_id=project_id,
+                    include_memory=include_memory,
+                )
+            except Exception as exc:
+                memory_result = exc
 
         retrieval = self._normalize_retrieval(retrieval_result, user_id=user_id)
         memory_context, memories, memory_degraded = self._normalize_memory(
@@ -163,14 +194,26 @@ class PromptContextService:
         project_id: str | None,
         document_ids: list[str] | None,
         top_k: int | None,
+        include_retrieval: bool = True,
+        organization_id: str | None = None,
     ) -> RetrievalOutcome:
-        if not self.rag_config.enabled or not query:
+        if not include_retrieval or not self.rag_config.enabled or not query:
             return RetrievalOutcome(chunks=[])
-        filters: dict | None = None
+        filters: dict = {
+            "owner_scoped": True,
+            "organization_scoped": True,
+            "organization_id": organization_id,
+        }
         if document_ids is not None:
-            filters = {"document_ids": document_ids, "owner_scoped": True}
+            filters["document_ids"] = document_ids
         request = RetrievalRequest(
-            query=query, user_id=user_id, project_id=project_id, top_k=top_k, filters=filters
+            query=query,
+            user_id=user_id,
+            project_id=project_id,
+            top_k=top_k,
+            filters=filters,
+            organization_id=organization_id,
+            organization_scoped=True,
         )
         if self._sessions is not None:
             async with self._sessions() as db:
@@ -191,17 +234,15 @@ class PromptContextService:
     ) -> tuple[str, list[MemoryItem], bool]:
         if not include_memory or not self.memory_config.enabled or not query:
             return "", [], False
-        if not self.memory_config.mem0_configured:
-            return "", [], True
         request = MemorySearchRequest(
             user_id=user_id, agent_id=agent_id, query=query, run_id=run_id, project_id=project_id
         )
         if self._sessions is not None and self._owns_memory:
             async with self._sessions() as db:
-                result = await MemoryService(db).recall_for_prompt(request)
+                result = await MemoryService(db).recall_for_prompt(request, audit_commit=True)
                 await db.commit()
                 return result
-        return await self.memory.recall_for_prompt(request)
+        return await self.memory.recall_for_prompt(request, audit_commit=False)
 
     @staticmethod
     def _normalize_retrieval(result: object, *, user_id: str) -> RetrievalOutcome:

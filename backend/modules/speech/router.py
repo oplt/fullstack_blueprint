@@ -41,6 +41,7 @@ from backend.modules.speech.config import normalize_mode
 from backend.modules.speech.context import refresh_live_policy
 from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.schemas import (
+    AudioAssetResponse,
     FinalizeResponse,
     JobResponse,
     LiveSessionCreate,
@@ -128,6 +129,26 @@ async def get_recording(
 ) -> RecordingDetail:
     try:
         return await _service(db).get_recording(recording_id, current_user.id, organization_id)
+    except SpeechError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.get(
+    "/recordings/{recording_id}/segments",
+    response_model=list[AudioAssetResponse],
+)
+async def list_segments(
+    recording_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> list[AudioAssetResponse]:
+    try:
+        return await _service(db).segment_manifest(
+            recording_id=recording_id,
+            user_id=current_user.id,
+            organization_id=organization_id,
+        )
     except SpeechError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

@@ -301,6 +301,36 @@ class MeetingsRepository:
             .execution_options(populate_existing=True)
         )
 
+    async def invalidate_actions_for_transcript(
+        self, meeting_id: str, transcript_version: int
+    ) -> None:
+        """Supersede unexecuted proposals bound to an older transcript revision."""
+
+        await self.db.execute(
+            update(MeetingDecision)
+            .where(
+                MeetingDecision.meeting_id == meeting_id,
+                MeetingDecision.status == "proposed",
+                MeetingDecision.transcript_version < transcript_version,
+            )
+            .values(status="superseded")
+        )
+        await self.db.execute(
+            update(MeetingActionProposal)
+            .where(
+                MeetingActionProposal.meeting_id == meeting_id,
+                MeetingActionProposal.status.in_(("proposed", "approved")),
+                MeetingActionProposal.transcript_version < transcript_version,
+            )
+            .values(
+                status="superseded",
+                approved_by=None,
+                approved_at=None,
+                resolution_status="needs_review",
+            )
+        )
+        await self.db.flush()
+
     async def supersede_analysis_runs(self, meeting_id: str) -> None:
         await self.db.execute(
             update(MeetingAnalysisRun)

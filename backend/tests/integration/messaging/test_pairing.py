@@ -5,8 +5,9 @@ from datetime import timedelta
 import pytest
 from backend.core.config import settings
 from backend.modules.identity.models import User
-from backend.modules.messaging import pairing, service
+from backend.modules.messaging import installations, pairing, service
 from backend.modules.messaging.models import MessagingInstallation, MessagingPair, now
+from backend.modules.messaging.providers import ProviderCredentials
 from fastapi import HTTPException
 from pydantic import SecretStr
 from sqlalchemy import insert
@@ -98,6 +99,37 @@ async def test_changed_installation_scope_rejects_confirmation(migrated_db, monk
     pair.installation_id = installation.id
     pair.installation_scope = "different-phone-id"
     await db.commit()
+    with pytest.raises(HTTPException) as exc:
+        await service.confirm_pair(db, pair.user_id, pair.digest)
+    assert exc.value.status_code == 409
+
+
+async def test_legacy_confirmation_rejects_explicit_account_alias(migrated_db, monkeypatch):
+    _, db = migrated_db
+    monkeypatch.setattr(pairing, "ensure_external_delivery_allowed", lambda *_args: None)
+    monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", False)
+    monkeypatch.setattr(settings, "MESSAGING_WHATSAPP_ENABLED", True)
+    credentials = ProviderCredentials(
+        whatsapp_token="env-token",  # noqa: S106 - test token
+        whatsapp_phone_id="32470000000",
+        whatsapp_app_secret="env-app-secret",  # noqa: S106 - test secret
+        whatsapp_verify_token="env-verify-token",  # noqa: S106 - test secret
+        whatsapp_graph_version="v25.0",
+    )
+    monkeypatch.setattr(installations, "env_credentials", lambda _provider: credentials)
+    db.add(
+        MessagingInstallation(
+            id="explicit-alias",
+            provider="whatsapp",
+            account_scope=credentials.whatsapp_phone_id,
+            status="revoked",
+            generation=1,
+        )
+    )
+    pair, _ = await seed_pair(db)
+    pair.installation_scope = "legacy"
+    await db.commit()
+
     with pytest.raises(HTTPException) as exc:
         await service.confirm_pair(db, pair.user_id, pair.digest)
     assert exc.value.status_code == 409

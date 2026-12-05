@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from backend.modules.memory import router as memory_router
-from backend.modules.memory.domain import MemorySearchStatus
+from backend.modules.memory.domain import (
+    MemoryLevel,
+    MemorySearchStatus,
+    MemoryType,
+    MemoryWriteResult,
+)
 from backend.modules.memory.ranking import MemoryRanker
 from backend.modules.memory.schemas import MemorySearchRequestBody, MemoryWriteRequest
 from backend.tests.unit.memory.test_hybrid_search import item
@@ -152,3 +157,33 @@ async def test_export_failure_before_first_record_is_unavailable_not_empty(monke
         await memory_router.export_memories(db=object(), current_user=SimpleNamespace(id="u"))
     assert error.value.status_code == 503
     assert error.value.detail == "Memory export unavailable"
+
+
+def _write_failure(reason: str) -> MemoryWriteResult:
+    return MemoryWriteResult(
+        memory_id="",
+        memory_level=MemoryLevel.USER,
+        memory_type=MemoryType.PREFERENCE,
+        accepted=False,
+        rejection_reason=reason,
+    )
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["embedding_unavailable", "native_write_failed", "remote_write_uncertain", "mem0_unavailable"],
+)
+def test_transient_write_failures_map_to_503(reason: str) -> None:
+    with pytest.raises(HTTPException) as error:
+        memory_router._raise_write_failure(_write_failure(reason))
+    assert error.value.status_code == 503
+
+
+def test_version_chain_conflict_maps_to_409() -> None:
+    with pytest.raises(HTTPException) as error:
+        memory_router._raise_write_failure(_write_failure("version_chain_changed"))
+    assert error.value.status_code == 409
+
+
+def test_policy_rejection_remains_structured_not_success() -> None:
+    memory_router._raise_write_failure(_write_failure("confidence_below_threshold"))

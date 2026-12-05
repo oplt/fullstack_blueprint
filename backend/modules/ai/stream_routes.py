@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import replace
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -22,6 +23,7 @@ from backend.core.processing_policy import (
     strictest,
     use_policy,
 )
+from backend.core.vectors import estimate_tokens
 from backend.modules.agents.execution_ledger import PostgresExecutionLedger
 from backend.modules.ai.assistant import AssistantOrchestrator, _model_supports_tools
 from backend.modules.ai.assistant_context import resolve_assistant_scope
@@ -81,47 +83,22 @@ def _mcp_connection_scope(payload: AiStreamRequest) -> str | None:
     return payload.mcp_connection_id
 
 
-def _requires_explicit_retrieval(payload: AiStreamRequest, page: AiPageContext | None) -> bool:
-    if payload.retrieval_mode == "required":
-        return True
-    return bool(page and (page.document_ids or page.recording_id or page.transcript_id))
+def _select_generation_provider(gateway, payload: AiStreamRequest, policy):
+    """Choose a provider only after the effective processing policy is known."""
 
-
-async def _replay_turn(run: AiRun):
-    yield AiRunStartedEvent(
-        run_id=run.id,
-        sequence=0,
-        provider_key=run.provider_key,
-        model=run.model_name,
+    routing = RoutingPolicy(
+        region=settings.AI_DEFAULT_REGION or None,
+        cost_budget_micros=settings.AI_TENANT_MAX_COST_MICROS,
     )
-    yield AiRunCompletedEvent(
-        run_id=run.id,
-        sequence=1,
-        response=AiProviderResponse(
-            provider_key=run.provider_key,
-            model=run.model_name,
-            output_text=run.output_text or "",
-        ),
-    )
-
-
-@router.post("/stream")
-async def stream_ai_run(
-    payload: AiStreamRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-    _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
-    organization_id: str | None = Depends(get_authorized_organization_id),
-):
+    if not allows_cloud_text(policy) and not payload.provider_key and not payload.model:
+        routing = replace(
+            routing,
+            allowed_providers=frozenset({"local", "local_model", "deterministic", "heuristic"}),
+        )
     try:
-        gateway = AiModelGateway(providers=AiProviderRegistry())
         provider, model_spec, selected_model = gateway.select(
             task=AiTaskType.GENERATION,
-            policy=RoutingPolicy(
-                region=settings.AI_DEFAULT_REGION or None,
-                cost_budget_micros=settings.AI_TENANT_MAX_COST_MICROS,
-            ),
+            policy=routing,
             provider_key=payload.provider_key,
             model=payload.model,
         )
@@ -133,25 +110,209 @@ async def stream_ai_run(
         }.get(exc.kind, 503)
         raise HTTPException(
             status_code=status_code,
-            detail="AI provider request could not be routed",
+            detail="No compliant AI provider is available for this context",
         ) from exc
+    if not allows_cloud_text(policy) and provider_is_remote(
+        provider.key, base_url=getattr(provider, "base_url", None)
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="This context requires local AI processing",
+        )
+    return provider, model_spec, selected_model
+
+
+def _requires_explicit_retrieval(payload: AiStreamRequest, page: AiPageContext | None) -> bool:
+    if payload.retrieval_mode == "required":
+        return True
+    return bool(page and (page.document_ids or page.recording_id or page.transcript_id))
+
+
+async def _replay_turn(
+    run: AiRun,
+    *,
+    sources: list[dict] | None = None,
+    approval=None,
+    approval_parameters: dict | None = None,
+):
+    """Replay the persisted terminal state without another model call."""
+
+    yield sse_encode(
+        AiRunStartedEvent(
+            run_id=run.id,
+            sequence=0,
+            provider_key=run.provider_key,
+            model=run.model_name,
+        )
+    )
+    if sources:
+        yield sse_encode(AiSourcesEvent(run_id=run.id, sequence=1, sources=sources))
+    if approval is not None:
+        yield sse_encode(
+            AiApprovalEvent(
+                run_id=run.id,
+                sequence=2,
+                approval_id=approval.approval_id or "",
+                reason=f"{approval.tool_identifier} requires approval",
+                tool_identifier=approval.tool_identifier,
+                parameters=dict(approval_parameters or {}),
+            )
+        )
+    if run.status == "failed":
+        yield sse_encode(
+            AiRunFailedEvent(
+                run_id=run.id,
+                sequence=3,
+                error_type="provider",
+                message="Assistant run failed",
+            )
+        )
+        return
+    if run.status == "cancelled":
+        yield sse_encode(
+            AiRunFailedEvent(
+                run_id=run.id,
+                sequence=3,
+                error_type="cancelled",
+                message="Assistant run was cancelled",
+            )
+        )
+        return
+    yield sse_encode(
+        AiRunCompletedEvent(
+            run_id=run.id,
+            sequence=3,
+            response=AiProviderResponse(
+                provider_key=run.provider_key,
+                model=run.model_name,
+                output_text=run.output_text or "",
+                usage=AiUsage(
+                    input_tokens=run.input_tokens or 0,
+                    output_tokens=run.output_tokens or 0,
+                ),
+            ),
+        )
+    )
+
+
+async def _duplicate_turn_response(
+    service: AiStreamService,
+    turn,
+    *,
+    request_hash: str,
+) -> StreamingResponse:
+    if turn.request_hash != request_hash:
+        raise HTTPException(
+            status_code=409,
+            detail="The client request ID was reused for a different request",
+        )
+    await service.expire_stale_turn(turn)
+    if turn.run_id is None:
+        if turn.status in {"failed", "cancelled", "completed"}:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "status": turn.status,
+                    "error_code": turn.error_code or "turn_not_started",
+                },
+            )
+        raise HTTPException(status_code=409, detail={"status": turn.status})
+    run = await service.get_run(turn.run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"status": turn.status, "error_code": "run_missing"},
+        )
+    if run.status not in {"completed", "awaiting_approval", "failed", "cancelled"}:
+        raise HTTPException(
+            status_code=409,
+            detail={"status": run.status, "run_id": run.id},
+        )
+    sources = await service.replay_sources(run.id)
+    approval = None
+    approval_parameters: dict = {}
+    if run.status == "awaiting_approval":
+        approval, approval_parameters = await service.pending_approval(run.id)
+    return StreamingResponse(
+        _replay_turn(
+            run,
+            sources=sources,
+            approval=approval,
+            approval_parameters=approval_parameters,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store",
+            "X-AI-Stream-Protocol": "1",
+            "X-AI-Conversation-Id": turn.conversation_id or "",
+        },
+    )
+
+
+@router.get("/turns/status")
+async def assistant_turn_status(
+    client_request_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+):
+    """Authoritative reload point for a turn after disconnect or reload."""
+
+    service = AiStreamService(db)
+    scope_key = organization_id or "personal"
+    turn = await service.get_turn(
+        user_id=current_user.id,
+        scope_key=scope_key,
+        client_request_id=client_request_id,
+    )
+    if turn is None:
+        raise HTTPException(status_code=404, detail="Assistant turn not found")
+    await service.expire_stale_turn(turn)
+    run = await service.get_run(turn.run_id) if turn.run_id else None
+    return {
+        "client_request_id": turn.client_request_id,
+        "status": run.status if run is not None else turn.status,
+        "run_id": turn.run_id,
+        "conversation_id": turn.conversation_id,
+        "error_code": turn.error_code,
+    }
+
+
+@router.post("/stream")
+async def stream_ai_run(
+    payload: AiStreamRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+):
+    gateway = AiModelGateway(providers=AiProviderRegistry())
     service = AiStreamService(db)
     history = _bounded_history(payload.history)
     try:
-        await service.validate_voice_sources(current_user.id, history)
+        await service.validate_voice_sources(
+            current_user.id, history, organization_id=organization_id
+        )
         if payload.voice_source is not None:
             await service.validate_voice_source(
                 current_user.id,
                 payload.voice_source.recording_id,
                 payload.voice_source.transcript_id,
+                organization_id=organization_id,
             )
         for source in payload.voice_sources:
             await service.validate_voice_source(
-                current_user.id, source.recording_id, source.transcript_id
+                current_user.id,
+                source.recording_id,
+                source.transcript_id,
+                organization_id=organization_id,
             )
     except AiProviderError as exc:
         raise HTTPException(status_code=422, detail="Invalid conversation context") from exc
-    page_context = await _validate_page_context(db, current_user, payload.page_context)
+    page_context = await _validate_page_context(
+        db, current_user, payload.page_context, organization_id=organization_id
+    )
     scope = await resolve_assistant_scope(
         db,
         current_user,
@@ -161,51 +322,34 @@ async def stream_ai_run(
         if page_context and page_context.document_ids
         else None,
     )
-    turn = None
-    if payload.client_request_id:
-        request_hash = hashlib.sha256(
-            json.dumps(
-                {
-                    "payload": payload.model_dump(mode="json", exclude={"client_request_id"}),
-                    "scope": scope.organization_id or "personal",
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
-        turn, turn_created, turn_mismatch = await service.admit_turn(
+    # A stable request ID is required for deduplication. Older clients that do
+    # not send one still get a server-generated ID in the response headers, but
+    # only clients that retain it can safely retry the same logical intent.
+    client_request_id = payload.client_request_id or uuid4().hex
+    request_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "payload": payload.model_dump(mode="json", exclude={"client_request_id"}),
+                "scope": scope.organization_id or "personal",
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    if db is not None:
+        existing_turn = await service.get_turn(
             user_id=current_user.id,
             scope_key=scope.organization_id or "personal",
-            client_request_id=payload.client_request_id,
-            request_hash=request_hash,
+            client_request_id=client_request_id,
         )
-        if turn_mismatch:
-            raise HTTPException(
-                status_code=409,
-                detail="The client request ID was reused for a different request",
-            )
-        if turn is not None and not turn_created:
-            if turn.run_id:
-                replay = await db.get(AiRun, turn.run_id)
-                if replay is not None and replay.status == "completed":
-                    return StreamingResponse(
-                        _replay_turn(replay),
-                        media_type="text/event-stream",
-                        headers={
-                            "Cache-Control": "no-cache, no-store",
-                            "X-AI-Stream-Protocol": "1",
-                            "X-AI-Conversation-Id": turn.conversation_id or "",
-                        },
-                    )
-            raise HTTPException(
-                status_code=409,
-                detail="This assistant turn is already admitted or running",
-            )
+        if existing_turn is not None:
+            return await _duplicate_turn_response(service, existing_turn, request_hash=request_hash)
     policy = await context_policy(
         db,
         current_user.id,
         recording_id=page_context.recording_id if page_context else None,
         transcript_id=page_context.transcript_id if page_context else None,
+        organization_id=organization_id,
     )
     if organization_id:
         from backend.modules.identity.organizations.policy import (  # noqa: PLC0415
@@ -234,15 +378,10 @@ async def stream_ai_run(
                 current_user.id,
                 recording_id=recording_id,
                 transcript_id=transcript_id,
+                organization_id=organization_id,
             ),
         )
-    if not allows_cloud_text(policy) and provider_is_remote(
-        provider.key, base_url=getattr(provider, "base_url", None)
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="This context requires local AI processing",
-        )
+    provider, model_spec, selected_model = _select_generation_provider(gateway, payload, policy)
     if mcp_connection_scope is not None:
         from backend.modules.mcp.registry import enabled as mcp_enabled  # noqa: PLC0415
         from backend.modules.mcp.service import McpService  # noqa: PLC0415
@@ -289,8 +428,10 @@ async def stream_ai_run(
                 payload.user_prompt,
                 page_context,
                 required=retrieval_required,
+                include_retrieval=retrieval_required,
+                organization_id=organization_id,
             )
-            if retrieval_required
+            if mcp_connection_scope is None and (retrieval_required or settings.MEMORY_ENABLED)
             else None
         )
     if retrieval_required and context is not None and context.retrieval_degraded:
@@ -328,6 +469,8 @@ async def stream_ai_run(
         db,
         current_user.id,
         page_context.transcript_id if page_context else None,
+        organization_id=organization_id,
+        query=payload.user_prompt,
     )
     if transcript_context:
         extra_context = (
@@ -338,46 +481,140 @@ async def stream_ai_run(
     if mcp_connection_scope is not None and extra_context:
         raise HTTPException(403, "External tools cannot receive application reference data")
     system_prompt = build_assistant_system_prompt()
+    # Estimation uses a conservative user-only envelope. After the conversation
+    # scope is validated, replace this with stored server history below.
     assistant_messages = build_assistant_messages(
-        [
-            *[
-                AiMessage(role=AiMessageRole(message.role), content=message.content)
-                for message in history
-            ],
-            AiMessage(role=AiMessageRole.USER, content=payload.user_prompt),
-        ],
+        [AiMessage(role=AiMessageRole.USER, content=payload.user_prompt)],
         extra_context=extra_context,
     )
+    max_output_tokens = min(
+        payload.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
+        model_spec.max_output_tokens if model_spec else settings.AI_MAX_OUTPUT_TOKENS,
+    )
+    if model_spec is not None:
+        estimated_input = estimate_tokens(
+            json.dumps(
+                [
+                    {"role": "system", "content": system_prompt},
+                    *[message.model_dump(mode="json") for message in assistant_messages],
+                ],
+                ensure_ascii=False,
+            )
+        )
+        max_output_tokens = min(max_output_tokens, model_spec.context_window - estimated_input)
+        if max_output_tokens <= 0:
+            raise HTTPException(
+                status_code=422,
+                detail="The request exceeds the selected model context window",
+            )
     all_sources = [*(context.chunks if context else [])]
     sources = _source_metadata(all_sources, transcript_sources)
+    scope_metadata = {
+        "scope_key": scope.organization_id or "personal",
+        "organization_id": scope.organization_id,
+        "project_id": page_context.project_id if page_context else None,
+        "document_ids": list(scope.document_ids) if scope.document_ids is not None else None,
+        "processing_policy": policy.value,
+    }
+    # Admission, conversation, run, turn linkage and the user message form one
+    # transaction. A failure before commit rolls back the claim; a concurrent
+    # duplicate replays the winner instead of creating a second model call.
     try:
+        turn = None
+        if db is not None:
+            turn, turn_created, turn_mismatch = await service.admit_turn(
+                user_id=current_user.id,
+                scope_key=scope.organization_id or "personal",
+                client_request_id=client_request_id,
+                request_hash=request_hash,
+                commit=False,
+            )
+            if turn_mismatch:
+                await service.rollback()
+                raise HTTPException(
+                    status_code=409,
+                    detail="The client request ID was reused for a different request",
+                )
+            if turn is not None and not turn_created:
+                await service.rollback()
+                return await _duplicate_turn_response(service, turn, request_hash=request_hash)
         conversation = await service.ensure_conversation(
             current_user,
             payload.conversation_id,
             title=payload.user_prompt[:80],
+            scope_metadata=scope_metadata,
+            commit=False,
         )
+        list_messages = getattr(service, "list_messages", None)
+        stored_history = (
+            await list_messages(
+                user_id=current_user.id,
+                conversation_id=conversation.id,
+                limit=40,
+                scope_metadata=scope_metadata,
+            )
+            if callable(list_messages)
+            else []
+        )
+        authoritative_history: list[AiMessage] = []
+        for message in stored_history:
+            content = message.content_json
+            if isinstance(content, list):
+                content = "\n".join(
+                    part.get("text", "")
+                    for part in content
+                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                )
+            if isinstance(content, str) and content.strip():
+                role = AiMessageRole.USER if message.role == "user" else AiMessageRole.ASSISTANT
+                authoritative_history.append(AiMessage(role=role, content=content))
+        assistant_messages = build_assistant_messages(
+            [
+                *authoritative_history,
+                AiMessage(role=AiMessageRole.USER, content=payload.user_prompt),
+            ],
+            extra_context=extra_context,
+        )
+        run = await service.create_run(
+            current_user,
+            provider_key=provider.key,
+            model_name=selected_model,
+            response_format=payload.response_format,
+            system_prompt=system_prompt,
+            user_prompt=payload.user_prompt,
+            input_source=payload.source,
+            project_id=page_context.project_id if page_context else None,
+            commit=False,
+        )
+        if turn is not None:
+            await service.attach_turn_run(
+                turn.id,
+                run_id=run.id,
+                conversation_id=conversation.id,
+                commit=False,
+            )
+        await service.persist_message(
+            conversation_id=conversation.id,
+            user_id=current_user.id,
+            role="user",
+            content=payload.user_prompt,
+            run_id=run.id,
+            voice_source=payload.voice_source.model_dump() if payload.voice_source else None,
+            voice_sources=[source.model_dump() for source in payload.voice_sources] or None,
+            commit=False,
+        )
+        if db is not None:
+            await service.commit()
+    except HTTPException:
+        raise
     except AiProviderError as exc:
+        if db is not None:
+            await service.rollback()
         raise HTTPException(422, "Invalid conversation context") from exc
-    run = await service.create_run(
-        current_user,
-        provider_key=provider.key,
-        model_name=selected_model,
-        response_format=payload.response_format,
-        system_prompt=system_prompt,
-        user_prompt=payload.user_prompt,
-        input_source=payload.source,
-    )
-    if turn is not None:
-        await service.attach_turn_run(turn.id, run_id=run.id, conversation_id=conversation.id)
-    await service.persist_message(
-        conversation_id=conversation.id,
-        user_id=current_user.id,
-        role="user",
-        content=payload.user_prompt,
-        run_id=run.id,
-        voice_source=payload.voice_source.model_dump() if payload.voice_source else None,
-        voice_sources=[source.model_dump() for source in payload.voice_sources] or None,
-    )
+    except Exception:
+        if db is not None:
+            await service.rollback()
+        raise
     provider_request = AiProviderRequest(
         model=run.model_name,
         messages=[
@@ -386,10 +623,7 @@ async def stream_ai_run(
         ],
         response_format=payload.response_format,
         temperature=payload.temperature,
-        max_output_tokens=min(
-            payload.max_output_tokens or settings.AI_MAX_OUTPUT_TOKENS,
-            model_spec.max_output_tokens if model_spec else settings.AI_MAX_OUTPUT_TOKENS,
-        ),
+        max_output_tokens=max_output_tokens,
         timeout_seconds=settings.AI_REQUEST_TIMEOUT_SECONDS,
         tools=[],
         metadata={"run_id": run.id, "user_id": current_user.id, "provider_key": provider.key},
@@ -438,6 +672,9 @@ async def stream_ai_run(
                     "mcp_connection_id": mcp_connection_scope,
                     "restricted_external_context": scope.restricted_external_context,
                     "input_source": payload.source,
+                    "voice_sources": [list(key) for key in sorted(voice_keys)],
+                    "page_recording_id": page_context.recording_id if page_context else None,
+                    "page_transcript_id": page_context.transcript_id if page_context else None,
                 },
             ),
             media_type="text/event-stream",
@@ -447,6 +684,7 @@ async def stream_ai_run(
                 "X-Accel-Buffering": "no",
                 "X-AI-Stream-Protocol": "1",
                 "X-AI-Conversation-Id": conversation.id,
+                "X-AI-Client-Request-Id": client_request_id,
             },
         )
     return StreamingResponse(
@@ -468,16 +706,26 @@ async def stream_ai_run(
             "X-Accel-Buffering": "no",
             "X-AI-Stream-Protocol": "1",
             "X-AI-Conversation-Id": conversation.id,
+            "X-AI-Client-Request-Id": client_request_id,
         },
     )
 
 
 async def _validate_page_context(
-    db: AsyncSession, user: User, page: AiPageContext | None
+    db: AsyncSession,
+    user: User,
+    page: AiPageContext | None,
+    *,
+    organization_id: str | None = None,
 ) -> AiPageContext | None:
     if page is None or not page.include_page_context:
         return None
     if page.project_id:
+        if organization_id is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="Projects are personal-only in organization scope",
+            )
         try:
             await ProjectsService(db).get_project(user.id, page.project_id)
         except HTTPException as exc:
@@ -507,6 +755,7 @@ async def _validate_page_context(
             user.id,
             recording_id=page.recording_id,
             transcript_id=page.transcript_id,
+            organization_id=organization_id,
         )
     except SpeechError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -520,18 +769,21 @@ async def _resolve_assistant_context(
     page: AiPageContext | None,
     *,
     required: bool,
+    include_retrieval: bool = True,
+    organization_id: str | None = None,
 ):
     """Prefetch evidence only when the backend already knows it is required.
 
     Automatic questions about documents use the model-selected ``rag.search``
-    tool instead of this keyword-free prefetch.
+    tool instead of this keyword-free prefetch. Memory recall is independent and
+    runs on normal turns without forcing a document query.
     """
-    if not settings.RAG_ENABLED:
-        if required:
-            raise HTTPException(
-                status_code=503,
-                detail="Document retrieval is unavailable",
-            )
+    if required and not settings.RAG_ENABLED:
+        raise HTTPException(
+            status_code=503,
+            detail="Document retrieval is unavailable",
+        )
+    if not settings.RAG_ENABLED and not settings.MEMORY_ENABLED:
         return None
     try:
         return await PromptContextService(db).build(
@@ -543,6 +795,8 @@ async def _resolve_assistant_context(
             document_ids=list(page.document_ids) if page and page.document_ids else None,
             top_k=None,
             include_memory=settings.MEMORY_ENABLED,
+            include_retrieval=include_retrieval,
+            organization_id=organization_id,
         )
     except Exception as exc:
         logger.exception("Assistant retrieval failed")
@@ -559,8 +813,9 @@ async def _resolve_assistant_context(
             system_context=None,
             document_context="",
             memory_context="",
-            retrieval_degraded=True,
-            degradation_reason="retrieval_failed",
+            retrieval_degraded=required,
+            memory_degraded=not required,
+            degradation_reason="retrieval_failed" if required else "memory_recall_failed",
         )
 
 
@@ -755,7 +1010,18 @@ async def _generate_agent_stream(
         retrieval_degraded = retrieval_degraded or event.retrieval_degraded
         if event.type == "sources.updated":
             no_matches = event.no_matches
-        await progress_events.put(event)
+        try:
+            progress_events.put_nowait(event)
+        except asyncio.QueueFull:
+            # Never drop approval or source correctness; coalesce ordinary
+            # tool chatter so a slow consumer cannot block terminal delivery.
+            if event.type in {
+                "sources.updated",
+                "tool.pending_approval",
+                "approval.required",
+                "external.degraded",
+            }:
+                await progress_events.put(event)
 
     orchestrator = AssistantOrchestrator(
         gateway=gateway,
@@ -867,10 +1133,17 @@ async def _generate_agent_stream(
             )
             return
         if state.status != "completed":
+            if state.last_error_kind:
+                error_kind = AiErrorKind(state.last_error_kind)
+            else:
+                error_kind = AiErrorKind.PROVIDER
             raise AiProviderError(
                 state.last_error or "Assistant execution did not complete",
-                kind=AiErrorKind.PROVIDER,
+                kind=error_kind,
                 provider_key=provider_key,
+                status_code=None,
+                retryable=bool(state.last_error_retryable),
+                reason=state.last_error_reason,
             )
         if output_text:
             yield sse_encode(AiTextDeltaEvent(run_id=run.id, sequence=sequence, delta=output_text))
@@ -1015,6 +1288,7 @@ async def _generate_stream_inner(
         raise
     except Exception as exc:
         error_type = exc.kind.value if isinstance(exc, AiProviderError) else "provider"
+        error_reason = exc.reason if isinstance(exc, AiProviderError) else None
         safe_message = "AI provider execution failed"
         try:
             await service.complete_run(
@@ -1034,8 +1308,30 @@ async def _generate_stream_inner(
                 sequence=last_sequence + 1,
                 error_type=error_type,
                 message=safe_message,
+                error_reason=error_reason,
             )
         )
+
+
+@router.get("/conversations/{conversation_id}/pending-approval")
+async def get_pending_conversation_approval(
+    conversation_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+):
+    """Reload a pending approval even when the local chat cache was lost."""
+
+    service = AiStreamService(db)
+    try:
+        pending = await service.pending_approval_for_conversation(
+            user_id=current_user.id,
+            conversation_id=conversation_id,
+            scope_metadata={"organization_id": organization_id},
+        )
+    except AiProviderError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+    return pending or {"run_id": None, "approval_id": None}
 
 
 @router.get("/conversations/{conversation_id}/messages")
@@ -1043,6 +1339,7 @@ async def list_conversation_messages(
     conversation_id: str,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
     limit: int = 100,
 ):
     service = AiStreamService(db)
@@ -1051,6 +1348,7 @@ async def list_conversation_messages(
             user_id=current_user.id,
             conversation_id=conversation_id,
             limit=min(max(limit, 1), 200),
+            scope_metadata={"organization_id": organization_id},
         )
     except AiProviderError as exc:
         raise HTTPException(status_code=404, detail="Conversation not found") from exc

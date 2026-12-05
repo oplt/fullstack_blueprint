@@ -23,6 +23,16 @@ schema_bytes = Histogram(
     "Bytes of selected MCP tool schemas",
     buckets=(0, 1024, 4096, 16384, 65536, 131072),
 )
+tool_catalog_size = Histogram(
+    "mcp_model_tool_catalog_size",
+    "Selected MCP tool count by model catalog",
+    buckets=(0, 1, 4, 8, 16, 32, 64),
+)
+health_failures = Counter(
+    "mcp_health_failures_total",
+    "MCP health/discovery failures",
+    ("reason",),
+)
 
 
 @contextmanager

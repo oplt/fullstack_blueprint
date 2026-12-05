@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +33,7 @@ from backend.modules.speech.repository import SpeechRepository
 
 AI_STREAM_PROTOCOL_VERSION = "1"
 MAX_AI_STREAM_EVENT_BYTES = 64 * 1024
+logger = logging.getLogger(__name__)
 
 
 def sse_encode(event: BaseModel) -> str:
@@ -175,13 +177,18 @@ class AiStreamService:
         scope_key: str,
         client_request_id: str | None,
         request_hash: str,
+        commit: bool = True,
     ) -> tuple[AiTurnRequest | None, bool, bool]:
         """Claim a turn once per actor/scope/request id.
 
-        Returns (row, created, hash_mismatch).
+        Returns (row, created, hash_mismatch). The caller can keep the claim in
+        its own transaction so admission, run, message and conversation commit
+        atomically, or roll back a turn that never started.
         """
         if not client_request_id:
             return None, False, False
+        now = datetime.now(UTC)
+        lease_expires_at = now + timedelta(seconds=settings.AI_TURN_LEASE_SECONDS)
         inserted = await self.db.execute(
             insert(AiTurnRequest)
             .values(
@@ -190,14 +197,19 @@ class AiStreamService:
                 scope_key=scope_key,
                 client_request_id=client_request_id,
                 request_hash=request_hash,
-                status="running",
-                created_at=datetime.now(UTC),
+                status="admitted",
+                created_at=now,
+                updated_at=now,
+                lease_expires_at=lease_expires_at,
             )
             .on_conflict_do_nothing(index_elements=["actor_id", "scope_key", "client_request_id"])
             .returning(AiTurnRequest.id)
         )
         created = inserted.scalar_one_or_none() is not None
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         row = await self.db.scalar(
             select(AiTurnRequest).where(
                 AiTurnRequest.actor_id == user_id,
@@ -209,16 +221,156 @@ class AiStreamService:
             return row, created, True
         return row, created, False
 
-    async def attach_turn_run(self, turn_id: str, *, run_id: str, conversation_id: str) -> None:
+    async def commit(self) -> None:
+        await self.db.commit()
+
+    async def rollback(self) -> None:
+        await self.db.rollback()
+
+    async def get_run(self, run_id: str) -> AiRun | None:
+        return await self.db.get(AiRun, run_id)
+
+    async def replay_sources(self, run_id: str) -> list[dict]:
+        sources: list[dict] = []
+        for message in await self.repo.list_messages_for_run(run_id):
+            if message.role != "assistant" or not isinstance(message.content_json, list):
+                continue
+            sources.extend(
+                {key: value for key, value in part.items() if key != "type"}
+                for part in message.content_json
+                if isinstance(part, dict) and part.get("type") == "citation"
+            )
+        return sources
+
+    async def pending_approval(self, run_id: str):
+        from backend.modules.agents.workflow import _state_from_json  # noqa: PLC0415
+        from backend.modules.ai.run_checkpoints import assistant_workflow_key  # noqa: PLC0415
+
+        workflow = await self.repo.get_workflow_by_idempotency_key(assistant_workflow_key(run_id))
+        if workflow is None:
+            return None, {}
+        state = _state_from_json(dict(workflow.state_json))
+        return state.approval, dict((state.pending_tool_call or {}).get("arguments") or {})
+
+    async def pending_approval_for_conversation(
+        self,
+        *,
+        user_id: str,
+        conversation_id: str,
+        scope_metadata: dict[str, Any] | None = None,
+    ) -> dict[str, str] | None:
+        conversation = await self.repo.get_conversation_for_user(user_id, conversation_id)
+        if conversation is None:
+            raise AiProviderError(
+                "Conversation not found",
+                kind=AiErrorKind.INVALID_REQUEST,
+                provider_key="conversation",
+            )
+        self._validate_conversation_scope(conversation, scope_metadata)
+        run_id = await self.db.scalar(
+            select(AiConversationMessage.run_id)
+            .where(
+                AiConversationMessage.conversation_id == conversation_id,
+                AiConversationMessage.run_id.is_not(None),
+            )
+            .order_by(AiConversationMessage.sequence.desc())
+            .limit(1)
+        )
+        if not run_id:
+            return None
+        run = await self.db.get(AiRun, run_id)
+        if run is None or run.status != "awaiting_approval":
+            return None
+        approval, _parameters = await self.pending_approval(run.id)
+        if approval is None or not approval.approval_id:
+            return None
+        return {"run_id": run.id, "approval_id": approval.approval_id}
+
+    async def get_turn(
+        self, *, user_id: str, scope_key: str, client_request_id: str
+    ) -> AiTurnRequest | None:
+        return await self.db.scalar(
+            select(AiTurnRequest).where(
+                AiTurnRequest.actor_id == user_id,
+                AiTurnRequest.scope_key == scope_key,
+                AiTurnRequest.client_request_id == client_request_id,
+            )
+        )
+
+    async def fail_turn(self, turn_id: str, *, error_code: str, status: str = "failed") -> None:
+        now = datetime.now(UTC)
+        await self.db.execute(
+            update(AiTurnRequest)
+            .where(AiTurnRequest.id == turn_id)
+            .values(
+                status=status,
+                error_code=error_code,
+                updated_at=now,
+                lease_expires_at=None,
+            )
+        )
+        await self.db.commit()
+
+    async def expire_stale_turn(self, turn: AiTurnRequest) -> bool:
+        """Fail a turn whose owner stopped updating its lease.
+
+        Only an expired lease is recovered; an active in-flight turn is never
+        replayed or marked terminally failed by a concurrent duplicate.
+        """
+
+        if turn.status in {"completed", "awaiting_approval", "failed", "cancelled"}:
+            return False
+        now = datetime.now(UTC)
+        if turn.lease_expires_at is not None and turn.lease_expires_at > now:
+            return False
+        if turn.lease_expires_at is None:
+            updated = turn.updated_at or turn.created_at
+            if (now - updated).total_seconds() < settings.AI_TURN_LEASE_SECONDS:
+                return False
+        await self.fail_turn(turn.id, error_code="turn_expired")
+        if turn.run_id:
+            await self.db.execute(
+                update(AiRun)
+                .where(AiRun.id == turn.run_id, AiRun.status == "running")
+                .values(
+                    status="failed",
+                    error_message="Assistant turn expired before completion",
+                    completed_at=now,
+                )
+            )
+            await self.db.commit()
+        await self.db.refresh(turn)
+        return True
+
+    async def attach_turn_run(
+        self,
+        turn_id: str,
+        *,
+        run_id: str,
+        conversation_id: str,
+        commit: bool = True,
+    ) -> None:
         turn = await self.db.get(AiTurnRequest, turn_id)
         if turn is not None:
+            now = datetime.now(UTC)
             turn.run_id = run_id
             turn.conversation_id = conversation_id
             turn.status = "streaming"
-            await self.db.commit()
+            turn.updated_at = now
+            turn.lease_expires_at = now + timedelta(seconds=settings.AI_TURN_LEASE_SECONDS)
+            if commit:
+                await self.db.commit()
+            else:
+                await self.db.flush()
 
     async def ensure_conversation(
-        self, user: User, conversation_id: str | None, *, title: str | None = None
+        self,
+        user: User,
+        conversation_id: str | None,
+        *,
+        title: str | None = None,
+        scope_metadata: dict[str, Any] | None = None,
+        commit: bool = True,
     ) -> AiConversation:
         if conversation_id:
             conversation = await self.repo.get_conversation_for_user(user.id, conversation_id)
@@ -228,17 +380,73 @@ class AiStreamService:
                     kind=AiErrorKind.INVALID_REQUEST,
                     provider_key="conversation",
                 )
+            self._validate_conversation_scope(conversation, scope_metadata)
             return conversation
         conversation = await self.repo.create_conversation(
             user_id=user.id,
             tenant_id=user.id,
             title=(title or "AI chat")[:255],
-            metadata_json={},
+            metadata_json={"workspace_scope": scope_metadata} if scope_metadata else {},
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         return conversation
 
-    async def validate_voice_sources(self, user_id: str, history: list) -> None:
+    @staticmethod
+    def _validate_conversation_scope(
+        conversation: AiConversation, current: dict[str, Any] | None
+    ) -> None:
+        """Bind a conversation to the workspace it was created in.
+
+        Legacy rows without stored scope are usable only in the personal
+        workspace. A workspace switch can never append or replay unrelated
+        conversation content.
+        """
+
+        stored = (conversation.metadata_json or {}).get("workspace_scope")
+        if not isinstance(stored, dict):
+            if current and (
+                current.get("organization_id") is not None
+                or current.get("project_id") is not None
+                or current.get("document_ids") is not None
+            ):
+                raise AiProviderError(
+                    "Conversation does not belong to this workspace",
+                    kind=AiErrorKind.INVALID_REQUEST,
+                    provider_key="conversation",
+                )
+            return
+        current = current or {}
+        if stored.get("organization_id") != current.get("organization_id"):
+            raise AiProviderError(
+                "Conversation does not belong to this workspace",
+                kind=AiErrorKind.INVALID_REQUEST,
+                provider_key="conversation",
+            )
+        if current.get("partial"):
+            return
+        stored_documents = stored.get("document_ids")
+        current_documents = current.get("document_ids")
+        if (
+            stored.get("project_id") != current.get("project_id")
+            or (
+                stored_documents is not None
+                and current_documents is not None
+                and set(stored_documents) != set(current_documents)
+            )
+            or (stored_documents is not None and current_documents is None)
+        ):
+            raise AiProviderError(
+                "Conversation does not belong to this workspace",
+                kind=AiErrorKind.INVALID_REQUEST,
+                provider_key="conversation",
+            )
+
+    async def validate_voice_sources(
+        self, user_id: str, history: list, *, organization_id: str | None = None
+    ) -> None:
         seen: set[tuple[str, str]] = set()
         for message in history:
             sources = list(getattr(message, "voice_sources", []) or [])
@@ -249,13 +457,20 @@ class AiStreamService:
                 key = (source.recording_id, source.transcript_id)
                 if key in seen:
                     continue
-                await self.validate_voice_source(user_id, *key)
+                await self.validate_voice_source(user_id, *key, organization_id=organization_id)
                 seen.add(key)
 
     async def validate_voice_source(
-        self, user_id: str, recording_id: str, transcript_id: str
+        self,
+        user_id: str,
+        recording_id: str,
+        transcript_id: str,
+        *,
+        organization_id: str | None = None,
     ) -> None:
-        transcript = await SpeechRepository(self.db).get_transcript_for_user(transcript_id, user_id)
+        transcript = await SpeechRepository(self.db).get_transcript_for_user(
+            transcript_id, user_id, organization_id=organization_id
+        )
         if transcript is None or transcript.recording_id != recording_id:
             raise AiProviderError(
                 "Voice source does not belong to the conversation owner",
@@ -274,6 +489,7 @@ class AiStreamService:
         voice_source: dict | None = None,
         voice_sources: list[dict] | None = None,
         sources: list[dict] | None = None,
+        commit: bool = True,
     ) -> AiConversationMessage:
         # Serialize sequence allocation per conversation.
         await self.db.execute(
@@ -308,11 +524,19 @@ class AiStreamService:
                 content_json=part,
                 sequence=index,
             )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         return message
 
     async def list_messages(
-        self, *, user_id: str, conversation_id: str, limit: int = 100
+        self,
+        *,
+        user_id: str,
+        conversation_id: str,
+        limit: int = 100,
+        scope_metadata: dict[str, Any] | None = None,
     ) -> list[AiConversationMessage]:
         conversation = await self.repo.get_conversation_for_user(user_id, conversation_id)
         if conversation is None:
@@ -321,6 +545,7 @@ class AiStreamService:
                 kind=AiErrorKind.INVALID_REQUEST,
                 provider_key="conversation",
             )
+        self._validate_conversation_scope(conversation, scope_metadata)
         result = await self.db.execute(
             select(AiConversationMessage)
             .where(AiConversationMessage.conversation_id == conversation_id)
@@ -339,6 +564,9 @@ class AiStreamService:
         system_prompt: str,
         user_prompt: str,
         input_source: str = "text",
+        agent_id: str = "assistant",
+        project_id: str | None = None,
+        commit: bool = True,
     ) -> AiRun:
         run = await self.repo.create_run(
             user_id=user.id,
@@ -347,7 +575,7 @@ class AiStreamService:
             model_name=model_name,
             status="running",
             response_format=response_format,
-            variables_json={},
+            variables_json={"project_id": project_id} if project_id else {},
             retrieved_chunk_ids_json=[],
             input_messages_json=[
                 {"role": "system", "content": system_prompt},
@@ -360,8 +588,12 @@ class AiStreamService:
                 "input_source": input_source,
             },
             review_status="not_requested",
+            agent_id=agent_id,
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
         return run
 
     async def _persist_assistant_in_session(
@@ -425,11 +657,41 @@ class AiStreamService:
         from backend.core.db.session import SessionLocal  # noqa: PLC0415 - independent finalization
 
         run_id = run.id
+        source_message_id: str | None = None
+        source_content = ""
+        source_user_id = run.user_id
+        source_agent_id = run.agent_id or "assistant"
+        source_project_id = (run.variables_json or {}).get("project_id")
         async with SessionLocal() as db:
             persisted = await db.scalar(select(AiRun).where(AiRun.id == run_id).with_for_update())
             if persisted is None or persisted.status != "running":
                 return
             run = persisted
+            source_user_id = run.user_id
+            source_agent_id = run.agent_id or "assistant"
+            source_project_id = (run.variables_json or {}).get("project_id")
+            if status == "completed" and conversation_id:
+                source_message = await db.scalar(
+                    select(AiConversationMessage)
+                    .where(
+                        AiConversationMessage.run_id == run.id,
+                        AiConversationMessage.role == "user",
+                        AiConversationMessage.redacted.is_(False),
+                    )
+                    .order_by(AiConversationMessage.sequence.desc())
+                    .limit(1)
+                )
+                if source_message is not None:
+                    content = source_message.content_json
+                    if isinstance(content, list):
+                        content = "\n".join(
+                            part.get("text", "")
+                            for part in content
+                            if isinstance(part, dict) and isinstance(part.get("text"), str)
+                        )
+                    if isinstance(content, str):
+                        source_message_id = source_message.id
+                        source_content = content
             repo = AiRepository(db)
             run.status = status
             run.output_text = output_text
@@ -439,6 +701,15 @@ class AiStreamService:
             run.provider_request_id = provider_request_id
             run.error_message = error_message
             run.completed_at = datetime.now(UTC)
+            await db.execute(
+                update(AiTurnRequest)
+                .where(AiTurnRequest.run_id == run.id)
+                .values(
+                    status=status,
+                    error_code="provider_failed" if status == "failed" else None,
+                    updated_at=datetime.now(UTC),
+                )
+            )
             if (
                 persist_assistant
                 and status == "completed"
@@ -471,3 +742,51 @@ class AiStreamService:
                 cost_micros=run.estimated_cost_micros,
             )
             await db.commit()
+        if (
+            status == "completed"
+            and output_text.strip()
+            and source_message_id is not None
+            and source_content
+            and getattr(run, "origin", "application") != "messaging"
+        ):
+            await self._queue_assistant_memory_extraction(
+                user_id=source_user_id,
+                agent_id=source_agent_id,
+                run_id=run_id,
+                project_id=source_project_id,
+                source_message_id=source_message_id,
+                source_content=source_content,
+            )
+
+    async def _queue_assistant_memory_extraction(
+        self,
+        *,
+        user_id: str,
+        agent_id: str,
+        run_id: str,
+        project_id: str | None,
+        source_message_id: str,
+        source_content: str,
+    ) -> None:
+        try:
+            from backend.modules.memory.config import MemoryConfig  # noqa: PLC0415
+            from backend.modules.memory.jobs import queue_turn_memory_extraction  # noqa: PLC0415
+            from backend.modules.memory.sources import content_revision  # noqa: PLC0415
+
+            config = MemoryConfig.from_settings()
+            if config.enabled and config.write_enabled and config.mem0_configured:
+                await queue_turn_memory_extraction(
+                    user_id=user_id,
+                    agent_id=agent_id,
+                    run_id=run_id,
+                    project_id=project_id,
+                    source_message_id=source_message_id,
+                    source_kind="chat",
+                    source_revision=content_revision(source_content),
+                )
+        except Exception:
+            # Memory enqueue is a degraded side effect, never a generation failure.
+            from backend.modules.ai import metrics  # noqa: PLC0415
+
+            metrics.agent_context_degraded_total.labels(source="memory").inc()
+            logger.warning("Assistant memory extraction queue degraded run=%s", run_id)

@@ -94,6 +94,7 @@ class ToolExecutionContext(BaseModel):
     correlation_id: str | None = None
     project_id: str | None = None
     document_ids: tuple[str, ...] | None = None
+    idempotency_key: str | None = None
     # Bound by a durable ledger so mutating handlers can join its transaction.
     db: Any | None = None
 
@@ -324,6 +325,7 @@ class TypedToolRegistry:
                 )
             )
         key = idempotency_key or parameters_hash
+        context.idempotency_key = key
         output = await tool.handler(validated_input, context)
         validated_output = TypeAdapter(tool.output_model).validate_python(output)
         return ToolExecutionResult(
@@ -368,6 +370,7 @@ class AgentRunState:
     processing_policy: str | None = None
     internal_data_seen: bool = False
     external_destination_id: str | None = None
+    provenance_labels: list[str] = field(default_factory=list)
     checkpoint_sequence: int = 0
     status: str = "running"
     step: int = 0
@@ -375,11 +378,19 @@ class AgentRunState:
     input_tokens: int = 0
     output_tokens: int = 0
     estimated_cost_micros: int = 0
+    elapsed_ms: int = 0
     messages: list[dict[str, Any]] = field(default_factory=list)
     last_error: str | None = None
+    last_error_kind: str | None = None
+    last_error_reason: str | None = None
+    last_error_retryable: bool | None = None
     approval: ToolApprovalRequest | None = None
     pending_tool_call: dict[str, Any] | None = None
     pending_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    # Exact tool identifiers and versions exposed to the model for this run.
+    # Approval resumption re-authorizes these revisions instead of re-running
+    # prompt-scored discovery from an empty message.
+    selected_tools: list[dict[str, Any]] = field(default_factory=list)
     completed_tool_call_ids: list[str] = field(default_factory=list)
     sources: list[dict[str, Any]] = field(default_factory=list)
     output_text: str | None = None

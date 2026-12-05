@@ -192,7 +192,7 @@ class PostgresExecutionLedger:
             await db.commit()
             self._audited.add(result.idempotency_key)
 
-    async def execute(
+    async def execute(  # noqa: PLR0915
         self,
         *,
         idempotency_key: str,
@@ -279,6 +279,7 @@ class PostgresExecutionLedger:
             row.input_hash = _parameters_hash(result) or idempotency_key
             row.attempts = attempt
             row.output_json = result.output
+            row.receipt_json = result.audit_metadata.get("receipt")
             row.completed_at = datetime.now(UTC)
             await self._write_audit(db, result)
             try:

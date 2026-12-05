@@ -33,6 +33,7 @@ from backend.core.processing_policy import (
     PolicyViolation,
     endpoint_is_local,
     ensure_text_allowed,
+    use_policy,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.runs import AiRunService
@@ -59,9 +60,14 @@ from .metrics import (
     messaging_worker_heartbeat_total,
 )
 from .models import MessagingJob, MessagingLink, MessagingReceipt, now, uid
-from .policies import MessagingAccessDenied, job_policy, messaging_authorization
+from .policies import (
+    MessagingAccessDenied,
+    assert_job_scope,
+    job_policy,
+    messaging_authorization,
+)
 from .providers import DeliveryError, ProviderCredentials
-from .readiness import messaging_prompt, prompt_valid
+from .readiness import messaging_prompt_snapshot
 from .send_limits import (
     SendGateScope,
     admit_send,
@@ -92,6 +98,10 @@ RECOVERY_BATCH_SIZE = 100
 CLEANUP_MAX_BATCHES = 20
 ACCEPTANCE_PERSIST_ATTEMPTS = 3
 ACCEPTANCE_PERSIST_DELAYS = (0.0, 0.05, 0.15)
+# Transport codes that prove the provider definitively did not accept the
+# request. Historical ``ready_to_send`` rows below may release a stale send
+# token and retry; every other stale-token row is quarantined as uncertain.
+DEFINITIVE_REJECTION_CODES = ("provider_rate_limited",)
 WORKER_INSTANCE = f"{socket.gethostname()}:{os.getpid()}:{uid()}"
 WORKER_PROGRESS: dict[str, float | None] = {
     "claim_at": None,
@@ -238,6 +248,124 @@ async def _audit_transaction(
     )
 
 
+def _correlated_run_state(  # noqa: PLR0911 - explicit run-state exits
+    job: MessagingJob, run, owner_user_id: str | None
+) -> tuple[str, str | None]:
+    """Classify a correlated messaging AI run without trusting job.reply.
+
+    A completed run is reusable only when the durable run still belongs to the
+    same owner, originated from messaging and matches the exact pinned prompt
+    version. ``missing_pre_io`` is the only retryable missing-run case: the run
+    reservation was committed but the provider call can only happen after that,
+    so the absence of a row proves no inference was attempted.
+    """
+    if run is None:
+        if job.ai_run_phase in {None, "reserved"}:
+            return "missing_pre_io", None
+        return "missing_ambiguous", None
+    run_id = getattr(run, "id", job.ai_run_id)
+    if (
+        not owner_user_id
+        or getattr(run, "user_id", None) != owner_user_id
+        or getattr(run, "origin", None) != "messaging"
+        or run_id != job.ai_run_id
+        or not job.prompt_version_id
+        or getattr(run, "prompt_version_id", None) != job.prompt_version_id
+        or (job.tenant_id is not None and getattr(run, "tenant_id", None) != job.tenant_id)
+    ):
+        return "mismatch", None
+    status = getattr(run, "status", None)
+    if status == "completed":
+        reply = shorten_reply((getattr(run, "output_text", None) or "").strip())
+        return ("completed", reply) if reply else ("empty", None)
+    if status == "running":
+        return "running", None
+    if status in {"failed", "cancelled"}:
+        return "failed", None
+    return "unknown", None
+
+
+def _terminalize_recovered_job(job: MessagingJob, code: str, current_time) -> None:
+    job.status = "failed"
+    job.error = code
+    job.completed_at = current_time
+    job.claim_token = None
+    job.lease_expires_at = None
+
+
+async def _recover_completed_generations(db) -> None:
+    """Recover expired generation claims whose durable AI run already finished.
+
+    This runs before attempt-exhaustion recovery. A worker can crash after
+    ``AiRunService`` commits a completed run but before the messaging job records
+    ``ready_to_send`` and its reply; job.reply is therefore never sufficient
+    evidence. The bounded, row-locked pass promotes an exact correlated
+    completed run without incrementing generation attempts or re-running the
+    model. Safe pre-I/O missing reservations are left to the existing bounded
+    retry/exhaustion rules; unknown or ambiguous runs fail closed.
+    """
+    current = func.clock_timestamp()
+    candidates = (
+        await db.execute(
+            select(MessagingJob, MessagingLink.user_id, func.clock_timestamp())
+            .outerjoin(MessagingLink, MessagingLink.id == MessagingJob.link_id)
+            .where(
+                MessagingJob.status == "generating",
+                MessagingJob.ai_run_id.is_not(None),
+                MessagingJob.lease_expires_at.is_not(None),
+                MessagingJob.lease_expires_at < current,
+            )
+            .order_by(MessagingJob.created_at, MessagingJob.id)
+            .limit(RECOVERY_BATCH_SIZE)
+            .with_for_update(skip_locked=True, of=MessagingJob)
+        )
+    ).all()
+    if not candidates:
+        return
+    run_repository = AiRunService(db).repo
+    for job, link_user_id, db_now in candidates:
+        if job.deadline_at <= db_now:
+            _terminalize_recovered_job(job, "queue_age_exceeded", db_now)
+            continue
+        owner_user_id = job.owner_user_id or link_user_id
+        run = None
+        if job.ai_run_id and owner_user_id:
+            run = await run_repository.get_run_for_user(owner_user_id, job.ai_run_id)
+        state, reply = _correlated_run_state(job, run, owner_user_id)
+        if state == "missing_pre_io":
+            # Later recovery retries only while the generation budget permits.
+            continue
+        if state == "completed":
+            job.reply = reply
+            job.status = "ready_to_send"
+            job.ai_run_phase = "completed"
+            job.claim_token = None
+            job.lease_expires_at = None
+            job.next_attempt_at = db_now
+            job.error = None
+            continue
+        if state == "failed":
+            # The durable run is failed/cancelled, so no model result is at risk.
+            if job.generation_attempt_count < settings.MESSAGING_MAX_ATTEMPTS:
+                job.status = "pending"
+                job.ai_run_id = None
+                job.ai_run_phase = None
+                job.reply = None
+                job.claim_token = None
+                job.lease_expires_at = None
+                job.next_attempt_at = db_now
+                job.error = None
+            else:
+                _terminalize_recovered_job(job, "attempts_exhausted", db_now)
+            continue
+        code = {
+            "mismatch": "ai_run_mismatch",
+            "empty": "empty_ai_response",
+        }.get(state, "ai_generation_uncertain")
+        _terminalize_recovered_job(job, code, db_now)
+    await db.flush()
+
+
 async def _recover_expired(db) -> None:
     current = func.clock_timestamp()
     await _recover_batch(
@@ -271,24 +399,45 @@ async def _recover_expired(db) -> None:
         claim_token=None,
         lease_expires_at=None,
     )
-    # A completed AI run whose worker crashed before recording ready_to_send can
-    # be advanced without generating again.
+    # Historical retry bug: a definitive retryable rejection moved the job back
+    # to ready_to_send without clearing its send token, so later claims could
+    # never pass the send fence. Repair only rows whose durable error code proves
+    # the provider rejected the request; everything else is ambiguous and must
+    # never be resent automatically.
     await _recover_batch(
         db,
         (
-            MessagingJob.status == "generating",
-            MessagingJob.lease_expires_at.is_not(None),
-            MessagingJob.lease_expires_at < current,
-            MessagingJob.deadline_at > current,
-            MessagingJob.ai_run_id.is_not(None),
-            MessagingJob.reply.is_not(None),
+            MessagingJob.status == "ready_to_send",
+            MessagingJob.send_token.is_not(None),
+            MessagingJob.provider_message_id.is_(None),
+            MessagingJob.delivery_status.is_(None),
+            MessagingJob.error.in_(DEFINITIVE_REJECTION_CODES),
+            MessagingJob.lease_expires_at.is_(None) | (MessagingJob.lease_expires_at < current),
         ),
-        status="ready_to_send",
-        ai_run_phase="completed",
+        send_token=None,
         claim_token=None,
         lease_expires_at=None,
         next_attempt_at=current,
+        retry_after_at=None,
     )
+    await _recover_batch(
+        db,
+        (
+            MessagingJob.status == "ready_to_send",
+            MessagingJob.send_token.is_not(None),
+            MessagingJob.lease_expires_at.is_(None) | (MessagingJob.lease_expires_at < current),
+        ),
+        status="uncertain",
+        delivery_status="uncertain",
+        error=func.coalesce(MessagingJob.error, "delivery_unconfirmed"),
+        completed_at=current,
+        claim_token=None,
+        lease_expires_at=None,
+    )
+    # A completed AI run whose worker crashed before recording ready_to_send can
+    # be advanced without generating again. The durable run, not job.reply, is
+    # authoritative; validate owner/origin/prompt-version correlation first.
+    await _recover_completed_generations(db)
     await _recover_batch(
         db,
         (
@@ -396,6 +545,9 @@ async def claim() -> tuple[str, str] | None:
             MessagingJob.status.in_(("pending", "ready_to_send"))
             & MessagingJob.claim_token.is_(None)
             & MessagingJob.lease_expires_at.is_(None)
+            # A live send token proves provider I/O may already have happened
+            # under an older claim. Only recovery may reconcile those rows.
+            & MessagingJob.send_token.is_(None)
         )
         stage_budget = or_(
             and_(
@@ -430,13 +582,14 @@ async def claim() -> tuple[str, str] | None:
             "claim_token": token,
             "lease_expires_at": func.clock_timestamp()
             + timedelta(seconds=settings.MESSAGING_LEASE_SECONDS),
-            "attempt_count": MessagingJob.attempt_count + 1,
             "started_at": func.clock_timestamp(),
         }
         if job.status == "pending":
+            # Generation is reserved here. Delivery is charged only at the
+            # durable send fence, immediately before provider I/O, so a crash
+            # after a ready claim does not consume a delivery attempt.
             values["generation_attempt_count"] = MessagingJob.generation_attempt_count + 1
-        else:
-            values["delivery_attempt_count"] = MessagingJob.delivery_attempt_count + 1
+            values["attempt_count"] = MessagingJob.attempt_count + 1
         claimed = await db.execute(
             update(MessagingJob)
             .where(
@@ -479,7 +632,13 @@ async def _load_claim(
     if job is None:
         return None
     link = await db.get(MessagingLink, job.link_id)
-    user = await db.get(User, link.user_id) if link else None
+    user = (
+        await db.scalar(
+            select(User).where(User.id == link.user_id).execution_options(populate_existing=True)
+        )
+        if link
+        else None
+    )
     if (
         link is None
         or user is None
@@ -620,29 +779,49 @@ async def _fail_generation(job_id: str, token: str, code: str, *, retryable: boo
         messaging_failures_total.labels(stage="generation").inc()
 
 
+async def _queue_messaging_memory(user_id: str, job: MessagingJob) -> None:
+    """Queue the committed inbound owner turn only after AI completion.
+
+    Source resolution rechecks the paired owner, canonical inbound job and
+    project before extraction. Bot output, receipts and phone addresses never
+    become memory evidence.
+    """
+    try:
+        from backend.modules.memory.config import MemoryConfig  # noqa: PLC0415
+        from backend.modules.memory.jobs import queue_turn_memory_extraction  # noqa: PLC0415
+        from backend.modules.memory.sources import content_revision  # noqa: PLC0415
+
+        config = MemoryConfig.from_settings()
+        if config.enabled and config.write_enabled and config.mem0_configured:
+            await queue_turn_memory_extraction(
+                user_id=user_id,
+                agent_id="messaging",
+                run_id=None,
+                project_id=job.project_id,
+                source_message_id=job.id,
+                source_kind="messaging",
+                source_revision=content_revision(job.text.strip()),
+            )
+    except Exception:
+        logger.warning("Messaging memory extraction queue degraded job=%s", job.id)
+
+
 async def _resume_generation(db, job: MessagingJob, user_id: str, token: str) -> bool | None:  # noqa: PLR0911 - explicit run-state exits
     """Reuse a completed correlated AI run; never repeat an ambiguous run."""
     if not job.ai_run_id:
         return None
     run = await AiRunService(db).repo.get_run_for_user(user_id, job.ai_run_id)
-    if run is None:
-        if job.ai_run_phase in {None, "reserved"}:
-            # No durable run row exists. The provider call happens only after
-            # the running row is committed, so this is proven pre-I/O and safe
-            # to retry with the same reserved run id.
-            return None
-        await db.rollback()
-        await _fail_generation(job.id, token, "ai_generation_uncertain", retryable=False)
-        return False
-    origin = getattr(run, "origin", "messaging")
-    run_version_id = getattr(run, "prompt_version_id", job.prompt_version_id)
-    if origin != "messaging" or (
-        job.prompt_version_id and run_version_id and run_version_id != job.prompt_version_id
-    ):
+    state, reply = _correlated_run_state(job, run, user_id)
+    if state == "missing_pre_io":
+        # No durable run row exists. The provider call happens only after
+        # the running row is committed, so this is proven pre-I/O and safe
+        # to retry with the same reserved run id.
+        return None
+    if state == "mismatch":
         await db.rollback()
         await _fail_generation(job.id, token, "ai_run_mismatch", retryable=False)
         return False
-    if run.status in {"failed", "cancelled"}:
+    if state == "failed":
         changed = await _transition_claim(
             db,
             job.id,
@@ -650,20 +829,22 @@ async def _resume_generation(db, job: MessagingJob, user_id: str, token: str) ->
             ("generating",),
             ai_run_id=None,
             ai_run_phase=None,
+            reply=None,
         )
         if changed:
             await db.commit()
             return None
         await db.rollback()
         return False
-    if run.status != "completed":
-        await db.rollback()
-        await _fail_generation(job.id, token, "ai_generation_uncertain", retryable=False)
-        return False
-    reply = shorten_reply((run.output_text or "").strip())
-    if not reply:
+    if state == "empty":
         await db.rollback()
         await _fail_generation(job.id, token, "empty_ai_response", retryable=False)
+        return False
+    if state != "completed" or reply is None:
+        # Running, unknown or ambiguous missing runs may already have reached
+        # the provider. Never resend or re-run them automatically.
+        await db.rollback()
+        await _fail_generation(job.id, token, "ai_generation_uncertain", retryable=False)
         return False
     changed = await _transition_claim(
         db,
@@ -673,7 +854,6 @@ async def _resume_generation(db, job: MessagingJob, user_id: str, token: str) ->
         reply=reply,
         status="ready_to_send",
         ai_run_phase="completed",
-        prompt_version_id=run_version_id or job.prompt_version_id,
         lease_expires_at=func.clock_timestamp()
         + timedelta(seconds=settings.MESSAGING_LEASE_SECONDS),
         error=None,
@@ -682,6 +862,7 @@ async def _resume_generation(db, job: MessagingJob, user_id: str, token: str) ->
         await db.rollback()
         return False
     await db.commit()
+    await _queue_messaging_memory(user_id, job)
     return True
 
 
@@ -701,6 +882,25 @@ async def _mark_ready(db, job_id: str, token: str, reply: str | None = None) -> 
     return True
 
 
+async def _fail_current_stage(
+    db,
+    job: MessagingJob,
+    job_id: str,
+    token: str,
+    code: str,
+    *,
+    retryable: bool = False,
+) -> bool:
+    """Fail a claimed job at the stage it was actually claimed under."""
+    ready = job.status == "ready_to_send"
+    await db.rollback()
+    if ready:
+        await _terminalize_ready_send(db, job_id, token, code)
+    else:
+        await _fail_generation(job_id, token, code, retryable=retryable)
+    return False
+
+
 async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR0912, PLR0915
     try:
         async with SessionLocal() as db:
@@ -711,20 +911,20 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 return False
             job, link, user, _credentials = loaded
             if not eligible(user) or not window_open(link) or not settings.MESSAGING_ENABLED:
-                await db.rollback()
-                await _fail_generation(job_id, token, "channel_unavailable", retryable=False)
-                return False
+                return await _fail_current_stage(db, job, job_id, token, "channel_unavailable")
             try:
                 authorization = await messaging_authorization(db, link, user.id)
             except MessagingAccessDenied as exc:
-                await db.rollback()
-                await _fail_generation(job_id, token, exc.code, retryable=False)
-                return False
+                return await _fail_current_stage(db, job, job_id, token, exc.code)
+            try:
+                assert_job_scope(job, authorization)
+            except MessagingAccessDenied as exc:
+                return await _fail_current_stage(db, job, job_id, token, exc.code)
             policy = job_policy(authorization, job.processing_policy)
             if not external_delivery_allowed(policy):
-                await db.rollback()
-                await _fail_generation(job_id, token, "processing_policy_blocked", retryable=False)
-                return False
+                return await _fail_current_stage(
+                    db, job, job_id, token, "processing_policy_blocked"
+                )
             if job.status == "ready_to_send":
                 return True
             if job.direction == "outbound":
@@ -748,15 +948,19 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
             if resumed is not None:
                 return resumed
             await PlatformConfigService(db).ensure_module_enabled("ai")
-            version = await messaging_prompt(db, user.id)
-            if version is None or not prompt_valid(version):
+            # Validate the exact version this job will execute. A pinned stale
+            # version fails closed instead of silently repinning to the active one.
+            snapshot = await messaging_prompt_snapshot(
+                db, user.id, version_id=job.prompt_version_id
+            )
+            if snapshot is None:
                 await db.rollback()
                 await _fail_generation(job_id, token, "local_prompt_missing", retryable=False)
                 return False
             try:
                 ensure_text_allowed(
                     policy,
-                    provider_key=version.provider_key,
+                    provider_key=snapshot.provider_key,
                     base_url=settings.AI_COMPATIBLE_BASE_URL,
                 )
             except PolicyViolation:
@@ -764,7 +968,7 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 await _fail_generation(job_id, token, "processing_policy_blocked", retryable=False)
                 return False
             run_id = job.ai_run_id or uid()
-            prompt_version_id = job.prompt_version_id or version.id
+            prompt_version_id = snapshot.version_id
             if not await _transition_claim(
                 db,
                 job_id,
@@ -787,19 +991,21 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                         max(1.0, settings.MESSAGING_LEASE_SECONDS - DELIVERY_LEASE_MARGIN_SECONDS),
                     )
                 ):
-                    run = await AiRunService(db).run_prompt(
-                        user,
-                        prompt_template_key=None,
-                        prompt_version_id=prompt_version_id,
-                        variables={"user_message": text},
-                        retrieval_query=None,
-                        document_ids=[],
-                        top_k=4,
-                        review_required=False,
-                        commit=True,
-                        run_id=run_id,
-                        origin="messaging",
-                    )
+                    # The validated immutable snapshot is executed directly; no
+                    # second lookup may resolve a different prompt version.
+                    with use_policy(policy):
+                        run = await AiRunService(db).run_resolved_prompt(
+                            snapshot,
+                            variables={"user_message": text},
+                            retrieval_query=None,
+                            document_ids=[],
+                            top_k=4,
+                            review_required=False,
+                            commit=True,
+                            run_id=run_id,
+                            origin="messaging",
+                            tenant_id=authorization.tenant_id,
+                        )
             except TimeoutError:
                 await db.rollback()
                 await _fail_generation(job_id, token, "ai_timeout", retryable=True)
@@ -840,6 +1046,7 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 logger.warning("Messaging generation fenced out for job %s", job_id)
                 return False
             await db.commit()
+            await _queue_messaging_memory(user.id, job)
             return True
     except DBAPIError:
         raise
@@ -867,13 +1074,42 @@ async def _terminalize_ready_send(db, job_id: str, token: str, code: str) -> Non
         await db.rollback()
 
 
+async def _terminalize_exhausted_delivery(job_id: str, token: str) -> None:
+    """Fail a live claimed job that cannot reserve another delivery attempt."""
+    async with SessionLocal() as db:
+        changed = await db.execute(
+            update(MessagingJob)
+            .where(
+                MessagingJob.id == job_id,
+                MessagingJob.claim_token == token,
+                MessagingJob.status == "ready_to_send",
+                MessagingJob.send_token.is_(None),
+                MessagingJob.delivery_attempt_count >= settings.MESSAGING_MAX_DELIVERY_ATTEMPTS,
+                _live_lease(),
+            )
+            .values(
+                status="failed",
+                error="attempts_exhausted",
+                completed_at=func.clock_timestamp(),
+                claim_token=None,
+                lease_expires_at=None,
+            )
+            .returning(MessagingJob.id)
+        )
+        if changed.scalar_one_or_none() is None:
+            await db.rollback()
+            return
+        await db.commit()
+
+
 async def _defer_before_send(job_id: str, token: str, exc: DeliveryError) -> None:
     """Record a pre-I/O gate denial without turning it into uncertain delivery.
 
     No provider call has happened, so a retryable denial returns to
-    ``ready_to_send``. The claim's attempt increment is refunded so admission
-    pressure does not consume the provider delivery budget. Non-retryable
-    denials and retries beyond the queue deadline fail explicitly.
+    ``ready_to_send``. Gate denials never touch the provider generation or
+    delivery budgets; every denial increments ``admission_deferrals`` and uses
+    its own backoff schedule. Non-retryable denials and retries beyond the queue
+    deadline fail explicitly.
     """
     async with SessionLocal() as db:
         row = (
@@ -898,11 +1134,17 @@ async def _defer_before_send(job_id: str, token: str, exc: DeliveryError) -> Non
             "error": exc.code,
             "claim_token": None,
             "lease_expires_at": None,
+            # Count every denial, including terminal ones, as admission pressure.
+            # It must never be refunded into or charged against a provider budget.
+            "admission_deferrals": MessagingJob.admission_deferrals + 1,
         }
         if not exc.retryable:
             values.update(status="failed", completed_at=func.clock_timestamp())
         else:
-            delay = max(1, exc.retry_after_seconds or backoff_seconds(job.delivery_attempt_count))
+            delay = max(
+                1,
+                exc.retry_after_seconds or backoff_seconds(job.admission_deferrals + 1),
+            )
             remaining = (job.deadline_at - current_time).total_seconds()
             if remaining <= 0:
                 values.update(
@@ -910,7 +1152,7 @@ async def _defer_before_send(job_id: str, token: str, exc: DeliveryError) -> Non
                     error="queue_age_exceeded",
                     completed_at=func.clock_timestamp(),
                 )
-            elif delay > remaining:
+            elif delay >= remaining:
                 values.update(
                     status="failed",
                     error="retry_after_exceeds_queue_age",
@@ -921,11 +1163,6 @@ async def _defer_before_send(job_id: str, token: str, exc: DeliveryError) -> Non
                 values.update(
                     next_attempt_at=next_attempt,
                     retry_after_at=next_attempt,
-                    admission_deferrals=MessagingJob.admission_deferrals + 1,
-                    attempt_count=func.greatest(MessagingJob.attempt_count - 1, 0),
-                    delivery_attempt_count=func.greatest(
-                        MessagingJob.delivery_attempt_count - 1, 0
-                    ),
                 )
         changed = await db.execute(
             update(MessagingJob)
@@ -961,7 +1198,13 @@ async def _authorize_send(  # noqa: PLR0911
             await _fail_orphan(job_id, token, "channel_unavailable")
             return None
         job, link, user = loaded
+        if job.delivery_attempt_count >= settings.MESSAGING_MAX_DELIVERY_ATTEMPTS:
+            await _terminalize_ready_send(db, job_id, token, "attempts_exhausted")
+            return None
         link = await lock_link(db, link)
+        refreshed_user = await db.scalar(
+            select(User).where(User.id == link.user_id).execution_options(populate_existing=True)
+        )
         if (
             link.status != "active"
             or link.provider != job.provider
@@ -970,14 +1213,21 @@ async def _authorize_send(  # noqa: PLR0911
             or link.installation_id != job.installation_id
             or link.generation != job.installation_generation
             or link.address != job.recipient_address
-            or not eligible(user)
+            or refreshed_user is None
+            or not eligible(refreshed_user)
             or not window_open(link)
             or not settings.MESSAGING_ENABLED
         ):
             await _terminalize_ready_send(db, job_id, token, "channel_unavailable")
             return None
+        user = refreshed_user
         try:
             authorization = await messaging_authorization(db, link, user.id)
+        except MessagingAccessDenied as exc:
+            await _terminalize_ready_send(db, job_id, token, exc.code)
+            return None
+        try:
+            assert_job_scope(job, authorization)
         except MessagingAccessDenied as exc:
             await _terminalize_ready_send(db, job_id, token, exc.code)
             return None
@@ -1008,22 +1258,31 @@ async def _authorize_send(  # noqa: PLR0911
                 MessagingJob.installation_scope == job.installation_scope,
                 MessagingJob.installation_generation == link.generation,
                 MessagingJob.recipient_address == link.address,
+                MessagingJob.delivery_attempt_count < settings.MESSAGING_MAX_DELIVERY_ATTEMPTS,
                 _live_lease(),
                 _before_deadline(),
             )
             .values(
                 status="sending",
                 send_token=token,
+                # Reserve the delivery attempt only now, immediately before
+                # provider I/O. A crash before this fence consumes no attempt.
+                delivery_attempt_count=MessagingJob.delivery_attempt_count + 1,
+                attempt_count=MessagingJob.attempt_count + 1,
                 lease_expires_at=func.clock_timestamp()
                 + timedelta(
                     seconds=settings.MESSAGING_SEND_TIMEOUT_SECONDS + DELIVERY_LEASE_MARGIN_SECONDS
                 ),
+                retry_after_at=None,
                 error=None,
             )
             .returning(MessagingJob.id)
         )
         if transitioned.scalar_one_or_none() is None:
             await db.rollback()
+            # A budget-exhausted fence must not leave the claim to expire
+            # silently. If another fence reason won the race, this is a no-op.
+            await _terminalize_exhausted_delivery(job_id, token)
             return None
         await db.commit()
         return context
@@ -1045,6 +1304,7 @@ async def _record_success(job_id: str, token: str, provider_message_id: str) -> 
                 provider_message_id=provider_message_id,
                 provider_accepted_at=func.clock_timestamp(),
                 completed_at=func.clock_timestamp(),
+                retry_after_at=None,
                 error=None,
                 claim_token=None,
                 lease_expires_at=None,
@@ -1098,17 +1358,24 @@ async def _record_failure(job_id: str, token: str, exc: DeliveryError) -> None:
             )
         elif (
             exc.retryable
+            and not exc.uncertain
             and current.delivery_attempt_count < settings.MESSAGING_MAX_DELIVERY_ATTEMPTS
+            # Only retry on definitively rejected attempts; ambiguous outcomes
+            # are uncertain (handled above) and must not clear the send token
+            # or auto-resend.
         ):
             delay = backoff_seconds(current.delivery_attempt_count, exc.retry_after_seconds)
             remaining = (current.deadline_at - current_time).total_seconds()
+            # Strict deadline comparison: delay >= remaining must NOT requeue.
+            # Only schedule a safe retry when the provider explicitly indicated
+            # a wait period that is strictly less than the remaining deadline.
             if remaining <= 0:
                 values.update(
                     status="failed",
                     error="queue_age_exceeded",
                     completed_at=func.clock_timestamp(),
                 )
-            elif delay > remaining:
+            elif delay >= remaining:
                 values.update(
                     status="failed",
                     error="retry_after_exceeds_queue_age",
@@ -1118,8 +1385,15 @@ async def _record_failure(job_id: str, token: str, exc: DeliveryError) -> None:
                 next_attempt = func.clock_timestamp() + timedelta(seconds=delay)
                 values.update(
                     status="ready_to_send",
+                    # The attempt was definitively rejected, so releasing the
+                    # token is safe. The update still matches the old claim and
+                    # send token, so a concurrent/stale completion cannot claim
+                    # this transition.
+                    send_token=None,
                     next_attempt_at=next_attempt,
-                    retry_after_at=next_attempt,
+                    # Clear retry_after_at on safe re-admission; it will be set
+                    # afresh on the next _authorize_send transition.
+                    retry_after_at=None,
                 )
         else:
             values.update(status="failed", completed_at=func.clock_timestamp())
@@ -1153,10 +1427,21 @@ def _gate_scope(scope: SendScope) -> SendGateScope:
     )
 
 
-async def _best_effort_send_result(scope: SendScope, outcome: str) -> None:
+async def _best_effort_send_result(
+    scope: SendScope,
+    outcome: str,
+    *,
+    retry_after_seconds: int | None = None,
+    probe_token: str | None = None,
+) -> None:
     """Circuit/metric state is advisory and must never erase provider evidence."""
     try:
-        await record_send_result(_gate_scope(scope), outcome=outcome)
+        await record_send_result(
+            _gate_scope(scope),
+            outcome=outcome,
+            retry_after_seconds=retry_after_seconds,
+            probe_token=probe_token,
+        )
     except Exception as exc:
         logger.warning("Messaging circuit update failed (%s)", type(exc).__name__)
 
@@ -1198,7 +1483,7 @@ async def send(client: httpx.AsyncClient, job_id: str, token: str) -> None:
     # binding/credential fence. A slow gate therefore cannot authorize a stale
     # destination: the fence below sees any revocation that happened meanwhile.
     try:
-        await admit_send(_gate_scope(scope))
+        probe_token = await admit_send(_gate_scope(scope))
     except DeliveryError as exc:
         await _defer_before_send(job_id, token, exc)
         return
@@ -1216,12 +1501,21 @@ async def send(client: httpx.AsyncClient, job_id: str, token: str) -> None:
             )
     except DeliveryError as exc:
         await _record_failure(context.job_id, token, exc)
-        await _best_effort_send_result(scope, classify_delivery_failure(exc))
+        await _best_effort_send_result(
+            scope,
+            classify_delivery_failure(exc),
+            retry_after_seconds=exc.retry_after_seconds,
+            probe_token=probe_token,
+        )
         return
     except TimeoutError:
         timeout = DeliveryError("delivery_timeout", uncertain=True)
         await _record_failure(context.job_id, token, timeout)
-        await _best_effort_send_result(scope, classify_delivery_failure(timeout))
+        await _best_effort_send_result(
+            scope,
+            classify_delivery_failure(timeout),
+            probe_token=probe_token,
+        )
         return
     except asyncio.CancelledError:
         # The request may already have reached the provider. Leave the durable
@@ -1230,12 +1524,16 @@ async def send(client: httpx.AsyncClient, job_id: str, token: str) -> None:
     except Exception:
         unconfirmed = DeliveryError("delivery_unconfirmed", uncertain=True)
         await _record_failure(context.job_id, token, unconfirmed)
-        await _best_effort_send_result(scope, classify_delivery_failure(unconfirmed))
+        await _best_effort_send_result(
+            scope,
+            classify_delivery_failure(unconfirmed),
+            probe_token=probe_token,
+        )
         return
     # Known provider success is persisted first; telemetry is strictly advisory.
     await _persist_known_acceptance(context.job_id, token, result.provider_message_id)
     messaging_delivery_latency_ms.observe((perf_counter() - delivery_started) * 1000)
-    await _best_effort_send_result(scope, "success")
+    await _best_effort_send_result(scope, "success", probe_token=probe_token)
 
 
 async def process(client: httpx.AsyncClient, job_id: str, token: str) -> None:

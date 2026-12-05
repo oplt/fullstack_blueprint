@@ -82,6 +82,7 @@ async def test_failed_ai_run_reset_cannot_clear_reclaimed_run(messaging_db, monk
     link, _ = await seed_account(db)
     job = await claimed_job(db, link)
     job.ai_run_id = "old-run"
+    job.prompt_version_id = "version-1"
     await db.commit()
     loaded = asyncio.Event()
     resume = asyncio.Event()
@@ -89,7 +90,14 @@ async def test_failed_ai_run_reset_cannot_clear_reclaimed_run(messaging_db, monk
     async def read_run(_user_id, _run_id):
         loaded.set()
         await resume.wait()
-        return SimpleNamespace(status="failed")
+        return SimpleNamespace(
+            id="old-run",
+            user_id=link.user_id,
+            status="failed",
+            output_text=None,
+            origin="messaging",
+            prompt_version_id="version-1",
+        )
 
     monkeypatch.setattr(
         worker,
@@ -120,12 +128,13 @@ async def test_failed_ai_run_reset_cannot_clear_reclaimed_run(messaging_db, monk
 def configure_ai_generation(monkeypatch, *, pause_platform=None, pause_inference=None):
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(worker, "endpoint_is_local", lambda _url: True)
-    monkeypatch.setattr(worker, "prompt_valid", lambda _version: True)
     monkeypatch.setattr(worker, "ensure_text_allowed", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         worker,
-        "messaging_prompt",
-        AsyncMock(return_value=SimpleNamespace(id="version-1", provider_key="local")),
+        "messaging_prompt_snapshot",
+        AsyncMock(
+            return_value=SimpleNamespace(version_id="version-1", provider_key="openai_compatible")
+        ),
     )
 
     class Platform:
@@ -140,7 +149,9 @@ def configure_ai_generation(monkeypatch, *, pause_platform=None, pause_inference
 
     inference = AsyncMock(side_effect=run_prompt)
     monkeypatch.setattr(worker, "PlatformConfigService", lambda _db: Platform())
-    monkeypatch.setattr(worker, "AiRunService", lambda _db: SimpleNamespace(run_prompt=inference))
+    monkeypatch.setattr(
+        worker, "AiRunService", lambda _db: SimpleNamespace(run_resolved_prompt=inference)
+    )
     return inference
 
 
@@ -216,6 +227,7 @@ async def test_completed_run_cannot_advance_expired_claim(messaging_db, monkeypa
     link, _ = await seed_account(db)
     job = await claimed_job(db, link)
     job.ai_run_id = "run-1"
+    job.prompt_version_id = "version-1"
     job.lease_expires_at = now() - timedelta(seconds=1)
     await db.commit()
     monkeypatch.setattr(
@@ -224,7 +236,14 @@ async def test_completed_run_cannot_advance_expired_claim(messaging_db, monkeypa
         lambda _db: SimpleNamespace(
             repo=SimpleNamespace(
                 get_run_for_user=AsyncMock(
-                    return_value=SimpleNamespace(status="completed", output_text="answer")
+                    return_value=SimpleNamespace(
+                        id="run-1",
+                        user_id=link.user_id,
+                        status="completed",
+                        output_text="answer",
+                        origin="messaging",
+                        prompt_version_id="version-1",
+                    )
                 )
             )
         ),
@@ -360,6 +379,7 @@ async def test_completed_run_cannot_overwrite_reclaimed_claim(messaging_db, monk
     link, _ = await seed_account(db)
     job = await claimed_job(db, link)
     job.ai_run_id = "old-run"
+    job.prompt_version_id = "version-1"
     await db.commit()
     loaded = asyncio.Event()
     resume = asyncio.Event()
@@ -367,7 +387,14 @@ async def test_completed_run_cannot_overwrite_reclaimed_claim(messaging_db, monk
     async def read_run(_user_id, _run_id):
         loaded.set()
         await resume.wait()
-        return SimpleNamespace(status="completed", output_text="answer")
+        return SimpleNamespace(
+            id="old-run",
+            user_id=link.user_id,
+            status="completed",
+            output_text="answer",
+            origin="messaging",
+            prompt_version_id="version-1",
+        )
 
     monkeypatch.setattr(
         worker,

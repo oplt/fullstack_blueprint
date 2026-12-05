@@ -7,6 +7,7 @@ import pytest
 from backend.core.processing_policy import ProcessingPolicy, use_policy
 from backend.modules.agents.contracts import ToolDefinition, ToolOrigin, TypedToolRegistry
 from backend.modules.agents.runtime import AgentDefinitionConfig, AgentRuntime
+from backend.modules.agents.workflow import _state_from_json, _state_to_json
 from backend.modules.ai.contracts import AiProviderResponse, AiToolCall
 from pydantic import BaseModel
 
@@ -114,3 +115,58 @@ async def test_external_result_cannot_select_another_connection():
         )
     assert state.status == "failed"
     assert executed == ["mail"]
+
+
+@pytest.mark.asyncio
+async def test_provenance_labels_survive_checkpoint_round_trip():
+    registry = TypedToolRegistry()
+
+    async def read(payload, _context):
+        return payload
+
+    registry.register(
+        ToolDefinition(
+            identifier="mcp_first",
+            origin=ToolOrigin.MCP,
+            destination_id="first",
+            required_permissions=frozenset({"ai.tool.read"}),
+        ),
+        input_model=Value,
+        output_model=Value,
+        handler=read,
+    )
+    provider = SimpleNamespace(
+        generate_contract=AsyncMock(
+            side_effect=[
+                AiProviderResponse(
+                    provider_key="test",
+                    model="test",
+                    tool_calls=[AiToolCall(name="mcp_first", arguments={"value": "mail"})],
+                ),
+                AiProviderResponse(
+                    provider_key="test",
+                    model="test",
+                    output_text="done",
+                ),
+            ]
+        )
+    )
+    with use_policy(ProcessingPolicy.CLOUD_ALLOWED):
+        state, _ = await AgentRuntime(provider=provider, tools=registry).run(
+            AgentDefinitionConfig(
+                key="test",
+                name="Test",
+                model_name="test",
+                tool_ids=["mcp_first"],
+            ),
+            run_id="run-provenance",
+            user_id="user-1",
+            tenant_id="user-1",
+            messages=[],
+            permissions=frozenset({"ai.tool.read"}),
+        )
+
+    restored = _state_from_json(_state_to_json(state))
+    assert state.external_destination_id == "first"
+    assert restored.external_destination_id == "first"
+    assert restored.provenance_labels == ["mcp:first"]

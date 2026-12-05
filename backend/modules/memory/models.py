@@ -3,6 +3,8 @@ from uuid import uuid4
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     CheckConstraint,
     Computed,
     DateTime,
@@ -41,6 +43,17 @@ class MemoryAuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True
     )
+
+
+class MemoryExtractionReceipt(Base):
+    """Content-free replay protection, removed with its owner."""
+
+    __tablename__ = "memory_extraction_receipts"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    source_key: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
 class MemoryRegistry(Base):
@@ -116,8 +129,8 @@ class MemoryRegistry(Base):
     retention_policy: Mapped[str] = mapped_column(String(64), default="default")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    privacy: Mapped[str] = mapped_column(String(32), default="normal")
-    version: Mapped[int] = mapped_column(Integer, default=1)
+    privacy: Mapped[str] = mapped_column(String(32), default="normal", server_default="sensitive")
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     supersedes_external_id: Mapped[str | None] = mapped_column(
         String(128), nullable=True, index=True
     )
@@ -125,8 +138,8 @@ class MemoryRegistry(Base):
     last_confirmed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    importance: Mapped[float] = mapped_column(Float, default=0.5)
-    entities_json: Mapped[str] = mapped_column(Text, default="[]")
+    importance: Mapped[float] = mapped_column(Float, default=0.5, server_default="0.5")
+    entities_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     proposal_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     approved_from_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     review_expires_at: Mapped[datetime | None] = mapped_column(
@@ -147,7 +160,9 @@ class MemoryRegistry(Base):
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    purge_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    purge_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False, server_default="0"
+    )
 
     def redact_content_metadata(self) -> None:
         """Remove evidence and derived personal data when content becomes a tombstone."""
@@ -164,11 +179,18 @@ class MemoryProviderPurgeTarget(Base):
 
     __tablename__ = "memory_provider_purge_targets"
     __table_args__ = (
+        UniqueConstraint(
+            "external_memory_id",
+            "provider_instance_id",
+            name="uq_memory_purge_destination",
+            postgresql_nulls_not_distinct=True,
+        ),
         Index("ix_memory_provider_purge_due", "purge_after", "external_memory_id"),
         CheckConstraint("purge_attempts >= 0", name="ck_memory_provider_purge_attempts"),
     )
 
-    external_memory_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    external_memory_id: Mapped[str] = mapped_column(String(128), nullable=False)
     provider_instance_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     purge_after: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     purge_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -299,14 +321,20 @@ class NativeMemoryImport(Base):
     """Explicit provider mapping and a reversible checkpoint for each imported row."""
 
     __tablename__ = "native_memory_imports"
+    __table_args__ = (
+        UniqueConstraint(
+            "original_external_id", "original_provider_id", name="uq_native_import_origin"
+        ),
+    )
 
     registry_id: Mapped[str] = mapped_column(
         ForeignKey("memory_registry.id", ondelete="CASCADE"), primary_key=True
     )
-    original_external_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    original_external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     original_provider_id: Mapped[str] = mapped_column(String(64), nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
+    purge_on_delete: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     imported_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )

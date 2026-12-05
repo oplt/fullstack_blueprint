@@ -350,3 +350,8 @@ class RetrievalRequest:
     evidence_revision_hash: str | None = None
     metadata: RetrievalMetadataFilter | None = None
     preview: bool = False
+    # When set, retrieval is bound to exactly one workspace: an organization id
+    # or the personal (organization_id IS NULL) scope. Omitted keeps legacy
+    # owner-only retrieval for callers that do not have workspace context.
+    organization_id: str | None = None
+    organization_scoped: bool = False

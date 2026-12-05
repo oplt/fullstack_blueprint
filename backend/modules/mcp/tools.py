@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 from collections import Counter
 from typing import Any
 
@@ -21,9 +22,9 @@ from backend.modules.agents.contracts import (
     TypedToolRegistry,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
-from backend.modules.mcp.client import check_schema
+from backend.modules.mcp.client import check_schema, model_facing_schema
 from backend.modules.mcp.errors import McpErrorKind, McpFailure
-from backend.modules.mcp.metrics import schema_bytes
+from backend.modules.mcp.metrics import schema_bytes, tool_catalog_size
 from backend.modules.mcp.policy import require_remote
 from backend.modules.mcp.registry import (
     Server,
@@ -79,6 +80,7 @@ def handler(owner: str, cid: str, identifier: str, fingerprint: str):
                     payload.root,
                     context.run_id,
                     expected_descriptor_hash=fingerprint,
+                    idempotency_key=context.idempotency_key,
                 )
                 return {**result, "connection_id": cid, "tool_id": identifier}
         except McpFailure as exc:
@@ -89,6 +91,7 @@ def handler(owner: str, cid: str, identifier: str, fingerprint: str):
                 status_code=exc.status_code,
                 retryable=exc.reason
                 in {McpErrorKind.RATE_LIMITED, McpErrorKind.TIMEOUT, McpErrorKind.UNAVAILABLE},
+                reason=exc.reason.value,
             ) from None
         except HTTPException as exc:
             kind = {
@@ -116,12 +119,32 @@ def _select_tools(
     tool_limit: int,
     byte_limit: int,
     required: bool = False,
+    metadata: dict[tuple[str, str], dict[str, str]] | None = None,
 ) -> list[tuple[str, str, int]]:
-    words = set(re.findall(r"[a-z0-9]+", prompt.lower()))
+    def terms(value: str) -> set[str]:
+        normalized = unicodedata.normalize("NFKC", value.casefold())
+        normalized = re.sub(r"[\W_]+", " ", normalized, flags=re.UNICODE)
+        return {term for term in re.findall(r"\w+", normalized, flags=re.UNICODE) if term}
+
+    prompt_terms = terms(prompt)
     ranks: Counter[str] = Counter()
     ranked = []
     for connection, name, size in sorted(candidates):
-        relevance = len(words.intersection(re.findall(r"[a-z0-9]+", name.lower())))
+        trusted = metadata.get((connection, name), {}) if metadata else {}
+        searchable = " ".join(
+            [
+                name,
+                trusted.get("server_name", ""),
+                trusted.get("server_description", ""),
+                trusted.get("administrator_keywords", ""),
+            ]
+        )
+        name_terms = terms(searchable)
+        relevance = len(prompt_terms & name_terms)
+        if prompt_terms and all(
+            term in searchable.casefold() for term in prompt_terms
+        ):
+            relevance += 2
         ranked.append((-relevance, ranks[connection], connection, name, size))
         ranks[connection] += 1
     selected = []
@@ -137,16 +160,39 @@ def _select_tools(
     return selected
 
 
+def _provider_definition_size(
+    *,
+    identifier: str,
+    server: Server,
+    item: dict,
+    model_schema: dict,
+) -> int:
+    definition = {
+        "name": identifier,
+        "description": (
+            f"External read-only MCP tool: destination={server.name}/{item['name']}; "
+            f"account={{connection}}. " + server.description
+        ),
+        "parameters": model_schema,
+        "version": item.get("version", 1),
+    }
+    return len(json.dumps(definition, separators=(",", ":"), ensure_ascii=True).encode())
+
+
 def _register_tool(
     registry: TypedToolRegistry, *, owner: str, cid: str, server: Server, item: dict
-) -> str:
+) -> str | None:
     identifier = tool_id(cid, item)
+    model_schema = model_facing_schema(item["schema"])
+    if model_schema is None:
+        return None
     registry.register(
         ToolDefinition(
             identifier=identifier,
             version=item.get("version", 1),
             description=(
-                f"External read-only tool {server.name}/{item['name']}. " + server.description
+                f"External read-only MCP tool: destination={server.name}/{item['name']}; "
+                f"account={cid}. " + server.description
             ),
             required_permissions=frozenset({"ai.tool.read"}),
             allowed_tenants=frozenset({owner}),
@@ -159,12 +205,12 @@ def _register_tool(
         input_model=RemoteArguments,
         output_model=RemoteResult,
         handler=handler(owner, cid, identifier, tool_revision_hash(item, server.endpoint_hash)),
-        input_schema_override=item["schema"],
+        input_schema_override=model_schema,
     )
     return identifier
 
 
-async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913
+async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913, PLR0915
     registry: TypedToolRegistry,
     owner: str,
     *,
@@ -198,6 +244,7 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913
         candidates: dict[tuple[str, str], tuple[Server, dict]] = {}
         sizes = []
         matched_ids = set()
+        tool_metadata: dict[tuple[str, str], dict[str, str]] = {}
         for row, scopes in rows:
             if row.status != "connected" or (
                 server_name is not None and row.server_name != server_name
@@ -218,7 +265,10 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913
                     continue
                 try:
                     check_schema(item["schema"])
+                    model_schema = model_facing_schema(item["schema"])
                 except (KeyError, TypeError, ValueError, SchemaError):
+                    continue
+                if model_schema is None:
                     continue
                 if expected_fingerprints is not None and expected_fingerprints.get(
                     identifier
@@ -229,28 +279,49 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913
                 name = item["name"]
                 candidates[row.id, name] = (server, item)
                 matched_ids.add(identifier)
-                size = len(json.dumps(item["schema"], separators=(",", ":"), ensure_ascii=True))
-                size += len(
-                    json.dumps(
-                        [server.name, name, server.description, identifier], ensure_ascii=True
-                    )
+                tool_metadata[row.id, name] = {
+                    "server_name": server.name,
+                    "server_description": server.description,
+                }
+                size = _provider_definition_size(
+                    identifier=identifier,
+                    server=server,
+                    item=item,
+                    model_schema=model_schema,
                 )
                 sizes.append((row.id, name, size))
         if allowed_ids is not None and matched_ids != allowed_ids:
             raise HTTPException(409, "MCP workflow tools are no longer authorized")
+        native_bytes = sum(
+            len(
+                json.dumps(
+                    definition,
+                    separators=(",", ":"),
+                    ensure_ascii=True,
+                    allow_nan=False,
+                ).encode()
+            )
+            for definition in registry.schemas()
+        )
         selected = _select_tools(
             sizes,
             prompt,
             tool_limit=min(MAX_MCP_TOOLS, tool_limit),
-            byte_limit=MAX_MODEL_SCHEMA_BYTES,
+            byte_limit=max(0, MAX_MODEL_SCHEMA_BYTES - native_bytes),
             required=allowed_ids is not None,
+            metadata=tool_metadata,
         )
         schema_bytes.observe(sum(size for _, _, size in selected))
-        return [
-            _register_tool(registry, owner=owner, cid=cid, server=server, item=item)
-            for cid, name, _ in selected
-            for server, item in [candidates[cid, name]]
-        ]
+        tool_catalog_size.observe(len(registry.registered_identifiers()) + len(selected))
+        registered: list[str] = []
+        for cid, name, _ in selected:
+            server, item = candidates[cid, name]
+            identifier = _register_tool(
+                registry, owner=owner, cid=cid, server=server, item=item
+            )
+            if identifier is not None:
+                registered.append(identifier)
+        return registered
 
 
 async def validate_mcp_tool_ids(

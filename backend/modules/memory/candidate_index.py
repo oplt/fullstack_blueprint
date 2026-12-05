@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.modules.memory.models import MemoryCandidateKey, MemoryRegistry
 from backend.modules.memory.ranking import lexical_terms
 
+_NATIVE_PREFIX = "native:"
+
 
 def _keys(user_id: str, content: str, identity: dict | None) -> set[str]:
     tokens = set(re.findall(r"[\w-]{2,}", content[:4000].casefold()))
@@ -69,9 +71,15 @@ class MemoryCandidateIndex:
         identity: dict | None,
         limit: int,
         as_of: datetime | None = None,
+        consent_required: bool = True,
+        native_only: bool = False,
+        provider_instance_id: str | None = None,
     ) -> list[str]:
         keys = _keys(user_id, " ".join(sorted(lexical_terms(content))), identity)
         if not keys:
+            return []
+        if not native_only and provider_instance_id is None:
+            # Remote lexical lookup without a verified stored identity fails closed.
             return []
         registry = MemoryRegistry
         stmt = (
@@ -83,9 +91,16 @@ class MemoryCandidateIndex:
                 registry.memory_level == level,
                 registry.status == "active",
                 registry.project_id == project_id,
+                registry.consent_status != "withdrawn",
                 or_(registry.expires_at.is_(None), registry.expires_at > datetime.now(UTC)),
             )
         )
+        if consent_required:
+            stmt = stmt.where(registry.consent_status == "explicit")
+        if native_only:
+            stmt = stmt.where(registry.external_memory_id.startswith(_NATIVE_PREFIX))
+        elif provider_instance_id is not None:
+            stmt = stmt.where(registry.provider_instance_id == provider_instance_id)
         if memory_type is not None:
             stmt = stmt.where(registry.memory_type == memory_type)
         if as_of is not None:

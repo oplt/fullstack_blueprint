@@ -1,6 +1,7 @@
 """Configuration must match provider credentials, destinations and model contracts."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from backend.core.config import settings
@@ -62,6 +63,19 @@ def test_invalid_timeout_is_rejected_at_startup(timeout):
     )
     with pytest.raises(RuntimeError, match="timeouts"):
         validate_memory_config(config)
+
+
+def test_compose_propagates_memory_provider_to_api_and_worker():
+    root = Path(__file__).resolve().parents[4]
+    compose = (root / "infra/docker-compose.yml").read_text()
+    env_example = (root / "infra/.env.example").read_text()
+
+    assert "x-memory-environment: &memory-environment" in compose
+    assert "<<: [*messaging-environment, *memory-environment]" in compose
+    assert "MEMORY_PROVIDER: ${MEMORY_PROVIDER:-}" in compose
+    assert "RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-text-embedding-3-small}" in compose
+    assert "MEMORY_PROVIDER=" in env_example
+    assert "RAG_EMBEDDING_MODEL=" in env_example
 
 
 def test_compatible_models_map_to_the_locked_sdk_provider(monkeypatch):

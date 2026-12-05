@@ -21,7 +21,8 @@ async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypa
             sa.text("""CREATE TABLE memory_registry (
             id VARCHAR PRIMARY KEY, external_memory_id VARCHAR, user_id VARCHAR,
             memory_level VARCHAR, memory_type VARCHAR, agent_id VARCHAR, run_id VARCHAR,
-            project_id VARCHAR, status VARCHAR, expires_at TIMESTAMP)""")
+            project_id VARCHAR, status VARCHAR, expires_at TIMESTAMP,
+            consent_status VARCHAR, provider_instance_id VARCHAR)""")
         )
         monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
         migration.upgrade()
@@ -36,6 +37,8 @@ async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypa
             project_id="p",
             status="active",
             expires_at=None,
+            consent_status="explicit",
+            provider_instance_id="test-instance",
         )
         for key, changes in {
             "valid": {},
@@ -59,6 +62,8 @@ async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypa
             content="ID-9472",
             identity=None,
             limit=1,
+            consent_required=False,
+            provider_instance_id="test-instance",
         )
         assert ids == ["valid"]
         await index.remove("valid")
@@ -73,6 +78,8 @@ async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypa
                 content="ID-9472",
                 identity=None,
                 limit=1,
+                consent_required=False,
+                provider_instance_id="test-instance",
             )
             == []
         )
@@ -89,13 +96,15 @@ async def test_subject_predicate_lookup_works_without_shared_words(monkeypatch):
             sa.text("""CREATE TABLE memory_registry (
             id VARCHAR PRIMARY KEY, external_memory_id VARCHAR, user_id VARCHAR,
             memory_level VARCHAR, memory_type VARCHAR, agent_id VARCHAR, run_id VARCHAR,
-            project_id VARCHAR, status VARCHAR, expires_at TIMESTAMP)""")
+            project_id VARCHAR, status VARCHAR, expires_at TIMESTAMP,
+            consent_status VARCHAR, provider_instance_id VARCHAR)""")
         )
         monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
         migration.upgrade()
         connection.execute(
             sa.text("""INSERT INTO memory_registry
-            VALUES ('r', 'external', 'u', 'user', 'preference', 'a', NULL, NULL, 'active', NULL)""")
+            VALUES ('r', 'external', 'u', 'user', 'preference', 'a', NULL, NULL, 'active', NULL,
+                    'explicit', 'test-instance')""")
         )
         db = SimpleNamespace(execute=AsyncMock(side_effect=connection.execute))
         index = MemoryCandidateIndex(db)
@@ -111,6 +120,8 @@ async def test_subject_predicate_lookup_works_without_shared_words(monkeypatch):
             content="Brief responses.",
             identity=identity,
             limit=5,
+            consent_required=False,
+            provider_instance_id="test-instance",
         ) == ["external"]
         keys = (
             connection.execute(sa.text("SELECT lookup_key FROM memory_candidate_keys"))

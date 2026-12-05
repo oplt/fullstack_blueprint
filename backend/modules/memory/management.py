@@ -1,10 +1,11 @@
 """Owner management is distinct from active-only prompt retrieval."""
 
-import asyncio
+import json
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
 
+from backend.modules.memory.candidate_index import MemoryCandidateIndex
 from backend.modules.memory.domain import (
     MemoryItem,
     MemoryLevel,
@@ -12,10 +13,12 @@ from backend.modules.memory.domain import (
     MemoryOperation,
     MemoryType,
 )
+from backend.modules.memory.entity_index import MemoryEntityIndex
 from backend.modules.memory.governance import memory_content_hash
 from backend.modules.memory.management_repository import MemoryManagementRepository
 from backend.modules.memory.metadata import hydrate_record
 from backend.modules.memory.search import provider_read
+from backend.modules.memory.vector_store import NATIVE_PREFIX
 
 
 def expired(value) -> bool:
@@ -32,6 +35,18 @@ def record_status(row) -> str:
     if row.status == "pending_confirmation" and expired(getattr(row, "review_expires_at", None)):
         return "expired"
     return row.status
+
+
+def _operation_id(row) -> str | None:
+    external_id = row.external_memory_id or ""
+    if external_id.startswith("operation:"):
+        return external_id.removeprefix("operation:")
+    try:
+        provenance = json.loads(row.provenance_json or "{}")
+    except (ValueError, TypeError):
+        provenance = {}
+    operation_id = provenance.get("operation_id") if isinstance(provenance, dict) else None
+    return str(operation_id) if operation_id else None
 
 
 class MemoryManagement:
@@ -55,9 +70,14 @@ class MemoryManagement:
         status = record_status(row)
         content = None
         hidden = {"expired", "deleted", "rejected", "delete_pending", "quarantined"}
-        if status not in hidden:
+        external_id = getattr(row, "external_memory_id", "") or ""
+        current_instance = getattr(getattr(self.service, "mem0", None), "instance_id", None)
+        remote_unavailable = not external_id.startswith(
+            (NATIVE_PREFIX, "proposal:", "operation:")
+        ) and (not current_instance or row.provider_instance_id != current_instance)
+        if status not in hidden and row.consent_status != "withdrawn":
             content = getattr(row, "proposal_content", None)
-            if content is None:
+            if content is None and not remote_unavailable:
                 try:
                     self.service._enforce_memory_policy()
                     item = await provider_read(
@@ -88,10 +108,13 @@ class MemoryManagement:
         )
         item.status, item.content_available = status, content is not None
         item.metadata.provenance["status"] = status
+        if remote_unavailable:
+            item.metadata.provenance["content_status"] = "provider_unavailable"
         return item
 
     async def records(self, user_id: str, rows) -> list[MemoryItem]:
-        # DB authorization is serial; only independent provider reads fan out.
+        # Provider reads and hash/quarantine work share the caller's session;
+        # keep them serial so one page cannot race DB state or queue timeouts.
         allowed = await self.service.project_access.filter_accessible_project_ids(
             user_id, {row.project_id for row in rows if row.project_id}
         )
@@ -100,21 +123,7 @@ class MemoryManagement:
             for row in rows
             if row.user_id == user_id and (not row.project_id or row.project_id in allowed)
         ]
-        records = []
-        batch_size = (
-            1
-            if getattr(self.service.mem0, "is_native", False)
-            else max(1, self.service.config.max_concurrency)
-        )
-        # Queue bounded batches so a page does not exhaust read timeouts merely
-        # waiting behind its own provider calls.
-        for offset in range(0, len(rows), batch_size):
-            records.extend(
-                await asyncio.gather(
-                    *[self.record(row) for row in rows[offset : offset + batch_size]]
-                )
-            )
-        return records
+        return [await self.record(row) for row in rows]
 
     async def page(self, *, user_id: str, limit=None, offset=0, **filters):
         rows, total = await self.repo.page(
@@ -126,9 +135,20 @@ class MemoryManagement:
         return await self.records(user_id, rows), total
 
     async def forget_proposal(self, row, reason: str):
-        if row.status in {"confirming", "approval_uncertain"}:
-            raise HTTPException(
-                status_code=409, detail="Approval requires reconciliation before deletion"
+        external_id = row.external_memory_id or ""
+        target_id = None
+        if external_id and not external_id.startswith(("proposal:", "operation:", "native:")):
+            target_id = external_id
+        else:
+            operation_id = _operation_id(row)
+            if operation_id:
+                # No exact remote ID was adopted yet. Keep the operation marker
+                # for explicit operator reconciliation; never delete by guess.
+                target_id = f"operation:{operation_id}"
+        if target_id:
+            await self.service.registry_repo.enqueue_purge_target(
+                external_memory_id=target_id,
+                provider_instance_id=row.provider_instance_id,
             )
         changed = await self.repo.transition(
             row.id,
@@ -139,10 +159,21 @@ class MemoryManagement:
             status="deleted",
             version=row.version + 1,
             proposal_content=None,
+            provenance_json=None,
+            entities_json="[]",
+            content_hash=None,
+            occurred_at=None,
+            last_confirmed_at=None,
+            review_expires_at=None,
             deleted_at=datetime.now(UTC),
         )
         if not changed:
             raise HTTPException(status_code=409, detail="Memory changed; refresh before deletion")
+        row.redact_content_metadata()
+        row.review_expires_at = None
+        row.deleted_at = datetime.now(UTC)
+        await MemoryCandidateIndex(self.service.db).remove(row.id)
+        await MemoryEntityIndex(self.service.db).remove(row.id)
         if self.service.config.audit_enabled:
             await self.service.audit_repo.log_operation(
                 user_id=row.user_id,
@@ -153,7 +184,7 @@ class MemoryManagement:
                 external_memory_id=row.external_memory_id,
                 memory_level=row.memory_level,
                 memory_type=row.memory_type,
-                metadata={"reason": reason},
+                metadata={"reason_provided": bool(reason)},
                 source_ref=None,
             )
         await self.service.db.commit()

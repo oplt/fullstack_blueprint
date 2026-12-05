@@ -33,6 +33,8 @@ RETRIEVAL_ORDER: tuple[MemoryLevel, ...] = (
 )
 
 PROMPT_MIN_RELEVANCE = 0.15
+PROMPT_OVERFETCH_MULTIPLIER = 3
+PROMPT_OVERFETCH_MAX = 50
 _TYPE_LABELS: dict[str, str] = {
     "preference": "preference",
     "decision": "decision",
@@ -147,23 +149,29 @@ class MemoryContextBuilder:
             memory_context_truncated.inc(dropped)
         return ContextBlock(block, tuple(included), count(block) if block else 0, dropped)
 
-    async def recall_ranked(self, request: MemorySearchRequest) -> list[MemoryItem]:
+    async def recall_ranked(
+        self, request: MemorySearchRequest, *, audit_commit: bool = True
+    ) -> list[MemoryItem]:
         levels = request.memory_levels or list(RETRIEVAL_ORDER)
         ordered_levels = [level for level in RETRIEVAL_ORDER if level in levels]
         if not ordered_levels:
             return []
 
         limit = min(request.limit or self.config.top_k, self.config.top_k)
-        search_request = replace(request, memory_levels=ordered_levels, limit=limit)
-        collected = await self.memory_service.recall(search_request)
+        overfetch = min(
+            max(limit * PROMPT_OVERFETCH_MULTIPLIER, limit),
+            PROMPT_OVERFETCH_MAX,
+        )
+        search_request = replace(request, memory_levels=ordered_levels, limit=overfetch)
+        collected = await self.memory_service.recall(search_request, audit_commit=audit_commit)
         if not collected:
             return []
 
-        # Service recall owns fusion, ranking and truncation. Prompt context only
-        # applies an absolute relevance floor; unknown provider scores fail closed.
+        # Apply the relevance floor before final truncation so irrelevant
+        # high-prior rows cannot crowd out true prompt hits.
         ranked = [item for item in collected if item.relevance_score >= PROMPT_MIN_RELEVANCE]
         memory_retrieval_ranked.inc(len(ranked))
-        return ranked
+        return ranked[:limit]
 
 
 def _temporal_label(item: MemoryItem) -> str:

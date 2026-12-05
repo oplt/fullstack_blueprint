@@ -18,6 +18,9 @@ class _Session:
     def __init__(self) -> None:
         self.commits = 0
         self.rollbacks = 0
+        self.execute = AsyncMock()
+        self.get = AsyncMock(return_value=None)
+        self.scalar = AsyncMock(return_value=None)
 
     async def __aenter__(self):
         return self
@@ -88,7 +91,7 @@ class _Repo:
     async def approve_tool_approval(self, *_args):
         return await self.approved()
 
-    async def mark_tool_approval_executing(self, *_args):
+    async def mark_tool_approval_executing(self, *_args, **_kwargs):
         return await self.executing()
 
     async def reject_tool_approval(self, *_args):
@@ -101,6 +104,11 @@ class _Repo:
 def _install(monkeypatch, repo: _Repo, session: _Session) -> None:
     monkeypatch.setattr(approval_service, "SessionLocal", lambda: session)
     monkeypatch.setattr(approval_service, "AiRepository", lambda _db: repo)
+    monkeypatch.setattr(
+        approval_service,
+        "AiStreamService",
+        lambda _db: SimpleNamespace(persist_message=AsyncMock()),
+    )
 
 
 def _approval(
@@ -302,6 +310,11 @@ async def test_resumption_preserves_initial_state_and_project_scope(monkeypatch)
     )
     monkeypatch.setattr(approval_service, "AiModelGateway", lambda: gateway)
     monkeypatch.setattr(approval_service, "resolve_assistant_scope", AsyncMock())
+    monkeypatch.setattr(
+        approval_service,
+        "AiStreamService",
+        lambda _db: SimpleNamespace(ensure_conversation=AsyncMock()),
+    )
     configs = []
     monkeypatch.setattr(
         approval_service, "AssistantCheckpointWriter", lambda **kwargs: configs.append(kwargs)
@@ -362,3 +375,87 @@ async def test_preview_returns_current_exact_operation_without_claiming(monkeypa
     )
     assert preview["parameters"] == {"project_id": "project-1", "title": "Exact task"}
     repo.approved.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_repeat_approval_returns_recorded_terminal_outcome(monkeypatch):
+    session = _Session()
+    session.scalar = AsyncMock(return_value=SimpleNamespace(output_text="created task"))
+    repo = _Repo(
+        workflow=_workflow(_state()),
+        approval=_approval(status="completed"),
+        session=session,
+    )
+    _install(monkeypatch, repo, session)
+
+    status, _approval_id, output = await approval_service._prior_decision(
+        run_id="run-1", approval_id="approval-1", user_id="user-1", approved=True
+    )
+    assert status == "completed"
+    assert output == "created task"
+
+
+@pytest.mark.asyncio
+async def test_opposing_decision_after_execution_is_a_conflict(monkeypatch):
+    session = _Session()
+    repo = _Repo(
+        workflow=_workflow(_state()),
+        approval=_approval(status="completed"),
+        session=session,
+    )
+    _install(monkeypatch, repo, session)
+
+    with pytest.raises(HTTPException) as error:
+        await approval_service._prior_decision(
+            run_id="run-1", approval_id="approval-1", user_id="user-1", approved=False
+        )
+    assert error.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_executing_approval_requires_reload_not_retry(monkeypatch):
+    session = _Session()
+    repo = _Repo(
+        workflow=_workflow(_state()),
+        approval=_approval(status="executing"),
+        session=session,
+    )
+    _install(monkeypatch, repo, session)
+
+    with pytest.raises(HTTPException) as error:
+        await approval_service._prior_decision(
+            run_id="run-1", approval_id="approval-1", user_id="user-1", approved=True
+        )
+    assert error.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_recovery_reconciles_completed_receipt_before_retrying(monkeypatch):
+    session = _Session()
+    workflow = _workflow(_state())
+    session.get = AsyncMock(return_value=workflow)
+    repo = _Repo(
+        workflow=workflow,
+        approval=_approval(status="executing"),
+        session=session,
+    )
+    _install(monkeypatch, repo, session)
+    monkeypatch.setattr(
+        approval_service,
+        "_completed_receipt",
+        AsyncMock(return_value=SimpleNamespace(output={})),
+    )
+    reconcile = AsyncMock()
+    monkeypatch.setattr(approval_service, "_reconcile_completed_receipt", reconcile)
+    resume = AsyncMock()
+    monkeypatch.setattr(approval_service, "_resume_approved", resume)
+
+    recovered = await approval_service._recover_one_approval(
+        approval_id="approval-1",
+        workflow_id="workflow-1",
+        tenant_id="user-1",
+        now=datetime.now(UTC),
+    )
+    assert recovered is True
+    reconcile.assert_awaited_once()
+    resume.assert_not_awaited()

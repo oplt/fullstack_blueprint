@@ -46,6 +46,15 @@ _WHATSAPP_ADDRESS_PATTERN = re.compile(r"[1-9]\d{6,14}")
 _WEBHOOK_SECRET_PATTERN = re.compile(r"[A-Za-z0-9_-]{8,128}")
 
 
+def valid_provider_message_id(value) -> bool:
+    """Accept only a real non-empty provider ID within the stored bound."""
+    return isinstance(value, str) and 1 <= len(value) <= MAX_PROVIDER_ID_LENGTH
+
+
+def valid_whatsapp_address(value) -> bool:
+    return isinstance(value, str) and bool(_WHATSAPP_ADDRESS_PATTERN.fullmatch(value))
+
+
 @dataclass(frozen=True, slots=True)
 class Incoming:
     provider: Provider
@@ -254,20 +263,20 @@ def normalize_whatsapp(
 def _normalize_whatsapp_statuses(batch: NormalizedBatch, statuses: list) -> None:
     for item in statuses:
         try:
-            key = str(item["id"])
-            status = str(item["status"]).lower()
+            key = item["id"]
+            raw_status = item["status"]
+            status = str(raw_status).lower()
+            recipient = item.get("recipient_id")
             if (
-                status not in {"sent", "delivered", "read", "failed"}
-                or not key
-                or len(key) > MAX_PROVIDER_ID_LENGTH
+                not valid_provider_message_id(key)
+                or not isinstance(raw_status, str)
+                or status not in {"sent", "delivered", "read", "failed"}
+                # Meta supplies recipient_id on message status webhooks. Requiring
+                # it prevents unverifiable evidence from occupying a dedupe slot.
+                or not valid_whatsapp_address(recipient)
             ):
                 batch.invalid += 1
                 continue
-            recipient = item.get("recipient_id")
-            if recipient is not None and (
-                not isinstance(recipient, str) or not _WHATSAPP_ADDRESS_PATTERN.fullmatch(recipient)
-            ):
-                recipient = None
             batch.receipts.append(
                 Receipt(
                     "whatsapp",

@@ -155,7 +155,12 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                     return
                 policy = await current_meeting_policy(service, meeting)
                 with use_policy(policy):
-                    await service.index_transcript(meeting, transcript, transcript["segments"])
+                    await service.index_transcript(
+                        meeting,
+                        transcript,
+                        transcript["segments"],
+                        propagate=True,
+                    )
                 if claimed.prompt_version != MEETING_ANALYSIS_PROMPT_VERSION:
                     raise MeetingAnalysisUnavailable(
                         "Analysis prompt version changed; start a fresh run"
@@ -315,7 +320,11 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                         or current_transcript["transcript_version"] != current.transcript_version
                     ):
                         raise MeetingAnalysisUnavailable("Meeting transcript revision changed")
-                    await publish_service.publish_analysis(
+                    (
+                        published_decisions,
+                        published_actions,
+                        _unresolved,
+                    ) = await publish_service.publish_analysis(
                         current_meeting,
                         analysis,
                         current_transcript["segments"],
@@ -337,6 +346,9 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                         return
                     await enqueue_minutes_indexing(publish_db, analysis_run_id)
                     await publish_db.commit()
+                    await publish_service.queue_meeting_memory(
+                        current_meeting, published_decisions, published_actions
+                    )
         except _StaleAnalysisClaim:
             await db.rollback()
             logger.warning("Stale meeting analysis claim run=%s", analysis_run_id)

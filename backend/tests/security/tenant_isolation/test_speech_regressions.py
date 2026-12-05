@@ -5,12 +5,14 @@ from __future__ import annotations
 import backend.modules.ai.models
 import backend.modules.notes.models
 import backend.modules.projects.models  # noqa: F401 - metadata for FK resolution
+import pytest
 from backend.modules.speech.repository import SpeechRepository
 from backend.tests.fixtures.speech import (
     seed_user_and_recording as _seed_user_and_recording,
 )
 
 
+@pytest.mark.asyncio
 async def test_personal_and_organization_scope_are_disjoint(speech_db):
     _sessions, db, user_ids = speech_db
     user, personal, _service = await _seed_user_and_recording(db)

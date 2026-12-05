@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -57,7 +58,7 @@ class CalendarCreateEventInput(BaseModel):
     day: date
     start_time: time | None = None
     end_time: time | None = None
-    type: str = Field(default="event", pattern=r"^(event|appointment)$")
+    type: Literal["event", "appointment"] = "event"
 
 
 class CalendarListOutput(BaseModel):
@@ -84,6 +85,8 @@ def _require_calendar() -> None:
 
 
 async def _user(db, context: ToolExecutionContext):
+    if context.organization_id is not None:
+        raise ToolExecutionDenied("Calendar is personal-only in organization scope")
     user = await IdentityRepository(db).get_user_by_id(context.user_id)
     if user is None:
         raise ToolExecutionDenied("Authenticated user not found")

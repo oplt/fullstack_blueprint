@@ -36,6 +36,34 @@ from backend.modules.memory.service import MemoryService
 
 router = APIRouter()
 
+_TRANSIENT_WRITE_REJECTIONS = frozenset(
+    {
+        "mem0_unavailable",
+        "mem0_empty_response",
+        "embedding_unavailable",
+        "embedding_rejected",
+        "native_write_failed",
+        "remote_write_failed",
+        "remote_write_uncertain",
+        "memory_disabled",
+        "memory_write_disabled",
+    }
+)
+_CONFLICT_WRITE_REJECTIONS = frozenset(
+    {"version_chain_changed", "consolidation_delete_requires_confirmation"}
+)
+
+
+def _raise_write_failure(result) -> None:
+    """Expose transient/conflict failures without claiming a successful write."""
+    if result.accepted:
+        return
+    reason = result.rejection_reason
+    if reason in _TRANSIENT_WRITE_REJECTIONS:
+        raise HTTPException(status_code=503, detail="Memory engine unavailable; retry later")
+    if reason in _CONFLICT_WRITE_REJECTIONS:
+        raise HTTPException(status_code=409, detail="Memory changed; refresh before retrying")
+
 
 def _memory_to_response(item: MemoryItem) -> MemoryItemResponse:
     meta = item.metadata
@@ -213,6 +241,7 @@ async def create_memory(
         ) from None
     if not result.accepted and result.rejection_reason == "mem0_unavailable":
         raise HTTPException(status_code=503, detail="Memory engine unavailable")
+    _raise_write_failure(result)
     return MemoryWriteResponse(
         memory_id=result.memory_id,
         memory_level=result.memory_level,
@@ -244,6 +273,7 @@ async def correct_memory(
     )
     if not result.accepted and result.rejection_reason == "mem0_unavailable":
         raise HTTPException(status_code=503, detail="Memory engine unavailable")
+    _raise_write_failure(result)
     return MemoryWriteResponse(
         memory_id=result.memory_id,
         memory_level=result.memory_level,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from fastapi import HTTPException
@@ -70,25 +71,58 @@ def assistant_tool_enabled(identifier: str) -> bool:
     return _feature_enabled(identifier)
 
 
-async def discover_assistant_tools(  # noqa: C901
+def _personal_only_in_organization_scope(identifier: str) -> bool:
+    return identifier.startswith(("projects.", "calendar."))
+
+
+def _prompt_terms(prompt: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", prompt.casefold())
+    return {
+        term
+        for term in re.findall(r"\w{2,}", normalized, flags=re.UNICODE)
+        if len(term) >= MIN_TOOL_TERM_LENGTH
+    }
+
+
+async def discover_assistant_tools(  # noqa: C901, PLR0912, PLR0915
     user: User,
     *,
     mcp_connection_id: str | None = None,
     scope: AssistantExecutionScope | None = None,
     prompt: str = "",
+    required_tools: list[dict] | None = None,
+    enforce_required: bool = False,
 ) -> AssistantToolset:
-    """Discover only tools that are enabled, authorized and executable now."""
+    """Discover only enabled, authorized and executable tools.
+
+    Authorization and personal-only scope filtering happen before any budget
+    cap, so denied tools cannot starve an allowed one. Pending approval tools
+    are reserved first and must keep their exact persisted version.
+    """
 
     registry = build_default_tool_registry()
     scope = scope or AssistantExecutionScope.personal(user)
     identifiers = [
         descriptor.identifier
         for descriptor in registry.descriptors()
-        if mcp_connection_id is None
-        and not descriptor.external
-        and _feature_enabled(descriptor.identifier)
+        if not descriptor.external and _feature_enabled(descriptor.identifier)
     ]
+    if scope.organization_id is not None:
+        identifiers = [
+            identifier
+            for identifier in identifiers
+            if not _personal_only_in_organization_scope(identifier)
+        ]
+    context = ToolExecutionContext(
+        user_id=scope.user_id,
+        tenant_id=scope.tenant_id,
+        organization_id=scope.organization_id,
+        run_id="discovery",
+        permissions=scope.permissions,
+        is_admin=user.is_admin,
+    )
     external_degraded = False
+    external_ids: set[str] = set()
 
     if scope.restricted_external_context and mcp_connection_id is not None:
         raise HTTPException(403, "External tools cannot receive application context")
@@ -101,14 +135,17 @@ async def discover_assistant_tools(  # noqa: C901
         from backend.modules.mcp.tools import register_mcp_tools  # noqa: PLC0415
 
         try:
-            identifiers += await register_mcp_tools(
-                registry,
-                user.id,
-                connection_id=mcp_connection_id,
-                organization_id=scope.organization_id,
-                prompt=prompt,
-                tool_limit=max(0, settings.ASSISTANT_MAX_TOOLS - len(identifiers)),
+            external_ids = set(
+                await register_mcp_tools(
+                    registry,
+                    user.id,
+                    connection_id=mcp_connection_id,
+                    organization_id=scope.organization_id,
+                    prompt=prompt,
+                    tool_limit=settings.ASSISTANT_MAX_TOOLS,
+                )
             )
+            identifiers += sorted(external_ids)
         except HTTPException as exc:
             if mcp_connection_id is not None:
                 raise
@@ -120,44 +157,111 @@ async def discover_assistant_tools(  # noqa: C901
                 raise HTTPException(503, "Selected connection is temporarily unavailable") from None
             logger.warning("MCP tool discovery unavailable")
             external_degraded = True
-    context = ToolExecutionContext(
-        user_id=scope.user_id,
-        tenant_id=scope.tenant_id,
-        organization_id=scope.organization_id,
-        run_id="discovery",
-        permissions=scope.permissions,
-        is_admin=user.is_admin,
-    )
-    authorized = []
+
+    authorized: list[str] = []
     for identifier in identifiers:
         try:
             registry.authorize(identifier, context)
         except ToolExecutionDenied:
             continue
         authorized.append(identifier)
-    identifiers = authorized
-    if len(identifiers) > settings.ASSISTANT_MAX_TOOLS:
-        terms = {
-            term
-            for term in re.findall(r"[a-z0-9_]{3,}", prompt.casefold())
-            if len(term) >= MIN_TOOL_TERM_LENGTH
-        }
+
+    required = [item for item in (required_tools or []) if item.get("identifier")]
+    required_ids = list(dict.fromkeys(str(item["identifier"]) for item in required))
+    if enforce_required:
+        authorized_set = set(authorized)
+        for item in required:
+            identifier = str(item["identifier"])
+            if identifier not in authorized_set:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Approved capability is unavailable; review again",
+                )
+            expected_version = item.get("version")
+            if expected_version is not None and registry.get(identifier).definition.version != int(
+                expected_version
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Approved capability changed; review again",
+                )
+    required_ids = [identifier for identifier in required_ids if identifier in set(authorized)]
+    if len(required_ids) > settings.ASSISTANT_MAX_TOOLS:
+        raise HTTPException(409, "Pending tool set exceeds execution budget")
+
+    remaining = [identifier for identifier in authorized if identifier not in set(required_ids)]
+    selected = list(required_ids)
+    available_slots = max(0, settings.ASSISTANT_MAX_TOOLS - len(selected))
+    if len(remaining) > available_slots:
+        terms = _prompt_terms(prompt)
 
         def score(identifier: str) -> tuple[int, str]:
             descriptor = registry.get(identifier).definition
             haystack = f"{identifier} {descriptor.description}".casefold()
             return (-sum(1 for term in terms if term in haystack), identifier)
 
-        identifiers = sorted(identifiers, key=score)[: settings.ASSISTANT_MAX_TOOLS]
-    if mcp_connection_id is not None and not identifiers:
+        external_reserve = 0
+        if mcp_connection_id is None and external_ids and available_slots > 0:
+            external_reserve = min(
+                settings.ASSISTANT_MCP_TOOL_RESERVE,
+                available_slots,
+            )
+        native_remaining = sorted(
+            (identifier for identifier in remaining if identifier not in external_ids),
+            key=score,
+        )
+        external_remaining = sorted(
+            (identifier for identifier in remaining if identifier in external_ids),
+            key=score,
+        )
+        if external_reserve:
+            external_selected = external_remaining[:external_reserve]
+            native_budget = available_slots - len(external_selected)
+            native_selected = native_remaining[:native_budget]
+            selected += native_selected + external_selected
+            leftovers = sorted(
+                (identifier for identifier in remaining if identifier not in set(selected)),
+                key=score,
+            )
+            selected += leftovers[: available_slots - len(selected)]
+        elif mcp_connection_id is not None:
+            external_selected = external_remaining[:available_slots]
+            native_budget = max(0, available_slots - len(external_selected))
+            selected += external_selected + native_remaining[:native_budget]
+        else:
+            selected += sorted(remaining, key=score)[:available_slots]
+    else:
+        selected += remaining
+    if mcp_connection_id is not None and not selected:
         raise HTTPException(409, "Selected connection has no available approved tools")
-    descriptors = registry.descriptors(identifiers)
+    descriptors = registry.descriptors(selected)
     return AssistantToolset(
         registry=registry,
-        tool_ids=identifiers,
+        tool_ids=selected,
         descriptors=descriptors,
         external_degraded=external_degraded,
     )
+
+
+def _discovery_prompt(messages: list[AiMessage]) -> str:
+    """Use the current objective plus a bounded trusted recent history."""
+
+    parts: list[str] = []
+    for message in messages[-6:]:
+        raw = message.content
+        if isinstance(raw, list):
+            texts: list[str] = []
+            for part in raw:
+                text = getattr(part, "text", None)
+                if getattr(part, "kind", None) == "text" and isinstance(text, str):
+                    texts.append(text)
+            raw = " ".join(texts)
+        content = (raw or "").strip()
+        if not content:
+            continue
+        if message.role in {AiMessageRole.USER, AiMessageRole.ASSISTANT}:
+            parts.append(content[:2_000])
+    return "\n".join(parts)
 
 
 def _model_supports_tools(gateway: AiModelGateway, *, provider_key: str, model: str) -> bool:
@@ -196,6 +300,7 @@ async def _generate_without_tools(
             AiMessage(role=AiMessageRole.SYSTEM, content=f"{system_prompt}{limitation}"),
             *messages,
         ],
+        max_output_tokens=settings.AI_MAX_OUTPUT_TOKENS,
         metadata={"run_id": run_id, "user_id": user_id, "provider_key": provider_key},
     )
     with use_policy(policy):
@@ -231,7 +336,7 @@ class AssistantOrchestrator:
         self.toolset = toolset
         self.scope = scope or AssistantExecutionScope.personal(user)
 
-    async def execute(
+    async def execute(  # noqa: C901, PLR0912
         self,
         *,
         system_prompt: str,
@@ -250,13 +355,62 @@ class AssistantOrchestrator:
         ledger=None,
     ) -> tuple[AgentRunState, AiProviderResponse | None]:
         scope = self.scope
+        pending_calls = list(initial_state.pending_tool_calls) if initial_state else []
+        if initial_state is not None and initial_state.pending_tool_call is not None:
+            pending_calls.append(initial_state.pending_tool_call)
+        saved_versions = {
+            str(item.get("identifier")): item.get("version")
+            for item in (initial_state.selected_tools if initial_state else [])
+            if item.get("identifier")
+        }
+        if initial_state is not None and initial_state.approval is not None:
+            saved_versions[initial_state.approval.tool_identifier] = (
+                initial_state.approval.tool_version
+            )
+        required_tools = [
+            {
+                "identifier": str(call.get("name")),
+                "version": saved_versions.get(str(call.get("name"))),
+            }
+            for call in pending_calls
+            if call.get("name")
+        ]
+        discovery_prompt = _discovery_prompt(messages)
         with use_policy(self.policy):
             toolset = self.toolset or await discover_assistant_tools(
                 self.user,
                 mcp_connection_id=mcp_connection_id,
                 scope=scope,
-                prompt=messages[-1].content or "" if messages else "",
+                prompt=discovery_prompt,
+                required_tools=required_tools,
+                enforce_required=initial_state is not None,
             )
+        required_ids = {item["identifier"] for item in required_tools}
+        if required_ids - set(toolset.tool_ids):
+            raise HTTPException(
+                status_code=409,
+                detail="Approved capability is unavailable; review again",
+            )
+        for identifier, version in saved_versions.items():
+            if version is None or identifier not in toolset.tool_ids:
+                continue
+            try:
+                live_version = toolset.registry.get(identifier).definition.version
+            except KeyError:
+                continue
+            if live_version != int(version):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Approved capability changed; review again",
+                )
+        if initial_state is not None and not initial_state.selected_tools:
+            initial_state.selected_tools = [
+                {
+                    "identifier": descriptor.identifier,
+                    "version": descriptor.version,
+                }
+                for descriptor in toolset.descriptors
+            ]
         if toolset.external_degraded and progress_sink is not None:
             await progress_sink(
                 AssistantProgressEvent(
@@ -272,7 +426,12 @@ class AssistantOrchestrator:
             if mcp_connection_id is not None:
                 raise HTTPException(409, "Selected account requires a model with tool support")
             if initial_state is not None:
-                return initial_state, None
+                raise AiProviderError(
+                    "Approved capability is unavailable because the model or toolset "
+                    "cannot execute tools",
+                    kind=AiErrorKind.INVALID_REQUEST,
+                    provider_key=provider_key,
+                )
             # Keep conversational functionality truthful when the selected
             # model cannot call tools; never simulate tool execution.
             return await _generate_without_tools(
@@ -293,6 +452,10 @@ class AssistantOrchestrator:
                 "\n\nThe user selected a specific external account. State whether you consulted "
                 "it, and only report account data supported by a successful tool result."
             )
+        try:
+            model_spec = self.gateway.models.get(provider_key, model)
+        except Exception:
+            model_spec = None
         definition = AgentDefinitionConfig(
             key="assistant",
             name="Application assistant",
@@ -303,9 +466,14 @@ class AssistantOrchestrator:
             max_steps=settings.AI_AGENT_MAX_STEPS,
             max_tool_calls=min(settings.AI_AGENT_MAX_TOOL_CALLS, settings.AI_MAX_TOOL_CALLS),
             max_tokens=settings.AI_AGENT_MAX_TOKENS,
+            max_cost_micros=settings.AI_TENANT_MAX_COST_MICROS,
             timeout_seconds=min(
                 settings.AI_AGENT_TIMEOUT_SECONDS, settings.AI_REQUEST_TIMEOUT_SECONDS
             ),
+            context_window=model_spec.context_window if model_spec else None,
+            max_output_tokens=model_spec.max_output_tokens if model_spec else None,
+            input_cost_per_million=(model_spec.input_cost_per_million if model_spec else 0),
+            output_cost_per_million=(model_spec.output_cost_per_million if model_spec else 0),
         )
         runtime = AgentRuntime(
             provider=self.gateway,
@@ -334,10 +502,17 @@ class AssistantOrchestrator:
                 initial_sources=initial_sources,
             )
         if state.status == "failed":
+            if state.last_error_kind:
+                error_kind = AiErrorKind(state.last_error_kind)
+            else:
+                error_kind = AiErrorKind.PROVIDER
             raise AiProviderError(
                 state.last_error or "Assistant tool execution failed",
-                kind=AiErrorKind.PROVIDER,
+                kind=error_kind,
                 provider_key=provider_key,
+                status_code=None,
+                retryable=bool(state.last_error_retryable),
+                reason=state.last_error_reason,
             )
         return state, response
 

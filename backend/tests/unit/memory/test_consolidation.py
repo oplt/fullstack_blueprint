@@ -136,8 +136,8 @@ def test_consolidate_collapses_identical_results_and_keeps_newer() -> None:
 
 def test_identical_content_in_distinct_projects_stays_distinct() -> None:
     consolidator = MemoryConsolidator()
-    first = _item("The project uses PostgreSQL.", memory_id="first")
-    second = _item("The project uses PostgreSQL.", memory_id="second")
+    first = _item("The project uses PostgreSQL.", memory_id="first", level=MemoryLevel.PROJECT)
+    second = _item("The project uses PostgreSQL.", memory_id="second", level=MemoryLevel.PROJECT)
     first.metadata.project_id = "project-1"
     second.metadata.project_id = "project-2"
 

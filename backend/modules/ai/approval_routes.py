@@ -56,14 +56,18 @@ async def decide_assistant_approval(
     payload: AssistantApprovalDecision,
     current_user: User = Depends(get_current_user),
 ):
-    status, decided_id, output_text = await AssistantApprovalService(current_user).decide(
+    outcome = await AssistantApprovalService(current_user).decide(
         run_id=run_id,
         approval_id=approval_id,
         approved=payload.approved,
     )
     return AssistantApprovalResponse(
         run_id=run_id,
-        status=status,
-        approval_id=decided_id,
-        output_text=output_text,
+        status=outcome.status,
+        approval_id=outcome.approval_id,
+        output_text=outcome.output_text,
+        sources=outcome.sources,
+        receipts=outcome.receipts,
+        revision=outcome.revision,
+        error_code=outcome.error_code,
     )

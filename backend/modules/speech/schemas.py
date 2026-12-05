@@ -136,6 +136,7 @@ class TranscriptResponse(BaseModel):
 
 
 class TranscriptSegmentEdit(BaseModel):
+    id: str | None = Field(default=None, max_length=64)
     start_ms: int = Field(ge=0)
     end_ms: int = Field(ge=0)
     text: str = Field(min_length=1, max_length=20_000)

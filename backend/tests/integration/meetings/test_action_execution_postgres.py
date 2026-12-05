@@ -130,7 +130,10 @@ async def test_approved_action_executes_once_and_replays_without_duplication(  #
                 )
             assert unresolved.value.status_code == 409
             reviewed = await service.update_action(
-                meeting_id, action_id, user.id, MeetingActionUpdate(reviewed=True)
+                meeting_id,
+                action_id,
+                user.id,
+                MeetingActionUpdate(reviewed=True, expected_revision=1),
             )
             assert reviewed.revision == 2
             assert reviewed.resolution_status == "resolved"
@@ -142,7 +145,11 @@ async def test_approved_action_executes_once_and_replays_without_duplication(  #
                 meeting_id,
                 action_id,
                 user.id,
-                MeetingActionUpdate(title="Fix the Alembic migration", reviewed=True),
+                MeetingActionUpdate(
+                    title="Fix the Alembic migration",
+                    reviewed=True,
+                    expected_revision=2,
+                ),
             )
             assert edited.status == "proposed"
             assert edited.approved_at is None

@@ -42,7 +42,12 @@ def test_normalization_bounds_event_count_and_reports_ignored_types():
                         "value": {
                             "metadata": {"phone_number_id": "111"},
                             "statuses": [
-                                {"id": "wamid.1", "status": "delivered", "timestamp": "1700000000"}
+                                {
+                                    "id": "wamid.1",
+                                    "status": "delivered",
+                                    "timestamp": "1700000000",
+                                    "recipient_id": "32470000001",
+                                }
                             ],
                             "messages": [
                                 {

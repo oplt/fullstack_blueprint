@@ -4,6 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from backend.core.config import settings
+from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.ai import stream_routes
 from backend.modules.ai.assistant_prompt import ASSISTANT_INSTRUCTIONS
 from backend.modules.ai.contracts import AiMessageRole
@@ -12,11 +14,12 @@ from backend.modules.ai.providers import LocalHeuristicProvider
 from backend.modules.ai.schemas import AiPageContext, AiStreamRequest
 from backend.modules.ai.stream_routes import stream_ai_run
 from backend.modules.projects.service import ProjectsService
+from backend.modules.rag.prompt_context_service import PromptContextOutcome
 from fastapi import HTTPException
 
 
 @pytest.mark.asyncio
-async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None:
+async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None:  # noqa: C901
     class FailingProvider(LocalHeuristicProvider):
         def stream_contract(self, _request):
             raise AiProviderError("secret provider response")
@@ -28,14 +31,20 @@ async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None
         async def ensure_conversation(self, _user, _conversation_id, **_kwargs):
             return SimpleNamespace(id="conv-1")
 
-        async def validate_voice_sources(self, _user_id, _history):
+        async def validate_voice_sources(self, _user_id, _history, **_kwargs):
             return None
 
-        async def validate_voice_source(self, _user_id, _recording_id, _transcript_id):
+        async def validate_voice_source(self, _user_id, _recording_id, _transcript_id, **_kwargs):
             return None
 
         async def persist_message(self, **_kwargs):
             return SimpleNamespace(id="msg-1")
+
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
 
         async def create_run(self, _user, **kwargs):
             return SimpleNamespace(
@@ -198,3 +207,59 @@ async def test_reference_data_never_enters_system_policy(monkeypatch, response_f
     assert injection in messages[0].content
     assert messages[-1].content == "Explain context"
     assert service.create_run.await_args.kwargs["input_source"] == source
+
+
+def test_local_only_context_routes_to_a_local_provider_before_egress():
+    captured = {}
+
+    class Gateway:
+        def select(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(key="local", base_url=None), None, "local-model"
+
+    provider, _spec, model = stream_routes._select_generation_provider(
+        Gateway(), AiStreamRequest(user_prompt="private"), ProcessingPolicy.LOCAL_ONLY
+    )
+    assert provider.key == "local"
+    assert model == "local-model"
+    assert "local" in captured["policy"].allowed_providers
+
+
+def test_explicit_remote_provider_is_rejected_for_local_only_context():
+    class Gateway:
+        def select(self, **_kwargs):
+            return SimpleNamespace(key="openai", base_url=None), None, "remote-model"
+
+    with pytest.raises(HTTPException) as error:
+        stream_routes._select_generation_provider(
+            Gateway(),
+            AiStreamRequest(user_prompt="private", provider_key="openai"),
+            ProcessingPolicy.LOCAL_ONLY,
+        )
+    assert error.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_memory_only_turn_does_not_force_document_retrieval(monkeypatch):
+    monkeypatch.setattr(settings, "RAG_ENABLED", True)
+    monkeypatch.setattr(settings, "MEMORY_ENABLED", True)
+    build = AsyncMock(
+        return_value=PromptContextOutcome(
+            system_context=None,
+            document_context="",
+            memory_context="remembered preference",
+        )
+    )
+    monkeypatch.setattr(stream_routes.PromptContextService, "build", build)
+
+    context = await stream_routes._resolve_assistant_context(
+        None,
+        SimpleNamespace(id="user-1"),
+        "hello",
+        None,
+        required=False,
+        include_retrieval=False,
+    )
+    assert context is not None
+    assert context.memory_context == "remembered preference"
+    assert build.await_args.kwargs["include_retrieval"] is False

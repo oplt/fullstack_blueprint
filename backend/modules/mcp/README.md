@@ -165,5 +165,31 @@ backend/.venv/bin/python -m pytest backend/tests/contracts/mcp/test_protocol.py 
 
 It replaces only HTTP transport with ASGI transport, needs no credentials, and
 does not expose an unauthenticated server on a network port. Transport security
-has separate tests in `test_mcp_transport.py`; transaction and concurrency tests
+has separate tests in `backend/tests/contracts/mcp/test_transport.py`; transaction and concurrency tests
 require disposable PostgreSQL/pgvector.
+
+## Inbound MCP status
+
+Blueprint does not expose an authenticated inbound MCP server. The existing
+FastMCP fixture is local test-only ASGI protocol coverage and is never mounted
+as an application route. Inbound MCP requires a separate product use case,
+verified issuer/audience/token scopes, a default-off deployment flag, isolated
+session and origin handling, and security review. It must not expose raw
+credentials or the full backend catalog.
+
+## MCP-C03 resources and prompts status
+
+The read-only MVP does not expose MCP resources, prompts, subscriptions or
+automatic RAG ingestion. Server configurations reject resource/prompt,
+elicitation, sampling and roots capability declarations. Remote resource links
+and prompt definitions cannot be fetched or automatically indexed through the
+MCP adapter.
+
+## MCP-A12 release verification status
+
+The real-SDK protocol test is not a deployment benchmark or live-provider readiness
+claim. Production release evidence additionally requires disposable PostgreSQL,
+Redis, migration upgrade/rollback and container-network runs. The deterministic
+tool-budget test records candidate count, selected count and serialized catalog
+bytes for the 32-account/32-tool worst case. It does not claim latency or model
+throughput until measured in a deployed environment.

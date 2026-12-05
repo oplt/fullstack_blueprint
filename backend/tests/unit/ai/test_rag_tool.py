@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 import pytest
 from backend.modules.agents.contracts import ToolExecutionContext, ToolExecutionDenied
 from backend.modules.rag import tools as rag_tools
+from backend.modules.rag.scope import RetrievalScope
+from backend.modules.rag.search_repository import RagSearchRepository
 
 
 @pytest.fixture(autouse=True)
@@ -111,6 +113,8 @@ async def test_context_documents_constrain_model_selected_search(monkeypatch):
     assert retrieve.await_args.args[0].filters == {
         "document_ids": ["document-1"],
         "owner_scoped": True,
+        "organization_scoped": True,
+        "organization_id": None,
     }
 
 
@@ -173,3 +177,58 @@ async def test_model_cannot_switch_selected_project(monkeypatch):
             rag_tools.KnowledgeSearchInput(query="requirements", project_id="other-project"),
             context().model_copy(update={"project_id": "selected-project"}),
         )
+
+
+def test_retrieval_scope_applies_organization_predicate_in_sql():
+    repo = RagSearchRepository(None)  # filter construction does not touch the session
+    organization = repo._retrieval_scope_filters(
+        RetrievalScope(
+            user_id="user-1",
+            project_id=None,
+            document_ids=None,
+            organization_id="org-1",
+            organization_scoped=True,
+        )
+    )
+    personal = repo._retrieval_scope_filters(
+        RetrievalScope(
+            user_id="user-1",
+            project_id=None,
+            document_ids=None,
+            organization_id=None,
+            organization_scoped=True,
+        )
+    )
+    assert organization is not None and personal is not None
+    organization_sql = " AND ".join(str(clause) for clause in organization)
+    personal_sql = " AND ".join(str(clause) for clause in personal)
+    assert "rag_documents.organization_id" in organization_sql
+    assert "rag_documents.organization_id IS NULL" in personal_sql
+
+
+@pytest.mark.asyncio
+async def test_unrestricted_search_does_not_enumerate_workspace_documents(monkeypatch):
+    monkeypatch.setattr(
+        rag_tools, "RagConfig", SimpleNamespace(from_settings=lambda: SimpleNamespace(enabled=True))
+    )
+    monkeypatch.setattr(
+        rag_tools,
+        "_allowed_document_ids",
+        AsyncMock(side_effect=AssertionError("Unrestricted search must not enumerate ids")),
+    )
+    retrieve = AsyncMock(
+        return_value=SimpleNamespace(
+            chunks=[], degraded=False, no_matches=True, degradation_reason=None
+        )
+    )
+    monkeypatch.setattr(
+        "backend.modules.rag.service.RagPipelineService",
+        lambda *_args: SimpleNamespace(retrieval=SimpleNamespace(retrieve=retrieve)),
+    )
+    output = await rag_tools.knowledge_search(
+        rag_tools.KnowledgeSearchInput(query="requirements"), context()
+    )
+    assert output.no_matches is True
+    request = retrieve.await_args.args[0]
+    assert "document_ids" not in request.filters
+    assert request.organization_scoped is True

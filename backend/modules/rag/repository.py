@@ -198,6 +198,8 @@ class RagRepository:
         document_ids: list[str],
         *,
         project_id: str | None = None,
+        organization_id: str | None = None,
+        organization_scoped: bool = False,
     ) -> list[str]:
         if not document_ids:
             return []
@@ -206,6 +208,12 @@ class RagRepository:
             RagDocument.deleted_at.is_(None),
             RagDocument.id.in_(document_ids),
         )
+        if organization_scoped:
+            stmt = stmt.where(
+                RagDocument.organization_id.is_(None)
+                if organization_id is None
+                else RagDocument.organization_id == organization_id
+            )
         if project_id:
             stmt = stmt.where(RagDocument.project_id == project_id)
         result = await self.db.execute(stmt)

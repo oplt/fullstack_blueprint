@@ -20,6 +20,11 @@ class RetrievalScope:
     exclude_parents: bool = False
     index_revision_ids: tuple[str, ...] | None = None
     metadata: RetrievalMetadataFilter | None = None
+    # Fail-closed workspace binding. ``organization_scoped`` distinguishes an
+    # explicit personal scope (IS NULL) from a legacy caller without workspace
+    # context, which must not accidentally search organization documents.
+    organization_id: str | None = None
+    organization_scoped: bool = False
 
 
 class EmptyDocumentAllowList(Exception):

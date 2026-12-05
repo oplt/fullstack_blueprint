@@ -123,6 +123,43 @@ async def test_prompt_references_match_included_memories() -> None:
 
 
 @pytest.mark.asyncio
+async def test_prompt_context_serializes_when_memory_service_is_injected():
+    events: list[str] = []
+    memory = AsyncMock()
+
+    async def recall(*_args, **_kwargs):
+        events.append("memory")
+        return "", [], False
+
+    memory.recall_for_prompt = AsyncMock(side_effect=recall)
+    composer = PromptContextService(
+        AsyncMock(),
+        memory=memory,
+        memory_config=replace(MemoryConfig.from_settings(), enabled=True, mem0_mode="oss"),
+        rag_config=replace(RagConfig.from_settings(), enabled=True),
+    )
+
+    async def retrieve(**_kwargs):
+        events.append("retrieve")
+        return RetrievalOutcome(chunks=[])
+
+    composer._retrieve = AsyncMock(side_effect=retrieve)
+
+    await composer.build(
+        query="fact",
+        user_id="owner",
+        agent_id="default",
+        run_id=None,
+        project_id=None,
+        document_ids=None,
+        top_k=5,
+    )
+
+    assert events == ["retrieve", "memory"]
+    assert memory.recall_for_prompt.await_args.kwargs["audit_commit"] is False
+
+
+@pytest.mark.asyncio
 async def test_agent_context_shares_evidence_budget_and_filters_references() -> None:
     memory_config = replace(
         MemoryConfig.from_settings(), enabled=True, mem0_mode="oss", context_token_budget=2000

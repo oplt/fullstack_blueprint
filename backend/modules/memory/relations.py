@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest
 from backend.modules.memory.config import MemoryConfig
-from backend.modules.memory.consolidation import ConsolidationDecision
+from backend.modules.memory.consolidation import ConsolidationDecision, requested_expiry
 from backend.modules.memory.domain import ConsolidationOperation, MemoryCandidate, MemoryItem
 from backend.modules.memory.extraction import GenerationGateway
 from backend.modules.memory.policies import contains_secret
@@ -161,7 +161,7 @@ def _validated_relations(output: RelationOutput, candidate: MemoryCandidate, poo
         if assessment.relation == "equivalent" and (
             assessment.candidate.value.casefold() != assessment.existing.value.casefold()
             or candidate.valid_from != old.metadata.valid_from
-            or candidate.expires_at != old.metadata.expires_at
+            or candidate.expires_at != requested_expiry(old.metadata)
         ):
             continue
         relations.append(assessment.model_dump())
@@ -234,7 +234,7 @@ async def classify_relations(
     )
     output = await _structured_result(request, gateway, RelationOutput)
     if output is None:
-        return additive
+        return ConsolidationDecision(ConsolidationOperation.ADD, reason="relation_unknown")
     relations = _validated_relations(output, candidate, pool)
     equivalents = [r for r in relations if r["relation"] == "equivalent"]
     if equivalents and len(equivalents) == len(relations):

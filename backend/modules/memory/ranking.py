@@ -122,6 +122,7 @@ class MemoryRankingWeights:
     confidence: float = 0.1
     recency: float = 0.1
     context: float = 0.1
+    fusion: float = 0.2
 
 
 class MemoryRanker:
@@ -148,6 +149,7 @@ class MemoryRanker:
             return []
 
         relevance = self._relevance_scores(valid_items, query=query, hybrid_enabled=hybrid_enabled)
+        fusion = self._fusion_scores(valid_items)
         scored: list[tuple[float, MemoryItem]] = []
         for item in valid_items:
             semantic = relevance.get(item.id, 0.0)
@@ -167,14 +169,49 @@ class MemoryRanker:
                 )
             )
             item.relevance_score = semantic
-            item.fusion_score = sum(1 / (60 + rank) for rank in item.channel_ranks.values())
-            final = semantic * (self.weights.relevance + prior) + 0.1 * item.fusion_score
+            item.fusion_score = fusion.get(item.id, 0.0)
+            item.metadata.provenance["relevance_status"] = self._relevance_status(
+                item, query=query, hybrid_enabled=hybrid_enabled
+            )
+            final = (
+                semantic * (self.weights.relevance + prior)
+                + self.weights.fusion * item.fusion_score
+            )
             item.ranking_score = round(final, 6)
             scored.append((round(final, 6), item))
 
         scored.sort(key=lambda entry: (-entry[0], entry[1].id))
         ordered = [item for _score, item in scored]
         return ordered[:limit] if limit is not None else ordered
+
+    @staticmethod
+    def _relevance_status(item: MemoryItem, *, query: str | None, hybrid_enabled: bool) -> str:
+        if normalized_provider_score(item) is not None:
+            return "calibrated"
+        if query and hybrid_enabled:
+            lexical = lexical_overlap(query, item.content)
+            entities = entity_overlap(
+                extract_entities(query), item.metadata.entities or extract_entities(item.content)
+            )
+            if lexical > 0 or entities > 0:
+                return "heuristic"
+        return "unavailable"
+
+    @staticmethod
+    def _fusion_scores(items: list[MemoryItem]) -> dict[str, float]:
+        channels = sorted({channel for item in items for channel in item.channel_ranks})
+        rankings: list[list[str]] = []
+        for channel in channels:
+            ranked = sorted(
+                (item for item in items if channel in item.channel_ranks),
+                key=lambda item: (item.channel_ranks[channel], item.id),
+            )
+            rankings.append([item.id for item in ranked])
+        if not rankings:
+            return {}
+        fused = dict(reciprocal_rank_fusion(rankings))
+        best = len(rankings) / 61
+        return {item_id: min(1.0, score / best) for item_id, score in fused.items()}
 
     def _relevance_scores(
         self,

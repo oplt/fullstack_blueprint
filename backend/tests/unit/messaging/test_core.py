@@ -104,8 +104,11 @@ def test_prompt_readiness_enforces_role_boundary(user_template, system_template,
         ("Ready.", True),
         ("ready", True),
         ("The assistant is ready.", True),
+        ("ready!", True),
         ("Not ready", False),
         ("No", False),
+        ("Ready? No", False),
+        ("Ready. Extra error text", False),
         ("", False),
         ("ready " + "x" * 300, False),
     ],
@@ -114,12 +117,14 @@ async def test_readiness_test_requires_expected_response(monkeypatch, output, ex
     monkeypatch.setattr(messaging_readiness, "readiness", AsyncMock(return_value=[]))
     monkeypatch.setattr(
         messaging_readiness,
-        "messaging_prompt",
-        AsyncMock(return_value=SimpleNamespace(id="version")),
+        "messaging_prompt_snapshot",
+        AsyncMock(return_value=SimpleNamespace(version_id="version")),
     )
     run_prompt = AsyncMock(return_value=SimpleNamespace(output_text=output))
     monkeypatch.setattr(
-        messaging_readiness, "AiRunService", lambda _db: SimpleNamespace(run_prompt=run_prompt)
+        messaging_readiness,
+        "AiRunService",
+        lambda _db: SimpleNamespace(run_resolved_prompt=run_prompt),
     )
     db = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
 
@@ -141,10 +146,11 @@ async def test_readiness_reports_disabled_platform_ai_module(monkeypatch):
     )
     monkeypatch.setattr(
         messaging_readiness,
-        "messaging_prompt",
+        "_messaging_prompt_row",
         AsyncMock(
-            return_value=AiPromptVersion(
-                user_prompt_template="{{user_message}}", system_prompt="Help"
+            return_value=(
+                SimpleNamespace(),
+                AiPromptVersion(user_prompt_template="{{user_message}}", system_prompt="Help"),
             )
         ),
     )

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
 
 def validate_evidence(
     evidence_ids: list[str],
@@ -65,3 +68,55 @@ def validate_candidates(candidates: list, segments: list[dict]) -> None:
             for sid in evidence_ids
         ):
             raise ValueError("Commitment speaker does not match canonical transcript")
+
+
+_MIN_SUPPORT_TERM_LENGTH = 4
+
+
+def _support_terms(text: str) -> set[str]:
+    normalized = unicodedata.normalize("NFKC", text.casefold())
+    return {
+        term
+        for term in re.findall(rf"\w{{{_MIN_SUPPORT_TERM_LENGTH},}}", normalized)
+        if len(term) >= _MIN_SUPPORT_TERM_LENGTH
+    }
+
+
+def evidence_supports_candidate(candidate, segments: list[dict]) -> bool:
+    """Conservative lexical support gate after structural evidence validation.
+
+    The reconciliation model performs the semantic pass. This guard prevents a
+    candidate whose own title/rationale never appears in its cited evidence from
+    being published as confirmed/accepted when the model omitted that check.
+    """
+
+    index = {str(segment["id"]): segment for segment in segments}
+    evidence_text = " ".join(
+        str(index[segment_id].get("text", ""))
+        for segment_id in candidate.evidence_ids
+        if segment_id in index
+    )
+    candidate_text = " ".join(
+        str(value)
+        for value in (
+            getattr(candidate, "title", ""),
+            getattr(candidate, "rationale", ""),
+            getattr(candidate, "description", ""),
+        )
+        if value
+    )
+    expected = _support_terms(candidate_text)
+    if not expected:
+        return True
+    return bool(expected.intersection(_support_terms(evidence_text)))
+
+
+def downgrade_unsupported_candidates(analysis, segments: list[dict]) -> None:
+    for decision in analysis.decisions:
+        if decision.status == "confirmed" and not evidence_supports_candidate(decision, segments):
+            decision.status = "unresolved"
+    for commitment in analysis.commitments:
+        if commitment.status == "accepted" and not evidence_supports_candidate(
+            commitment, segments
+        ):
+            commitment.status = "uncertain"

@@ -67,6 +67,8 @@ async def _resolve_public_addresses(host: str, port: int) -> set[str]:
 
 ConnectionTester = Callable[[dict[str, str]], Awaitable[bool]]
 CredentialRefresher = Callable[[dict[str, str]], Awaitable[dict[str, str]]]
+AUDIT_STRING_MAX = 128
+AUDIT_LIST_MAX = 32
 
 
 class IntegrationRegistry:
@@ -82,6 +84,7 @@ class IntegrationRegistry:
         definition: IntegrationDefinition,
         credentials: dict[str, str],
         scopes: list[str],
+        provider_account_id: str | None = None,
     ) -> TenantIntegration:
         if not settings.INTEGRATIONS_ENABLED or not definition.enabled:
             raise HTTPException(status_code=503, detail="Integrations are disabled")
@@ -92,6 +95,7 @@ class IntegrationRegistry:
             tenant_id=tenant_id,
             installed_by_user_id=user_id,
             integration_definition_id=definition.id,
+            provider_account_id=provider_account_id,
             encrypted_credentials=self.cipher.encrypt(credentials),
             granted_scopes_json=scopes,
         )
@@ -243,13 +247,50 @@ class IntegrationRegistry:
         action: str,
         metadata: dict,
     ) -> None:
+        allowed = {
+            "count",
+            "reason",
+            "stage",
+            "dispatched",
+            "operation_id",
+            "run_id",
+            "tool_id",
+            "timestamp",
+            "healthy",
+            "scopes",
+            "provider",
+            "direction",
+            "job_id",
+            "parent_job_id",
+            "installation_id",
+            "operation_kind",
+            "operation_generation",
+        }
+        sanitized: dict = {}
+        for key, value in metadata.items():
+            if key not in allowed:
+                continue
+            if isinstance(value, str):
+                if len(value) <= AUDIT_STRING_MAX:
+                    sanitized[key] = value
+            elif isinstance(value, (bool, int)):
+                sanitized[key] = value
+            elif (
+                isinstance(value, list)
+                and len(value) <= AUDIT_LIST_MAX
+                and all(
+                    isinstance(item, str) and len(item) <= AUDIT_STRING_MAX
+                    for item in value
+                )
+            ):
+                sanitized[key] = list(value)
         self.db.add(
             IntegrationAuditEvent(
                 tenant_id=tenant_id,
                 integration_id=integration_id,
                 user_id=user_id,
                 action=action,
-                metadata_json=metadata,
+                metadata_json=sanitized,
             )
         )
         await self.db.flush()

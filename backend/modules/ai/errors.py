@@ -33,6 +33,7 @@ class AiProviderError(Exception):
         provider_request_id: str | None = None,
         retryable: bool = False,
         attempt: int = 0,
+        reason: str | None = None,
     ) -> None:
         super().__init__(message)
         self.kind = kind
@@ -41,6 +42,7 @@ class AiProviderError(Exception):
         self.provider_request_id = provider_request_id
         self.retryable = retryable
         self.attempt = attempt
+        self.reason = reason
 
 
 def classify_http_status(status_code: int) -> tuple[AiErrorKind, bool]:

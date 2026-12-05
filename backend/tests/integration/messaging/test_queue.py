@@ -65,7 +65,9 @@ async def test_idle_claim_does_not_run_recovery_queries(migrated_db, monkeypatch
         statements.clear()
         async with worker.SessionLocal() as session:
             await worker._recover_expired(session)
-        assert len(statements) == 8
+        # One bounded UPDATE per recovery batch, including the two stale
+        # ready_to_send/send_token reconciliation batches.
+        assert len(statements) == 10
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", capture)
 

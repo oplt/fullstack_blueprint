@@ -30,9 +30,11 @@ from backend.modules.ai.contracts import (
     AiProviderResponse,
     AiToolCall,
 )
+from backend.modules.calendar import tools as calendar_tools
 from backend.modules.projects import tools as project_tools
 from backend.modules.projects.tools import UpdateTaskInput
 from backend.modules.speech import tools as speech_tools
+from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 
@@ -406,3 +408,123 @@ def test_equivalent_default_arguments_share_execution_identity():
         )
         == explicit
     )
+
+
+def _discovery_registry(identifiers: list[str]):
+    class _Input(BaseModel):
+        pass
+
+    registry = TypedToolRegistry()
+    for identifier in identifiers:
+        registry.register(
+            ToolDefinition(
+                identifier=identifier,
+                version=1,
+                description=identifier,
+                required_permissions=frozenset({"ai.tool.read"}),
+            ),
+            input_model=_Input,
+            output_model=_Input,
+            handler=AsyncMock(),
+        )
+    return registry
+
+
+@pytest.mark.asyncio
+async def test_discovery_omits_personal_only_tools_in_organization_scope(monkeypatch):
+    monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
+    monkeypatch.setattr(settings, "PROJECTS_ENABLED", True)
+    monkeypatch.setattr(settings, "CALENDAR_ENABLED", True)
+    monkeypatch.setattr(settings, "NOTES_ENABLED", True)
+    monkeypatch.setattr(
+        assistant,
+        "build_default_tool_registry",
+        lambda: _discovery_registry(["projects.list", "calendar.list_events", "notes.search"]),
+    )
+    scope = AssistantExecutionScope(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id="org-1",
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    toolset = await assistant.discover_assistant_tools(
+        SimpleNamespace(id="user-1", is_admin=False), scope=scope
+    )
+    assert "projects.list" not in toolset.tool_ids
+    assert "calendar.list_events" not in toolset.tool_ids
+    assert "notes.search" in toolset.tool_ids
+
+
+@pytest.mark.asyncio
+async def test_pending_approval_tools_reserve_cap_slots(monkeypatch):
+    monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
+    monkeypatch.setattr(settings, "ASSISTANT_MAX_TOOLS", 2)
+    monkeypatch.setattr(
+        assistant,
+        "build_default_tool_registry",
+        lambda: _discovery_registry(["test.aaa", "test.bbb", "test.zzz"]),
+    )
+    scope = AssistantExecutionScope(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id=None,
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    toolset = await assistant.discover_assistant_tools(
+        SimpleNamespace(id="user-1", is_admin=False),
+        scope=scope,
+        prompt="unrelated words",
+        required_tools=[{"identifier": "test.zzz", "version": 1}],
+        enforce_required=True,
+    )
+    assert "test.zzz" in toolset.tool_ids
+
+
+@pytest.mark.asyncio
+async def test_pending_tool_version_change_requires_review(monkeypatch):
+    monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
+    monkeypatch.setattr(
+        assistant,
+        "build_default_tool_registry",
+        lambda: _discovery_registry(["test.zzz"]),
+    )
+    scope = AssistantExecutionScope(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id=None,
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    with pytest.raises(HTTPException) as error:
+        await assistant.discover_assistant_tools(
+            SimpleNamespace(id="user-1", is_admin=False),
+            scope=scope,
+            required_tools=[{"identifier": "test.zzz", "version": 2}],
+            enforce_required=True,
+        )
+    assert error.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_project_handlers_fail_closed_in_organization_scope():
+    context = ToolExecutionContext(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id="org-1",
+        run_id="run-1",
+        permissions=frozenset({"ai.tool.read", "ai.tool.write"}),
+    )
+    with pytest.raises(ToolExecutionDenied, match="personal-only"):
+        await project_tools.list_projects(project_tools.ListProjectsInput(), context)
+
+
+@pytest.mark.asyncio
+async def test_calendar_handlers_fail_closed_in_organization_scope():
+    context = ToolExecutionContext(
+        user_id="user-1",
+        tenant_id="user-1",
+        organization_id="org-1",
+        run_id="run-1",
+        permissions=frozenset({"ai.tool.read"}),
+    )
+    with pytest.raises(ToolExecutionDenied, match="personal-only"):
+        await calendar_tools._user(None, context)

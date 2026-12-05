@@ -12,15 +12,19 @@ from backend.modules.capabilities.models import (
     TenantIntegration,
 )
 from backend.modules.identity.models import User
+from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.mcp import service as module
 from backend.modules.mcp import tools
+from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.schemas import ConnectRequest, CredentialUpdateRequest
 from backend.modules.mcp.service import McpService
+from backend.modules.platform.models import AppSetting
 from backend.tests.fakes.mcp_server import CATALOG, SERVER
 from backend.tests.fixtures.mcp import seed_mcp
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = [
@@ -168,7 +172,17 @@ async def test_dispatch_uses_rotated_credentials_despite_cached_integration(
     assert result == {"ok": True}
 
 
-@pytest.mark.parametrize("change", ["revoke", "rotate", "configuration", "processing_policy"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "revoke",
+        "rotate",
+        "configuration",
+        "processing_policy",
+        "consent_removed",
+        "module_disabled",
+    ],
+)
 async def test_final_guard_blocks_changed_authorization_before_remote_call(
     connection, monkeypatch, change
 ):
@@ -180,6 +194,9 @@ async def test_final_guard_blocks_changed_authorization_before_remote_call(
 
     async def invoke(_server, _headers, _expected, _arguments, *, before_dispatch, **_kwargs):
         assert not db.in_transaction()
+        before_session = _kwargs.get("before_session")
+        if before_session is not None:
+            await before_session()
         if change == "processing_policy":
             monkeypatch.setattr(module.settings, "PROCESSING_POLICY", "local_only")
         elif change == "configuration":
@@ -188,6 +205,18 @@ async def test_final_guard_blocks_changed_authorization_before_remote_call(
                 "servers",
                 lambda: {"test": SERVER.model_copy(update={"read_only_tools": frozenset()})},
             )
+        elif change == "consent_removed":
+            async with AsyncSession(db.bind) as other:
+                await other.execute(
+                    update(McpConnection).values(
+                        approved=[], generation=McpConnection.generation + 1
+                    )
+                )
+                await other.commit()
+        elif change == "module_disabled":
+            async with AsyncSession(db.bind) as other:
+                other.add(AppSetting(key="platform.module_override.ai", value="false"))
+                await other.commit()
         else:
             async with AsyncSession(db.bind) as other:
                 if change == "revoke":
@@ -210,7 +239,7 @@ async def test_final_guard_blocks_changed_authorization_before_remote_call(
     monkeypatch.setattr(module.client, "invoke", invoke)
     with pytest.raises(HTTPException) as error:
         await McpService(db).execute("owner", "connection", identifier, {}, "run")
-    assert error.value.status_code in {403, 409}
+    assert error.value.status_code in {403, 404, 409}
     assert remote_calls == []
 
 
@@ -265,7 +294,9 @@ async def test_revocation_wins_over_inflight_verification(connection, monkeypatc
     assert current.approved == []
 
 
-@pytest.mark.parametrize("outcome", ["success", "failure", "cancel"])
+@pytest.mark.parametrize(
+    "outcome", ["success", "failure", "cancel_after_dispatch", "cancel_before_dispatch"]
+)
 async def test_call_releases_transaction_and_audits_outcome(connection, monkeypatch, outcome):
     db = connection
     identifier = module.tool_id("connection", CATALOG[0])
@@ -274,8 +305,11 @@ async def test_call_releases_transaction_and_audits_outcome(connection, monkeypa
 
     async def invoke(*_args, before_dispatch, **_kwargs):
         assert not db.in_transaction()
+        if outcome == "cancel_before_dispatch":
+            # Cancellation while still queued: no send may have started.
+            raise asyncio.CancelledError
         await before_dispatch()
-        if outcome == "cancel":
+        if outcome.startswith("cancel"):
             raise asyncio.CancelledError
         if outcome == "failure":
             raise ValueError("private remote error")
@@ -284,19 +318,32 @@ async def test_call_releases_transaction_and_audits_outcome(connection, monkeypa
         return {"confidential": "must not be returned"}
 
     monkeypatch.setattr(module.client, "invoke", invoke)
-    with pytest.raises(asyncio.CancelledError if outcome == "cancel" else HTTPException):
+    with pytest.raises(asyncio.CancelledError if outcome.startswith("cancel") else HTTPException):
         await McpService(db).execute("owner", "connection", identifier, {}, "run")
     events = list(await db.scalars(select(IntegrationAuditEvent)))
     actions = [event.action for event in events]
     assert "mcp.call_attempt" in actions
     expected = {
         "failure": "mcp.call_failed",
-        "cancel": "mcp.call_cancelled",
+        "cancel_after_dispatch": "mcp.call_dispatch_unknown",
+        "cancel_before_dispatch": "mcp.call_cancelled",
         "success": "mcp.call_result_withheld",
     }
     assert expected[outcome] in actions
+    forbidden = {
+        "cancel_after_dispatch": "mcp.call_cancelled",
+        "cancel_before_dispatch": "mcp.call_dispatch_unknown",
+    }.get(outcome)
+    if forbidden:
+        assert forbidden not in actions
     assert "mcp.call_succeeded" not in actions
     assert all("private" not in str(event.metadata_json) for event in events)
+    if outcome == "cancel_after_dispatch":
+        # An in-flight cancellation after dispatch is an unknown receipt, never
+        # proof of undo; the dispatched marker must be visible in the audit.
+        unknown = next(event for event in events if event.action == "mcp.call_dispatch_unknown")
+        assert unknown.metadata_json["dispatched"] is True
+        assert unknown.metadata_json["stage"] == "dispatch_started"
 
 
 async def test_stale_workflow_descriptor_is_rejected_after_reapproval(connection, monkeypatch):
@@ -373,3 +420,152 @@ async def test_workflow_binds_server_reviewed_descriptor_and_rejects_new_revisio
             expected_fingerprints=fingerprints,
         )
     assert error.value.status_code == 409
+
+
+async def test_failing_attempt_audit_prevents_remote_dispatch(connection, monkeypatch):
+    """A non-durable attempt must never be followed by a network dispatch."""
+    db = connection
+    identifier = module.tool_id("connection", CATALOG[0])
+    await db.execute(update(McpConnection).values(approved=[identifier]))
+    await db.commit()
+    remote_calls = []
+
+    async def invoke(*_args, **_kwargs):
+        remote_calls.append(True)
+        return {"ok": True}
+
+    monkeypatch.setattr(module.client, "invoke", invoke)
+
+    async def failing_audit(*_args, **_kwargs):
+        raise SQLAlchemyError("database unavailable during audit persistence")
+
+    monkeypatch.setattr(IntegrationRegistry, "audit", failing_audit)
+    with pytest.raises(HTTPException) as error:
+        await McpService(db).execute("owner", "connection", identifier, {}, "run")
+    assert error.value.status_code == 503
+    assert remote_calls == []
+
+
+async def test_failed_terminal_audit_withholds_result(connection, monkeypatch):
+    """A success audit that cannot be committed durably withholds the result."""
+    db = connection
+    identifier = module.tool_id("connection", CATALOG[0])
+    await db.execute(update(McpConnection).values(approved=[identifier]))
+    await db.commit()
+
+    async def invoke(*_args, before_dispatch, **_kwargs):
+        await before_dispatch()
+        return {"confidential": "must not be returned"}
+
+    monkeypatch.setattr(module.client, "invoke", invoke)
+
+    real_audit = IntegrationRegistry.audit
+
+    async def failing_success_audit(self, *args, **kwargs):
+        if args[3] == "mcp.call_succeeded" or kwargs.get("action") == "mcp.call_succeeded":
+            raise SQLAlchemyError("database unavailable during terminal audit")
+        return await real_audit(self, *args, **kwargs)
+
+    monkeypatch.setattr(IntegrationRegistry, "audit", failing_success_audit)
+    with pytest.raises(McpFailure) as error:
+        await McpService(db).execute("owner", "connection", identifier, {}, "run")
+    assert error.value.reason in {McpErrorKind.UNAVAILABLE}
+    events = list(await db.scalars(select(IntegrationAuditEvent)))
+    actions = [event.action for event in events]
+    assert "mcp.call_attempt" in actions
+    assert "mcp.call_result_withheld" in actions
+    assert "mcp.call_succeeded" not in actions
+    assert all("confidential" not in str(event.metadata_json) for event in events)
+
+
+async def test_terminal_fence_serializes_success_audit_with_revocation(connection, monkeypatch):
+    """Revocation cannot interleave between the final check and the success audit.
+
+    The result authorization and the success audit commit under the connection
+    row lock in one short transaction, so a concurrent disconnect either
+    happens before (result withheld) or after (authorized success) the fence.
+    """
+    db = connection
+    identifier = module.tool_id("connection", CATALOG[0])
+    await db.execute(update(McpConnection).values(approved=[identifier]))
+    await db.commit()
+
+    async def invoke(*_args, before_dispatch, **_kwargs):
+        await before_dispatch()
+        return {"ok": True}
+
+    monkeypatch.setattr(module.client, "invoke", invoke)
+
+    real_audit = IntegrationRegistry.audit
+    disconnect_done = asyncio.Event()
+    revoker_holder: list[asyncio.Task] = []
+
+    async def fence_audit(self, *args, **kwargs):
+        action = args[3] if len(args) > 3 else kwargs.get("action")
+        if action != "mcp.call_succeeded":
+            return await real_audit(self, *args, **kwargs)
+        # A concurrent revocation arrives while the fence holds the row lock.
+        # The disconnect must block until the fence commits; it cannot
+        # interleave between the final authorization and the success audit.
+        revoker_holder.append(asyncio.create_task(_disconnect_later(db, disconnect_done)))
+        await asyncio.sleep(0.5)
+        assert not disconnect_done.is_set(), "disconnect must wait for the fence"
+        return await real_audit(self, *args, **kwargs)
+
+    monkeypatch.setattr(IntegrationRegistry, "audit", fence_audit)
+    result = await McpService(db).execute("owner", "connection", identifier, {}, "run")
+    assert result == {"ok": True}
+    await asyncio.wait_for(revoker_holder[0], 10)
+    assert disconnect_done.is_set()
+    events = list(await db.scalars(select(IntegrationAuditEvent)))
+    assert "mcp.call_succeeded" in [event.action for event in events]
+    current = await McpService(db).repo.refresh("owner", "connection")
+    assert current.status == "revoked"
+    assert current.approved == []
+
+
+async def _disconnect_later(db, done: asyncio.Event):
+    async with AsyncSession(db.bind) as other:
+        await McpService(other).disconnect("owner", "connection")
+    done.set()
+
+
+@pytest.mark.parametrize("operation", ["discover", "test"])
+@pytest.mark.parametrize("interference", ["revoked", "rotated", "module_disabled"])
+async def test_health_operation_revalidates_after_admission_wait(
+    connection, monkeypatch, operation, interference
+):
+    """Policy or account state changed while queued must block the remote call."""
+    db = connection
+    network_calls = []
+
+    async def discover(server, headers, *, before_session=None, **_kwargs):
+        assert not db.in_transaction()
+        if interference == "revoked":
+            async with AsyncSession(db.bind) as other:
+                await McpService(other).disconnect("owner", "connection")
+        elif interference == "rotated":
+            monkeypatch.setattr(
+                module.client,
+                "discover",
+                lambda *_args, **_kwargs: asyncio.sleep(0, result=CATALOG),
+            )
+            async with AsyncSession(db.bind) as other:
+                await McpService(other).rotate_credentials(
+                    "owner",
+                    "connection",
+                    CredentialUpdateRequest(bearer_token="replacement-token"),  # noqa: S106
+                )
+        else:
+            async with AsyncSession(db.bind) as other:
+                other.add(AppSetting(key="platform.module_override.ai", value="false"))
+                await other.commit()
+        await before_session()
+        network_calls.append(True)
+        return CATALOG
+
+    monkeypatch.setattr(module.client, "discover", discover)
+    with pytest.raises(HTTPException) as error:
+        await getattr(McpService(db), operation)("owner", "connection")
+    assert error.value.status_code in {403, 404, 409}
+    assert network_calls == []

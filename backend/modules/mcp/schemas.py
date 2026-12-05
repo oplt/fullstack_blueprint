@@ -10,6 +10,8 @@ class ConnectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     server_name: str = Field(min_length=1, max_length=160)
     bearer_token: SecretStr | None = Field(default=None, max_length=8192)
+    # UX label only; never an authorization or account identity.
+    label: str | None = Field(default=None, max_length=120)
 
 
 class CredentialUpdateRequest(BaseModel):
@@ -35,6 +37,8 @@ class ToolView(BaseModel):
     output_schema: dict | None = None
     fingerprint: str
     approved: bool
+    executable: bool = False
+    eligible_reason: str | None = None
     version: int = 1
     policy: ReadToolPolicy = Field(default_factory=ReadToolPolicy)
 
@@ -48,6 +52,8 @@ class ConnectionView(BaseModel):
     discovered_at: datetime | None
     last_checked_at: datetime | None
     error_code: str | None = None
+    label: str | None = None
+    owner_scope: Literal["personal", "organization"] = "personal"
     tools: list[ToolView]
 
 

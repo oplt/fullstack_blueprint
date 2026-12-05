@@ -39,6 +39,10 @@ Rules:
   conversation states them explicitly.
 - Return at most 8 memories. Return an empty list when nothing is worth
   remembering. It is correct and expected to return no memories.
+- For every memory, set "evidence_quote" to an exact contiguous span copied from
+  the user message that supports the memory. Never paraphrase the quote and never
+  copy from assistant, system, template, tool or retrieved text. If no exact span
+  supports it, return no memory.
 
 Output JSON only, matching:
 {
@@ -49,6 +53,7 @@ Output JSON only, matching:
       "confidence": 0.0,
       "importance": 0.0,
       "entities": ["named entity"],
+      "evidence_quote": "exact contiguous span from user message",
       "inferred": false,
       "requires_confirmation": false,
       "valid_from": null,
@@ -193,6 +198,7 @@ MEMORY_EXTRACTION_SCHEMA: Final[dict[str, object]] = {
                     "expires_at": {"type": ["string", "null"]},
                     "occurred_at": {"type": ["string", "null"]},
                     "confidence_rationale": {"type": ["string", "null"], "maxLength": 256},
+                    "evidence_quote": {"type": ["string", "null"], "maxLength": 1000},
                 },
             },
         }

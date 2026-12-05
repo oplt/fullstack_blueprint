@@ -21,6 +21,7 @@ from backend.core.config import settings
 from backend.modules.identity.organizations.models import OrganizationMember
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.service import IntegrationRegistry, IntegrationSecretCipher
+from backend.modules.projects.repository import ProjectsRepository
 
 from .adapters import get_adapter
 from .http_client import provider_http_client
@@ -69,7 +70,11 @@ class ResolvedInstallation:
 
     def __post_init__(self):
         object.__setattr__(
-            self, "_generation", self.installation.generation if self.installation else 0
+            self,
+            "_generation",
+            self.installation.generation
+            if self.installation
+            else settings.MESSAGING_LEGACY_GENERATION,
         )
         object.__setattr__(self, "_id", self.installation.id if self.installation else None)
         object.__setattr__(
@@ -132,8 +137,15 @@ def secrets_equal(digest: str | None, candidate: str) -> bool:
     return bool(digest) and equals(digest_secret(candidate), digest)
 
 
-async def list_installations(db: AsyncSession, *, provider: Provider | None = None):
-    statement = select(MessagingInstallation).order_by(MessagingInstallation.created_at).limit(100)
+async def list_installations(
+    db: AsyncSession, *, provider: Provider | None = None, limit: int = 100, offset: int = 0
+):
+    statement = (
+        select(MessagingInstallation)
+        .order_by(MessagingInstallation.created_at, MessagingInstallation.id)
+        .offset(offset)
+        .limit(limit)
+    )
     if provider:
         statement = statement.where(MessagingInstallation.provider == provider)
     return list((await db.scalars(statement)).all())
@@ -168,7 +180,11 @@ async def active_installations(
                 ),
             )
         )
-    rows = (await db.scalars(statement.order_by(MessagingInstallation.created_at).limit(50))).all()
+    rows = (
+        await db.scalars(
+            statement.order_by(MessagingInstallation.created_at, MessagingInstallation.id)
+        )
+    ).all()
     return list(rows)
 
 
@@ -188,6 +204,41 @@ async def ensure_installation_manager(
             raise HTTPException(403, "Organization administrator access required")
     elif installation.scope == "personal" and installation.owner_user_id != actor_user_id:
         raise HTTPException(403, "Installation owner access required")
+
+
+async def legacy_account_conflict(db: AsyncSession, provider: Provider) -> bool:
+    """True when env credentials exist for an explicitly claimed account scope."""
+    credentials = env_credentials(provider)
+    if not credentials_configured(provider, credentials):
+        return False
+    scope = credential_scope(provider, credentials)
+    return (
+        await db.scalar(
+            select(MessagingInstallation.id)
+            .where(
+                MessagingInstallation.provider == provider,
+                MessagingInstallation.account_scope == scope,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+
+async def legacy_credentials_eligible(
+    db: AsyncSession, provider: Provider
+) -> ProviderCredentials | None:
+    """Return env credentials only when the legacy account is still unambiguous.
+
+    Any explicit installation, including a revoked one, permanently claims the
+    stable provider account scope. A later environment token/secret introduction
+    must not revive an alias for that account.
+    """
+    credentials = env_credentials(provider)
+    if not credentials_configured(provider, credentials):
+        return None
+    if await legacy_account_conflict(db, provider):
+        return None
+    return credentials
 
 
 async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
@@ -261,21 +312,10 @@ async def resolve_installation(  # noqa: C901, PLR0911, PLR0912, PLR0913
                 )
         elif secrets_equal(row.webhook_secret_digest, verify_token):
             return ResolvedInstallation(provider, row, credentials, webhook_secret, verify_token)
-    # Environment singleton compatibility.
-    credentials = env_credentials(provider)
-    if not credentials_configured(provider, credentials):
-        return None
-    # Never let an environment alias bypass an explicit account's revocation or
-    # split dedupe between two identities for the same remote provider account.
-    managed = await db.scalar(
-        select(MessagingInstallation.id)
-        .where(
-            MessagingInstallation.provider == provider,
-            MessagingInstallation.account_scope == credential_scope(provider, credentials),
-        )
-        .limit(1)
-    )
-    if managed:
+    # Environment singleton compatibility. A shared eligibility helper blocks an
+    # alias for any explicitly claimed account, including a revoked one.
+    credentials = await legacy_credentials_eligible(db, provider)
+    if credentials is None:
         return None
     if provider == "telegram":
         if not equals(webhook_secret, credentials.telegram_webhook_secret):
@@ -309,8 +349,12 @@ async def installation_credentials_by_link(
             return None
         credentials = installation_credentials(row)
     else:
-        credentials = env_credentials(link.provider)  # type: ignore[arg-type]
-        if link.installation_scope != credential_scope(link.provider, credentials):
+        credentials = await legacy_credentials_eligible(db, link.provider)  # type: ignore[arg-type]
+        if (
+            credentials is None
+            or link.generation != settings.MESSAGING_LEGACY_GENERATION
+            or link.installation_scope != credential_scope(link.provider, credentials)
+        ):
             return None
     return credentials if credentials_configured(link.provider, credentials) else None  # type: ignore[arg-type]
 
@@ -319,7 +363,7 @@ def _audit(db: AsyncSession):
     return IntegrationRegistry(db)
 
 
-async def create_installation(  # noqa: C901, PLR0913
+async def create_installation(  # noqa: C901, PLR0912, PLR0913
     db: AsyncSession,
     *,
     provider: Provider,
@@ -347,6 +391,10 @@ async def create_installation(  # noqa: C901, PLR0913
         raise HTTPException(422, "Only organization installations may carry an organization")
     if project_id and scope != "personal":
         raise HTTPException(422, "Project scope is available only for personal installations")
+    if project_id:
+        project = await ProjectsRepository(db).get_by_id_for_user(project_id, owner_user_id)
+        if project is None:
+            raise HTTPException(403, "Project access denied")
     if not credentials_configured(provider, credentials):
         raise HTTPException(422, "Provider credentials are incomplete or invalid")
     await db.rollback()
@@ -372,11 +420,30 @@ async def create_installation(  # noqa: C901, PLR0913
         if provider == "telegram"
         else credentials.whatsapp_verify_token
     )
+    if provider == "telegram":
+        secret_digest = digest_secret(webhook_secret)
+        collision = await db.scalar(
+            select(MessagingInstallation.id)
+            .where(
+                MessagingInstallation.provider == "telegram",
+                MessagingInstallation.webhook_secret_digest == secret_digest,
+                MessagingInstallation.status != "revoked",
+            )
+            .limit(1)
+        )
+        if collision is not None:
+            raise HTTPException(409, "Telegram webhook secret is already in use")
     row = MessagingInstallation(
         id=uid(),
         provider=provider,
         owner_user_id=owner_user_id,
-        tenant_id=organization_id or tenant_id or DEPLOYMENT_TENANT,
+        tenant_id=(
+            organization_id
+            if scope == "organization"
+            else owner_user_id
+            if scope == "personal"
+            else tenant_id or DEPLOYMENT_TENANT
+        ),
         organization_id=organization_id,
         project_id=project_id,
         scope=scope,
@@ -454,6 +521,25 @@ async def rotate_installation(
     expected_scope = installation.account_scope or installation.remote_account_id
     if installation.status not in {"active", "degraded"}:
         raise HTTPException(409, "Revoked installations must be installed again")
+    secret = (
+        credentials.telegram_webhook_secret
+        if provider == "telegram"
+        else credentials.whatsapp_verify_token
+    )
+    secret_digest = digest_secret(secret)
+    if provider == "telegram":
+        collision = await db.scalar(
+            select(MessagingInstallation.id)
+            .where(
+                MessagingInstallation.provider == "telegram",
+                MessagingInstallation.webhook_secret_digest == secret_digest,
+                MessagingInstallation.id != installation_id,
+                MessagingInstallation.status != "revoked",
+            )
+            .limit(1)
+        )
+        if collision is not None:
+            raise HTTPException(409, "Telegram webhook secret is already in use")
     await db.rollback()
     remote_id, hint = await verify_identity(provider, credentials, client)
     if remote_id != expected_scope:
@@ -471,6 +557,10 @@ async def rotate_installation(
     ):
         raise HTTPException(409, "Installation changed during verification")
     installation = current
+    if installation.operation_status in {"pending", "executing"} or installation.operation_token:
+        installation.operation_status = "needs_reconciliation"
+        installation.operation_error = "generation_changed"
+        installation.operation_token = None
     installation.remote_account_hint = hint
     installation.health_status = "healthy"
     installation.last_checked_at = now()
@@ -481,12 +571,7 @@ async def rotate_installation(
     installation.status = "active"
     installation.updated_at = datetime.now(UTC)
     installation.error_code = None
-    secret = (
-        credentials.telegram_webhook_secret
-        if installation.provider == "telegram"
-        else credentials.whatsapp_verify_token
-    )
-    installation.webhook_secret_digest = digest_secret(secret)
+    installation.webhook_secret_digest = secret_digest
     # A rotated generation invalidates every prior webhook observation.
     installation.webhook_status = "unconfigured"
     installation.last_webhook_at = None
@@ -539,6 +624,17 @@ async def revoke_installation(
     await ensure_installation_manager(db, current, actor_user_id)
     installation = current
     identifier, provider = installation.id, installation.provider
+    ambiguous_operation = (
+        installation.operation_status in {"pending", "executing", "needs_reconciliation"}
+        or installation.operation_token is not None
+    )
+    if ambiguous_operation:
+        # A configure already in flight may still register its old callback after
+        # any remote delete we issue. Keep local revocation immediate, but leave
+        # remote removal to the operator instead of claiming an unverifiable state.
+        installation.operation_status = "needs_reconciliation"
+        installation.operation_error = "installation_revoked"
+        installation.operation_token = None
     expected_callback = (
         f"{settings.MESSAGING_PUBLIC_BASE_URL}/api/v1/messaging/webhooks/{provider}/{identifier}"
         if settings.MESSAGING_PUBLIC_BASE_URL
@@ -586,7 +682,7 @@ async def revoke_installation(
     )
     await db.commit()
     state = "operator_removal_required"
-    if provider == "telegram" and credentials and expected_callback:
+    if not ambiguous_operation and provider == "telegram" and credentials and expected_callback:
         try:
             from .providers import read_telegram_webhook  # noqa: PLC0415
 
@@ -630,6 +726,8 @@ async def finalize_revocation(
     current.operation_status = "completed"
     current.operation_error = None
     current.operation_kind = None
+    current.operation_started_at = None
+    current.operation_token = None
     await _audit(db).audit(
         current.tenant_id or DEPLOYMENT_TENANT,
         None,

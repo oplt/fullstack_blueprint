@@ -86,6 +86,8 @@ async def test_gate_denial_defers_without_consuming_delivery_attempt(messaging_d
     assert fresh.claim_token is None and fresh.lease_expires_at is None
     assert fresh.send_token is None
     assert fresh.attempt_count == 0
+    assert fresh.delivery_attempt_count == 0
+    assert fresh.admission_deferrals == 1
     assert fresh.next_attempt_at > now()
 
 
@@ -121,6 +123,7 @@ async def test_gate_denial_beyond_deadline_or_permanent_fails_safely(
     fresh = await db.get(MessagingJob, job.id, populate_existing=True)
     assert fresh.status == "failed" and fresh.error == error
     assert fresh.delivery_status is None
+    assert fresh.admission_deferrals == 1
 
 
 async def test_known_acceptance_survives_circuit_and_metric_failure(messaging_db, monkeypatch):
@@ -147,6 +150,10 @@ async def test_known_acceptance_survives_circuit_and_metric_failure(messaging_db
     assert fresh.status == "accepted"
     assert fresh.provider_message_id == "remote-message"
     assert fresh.provider_accepted_at is not None
+    # Outbound work enters at ready_to_send: no generation attempt is charged.
+    assert fresh.generation_attempt_count == 0
+    assert fresh.delivery_attempt_count == 1
+    assert fresh.attempt_count == 1
 
 
 async def test_acceptance_persistence_retries_without_repeating_provider_call(
@@ -202,6 +209,9 @@ async def test_timeout_uncertainty_survives_circuit_failure(messaging_db, monkey
     assert fresh.delivery_status == "uncertain"
     assert fresh.provider_message_id is None
     assert fresh.send_token == claim[1]
+    assert fresh.generation_attempt_count == 0
+    assert fresh.delivery_attempt_count == 1
+    assert fresh.attempt_count == 1
 
 
 async def test_cancellation_after_authorization_leaves_uncertain_semantics(

@@ -220,6 +220,7 @@ class AiRunFailedEvent(AiStreamEventBase):
     type: str = "run.failed"
     error_type: str
     message: str
+    error_reason: str | None = None
     provider_request_id: str | None = None
 
 

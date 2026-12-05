@@ -1,7 +1,9 @@
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
+from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.mcp.client import _result_payload
 from backend.modules.mcp.errors import McpErrorKind, remote_error
 
@@ -43,3 +45,54 @@ def test_oversized_structured_data_is_omitted_as_a_whole():
     assert result["structured"] is None
     assert result["truncated"]
     assert result["content"] == ""
+
+
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [
+        (500, McpErrorKind.UNAVAILABLE),
+        (503, McpErrorKind.UNAVAILABLE),
+        (504, McpErrorKind.TIMEOUT),
+        (418, McpErrorKind.PROTOCOL_ERROR),
+    ],
+)
+def test_http_status_error_reasons_are_distinct(status, kind):
+    request = httpx.Request("GET", "https://example.test/mcp")
+    response = httpx.Response(status, request=request)
+    error = remote_error(httpx.HTTPStatusError("private body", request=request, response=response))
+    assert error.reason == kind
+    assert "private" not in error.detail
+
+
+def test_timeout_and_network_errors_keep_transport_semantics():
+    request = httpx.Request("GET", "https://example.test/mcp")
+    timeout = httpx.ReadTimeout("private", request=request)
+    network = httpx.ConnectError("private", request=request)
+    assert remote_error(timeout).reason == McpErrorKind.TIMEOUT
+    assert remote_error(network).reason == McpErrorKind.UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_integration_audit_metadata_is_allowlisted_and_bounded():
+    db = SimpleNamespace(add=Mock(), flush=AsyncMock())
+    registry = IntegrationRegistry(db)
+
+    await registry.audit(
+        "tenant",
+        "integration",
+        "owner",
+        "mcp.call_failed",
+        {
+            "operation_id": "operation-1",
+            "reason": "timeout",
+            "arguments": {"query": "private"},
+            "result": "private result",
+            "run_id": "r" * 200,
+        },
+    )
+
+    event = db.add.call_args.args[0]
+    assert event.metadata_json == {
+        "operation_id": "operation-1",
+        "reason": "timeout",
+    }

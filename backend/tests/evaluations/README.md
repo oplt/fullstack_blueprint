@@ -39,11 +39,14 @@ backend/.venv/bin/python -m pytest backend/tests/evaluations/meetings -q
 ## Memory
 
 `memory/cases.json` labels exact-identifier and preference retrieval in English,
-Dutch, French and Turkish. `memory/evaluation.py` runs the real ranking code on
-fixture candidates and reports Recall@5/10, MRR and nDCG@10. The suite does not
-call a model, embedding provider or database, so its scores measure ranking
-behavior on the fixture set only. Source authorization, extraction accuracy,
-end-to-end latency and costs need separate integration and live evaluations.
+Dutch, French and Turkish. `memory/evaluation.py` separately reports fixture
+ranking, prompt selection, fake-gateway extraction, relation accuracy and live
+model opt-in extraction metrics. Fake-gateway extraction and deterministic
+ranking do not measure real model or provider quality. Full candidate and prompt
+recall are measured in `backend/tests/integration/memory/test_hybrid_search.py`
+with a disposable PostgreSQL database; provider-degraded behavior and
+cross-owner isolation are exact integration invariants. Live extraction remains
+explicitly opt-in and must record provider/model/platform metadata.
 
 Run:
 

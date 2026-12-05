@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
@@ -25,6 +25,7 @@ from .installations import (
     ResolvedInstallation,
     active_installations,
     create_installation,
+    credential_scope,
     ensure_installation_manager,
     finalize_revocation,
     installation_credentials,
@@ -39,6 +40,8 @@ from .providers import (
     NormalizedBatch,
     Provider,
     configured,
+    credentials_configured,
+    env_credentials,
     equals,
 )
 from .schemas import (
@@ -69,6 +72,10 @@ CHALLENGE_MAX_LENGTH = 128
 WEBHOOK_PATH_PREFIX = "/api/v1/messaging/webhooks"
 TELEGRAM_SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token"  # noqa: S105 - header name
 WHATSAPP_SIGNATURE_HEADER = "X-Hub-Signature-256"
+# Unknown-only and empty-callback app authentication cannot route by phone ID.
+# Keep that fallback bounded above a practical multi-number deployment; known
+# phone IDs use an exact account_scope lookup instead.
+UNKNOWN_CALLBACK_AUTH_LIMIT = 200
 
 
 def no_store(response: Response):
@@ -311,8 +318,15 @@ async def diagnostics(db: AsyncSession = Depends(get_db), _admin: User = Depends
 
 
 @router.get("/installations", response_model=list[InstallationView])
-async def installations(db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)):
-    return [installation_view(row) for row in await list_installations(db)]
+async def installations(
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(admin_user),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+):
+    return [
+        installation_view(row) for row in await list_installations(db, limit=limit, offset=offset)
+    ]
 
 
 @router.post("/installations", response_model=InstallationView, status_code=201)
@@ -431,47 +445,44 @@ async def messaging_health(
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     reasons = await service.ai_readiness(db, user.id)
-    rows = await db.execute(
-        select(
-            MessagingInstallation.provider,
-            func.count(),
-            func.bool_or(MessagingInstallation.health_status == "healthy"),
-            func.bool_or(MessagingInstallation.health_status == "unhealthy"),
-            func.bool_or(MessagingInstallation.webhook_status == "configured"),
-            func.bool_or(MessagingInstallation.webhook_status == "observed"),
-            func.bool_or(MessagingInstallation.webhook_status == "mismatch"),
-        )
-        .where(MessagingInstallation.status.in_(("active", "degraded")))
-        .group_by(MessagingInstallation.provider)
-    )
-    installations = {
-        provider: (count, healthy, unhealthy, configured_webhook, observed, mismatch)
-        for provider, count, healthy, unhealthy, configured_webhook, observed, mismatch in rows
-    }
-    links = (await db.scalars(select(MessagingLink).where(MessagingLink.user_id == user.id))).all()
-    by_provider = {link.provider: link for link in links if link.status == "active"}
-    selected_ids = {link.installation_id for link in by_provider.values() if link.installation_id}
-    selected_rows = {}
-    if selected_ids:
-        selected_rows = {
-            row.id: row
-            for row in (
-                await db.scalars(
-                    select(MessagingInstallation).where(MessagingInstallation.id.in_(selected_ids))
-                )
-            ).all()
-        }
-    providers = []
+    channels = await service.list_channels(db, user.id)
+    channels_by_provider = {channel.provider: channel for channel in channels}
+    installations: dict[str, tuple] = {}
     for provider in registered_providers():
-        link = by_provider.get(provider)
-        selected = selected_rows.get(link.installation_id) if link else None
-        providers.append(_provider_health(provider, installations.get(provider), link, selected))
+        rows = await active_installations(db, provider, user_id=user.id)
+        installations[provider] = (
+            len(rows),
+            any(row.health_status == "healthy" for row in rows),
+            any(row.health_status == "unhealthy" for row in rows),
+            any(row.webhook_status == "configured" for row in rows),
+            any(row.webhook_status == "observed" for row in rows),
+            any(row.webhook_status == "mismatch" for row in rows),
+        )
+    providers = [
+        _provider_health(
+            provider,
+            installations.get(provider),
+            channels_by_provider.get(provider),
+        )
+        for provider in registered_providers()
+    ]
     if not any(item.credential_status != "unconfigured" for item in providers):
         reasons.append("provider_not_configured")
+    # Only the authenticated owner's queue is visible. Deployment-wide queue
+    # aggregation remains in administrator diagnostics.
     oldest = await db.scalar(
-        select(func.min(MessagingJob.created_at)).where(
-            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending"))
+        select(func.min(MessagingJob.created_at))
+        .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
+        .where(
+            MessagingLink.user_id == user.id,
+            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
         )
+    )
+    linked_channels = [channel for channel in channels if channel.linked]
+    processing_policy_allowed = (
+        any(channel.delivery_allowed for channel in linked_channels)
+        if linked_channels
+        else service.external_delivery_allowed()
     )
     return MessagingHealth(
         enabled=settings.MESSAGING_ENABLED,
@@ -481,7 +492,7 @@ async def messaging_health(
         worker_healthy=await _worker_healthy(),
         installations=sum(item[0] for item in installations.values()),
         degraded_reasons=reasons,
-        processing_policy_allowed=service.external_delivery_allowed(),
+        processing_policy_allowed=processing_policy_allowed,
         local_inference_ready=not any(
             reason in reasons
             for reason in (
@@ -499,37 +510,32 @@ async def messaging_health(
 def _provider_health(
     provider: Provider,
     state: tuple | None,
-    link: MessagingLink | None,
-    selected: MessagingInstallation | None = None,
+    channel: Channel | None,
 ) -> ProviderHealth:
-    if selected is not None:
-        credential_status = (
-            selected.health_status
-            if selected.health_status in {"healthy", "unhealthy"}
-            else "unverified"
-        )
-        webhook_stale = bool(
-            selected.webhook_observed_generation is not None
-            and selected.webhook_observed_generation != selected.generation
-        )
+    if channel is not None and channel.linked and channel.installation_id:
+        webhook_stale = channel.installation_webhook_stale
         webhook_status = (
             "mismatch"
             if webhook_stale
-            or selected.webhook_status == "mismatch"
-            or selected.operation_status == "needs_reconciliation"
-            else selected.webhook_status
+            or channel.installation_webhook_status == "mismatch"
+            or channel.installation_operation_status == "needs_reconciliation"
+            else channel.installation_webhook_status or "unknown"
         )
         return ProviderHealth(
             provider=provider,
-            credential_status=credential_status,
+            credential_status=(
+                channel.installation_health
+                if channel.installation_health in {"healthy", "unhealthy"}
+                else "unverified"
+            ),
             webhook_status=webhook_status,
             linked=True,
-            window_open=service.window_open(link) if link else None,
-            selected_installation_id=selected.id,
+            window_open=channel.window_open,
+            selected_installation_id=channel.installation_id,
             webhook_stale=webhook_stale,
-            operation_status=selected.operation_status,
-            last_checked_at=selected.last_checked_at,
-            last_webhook_at=selected.last_webhook_at,
+            operation_status=channel.installation_operation_status,
+            last_checked_at=channel.installation_last_checked_at,
+            last_webhook_at=channel.installation_last_webhook_at,
         )
     _, healthy, unhealthy, configured_webhook, observed, mismatch = state or (
         0,
@@ -545,7 +551,7 @@ def _provider_health(
         else "healthy"
         if healthy
         else "unverified"
-        if state or configured(provider)
+        if (state and state[0]) or configured(provider)
         else "unconfigured"
     )
     webhook_status = (
@@ -561,9 +567,9 @@ def _provider_health(
         provider=provider,
         credential_status=credential_status,
         webhook_status=webhook_status,
-        linked=link is not None,
-        window_open=service.window_open(link) if link else None,
-        selected_installation_id=link.installation_id if link else None,
+        linked=bool(channel and channel.linked),
+        window_open=channel.window_open if channel else None,
+        selected_installation_id=None,
     )
 
 
@@ -711,16 +717,56 @@ async def whatsapp_challenge_installation(
     return await _whatsapp_challenge(request, db, installation_id)
 
 
-async def _whatsapp_app_partitions(
+async def _whatsapp_app_partitions(  # noqa: C901, PLR0912 - explicit/legacy partition rules
     db: AsyncSession, raw: bytes, signature: str, phone_ids: set[str]
 ) -> tuple[list[ResolvedInstallation], int] | None:
-    """Authenticate one Meta app signature, then partition known phone IDs.
+    """Authenticate one Meta app identity, then partition known phone IDs.
 
-    Returns None when no active installation's app secret validates the
-    signature. Unknown phone IDs under a valid app are ignored rather than
-    rejecting the whole callback.
+    Explicit installations route only when their app secret verifies the
+    signature. The environment-managed singleton is an additional partition
+    only when its own configured app secret also verifies the signature, its
+    phone ID is present, and no explicit installation (including a revoked one)
+    has ever claimed that same account scope.
+
+    Returns None when neither an explicit installation nor the environment
+    singleton authenticates the signature. Unknown phone IDs under an
+    authenticated app are ignored rather than rejecting the whole callback.
     """
-    rows = await active_installations(db, "whatsapp")
+    adapter = get_adapter("whatsapp")
+    rows: list[MessagingInstallation] = []
+    if phone_ids:
+        # Known events route by exact stable account scope; decrypt only the
+        # bounded candidates present in this callback.
+        rows = list(
+            (
+                await db.scalars(
+                    select(MessagingInstallation)
+                    .where(
+                        MessagingInstallation.provider == "whatsapp",
+                        MessagingInstallation.status.in_(("active", "degraded")),
+                        MessagingInstallation.account_scope.in_(phone_ids),
+                    )
+                    .order_by(MessagingInstallation.created_at, MessagingInstallation.id)
+                )
+            ).all()
+        )
+    if not rows:
+        # Unknown/empty-only callbacks cannot route by phone ID. This fallback is
+        # explicitly bounded; exact installation callbacks are recommended when
+        # a deployment has many Meta apps/numbers.
+        rows = list(
+            (
+                await db.scalars(
+                    select(MessagingInstallation)
+                    .where(
+                        MessagingInstallation.provider == "whatsapp",
+                        MessagingInstallation.status.in_(("active", "degraded")),
+                    )
+                    .order_by(MessagingInstallation.created_at, MessagingInstallation.id)
+                    .limit(UNKNOWN_CALLBACK_AUTH_LIMIT)
+                )
+            ).all()
+        )
     credentials_by_id = {}
     verified_secret = None
     for row in rows:
@@ -729,11 +775,23 @@ async def _whatsapp_app_partitions(
         except HTTPException:
             continue
         credentials_by_id[row.id] = credentials
-        if get_adapter("whatsapp").authenticate(raw, signature, credentials):
+        if verified_secret is None and adapter.authenticate(raw, signature, credentials):
             verified_secret = credentials.whatsapp_app_secret
             break
+
+    # Legacy environment identity is independent of explicit rows. It may share
+    # the same Meta app secret as explicit installations, so authenticate it
+    # even when an explicit row already matched.
+    env = env_credentials("whatsapp")
+    env_scope = credential_scope("whatsapp", env)
+    env_authenticated = credentials_configured("whatsapp", env) and adapter.authenticate(
+        raw, signature, env
+    )
     if verified_secret is None:
-        return None
+        if not env_authenticated:
+            return None
+        verified_secret = env.whatsapp_app_secret
+
     partitions = []
     known: set[str] = set()
     for row in rows:
@@ -749,10 +807,28 @@ async def _whatsapp_app_partitions(
             continue
         known.add(row.account_scope)
         partitions.append(ResolvedInstallation("whatsapp", row, credentials, "", ""))
+
+    if env_authenticated and env_scope in phone_ids:
+        # Never let the environment alias bypass an explicit account, including
+        # one that was revoked after previously claiming the same remote scope.
+        # Any explicit row, regardless of status, keeps the legacy alias out.
+        claimed = await db.scalar(
+            select(MessagingInstallation.id)
+            .where(
+                MessagingInstallation.provider == "whatsapp",
+                MessagingInstallation.account_scope == env_scope,
+            )
+            .limit(1)
+        )
+        if claimed is None and env_scope not in known:
+            known.add(env_scope)
+            partitions.append(
+                ResolvedInstallation("whatsapp", None, env, "", env.whatsapp_verify_token)
+            )
     return partitions, len(phone_ids - known)
 
 
-async def _whatsapp_ingest(
+async def _whatsapp_ingest(  # noqa: C901 - branch preserves bounded webhook validation
     request: Request, db: AsyncSession, installation_id: str | None
 ) -> IngestionResult:
     if not settings.MESSAGING_ENABLED or not settings.MESSAGING_WHATSAPP_ENABLED:
@@ -781,15 +857,36 @@ async def _whatsapp_ingest(
                 raise HTTPException(403, "Invalid webhook authentication")
             partitions = [resolved]
         else:
-            authenticated = await _whatsapp_app_partitions(db, raw, signature, phone_ids)
-            if authenticated is None:
-                raise HTTPException(403, "Invalid webhook authentication")
-            partitions, unknown_phone_ids = authenticated
+            # Legacy env-only resolution: use resolve_installation with raw/signature/phone_ids
+            # to authenticate against environment credentials when no explicit installation
+            # is configured. This mirrors the challenge path behavior.
+            resolved = await resolve_installation(
+                db,
+                "whatsapp",
+                raw=raw,
+                signature=signature,
+                phone_ids=phone_ids,
+                # omit installation_id to trigger env singleton fallback
+            )
+            if resolved is not None:
+                partitions = [resolved]
+            else:
+                # Fall back to explicit partitions only when env resolution fails
+                authenticated = await _whatsapp_app_partitions(db, raw, signature, phone_ids)
+                if authenticated is None:
+                    raise HTTPException(403, "Invalid webhook authentication")
+                partitions, unknown_phone_ids = authenticated
     except DBAPIError as exc:
         logger.error("Messaging webhook authentication failed")
         raise HTTPException(503, "Messaging inbox temporarily unavailable") from exc
     if not partitions and not unknown_phone_ids:
-        raise HTTPException(400, "WhatsApp phone number id is missing")
+        if phone_ids:
+            raise HTTPException(400, "WhatsApp phone number id is missing")
+        # The app authenticated but the envelope contained no message-bearing
+        # change (for example an account/template event). Acknowledge it so the
+        # provider does not replay a non-message event forever; nothing is
+        # enqueued and no phone ID was accepted.
+        return IngestionResult(**service.IngestSummary().as_dict())
     summary = service.IngestSummary(ignored=unknown_phone_ids)
     for resolved in partitions:
         batch = get_adapter("whatsapp").normalize(

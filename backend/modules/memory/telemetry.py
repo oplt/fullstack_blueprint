@@ -93,3 +93,7 @@ memory_purge_failed = Counter(
 memory_purge_pending = Gauge(
     "memory_purge_pending", "Memory registry tombstones awaiting provider purge"
 )
+memory_approval_uncertain_pending = Gauge(
+    "memory_approval_uncertain_pending",
+    "Memory approvals left uncertain or awaiting operator reconciliation",
+)

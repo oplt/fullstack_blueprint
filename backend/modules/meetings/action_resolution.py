@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 @dataclass(frozen=True)
@@ -135,4 +135,11 @@ def meeting_local_date(instant: datetime, timezone: str | None) -> date:
     """Resolve relative dates at the meeting's local calendar boundary."""
 
     instant = instant if instant.tzinfo else instant.replace(tzinfo=UTC)
-    return instant.astimezone(ZoneInfo(timezone) if timezone else UTC).date()
+    if timezone:
+        try:
+            zone = ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            zone = UTC
+    else:
+        zone = UTC
+    return instant.astimezone(zone).date()

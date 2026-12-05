@@ -11,7 +11,7 @@ from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, or_, select, tuple_, update
+from sqlalchemy import case, delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.modules.ai.models import AiRun
 from backend.modules.identity.models import User
+from backend.modules.identity.organizations.models import OrganizationMember
 
 from .adapters import registered_providers
 from .admission import (
@@ -34,6 +35,8 @@ from .diagnostics import queue_diagnostics
 from .installations import (
     ResolvedInstallation,
     active_installations,
+    credential_scope,
+    legacy_credentials_eligible,
 )
 from .installations import installation_credentials_by_link as _link_credentials
 from .metrics import messaging_events_total
@@ -62,6 +65,7 @@ from .policies import (
     MessagingAccessDenied,
     MessagingAuthorization,
     _audit,
+    assert_job_scope,
     digest,
     eligible,
     ensure_external_delivery_allowed,
@@ -75,6 +79,8 @@ from .providers import (
     Provider,
     Receipt,
     configured,
+    valid_provider_message_id,
+    valid_whatsapp_address,
 )
 from .schemas import (
     MAX_BINDING_ID_LENGTH,
@@ -171,14 +177,84 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
     for provider in providers:
         link = by_provider.get(provider)
         installations = await active_installations(db, provider, user_id=user_id)
-        available = (
-            settings.MESSAGING_ENABLED
-            and (provider != "whatsapp" or settings.MESSAGING_WHATSAPP_ENABLED)
-            and (bool(installations) or configured(provider))
+        provider_enabled = settings.MESSAGING_ENABLED and (
+            provider != "whatsapp" or settings.MESSAGING_WHATSAPP_ENABLED
         )
         selected = next(
             (row for row in installations if link and row.id == link.installation_id), None
         )
+        auth: MessagingAuthorization | None = None
+        authorization_denied = False
+        if link and link.status == ACTIVE_LINK_STATUS:
+            try:
+                auth = await messaging_authorization(db, link, user_id)
+            except MessagingAccessDenied:
+                authorization_denied = True
+
+        if link and link.installation_id:
+            # Explicit links are usable only through their selected installation.
+            # Another accessible installation or the environment singleton must
+            # never make an inaccessible link look configured.
+            binding_current = bool(
+                selected
+                and selected.generation == link.generation
+                and selected.account_scope == link.installation_scope
+            )
+            configured_now = bool(
+                provider_enabled and selected and selected.encrypted_credentials and binding_current
+            )
+        elif link:
+            legacy = await legacy_credentials_eligible(db, provider)
+            binding_current = bool(
+                provider_enabled
+                and legacy
+                and link.generation == settings.MESSAGING_LEGACY_GENERATION
+                and link.installation_scope == credential_scope(provider, legacy)
+            )
+            configured_now = binding_current
+        else:
+            legacy = await legacy_credentials_eligible(db, provider)
+            binding_current = True
+            configured_now = provider_enabled and (bool(installations) or bool(legacy))
+
+        if auth is not None:
+            delivery_allowed = external_delivery_allowed(auth.policy)
+        elif link and link.installation_id and not authorization_denied:
+            # No authorization exception but no explicit auth either; fall back to credential check.
+            delivery_allowed = provider_enabled and external_delivery_allowed()
+            configured_now = bool(selected and selected.encrypted_credentials) if selected else False
+        elif link and link.installation_id and authorization_denied:
+            # Missing explicit installation treated as legacy; policy blocked.
+            delivery_allowed = False
+            configured_now = False
+        else:
+            # Unlinked or no installation: delivery allowed by provider feature flag only.
+            delivery_allowed = provider_enabled and external_delivery_allowed()
+            configured_now = provider_enabled and (bool(credentials_eligible) or (bool(selected) and bool(selected.encrypted_credentials) if selected else False) or (bool(installations)))
+
+        # Link status: distinguish "no longer authorized/re-link required", "policy blocked",
+        # "provider disabled". Default to the raw link status, then override.
+        if link and link.status == ACTIVE_LINK_STATUS and not provider_enabled:
+            link_status = "provider_disabled"
+        elif (
+            link
+            and link.status == ACTIVE_LINK_STATUS
+            and (not link_usable or authorization_denied)
+        ):
+            # No longer authorized or re-link required because the installation scope
+            # or generation has drifted from what the link was originally paired with.
+            link_status = "requires_repair"
+        else:
+            link_status = link.status if link else "unlinked"
+        if link and link.status == ACTIVE_LINK_STATUS and not provider_enabled:
+            link_status = "provider_disabled"
+        elif (
+            link
+            and link.status == ACTIVE_LINK_STATUS
+            and (not binding_current or authorization_denied)
+        ):
+            link_status = "requires_repair"
+
         observed_generation = selected.webhook_observed_generation if selected else None
         webhook_stale = bool(
             selected
@@ -189,10 +265,10 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
             Channel(
                 binding_id=f"{link.id}:{link.binding_epoch}" if link else None,
                 provider=provider,
-                configured=available,
-                delivery_allowed=external_delivery_allowed(),
+                configured=configured_now,
+                delivery_allowed=delivery_allowed,
                 linked=bool(link and link.status == ACTIVE_LINK_STATUS),
-                link_status=link.status if link else "unlinked",
+                link_status=link_status,
                 installation_id=link.installation_id if link else None,
                 installation_health=selected.health_status if selected else None,
                 installation_webhook_status=selected.webhook_status if selected else None,
@@ -250,10 +326,33 @@ async def list_messages(  # noqa: PLR0913
     delivery_status: str | None = None,
 ) -> MessagePage:
     limit = max(1, min(limit, MAX_PAGE_SIZE))
+    org_member = (
+        select(OrganizationMember.id)
+        .where(
+            OrganizationMember.organization_id == MessagingJob.organization_id,
+            OrganizationMember.user_id == user_id,
+        )
+        .exists()
+    )
     statement = (
         select(MessagingJob)
         .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
-        .where(MessagingLink.user_id == user_id)
+        .where(
+            MessagingLink.user_id == user_id,
+            # The immutable owner snapshot and current link owner must agree.
+            # Historical rows without a snapshot retain compatibility.
+            or_(
+                MessagingJob.owner_user_id.is_(None),
+                MessagingJob.owner_user_id == user_id,
+            ),
+            # Organization-restricted history is denied by default once current
+            # membership is gone; rows are retained, not silently deleted.
+            or_(
+                MessagingJob.authorization_scope != "organization",
+                MessagingJob.organization_id.is_(None),
+                org_member,
+            ),
+        )
         .order_by(MessagingJob.created_at.desc(), MessagingJob.id.desc())
         .limit(limit + 1)
     )
@@ -710,10 +809,33 @@ async def _apply_receipt(receipt: MessagingReceipt, job: MessagingJob) -> None:
     # Ignore wildly future receipt timestamps; provider clocks are not trusted
     # beyond a bounded skew.
     if not _receipt_time_valid(event_time):
-        receipt.applied_at = now()
+        # Do not apply invalid timestamp evidence; let later valid receipts
+        # supersede. Do not set applied_at so the row remains unapplied and
+        # can be reconciled.
         return
-    if receipt.recipient_address and receipt.recipient_address != job.recipient_address:
-        job.error = "receipt_recipient_mismatch"
+    if receipt.provider == "whatsapp":
+        # Historical rows without a recipient are not proof. New receipts require
+        # a valid recipient at ingestion; invalid/null recipients are counted as
+        # invalid and skipped entirely (not coerced to null, not treated as proof).
+        if not valid_whatsapp_address(receipt.recipient_address):
+            # Invalid recipient: skip this receipt entirely; do not set applied_at
+            # so it does not occupy a dedupe slot or suppress a later valid receipt.
+            return
+        # A recipient mismatch means this piece of evidence does not belong to
+        # this job's delivery. Quarantine it as evidence without changing the
+        # job's delivery state or marking the dedupe slot.
+        if receipt.recipient_address != job.recipient_address:
+            logger.warning(
+                "Messaging receipt recipient mismatch for provider message %s",
+                receipt.provider_message_id,
+            )
+            # Do not set applied_at; keep the receipt unapplied so it does not
+            # block a later correct receipt for the same job. The mismatch is
+            # captured in audit logs but does not alter job delivery status.
+            return
+    skew = timedelta(seconds=settings.MESSAGING_RECEIPT_CLOCK_SKEW_SECONDS)
+    if job.provider_accepted_at and event_time < job.provider_accepted_at - skew:
+        # An old/forged timestamp cannot imply evidence for a newer send.
         receipt.applied_at = now()
         return
     if job.provider_message_id and receipt.status in rank:
@@ -758,6 +880,14 @@ def _reduce_success_receipt(receipt, job, event_time):
     job.delivery_status = receipt.status
 
 
+def _receipt_identity_valid(receipt: Receipt) -> bool:
+    if not valid_provider_message_id(receipt.provider_message_id):
+        return False
+    if receipt.status not in {"accepted", "delivered", "read", "failed"}:
+        return False
+    return receipt.provider != "whatsapp" or valid_whatsapp_address(receipt.recipient)
+
+
 def _receipt_time_valid(event_at: datetime) -> bool:
     current = now()
     return (
@@ -773,32 +903,41 @@ async def _persist_receipts(
     if not receipts:
         return
     for receipt in sorted(receipts, key=lambda item: item.provider_message_id):
-        if not _receipt_time_valid(receipt.timestamp):
-            # Do not let invalid evidence occupy the scoped status uniqueness row
-            # and suppress a later legitimate receipt for the same status.
+        if not _receipt_identity_valid(receipt) or not _receipt_time_valid(receipt.timestamp):
+            # Invalid evidence must never occupy a dedupe row and suppress a
+            # later legitimate receipt for the same provider message/status.
             continue
-        await db.execute(
-            insert(MessagingReceipt)
-            .values(
-                id=uid(),
-                provider=receipt.provider,
-                installation_scope=resolved.scope,
-                installation_id=resolved.installation_id,
-                provider_message_id=receipt.provider_message_id,
-                status=receipt.status,
-                recipient_address=receipt.recipient,
-                event_at=receipt.timestamp,
-                applied_at=None,
-            )
-            .on_conflict_do_nothing(
-                index_elements=[
-                    "installation_scope",
-                    "provider",
-                    "provider_message_id",
-                    "status",
-                ]
-            )
+        statement = insert(MessagingReceipt).values(
+            id=uid(),
+            provider=receipt.provider,
+            installation_scope=resolved.scope,
+            installation_id=resolved.installation_id,
+            provider_message_id=receipt.provider_message_id,
+            status=receipt.status,
+            recipient_address=receipt.recipient,
+            event_at=receipt.timestamp,
+            applied_at=None,
         )
+        statement = statement.on_conflict_do_update(
+            index_elements=[
+                "installation_scope",
+                "provider",
+                "provider_message_id",
+                "status",
+                "recipient_address",
+            ],
+            set_={
+                # Same-identity duplicates keep the earliest provider evidence.
+                # If that early evidence arrives after the row was applied, make
+                # reconciliation run again with the corrected timestamp.
+                "event_at": func.least(statement.excluded.event_at, MessagingReceipt.event_at),
+                "applied_at": case(
+                    (statement.excluded.event_at < MessagingReceipt.event_at, None),
+                    else_=MessagingReceipt.applied_at,
+                ),
+            },
+        )
+        await db.execute(statement)
 
 
 async def _reconcile_ingested_receipts(
@@ -918,14 +1057,49 @@ async def _check_outbound_queue_capacity(db: AsyncSession, link: MessagingLink) 
         raise HTTPException(429, "Messaging queue capacity reached")
 
 
-async def _previous_outbound_job(
-    db: AsyncSession, user_id: str, request_id: str, payload_hash: str
+def _outbound_payload_hash(
+    provider: str,
+    binding_id: str,
+    text: str,
+    parent_job_id: str | None = None,
+) -> str:
+    fingerprint = {"provider": provider, "binding_id": binding_id, "text": text}
+    if parent_job_id is not None:
+        fingerprint.update({"action": "resend", "parent_job_id": parent_job_id})
+    return digest(
+        json.dumps(
+            fingerprint,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+    )
+
+
+def _legacy_outbound_payload_hash(provider: str, binding_id: str, text: str) -> str:
+    return digest(
+        json.dumps(
+            {"provider": provider, "binding_id": binding_id, "text": text},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+    )
+
+
+async def _previous_outbound_job(  # noqa: PLR0913 - explicit idempotency fields
+    db: AsyncSession,
+    *,
+    user_id: str,
+    request_id: str,
+    provider: str,
+    binding_id: str,
+    text: str,
+    parent_job_id: str | None,
 ) -> MessagingJob | None:
     previous_request = await db.get(MessagingOutboundRequest, (user_id, request_id))
     if previous_request is None:
         return None
-    if previous_request.payload_hash != payload_hash:
-        raise HTTPException(409, "Request ID already used for a different message")
     previous_job = await db.scalar(
         select(MessagingJob)
         .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
@@ -936,7 +1110,19 @@ async def _previous_outbound_job(
         )
     )
     if previous_job is None:
+        # The ledger deliberately survives content cleanup. Never create a new
+        # target when the retained child can no longer be authenticated.
         raise HTTPException(409, "Original message is no longer available")
+    if (previous_job.parent_job_id or None) != (parent_job_id or None):
+        raise HTTPException(409, "Request ID already used for a different action")
+    expected = _outbound_payload_hash(provider, binding_id, text, parent_job_id)
+    allowed = {expected}
+    if parent_job_id is not None:
+        # Historical resend entries predate v2 fingerprints and used the plain
+        # send hash. The parent/action check above disambiguates that legacy row.
+        allowed.add(_legacy_outbound_payload_hash(provider, binding_id, text))
+    if previous_request.payload_hash not in allowed:
+        raise HTTPException(409, "Request ID already used for a different message")
     return previous_job
 
 
@@ -962,16 +1148,24 @@ async def queue_outbound(  # noqa: C901, PLR0913
         MIN_BINDING_ID_LENGTH <= len(binding_id) <= MAX_BINDING_ID_LENGTH
     ):
         raise HTTPException(422, "Invalid phone binding")
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
-    payload_hash = digest(
-        json.dumps(
-            {"provider": provider, "binding_id": binding_id, "text": text},
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        )
+    user = await db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    previous_job = await _previous_outbound_job(db, user_id, request_id, payload_hash)
+    if user is None:
+        raise HTTPException(403, "Account unavailable")
+    payload_hash = _outbound_payload_hash(provider, binding_id, text, parent_job_id)
+    previous_job = await _previous_outbound_job(
+        db,
+        user_id=user_id,
+        request_id=request_id,
+        provider=provider,
+        binding_id=binding_id,
+        text=text,
+        parent_job_id=parent_job_id,
+    )
     if previous_job is not None:
         return previous_job
     link = await db.scalar(
@@ -988,7 +1182,7 @@ async def queue_outbound(  # noqa: C901, PLR0913
         raise HTTPException(409, "Channel unavailable")
     if f"{link.id}:{link.binding_epoch}" != binding_id:
         raise HTTPException(409, "Phone connection changed; review the destination again")
-    if not eligible(await db.get(User, user_id)):
+    if not eligible(user):
         raise HTTPException(403, "Account unavailable")
     try:
         authorization = await messaging_authorization(db, link, user_id)
@@ -1050,7 +1244,7 @@ async def queue_outbound(  # noqa: C901, PLR0913
     return job
 
 
-async def resend_message(
+async def resend_message(  # noqa: C901, PLR0912 - explicit idempotency/authorization chain
     db: AsyncSession,
     *,
     user_id: str,
@@ -1063,13 +1257,41 @@ async def resend_message(
         raise HTTPException(403, "Manual resend is not enabled")
     if not acknowledge_duplicate:
         raise HTTPException(409, "Acknowledge that resend may create a duplicate")
+    try:
+        request_id = str(UUID(request_id))
+    except ValueError:
+        raise HTTPException(422, "Invalid request ID") from None
     original = await db.scalar(
         select(MessagingJob)
         .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
-        .where(MessagingJob.id == job_id, MessagingLink.user_id == user_id)
+        .where(
+            MessagingJob.id == job_id,
+            MessagingLink.user_id == user_id,
+            or_(
+                MessagingJob.owner_user_id.is_(None),
+                MessagingJob.owner_user_id == user_id,
+            ),
+        )
     )
     if original is None:
+        # A retained ledger row means this was already accepted. After the
+        # parent/job content is gone, fail closed instead of creating a target.
+        if await db.get(MessagingOutboundRequest, (user_id, request_id)) is not None:
+            raise HTTPException(409, "Original message is no longer available")
         raise HTTPException(404, "Message not found")
+    # Resolve an exact prior retry before mutable parent state, link generation
+    # or policy/window checks can turn an idempotent retry into a rejection.
+    previous = await _previous_outbound_job(
+        db,
+        user_id=user_id,
+        request_id=request_id,
+        provider=original.provider,
+        binding_id=binding_id,
+        text=original.text,
+        parent_job_id=original.id,
+    )
+    if previous is not None:
+        return previous
     if original.direction != "outbound" or original.status not in {"uncertain", "failed"}:
         raise HTTPException(409, "Only an uncertain or failed outbound message may be resent")
     link = await db.scalar(
@@ -1091,7 +1313,10 @@ async def resend_message(
         or link.address != original.recipient_address
     ):
         raise HTTPException(409, "Original phone binding or installation changed")
-    if not eligible(await db.get(User, user_id)):
+    refreshed_user = await db.scalar(
+        select(User).where(User.id == user_id).execution_options(populate_existing=True)
+    )
+    if refreshed_user is None or not eligible(refreshed_user):
         raise HTTPException(403, "Account unavailable")
     try:
         authorization = await messaging_authorization(db, link, user_id)
@@ -1099,6 +1324,10 @@ async def resend_message(
         raise HTTPException(403, exc.code) from None
     if not external_delivery_allowed(authorization.policy) or not window_open(link):
         raise HTTPException(409, "Resend is not allowed by current policy or window")
+    try:
+        assert_job_scope(original, authorization)
+    except MessagingAccessDenied as exc:
+        raise HTTPException(403, exc.code) from None
     return await queue_outbound(
         db,
         user_id=user_id,
@@ -1116,7 +1345,14 @@ async def cancel_message(db: AsyncSession, *, user_id: str, job_id: str) -> Mess
     job = await db.scalar(
         select(MessagingJob)
         .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
-        .where(MessagingJob.id == job_id, MessagingLink.user_id == user_id)
+        .where(
+            MessagingJob.id == job_id,
+            MessagingLink.user_id == user_id,
+            or_(
+                MessagingJob.owner_user_id.is_(None),
+                MessagingJob.owner_user_id == user_id,
+            ),
+        )
     )
     if job is None:
         raise HTTPException(404, "Message not found")

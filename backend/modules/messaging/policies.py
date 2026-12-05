@@ -19,8 +19,9 @@ from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.service import IntegrationRegistry
+from backend.modules.projects.repository import ProjectsRepository
 
-from .models import MessagingInstallation, MessagingLink, now
+from .models import MessagingInstallation, MessagingJob, MessagingLink, now
 
 ACTIVE_LINK_STATUS = "active"
 PAIR_TOKEN_LENGTH = 32
@@ -87,7 +88,7 @@ def ensure_external_delivery_allowed(policy: ProcessingPolicy | None = None) -> 
         )
 
 
-async def installation_policy(
+async def installation_policy(  # noqa: C901 - explicit scope/policy matrix
     db: AsyncSession,
     installation: MessagingInstallation,
     user_id: str,
@@ -105,6 +106,12 @@ async def installation_policy(
     if installation.scope == "personal":
         if installation.owner_user_id != user_id:
             raise MessagingAccessDenied("personal_installation_denied")
+        if installation.project_id:
+            project = await ProjectsRepository(db).get_by_id_for_user(
+                installation.project_id, user_id
+            )
+            if project is None:
+                raise MessagingAccessDenied("project_access_denied")
         return resolve_policy()
     if installation.scope == "organization":
         if not installation.organization_id:
@@ -115,7 +122,9 @@ async def installation_policy(
         if membership is None:
             raise MessagingAccessDenied("organization_access_denied")
         return await resolve_for_organization(db, installation.organization_id)
-    return resolve_policy()
+    if installation.scope == "deployment":
+        return resolve_policy()
+    raise MessagingAccessDenied("unknown_installation_scope")
 
 
 async def messaging_authorization(
@@ -123,9 +132,14 @@ async def messaging_authorization(
     link: MessagingLink,
     user_id: str,
 ) -> MessagingAuthorization:
-    installation = (
-        await db.get(MessagingInstallation, link.installation_id) if link.installation_id else None
-    )
+    if link.installation_id is not None:
+        installation = await db.get(MessagingInstallation, link.installation_id)
+        if installation is None:
+            # An explicit link whose installation disappeared is not a legacy
+            # alias. Fail closed instead of falling back to deployment policy.
+            raise MessagingAccessDenied("installation_unavailable")
+    else:
+        installation = None
     if installation is None:
         # Environment singleton: deployment-scoped compatibility behavior.
         return MessagingAuthorization(
@@ -138,15 +152,57 @@ async def messaging_authorization(
             version=0,
         )
     policy = await installation_policy(db, installation, user_id)
+    if installation.scope == "organization":
+        tenant_id = installation.organization_id
+    elif installation.scope == "personal":
+        # Canonical personal tenant convention used by assistant/AI runs.
+        tenant_id = user_id
+    else:
+        tenant_id = installation.tenant_id or "deployment"
     return MessagingAuthorization(
         bridge_scope=installation.scope,
         owner_user_id=link.user_id,
-        tenant_id=installation.organization_id or installation.tenant_id or "deployment",
+        tenant_id=tenant_id or "deployment",
         organization_id=installation.organization_id,
         project_id=installation.project_id,
         policy=policy,
         version=installation.generation,
     )
+
+
+def assert_job_scope(job: MessagingJob, authorization: MessagingAuthorization) -> None:
+    """Fence a job to the immutable authorization snapshot written at admission.
+
+    Older deployment jobs without an owner snapshot keep conservative legacy
+    compatibility only while they remain deployment-scoped. Any organization or
+    personal context, or any populated snapshot, must match exactly.
+    """
+    if (
+        job.owner_user_id is None
+        and job.organization_id is None
+        and job.project_id is None
+        and job.authorization_scope in {None, "deployment"}
+        and authorization.bridge_scope == "deployment"
+    ):
+        return
+    expected = (
+        authorization.owner_user_id,
+        authorization.tenant_id,
+        authorization.organization_id,
+        authorization.project_id,
+        authorization.bridge_scope,
+        authorization.version,
+    )
+    actual = (
+        job.owner_user_id,
+        job.tenant_id,
+        job.organization_id,
+        job.project_id,
+        job.authorization_scope,
+        job.scope_version,
+    )
+    if actual != expected:
+        raise MessagingAccessDenied("authorization_scope_changed")
 
 
 def job_policy(authorization: MessagingAuthorization, snapshot: str | None) -> ProcessingPolicy:

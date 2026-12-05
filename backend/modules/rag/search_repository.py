@@ -162,6 +162,12 @@ class RagSearchRepository:
                     ),
                 )
             )
+        if scope.organization_scoped:
+            filters.append(
+                RagDocument.organization_id.is_(None)
+                if scope.organization_id is None
+                else RagDocument.organization_id == scope.organization_id
+            )
         if scope.project_id:
             filters.append(RagChunk.project_id == scope.project_id)
         if should_apply_document_id_filter(document_ids):

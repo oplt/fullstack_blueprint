@@ -100,6 +100,7 @@ async def create_agent_run(
                 run_id=payload.run_id,
                 project_id=payload.project_id,
                 user_message=payload.user_message,
+                organization_id=_organization_id,
             ),
             timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
         )

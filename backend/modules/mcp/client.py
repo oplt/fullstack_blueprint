@@ -29,6 +29,7 @@ MAX_PAGES = 8
 MAX_SCHEMA_DEPTH = 20
 MAX_SCHEMA_REFS = 32
 MAX_SCHEMA_NODES = 2048
+MAX_SCHEMA_ARRAY_ITEMS = 256
 MAX_SCHEMA_EXPANSIONS = 4096
 MAX_VALIDATION_WORK = 100_000
 MAX_ARGUMENT_DEPTH = 20
@@ -177,6 +178,122 @@ def _schema_work(schema: dict) -> int:  # noqa: C901 - bounded recursive schema 
     return work
 
 
+MODEL_SCHEMA_ANNOTATIONS = frozenset(
+    {
+        "description",
+        "title",
+        "$comment",
+        "examples",
+        "default",
+        "deprecated",
+        "readOnly",
+        "writeOnly",
+    }
+)
+MODEL_SCHEMA_KEYS = frozenset(
+    {
+        "$ref",
+        "$defs",
+        "definitions",
+        "type",
+        "enum",
+        "const",
+        "required",
+        "properties",
+        "patternProperties",
+        "additionalProperties",
+        "propertyNames",
+        "dependentSchemas",
+        "dependentRequired",
+        "items",
+        "prefixItems",
+        "contains",
+        "minContains",
+        "maxContains",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+        "minProperties",
+        "maxProperties",
+        "minLength",
+        "maxLength",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "format",
+        "contentEncoding",
+        "contentMediaType",
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "not",
+        "if",
+        "then",
+        "else",
+    }
+)
+MODEL_SCHEMA_VALUE_KEYS = frozenset({"enum", "const", "required", "dependentRequired"})
+
+
+def model_facing_schema(schema: dict) -> dict | None:  # noqa: C901
+    """Project a validated schema to structural/provider-safe JSON Schema fields."""
+    try:
+        check_schema(schema)
+    except Exception:
+        return None
+
+    def project(  # noqa: C901, PLR0911, PLR0912
+        node: object,
+        depth: int = 0,
+    ) -> object | None:
+        if depth > MAX_SCHEMA_DEPTH:
+            return None
+        if isinstance(node, list):
+            if len(node) > MAX_SCHEMA_ARRAY_ITEMS:
+                return None
+            projected_items = [
+                projected for value in node if (projected := project(value, depth + 1)) is not None
+            ]
+            if len(projected_items) != len(node):
+                return None
+            return projected_items
+        if not isinstance(node, dict):
+            return node
+
+        result: dict[str, object] = {}
+        for key, value in node.items():
+            if key in MODEL_SCHEMA_ANNOTATIONS:
+                continue
+            if key not in MODEL_SCHEMA_KEYS:
+                return None
+            if key in MODEL_SCHEMA_VALUE_KEYS:
+                result[key] = value
+                continue
+            if key in {"properties", "$defs", "definitions", "dependentSchemas"}:
+                if not isinstance(value, dict):
+                    return None
+                mapped: dict[str, object] = {}
+                for name, child in value.items():
+                    projected = project(child, depth + 1)
+                    if projected is None:
+                        return None
+                    mapped[name] = projected
+                result[key] = mapped
+                continue
+            if isinstance(value, (dict, list, bool)):
+                projected = project(value, depth + 1)
+                if projected is None:
+                    return None
+                result[key] = projected
+            else:
+                result[key] = value
+        return result
+
+    return project(schema)
+
+
 def _argument_nodes(arguments: dict) -> int:  # noqa: C901
     stack: list[tuple[object, int]] = [(arguments, 0)]
     nodes = 0
@@ -314,6 +431,7 @@ async def discover(
     timeout_seconds: float | None = None,
     review: bool = False,
     principal: str | None = None,
+    before_session: Callable[[], Awaitable[None]] | None = None,
 ) -> list[dict]:
     from mcp import ClientSession  # noqa: PLC0415
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
@@ -322,34 +440,42 @@ async def discover(
     async with (
         admission(principal, server.endpoint, budget),
         operation("discovery", budget, _concurrency_limit()),
-        streamablehttp_client(
-            server.endpoint,
-            headers=headers,
-            httpx_client_factory=partial(
-                secure_http_client_factory,
-                allowed_origin=server.endpoint,
-                max_response_bytes=settings.AI_MCP_MAX_RESPONSE_BYTES,
-                response_budget=ResponseBudget(4 * settings.AI_MCP_MAX_RESPONSE_BYTES),
-                max_request_bytes=settings.AI_MCP_MAX_ARGUMENT_BYTES + 4096,
-            ),
-        ) as streams,
-        ClientSession(streams[0], streams[1]) as session,
     ):
-        with measure_stage("initialize"):
-            await session.initialize()
-        with measure_stage("list"):
-            return await _list(session, server, review=review)
+        # Admission may queue; revalidate authorization only after the wait so
+        # a revocation or policy change that landed while queued still wins.
+        if before_session is not None:
+            await before_session()
+        async with (
+            streamablehttp_client(
+                server.endpoint,
+                headers=headers,
+                httpx_client_factory=partial(
+                    secure_http_client_factory,
+                    allowed_origin=server.endpoint,
+                    max_response_bytes=settings.AI_MCP_MAX_RESPONSE_BYTES,
+                    response_budget=ResponseBudget(4 * settings.AI_MCP_MAX_RESPONSE_BYTES),
+                    max_request_bytes=settings.AI_MCP_MAX_ARGUMENT_BYTES + 4096,
+                ),
+            ) as streams,
+            ClientSession(streams[0], streams[1]) as session,
+        ):
+            with measure_stage("initialize"):
+                await session.initialize()
+            with measure_stage("list"):
+                return await _list(session, server, review=review)
 
 
-async def invoke(  # noqa: C901, PLR0913
+async def invoke(  # noqa: C901, PLR0912, PLR0913, PLR0915
     server: Server,
     headers: dict[str, str],
     expected: dict,
     arguments: dict,
     *,
     before_dispatch: Callable[[], Awaitable[None]],
+    on_dispatch: Callable[[], Awaitable[None]] | None = None,
     before_session: Callable[[], Awaitable[None]] | None = None,
     principal: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict:
     from mcp import ClientSession, types  # noqa: PLC0415
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
@@ -395,6 +521,15 @@ async def invoke(  # noqa: C901, PLR0913
                 catalog = await _list(session, server)
             if descriptor_hash(expected) not in {descriptor_hash(item) for item in catalog}:
                 raise McpFailure(McpErrorKind.STALE_CATALOG)
+            # Validate arguments ahead of the final authorization callback, then
+            # dispatch immediately: the dispatch_started flag must never mark a
+            # call as sent when a local schema check could still abort it.
+            try:
+                validate_arguments(arguments, expected["schema"])
+            except (ValueError, ValidationError):
+                raise McpFailure(McpErrorKind.INVALID_ARGUMENTS) from None
+            if catalog_changed:
+                raise McpFailure(McpErrorKind.STALE_CATALOG)
             try:
                 await before_dispatch()
             except Exception as exc:
@@ -407,8 +542,13 @@ async def invoke(  # noqa: C901, PLR0913
                     validate_arguments(arguments, expected["schema"])
                 except (ValueError, ValidationError):
                     raise McpFailure(McpErrorKind.INVALID_ARGUMENTS) from None
+                if on_dispatch is not None:
+                    await on_dispatch()
+                call_arguments = dict(arguments)
+                if idempotency_key is not None:
+                    call_arguments["_mcp_idempotency_key"] = idempotency_key
                 with measure_stage("call"):
-                    result = await session.call_tool(expected["name"], arguments=arguments)
+                    result = await session.call_tool(expected["name"], arguments=call_arguments)
                 if catalog_changed:
                     raise McpFailure(McpErrorKind.STALE_CATALOG)
                 if result.isError:

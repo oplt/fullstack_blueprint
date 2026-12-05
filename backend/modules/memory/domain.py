@@ -12,6 +12,10 @@ MemoryScoreKind = Literal[
 ]
 
 
+class PermanentExtractionError(RuntimeError):
+    """Extraction failed and repeating the same delivery cannot resolve it."""
+
+
 class MemoryLevel(StrEnum):
     SESSION = "session"
     USER = "user"
@@ -89,6 +93,22 @@ def default_level_for_type(memory_type: MemoryType) -> MemoryLevel:
     """Resolve the durable memory layer from an application-owned category."""
 
     return _TYPE_LEVEL.get(memory_type, MemoryLevel.USER)
+
+
+_STRICT_SCOPE_TYPES = frozenset(
+    {
+        MemoryType.EVENT,
+        MemoryType.TASK_STATE,
+        MemoryType.DECISION,
+        MemoryType.PROJECT,
+        MemoryType.PROJECT_CONTEXT,
+    }
+)
+
+
+def type_allows_level(memory_type: MemoryType, level: MemoryLevel) -> bool:
+    """Keep legacy flexible types, including user episodic, while enforcing intrinsic scope."""
+    return memory_type not in _STRICT_SCOPE_TYPES or level == default_level_for_type(memory_type)
 
 
 class MemorySource(StrEnum):
@@ -330,6 +350,7 @@ class MemoryCandidate(BaseModel):
     expires_at: datetime | None = None
     occurred_at: datetime | None = None
     confidence_rationale: str | None = Field(default=None, max_length=256)
+    evidence_quote: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="before")
     @classmethod

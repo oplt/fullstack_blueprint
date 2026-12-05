@@ -11,8 +11,10 @@ import hashlib
 import json
 import logging
 import re
+import unicodedata
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 from backend.core.config import settings
@@ -62,6 +64,7 @@ from backend.modules.meetings.schemas import (
     AskMeetingResponse,
     DecisionResponse,
     ExecuteActionsResponse,
+    MeetingActionOutcome,
     MeetingCreate,
     MeetingDetail,
     MeetingResponse,
@@ -132,6 +135,7 @@ class MeetingsService:
             recording_id=payload.recording_id,
             title=payload.title,
             language=payload.language,
+            timezone=payload.timezone,
             metadata_json=payload.metadata,
         )
         await self.db.commit()
@@ -253,6 +257,59 @@ class MeetingsService:
         await self.db.commit()
         return MeetingResponse.model_validate(meeting)
 
+    async def abort(
+        self,
+        meeting_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+        *,
+        delete_audio: bool = False,
+    ) -> MeetingResponse:
+        """Abort a capture that never produced a finalized recording.
+
+        A non-empty capture requires explicit audio deletion; otherwise the
+        caller must stop normally so the audio is preserved and finalized.
+        """
+
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        meeting = await self.db.scalar(
+            select(Meeting)
+            .where(Meeting.id == meeting.id, Meeting.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if meeting is None:
+            raise SpeechError(404, "Meeting not found")
+        if meeting.status in {"processing", "ready", "completed"}:
+            raise SpeechError(409, "Meeting has already been finalized")
+        if meeting.status == "cancelled":
+            return MeetingResponse.model_validate(meeting)
+        assets = (
+            await self.speech.list_assets(meeting.recording_id, original_only=True)
+            if meeting.recording_id
+            else []
+        )
+        if assets and not delete_audio:
+            raise SpeechError(
+                409,
+                "Recording contains audio; stop to finalize or confirm audio deletion",
+            )
+        if meeting.recording_id and delete_audio:
+            await SpeechService(self.db).delete_recording(
+                meeting.recording_id, user_id, meeting.organization_id
+            )
+            meeting.recording_id = None
+        elif meeting.recording_id:
+            await self.speech.transition_recording(
+                meeting.recording_id,
+                from_statuses=("initialized", "recording"),
+                to_status="cancelled",
+            )
+        meeting.status = "cancelled"
+        meeting.ended_at = datetime.now(UTC)
+        await self.db.commit()
+        return MeetingResponse.model_validate(meeting)
+
     async def stop(
         self, meeting_id: str, user_id: str, organization_id: str | None = None
     ) -> MeetingResponse:
@@ -300,6 +357,8 @@ class MeetingsService:
         organization_id: str | None = None,
     ) -> ParticipantResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        if payload.identity_verified and not payload.user_id:
+            raise SpeechError(422, "A verified participant requires an authorized user")
         if payload.user_id:
             participant_user = await self.users.get_user_by_id(payload.user_id)
             if participant_user is None:
@@ -308,13 +367,28 @@ class MeetingsService:
                 meeting.organization_id, payload.user_id
             ):
                 raise SpeechError(403, "Participant is outside the meeting organization")
+            if meeting.project_id:
+                membership = await ProjectsService(self.db).repo.get_membership(
+                    meeting.project_id, payload.user_id
+                )
+                if membership is None:
+                    raise SpeechError(403, "Participant is outside the meeting project")
+            if (
+                not meeting.organization_id
+                and not meeting.project_id
+                and payload.user_id != user_id
+            ):
+                raise SpeechError(
+                    403,
+                    "Participant mapping requires meeting project or organization",
+                )
         participant = await self.repo.add_participant(
             meeting,
             display_name=payload.display_name,
             speaker_label=payload.speaker_label,
             user_id=payload.user_id,
             role=payload.role,
-            identity_verified=bool(payload.user_id),
+            identity_verified=bool(payload.user_id and payload.identity_verified),
             mapping_source="manual" if payload.user_id else None,
         )
         await self.db.commit()
@@ -388,6 +462,72 @@ class MeetingsService:
             "segments": segments,
         }
 
+    async def revise_transcript(
+        self,
+        meeting_id: str,
+        user_id: str,
+        organization_id: str | None,
+        payload,
+    ) -> dict:
+        """Publish an immutable canonical correction and invalidate stale work."""
+
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        transcript = await self.transcript(meeting.id, user_id, organization_id)
+        if payload.expected_transcript_version != transcript["transcript_version"]:
+            raise SpeechError(409, "Transcript changed since review; reload before correcting")
+        segments = [
+            item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
+            for item in payload.segments
+        ]
+        updated = await SpeechService(self.db).update_transcript(
+            transcript["transcript_id"],
+            user_id,
+            text=payload.text,
+            language=None,
+            segments=segments or None,
+            organization_id=organization_id,
+        )
+        await self.repo.supersede_analysis_runs(meeting.id)
+        await self.repo.invalidate_actions_for_transcript(meeting.id, updated.version)
+        meeting.metadata_json = {
+            **(meeting.metadata_json or {}),
+            "canonical_transcript_id": updated.id,
+            "canonical_transcript_version": updated.version,
+        }
+        rag_metadata = meeting.metadata_json
+        for key in ("rag_document_id", "rag_minutes_document_id"):
+            document_id = rag_metadata.get(key)
+            if isinstance(document_id, str) and document_id:
+                try:
+                    await RagDocumentService(self.db).ingestion.delete_document(
+                        document_id=document_id,
+                        user_id=user_id,
+                    )
+                except Exception as exc:
+                    if await self._document_is_live(document_id, user_id):
+                        raise SpeechError(
+                            503,
+                            "Previous meeting index could not be invalidated",
+                        ) from exc
+                rag_metadata.pop(key, None)
+        rag_metadata.pop("rag_transcript_version", None)
+        rag_metadata.pop("rag_minutes_transcript_version", None)
+        rag_metadata.pop("rag_minutes_analysis_run_id", None)
+        meeting.metadata_json = rag_metadata
+        await self.db.commit()
+        try:
+            await self.create_analysis_run(meeting.id, user_id, organization_id, force=True)
+        except Exception:
+            logger.exception(
+                "Meeting analysis could not be queued after transcript revision meeting=%s",
+                meeting.id,
+            )
+        return {
+            "transcript_id": updated.id,
+            "transcript_version": updated.version,
+            "segments": [segment.model_dump(mode="json") for segment in updated.segments],
+        }
+
     async def analyze(
         self, meeting_id: str, user_id: str, organization_id: str | None = None
     ) -> AnalyzeResponse:
@@ -448,6 +588,7 @@ class MeetingsService:
         await self.index_minutes(
             meeting, analysis, transcript_version=transcript.get("transcript_version", 0)
         )
+        await self.queue_meeting_memory(meeting, decisions, actions)
         return AnalyzeResponse(
             meeting_id=meeting.id,
             summary=analysis.summary or "",
@@ -568,6 +709,77 @@ class MeetingsService:
             await queue_meeting_analysis(run_id)
         except Exception:
             logger.exception("Meeting analysis dispatch failed; recovery will retry run=%s", run_id)
+
+    async def queue_meeting_memory(self, meeting: Meeting, decisions, actions=()) -> None:
+        """Queue only explicit, owner-attributable project meeting items.
+
+        The transcript itself is never sent to extraction. Each job is addressed
+        by stable meeting/decision/action identity, and the worker rechecks the
+        current transcript version and project membership before writing.
+        """
+        if not meeting.project_id:
+            return
+        consent = (meeting.metadata_json or {}).get("recording_consent") or {}
+        if not consent.get("acknowledged"):
+            return
+        from backend.modules.memory.config import MemoryConfig  # noqa: PLC0415
+        from backend.modules.memory.jobs import queue_turn_memory_extraction  # noqa: PLC0415
+        from backend.modules.memory.sources import (  # noqa: PLC0415
+            build_meeting_memory_content,
+            content_revision,
+        )
+
+        config = MemoryConfig.from_settings()
+        if not (config.enabled and config.write_enabled and config.mem0_configured):
+            return
+        try:
+            transcript = await self.transcript(meeting.id, meeting.user_id, meeting.organization_id)
+            version = int(transcript.get("transcript_version") or 0)
+        except Exception:
+            logger.exception("Meeting memory source unavailable meeting=%s", meeting.id)
+            return
+        queued: list[tuple[str, str]] = []
+        for decision in decisions:
+            if decision.status != "confirmed" or decision.transcript_version != version:
+                continue
+            content = build_meeting_memory_content(
+                meeting_id=meeting.id,
+                transcript_version=version,
+                decision=decision,
+            )
+            queued.append((decision.id, content))
+        for action in actions:
+            if (
+                action.status != "approved"
+                or action.approved_by != meeting.user_id
+                or action.assignee_id != meeting.user_id
+                or action.transcript_version != version
+            ):
+                continue
+            content = build_meeting_memory_content(
+                meeting_id=meeting.id,
+                transcript_version=version,
+                action=action,
+            )
+            queued.append((action.id, content))
+        for item_id, content in queued:
+            try:
+                await queue_turn_memory_extraction(
+                    user_id=meeting.user_id,
+                    agent_id="meeting",
+                    run_id=None,
+                    project_id=meeting.project_id,
+                    source_message_id=meeting.id,
+                    source_kind="meeting",
+                    source_item_id=item_id,
+                    source_revision=content_revision(content),
+                )
+            except Exception:
+                logger.exception(
+                    "Meeting memory extraction queue degraded meeting=%s item=%s",
+                    meeting.id,
+                    item_id,
+                )
 
     async def get_analysis_run(
         self,
@@ -719,8 +931,22 @@ class MeetingsService:
             allowed = verified or {meeting.user_id}
         return allowed
 
+    async def _document_is_live(self, document_id: str, user_id: str) -> bool:
+        document = await RagDocumentService(self.db).repo.get_document(document_id, user_id=user_id)
+        return bool(
+            document is not None
+            and document.deleted_at is None
+            and document.status == "indexed"
+            and document.current_revision_id is not None
+        )
+
     async def index_transcript(
-        self, meeting: Meeting, transcript: dict, segments: list[dict]
+        self,
+        meeting: Meeting,
+        transcript: dict,
+        segments: list[dict],
+        *,
+        propagate: bool = False,
     ) -> None:
         if not settings.RAG_ENABLED or not settings.MEETING_INDEX_TRANSCRIPTS:
             return
@@ -728,22 +954,13 @@ class MeetingsService:
         transcript_version = transcript.get("transcript_version")
         existing_document_id = metadata.get("rag_document_id")
         existing_version = metadata.get("rag_transcript_version")
-        if existing_document_id and existing_version == transcript_version:
-            return
         if (
-            existing_document_id
-            and existing_version is not None
-            and existing_version != transcript_version
+            isinstance(existing_document_id, str)
+            and existing_document_id
+            and existing_version == transcript_version
+            and await self._document_is_live(existing_document_id, meeting.user_id)
         ):
-            try:
-                await RagDocumentService(self.db).ingestion.delete_document(
-                    document_id=existing_document_id, user_id=meeting.user_id
-                )
-            except Exception:
-                logger.warning(
-                    "Could not retire superseded meeting transcript document meeting=%s",
-                    meeting.id,
-                )
+            return
         policy = await resolve_for_organization(self.db, meeting.organization_id)
         if meeting.recording_id:
             recording = await self.speech.get_recording(
@@ -794,8 +1011,35 @@ class MeetingsService:
                 "rag_document_id": getattr(document, "id", None),
                 "rag_transcript_version": transcript_version,
             }
-        except Exception:
+            new_document_id = getattr(document, "id", None)
+            if (
+                isinstance(existing_document_id, str)
+                and existing_document_id
+                and existing_document_id != new_document_id
+            ):
+                try:
+                    await RagDocumentService(self.db).ingestion.delete_document(
+                        document_id=existing_document_id,
+                        user_id=meeting.user_id,
+                    )
+                except Exception as exc:
+                    if await self._document_is_live(existing_document_id, meeting.user_id):
+                        if propagate:
+                            raise SpeechError(
+                                503,
+                                "Previous meeting transcript index could not be invalidated",
+                            ) from exc
+                        logger.warning(
+                            "Could not retire superseded meeting transcript document meeting=%s",
+                            meeting.id,
+                        )
+        except Exception as exc:
             logger.warning("Meeting transcript RAG indexing failed meeting=%s", meeting.id)
+            if propagate:
+                raise SpeechError(
+                    503,
+                    "Meeting transcript indexing failed",
+                ) from exc
 
     async def index_minutes(
         self,
@@ -803,6 +1047,8 @@ class MeetingsService:
         analysis,
         *,
         transcript_version: int,
+        analysis_run_id: str | None = None,
+        propagate: bool = False,
     ) -> None:
         if (
             not settings.RAG_ENABLED
@@ -811,6 +1057,18 @@ class MeetingsService:
         ):
             return
         metadata = dict(meeting.metadata_json or {})
+        old_id = metadata.get("rag_minutes_document_id")
+        if (
+            isinstance(old_id, str)
+            and old_id
+            and metadata.get("rag_minutes_transcript_version") == transcript_version
+            and (
+                analysis_run_id is None
+                or metadata.get("rag_minutes_analysis_run_id") == analysis_run_id
+            )
+            and await self._document_is_live(old_id, meeting.user_id)
+        ):
+            return
         policy = await resolve_for_organization(self.db, meeting.organization_id)
         if meeting.recording_id:
             recording = await self.speech.get_recording(
@@ -824,17 +1082,6 @@ class MeetingsService:
             settings.RAG_EMBEDDING_PROVIDER
         ):
             return
-        old_id = metadata.get("rag_minutes_document_id")
-        if isinstance(old_id, str) and old_id:
-            try:
-                await RagDocumentService(self.db).ingestion.delete_document(
-                    document_id=old_id, user_id=meeting.user_id
-                )
-            except Exception:
-                logger.warning(
-                    "Could not retire previous meeting minutes document meeting=%s",
-                    meeting.id,
-                )
         lines = [f"# {meeting.title}", "", analysis.summary]
         if analysis.decisions:
             lines.extend(["", "## Decisions"])
@@ -875,17 +1122,40 @@ class MeetingsService:
                         "source_type": "meeting_minutes",
                         "meeting_id": meeting.id,
                         "transcript_version": transcript_version,
+                        "analysis_run_id": analysis_run_id,
                         "project_id": meeting.project_id,
                         "organization_id": meeting.organization_id,
                     },
                 )
+            new_document_id = getattr(document, "id", None)
+            if isinstance(old_id, str) and old_id and old_id != new_document_id:
+                try:
+                    await RagDocumentService(self.db).ingestion.delete_document(
+                        document_id=old_id, user_id=meeting.user_id
+                    )
+                except Exception as exc:
+                    if await self._document_is_live(old_id, meeting.user_id):
+                        if propagate:
+                            raise SpeechError(
+                                503, "Previous meeting minutes index could not be invalidated"
+                            ) from exc
+                        logger.warning(
+                            "Could not retire previous meeting minutes document meeting=%s",
+                            meeting.id,
+                        )
             meeting.metadata_json = {
                 **metadata,
-                "rag_minutes_document_id": getattr(document, "id", None),
+                "rag_minutes_document_id": new_document_id,
+                "rag_minutes_transcript_version": transcript_version,
+                "rag_minutes_analysis_run_id": analysis_run_id,
             }
             await self.db.commit()
-        except Exception:
+        except SpeechError:
+            raise
+        except Exception as exc:
             logger.warning("Meeting minutes indexing failed meeting=%s", meeting.id)
+            if propagate:
+                raise SpeechError(503, "Meeting minutes indexing failed") from exc
 
     async def _persist_analysis_decisions(
         self,
@@ -1283,6 +1553,7 @@ class MeetingsService:
             action.approved_by = user_id
             action.approved_at = datetime.now(UTC)
         await self.db.commit()
+        await self.queue_meeting_memory(meeting, (), actions)
         return [ActionProposalResponse.model_validate(action) for action in actions]
 
     async def decline(
@@ -1328,15 +1599,57 @@ class MeetingsService:
         if not actions:
             raise SpeechError(404, "Action proposal not found")
         action = actions[0]
-        if action.status in {"executed", "executing"}:
-            raise SpeechError(409, "Executed or executing actions cannot be edited")
+        if action.status not in {"proposed", "approved"}:
+            raise SpeechError(409, "Proposal cannot be edited in its current state")
         changes = payload.model_dump(exclude_unset=True)
-        expected_revision = changes.pop("expected_revision", None)
-        if expected_revision is not None and expected_revision != max(action.revision or 1, 1):
+        expected_revision = changes.pop("expected_revision")
+        if expected_revision != max(action.revision or 1, 1):
             raise SpeechError(409, "Proposal changed since review; reload before editing")
         reviewed = changes.pop("reviewed", False)
         if not changes and not reviewed:
             return ActionProposalResponse.model_validate(action)
+        title = changes.get("title", action.title)
+        priority = changes.get("priority", action.priority)
+        assignee_id = changes.get("assignee_id", action.assignee_id)
+        if not title or not str(title).strip():
+            raise SpeechError(422, "Title cannot be empty")
+        if priority not in {"low", "medium", "high"}:
+            raise SpeechError(422, "Priority is invalid")
+        if assignee_id:
+            assignee = await self.users.get_user_by_id(assignee_id)
+            if assignee is None:
+                raise SpeechError(422, "Assignee is not an authorized user")
+            if meeting.project_id:
+                membership = await ProjectsService(self.db).repo.get_membership(
+                    meeting.project_id, assignee_id
+                )
+                if membership is None:
+                    raise SpeechError(422, "Assignee is not a member of the meeting project")
+        candidate = SimpleNamespace(
+            action_type=action.action_type,
+            title=str(title)[:255],
+            description=changes.get("description", action.description),
+            priority=priority,
+            due_date=changes.get("due_date", action.due_date),
+            assignee_id=assignee_id,
+            parameters_json={**(action.parameters_json or {}), **changes},
+        )
+        tool_identifier = tool_identifier_for(action.action_type)
+        parameters = action_parameters(candidate, meeting)
+        if tool_identifier is not None:
+            from backend.modules.agents.tools import (  # noqa: PLC0415
+                build_default_tool_registry,
+            )
+
+            try:
+                registered = build_default_tool_registry().get(tool_identifier)
+                parameters = (
+                    TypeAdapter(registered.input_model)
+                    .validate_python(parameters)
+                    .model_dump(mode="json")
+                )
+            except Exception as exc:
+                raise SpeechError(422, "Meeting action parameters are invalid") from exc
         for field, value in changes.items():
             setattr(action, field, value)
         action.revision = max(action.revision or 1, 1) + 1
@@ -1345,9 +1658,7 @@ class MeetingsService:
         action.approved_at = None
         if reviewed:
             action.resolution_status = "resolved"
-        tool_identifier = tool_identifier_for(action.action_type)
         if tool_identifier is not None:
-            parameters = action_parameters(action, meeting)
             action.parameters_json = parameters
             action.parameters_hash = parameters_hash(
                 meeting_id=meeting.id,
@@ -1585,10 +1896,60 @@ class MeetingsService:
                 failed.append(action.id)
                 continue
             executed.append(action)
+        by_id = {action.id: action for action in actions}
+        outcomes: list[MeetingActionOutcome] = [
+            MeetingActionOutcome(
+                action_id=action.id,
+                status="executed",
+                execution_ref=getattr(action, "execution_ref", None),
+            )
+            for action in executed
+        ]
+        for action_id in skipped:
+            action = by_id.get(action_id)
+            outcomes.append(
+                MeetingActionOutcome(
+                    action_id=action_id,
+                    status=(
+                        "already_executed"
+                        if action is not None and action.status == "executed"
+                        else "running"
+                    ),
+                    execution_ref=(
+                        getattr(action, "execution_ref", None) if action is not None else None
+                    ),
+                    retryable=False,
+                )
+            )
+        for action_id in failed:
+            action = by_id.get(action_id)
+            status = "failed"
+            error_code = "execution_failed"
+            retryable = True
+            if action is not None and action.status in {"proposed", "approved"}:
+                status, error_code, retryable = (
+                    "requires_review",
+                    "revision_or_evidence_changed",
+                    False,
+                )
+            elif action is not None and action.status == "executing":
+                status, error_code, retryable = ("running", "execution_in_progress", False)
+            outcomes.append(
+                MeetingActionOutcome(
+                    action_id=action_id,
+                    status=status,
+                    error_code=error_code,
+                    execution_ref=(
+                        getattr(action, "execution_ref", None) if action is not None else None
+                    ),
+                    retryable=retryable,
+                )
+            )
         response = ExecuteActionsResponse(
             executed=[ActionProposalResponse.model_validate(a) for a in executed],
             skipped=skipped,
             failed=failed,
+            outcomes=outcomes,
         )
         if request is not None:
             request.status = "completed"
@@ -1738,8 +2099,19 @@ class MeetingsService:
         organization_id: str | None = None,
     ) -> AskMeetingResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
+        if meeting.status in {"recording", "processing"}:
+            raise SpeechError(409, "Wait for the meeting transcript to be finalized")
+        transcript = await self.transcript(meeting_id, user_id, organization_id)
+        segment_index = {str(segment["id"]): segment for segment in transcript["segments"]}
+        transcript_version = int(transcript.get("transcript_version") or 0)
         document_id = (meeting.metadata_json or {}).get("rag_document_id")
-        if settings.RAG_ENABLED and isinstance(document_id, str) and document_id:
+        degraded = False
+        if (
+            settings.RAG_ENABLED
+            and isinstance(document_id, str)
+            and document_id
+            and await self._document_is_live(document_id, user_id)
+        ):
             try:
                 policy = await resolve_for_organization(self.db, meeting.organization_id)
                 if meeting.recording_id:
@@ -1757,58 +2129,117 @@ class MeetingsService:
                             user_id=user_id,
                             project_id=meeting.project_id,
                             top_k=5,
-                            filters={"document_ids": [document_id]},
+                            filters={
+                                "document_ids": [document_id],
+                                "organization_scoped": True,
+                                "organization_id": meeting.organization_id,
+                            },
+                            organization_id=meeting.organization_id,
+                            organization_scoped=True,
                         )
                     )
             except Exception:
                 outcome = None
+                degraded = True
             if outcome is not None and outcome.chunks:
-                citations = []
-                for chunk in outcome.chunks:
-                    for line in chunk.content.splitlines():
-                        if not line.startswith("["):
-                            continue
-                        header, _, text = line.partition("] ")
-                        parts = header.removeprefix("[").split("|")
-                        if len(parts) < _MIN_EVIDENCE_PARTS:
-                            continue
-                        segment_id = parts[0].strip()
-                        start = parts[1].strip().split("-")[0]
-                        citations.append(
-                            {
-                                "segment_id": segment_id,
-                                "start_ms": int(start) if start.isdigit() else None,
-                                "text": text,
-                            }
-                        )
-                answer = " ".join(chunk.content for chunk in outcome.chunks)
+                citations = self._ask_citations(
+                    outcome.chunks,
+                    segment_index,
+                    transcript,
+                )
                 if citations:
-                    return AskMeetingResponse(answer=answer, citations=citations[:5])
-        transcript = await self.transcript(meeting_id, user_id, organization_id)
+                    answer = " ".join(
+                        str(segment.get("text") or "")
+                        for citation in citations
+                        for segment in [segment_index[citation["segment_id"]]]
+                    )
+                    return AskMeetingResponse(
+                        answer=answer[:4000],
+                        mode="excerpts",
+                        citations=citations[:5],
+                    )
         terms = {
             term
-            for term in re.findall(r"[a-z0-9]+", question.lower())
+            for term in re.findall(
+                r"\w{2,}",
+                unicodedata.normalize("NFKC", question.casefold()),
+            )
             if len(term) >= _MIN_QUERY_TERM_CHARS
         }
         scored = []
         for segment in transcript["segments"]:
             text = str(segment.get("text") or "")
-            overlap = sum(1 for term in terms if term in text.lower())
+            overlap = sum(1 for term in terms if term in text.casefold())
             if overlap:
                 scored.append((overlap, segment))
         scored.sort(key=lambda item: item[0], reverse=True)
         if not scored:
-            return AskMeetingResponse(answer="No relevant transcript segment was found.")
-        answer = " ".join(str(segment.get("text")) for _, segment in scored[:3])
+            return AskMeetingResponse(
+                answer="No relevant transcript segment was found.",
+                mode="degraded" if degraded else "no_evidence",
+            )
         citations = [
             {
                 "segment_id": segment.get("id"),
                 "start_ms": segment.get("start_ms"),
+                "end_ms": segment.get("end_ms"),
                 "text": segment.get("text"),
+                "transcript_id": transcript.get("transcript_id"),
+                "transcript_version": transcript_version,
             }
             for _, segment in scored[:3]
         ]
-        return AskMeetingResponse(answer=answer, citations=citations)
+        return AskMeetingResponse(
+            answer=" ".join(str(segment.get("text")) for _, segment in scored[:3]),
+            mode="excerpts",
+            citations=citations,
+        )
+
+    @staticmethod
+    def _ask_citations(chunks, segment_index: dict[str, dict], transcript: dict) -> list[dict]:
+        citations: list[dict] = []
+        seen: set[str] = set()
+        for chunk in chunks:
+            chunk_text = str(getattr(chunk, "content", "") or "")
+            for line in chunk_text.splitlines():
+                if not line.startswith("["):
+                    continue
+                header, _, text = line.partition("] ")
+                parts = header.removeprefix("[").split("|")
+                if len(parts) < _MIN_EVIDENCE_PARTS:
+                    continue
+                segment_id = parts[0].strip()
+                segment = segment_index.get(segment_id)
+                if segment is None or segment_id in seen:
+                    continue
+                seen.add(segment_id)
+                citations.append(
+                    {
+                        "segment_id": segment_id,
+                        "start_ms": segment.get("start_ms"),
+                        "end_ms": segment.get("end_ms"),
+                        "text": text or segment.get("text"),
+                        "transcript_id": transcript.get("transcript_id"),
+                        "transcript_version": transcript.get("transcript_version", 0),
+                    }
+                )
+            for segment_id, segment in segment_index.items():
+                if segment_id in seen:
+                    continue
+                segment_text = str(segment.get("text") or "").strip()
+                if segment_text and segment_text in chunk_text:
+                    seen.add(segment_id)
+                    citations.append(
+                        {
+                            "segment_id": segment_id,
+                            "start_ms": segment.get("start_ms"),
+                            "end_ms": segment.get("end_ms"),
+                            "text": segment_text,
+                            "transcript_id": transcript.get("transcript_id"),
+                            "transcript_version": transcript.get("transcript_version", 0),
+                        }
+                    )
+        return citations
 
     async def _refresh_processing_state(self, meeting: Meeting, user_id: str) -> None:
         if meeting.status != "processing" or not meeting.recording_id:

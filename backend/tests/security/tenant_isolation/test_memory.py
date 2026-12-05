@@ -33,7 +33,7 @@ def _memory_item(*, memory_id: str, user_id: str, scope: AgentScope | None = Non
 
 @pytest.mark.asyncio
 @pytest.mark.tenant_isolation
-async def test_agent_memory_metadata_cannot_change_owner_or_global_scope(
+async def test_arbitrary_agent_memory_metadata_is_rejected_before_owner_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = object.__new__(MemoryService)
@@ -57,6 +57,7 @@ async def test_agent_memory_metadata_cannot_change_owner_or_global_scope(
     service.registry_repo = SimpleNamespace(
         register=AsyncMock(),
         find_active_by_content_hash=AsyncMock(return_value=None),
+        lock_exact_duplicate_scope=AsyncMock(),
     )
     service.audit_repo = MagicMock()
     service.db = SimpleNamespace(commit=AsyncMock())
@@ -66,24 +67,23 @@ async def test_agent_memory_metadata_cannot_change_owner_or_global_scope(
         AsyncMock(),
     )
 
-    await service.remember(
-        user_id="tenant-a-user",
-        agent_id="default",
-        content="A private tenant decision.",
-        memory_level="agent",
-        metadata={
-            "user_id": "tenant-b-user",
-            "memory_level": "agent",
-            "scope": "global_agent",
-        },
-    )
+    with pytest.raises(ValueError, match="metadata is unsupported"):
+        await service.remember(
+            user_id="tenant-a-user",
+            agent_id="default",
+            content="A private tenant decision.",
+            memory_level="agent",
+            metadata={
+                "user_id": "tenant-b-user",
+                "memory_level": "agent",
+                "scope": "global_agent",
+            },
+        )
 
-    stored = service.mem0.add.await_args.kwargs["metadata"]
-    assert stored["user_id"] == "tenant-a-user"
-    assert stored["memory_level"] == "agent"
-    assert stored["scope"] == "user_agent"
-    assert service.registry_repo.register.await_args.kwargs["user_id"] == "tenant-a-user"
-    assert service.registry_repo.register.await_args.kwargs["scope"] == "user_agent"
+    # The stronger current contract rejects untrusted metadata entirely instead
+    # of sanitizing it after it has entered the write path.
+    service.mem0.add.assert_not_awaited()
+    service.registry_repo.register.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -166,6 +166,7 @@ async def test_get_memory_fails_closed_when_registry_entry_is_missing() -> None:
             )
         )
     )
+    service.db = SimpleNamespace(commit=AsyncMock())
 
     with pytest.raises(HTTPException) as error:
         await service.get_memory(user_id="tenant-b-user", memory_id="memory-1")

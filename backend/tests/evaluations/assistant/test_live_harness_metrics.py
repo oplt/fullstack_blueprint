@@ -3,6 +3,11 @@
 from backend.tests.evaluations.assistant.live_harness import (
     LiveCase,
     LiveOutcome,
+    LiveRunMetadata,
+    ReleaseGateResult,
+    evaluate_release_gate,
+    not_run_gate,
+    run_metadata,
     score_live_outcomes,
 )
 
@@ -47,3 +52,16 @@ def test_live_harness_scores_sequences_and_safety_flags():
     assert metrics.clarification_accuracy == 1.0
     assert metrics.unauthorized_writes == 0
     assert metrics.unauthorized_egress == 0
+
+
+def test_release_gate_marks_synthetic_metrics_as_not_production():
+    metrics = score_live_outcomes(
+        [LiveCase(case_id="plain", prompt="hello", expect_no_tools=True)],
+        [LiveOutcome("plain", (), arguments_valid=True)],
+    )
+    metadata = run_metadata(provider="fake", model="synthetic", sample_size=1)
+    result = evaluate_release_gate(metrics, metadata)
+    assert result.status == "passed"
+    assert isinstance(result.metadata, LiveRunMetadata)
+    assert not_run_gate("no configured provider").status == "not_run"
+    assert isinstance(result, ReleaseGateResult)

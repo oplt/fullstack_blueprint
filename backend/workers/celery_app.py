@@ -45,6 +45,11 @@ celery_app.conf.update(
             "schedule": 300,
             "kwargs": {"limit": 100},
         },
+        "recover-assistant-approvals": {
+            "task": "backend.workers.tasks.recover_assistant_approvals_task",
+            "schedule": 120,
+            "kwargs": {"limit": 100},
+        },
         "enforce-speech-retention": {
             "task": "backend.workers.tasks.enforce_speech_retention_task",
             "schedule": 3600,

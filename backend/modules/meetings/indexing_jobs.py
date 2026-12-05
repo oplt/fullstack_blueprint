@@ -44,5 +44,9 @@ async def index_published_meeting(event) -> None:
         analysis = MeetingAnalysis.model_validate(run.checkpoint_json["published_analysis"])
         with use_policy(policy):
             await service.index_minutes(
-                meeting, analysis, transcript_version=run.transcript_version
+                meeting,
+                analysis,
+                transcript_version=run.transcript_version,
+                analysis_run_id=run.id,
+                propagate=True,
             )

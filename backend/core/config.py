@@ -198,6 +198,10 @@ class Settings(BaseSettings):
     MESSAGING_MAX_EVENTS: int = Field(default=200, ge=1, le=1000)
     MESSAGING_EVENT_MAX_AGE_SECONDS: int = Field(default=86_400, ge=60, le=7 * 86_400)
     MESSAGING_EVENT_FUTURE_SKEW_SECONDS: int = Field(default=30, ge=0, le=600)
+    MESSAGING_RECEIPT_CLOCK_SKEW_SECONDS: int = Field(default=300, ge=0, le=3600)
+    # Operator-managed generation marker for the environment singleton. Increment
+    # after rotating legacy credentials to force old links/pairs/jobs to re-pair.
+    MESSAGING_LEGACY_GENERATION: int = Field(default=0, ge=0)
     MESSAGING_PAIR_TTL_SECONDS: int = Field(default=300, ge=60, le=3600)
     MESSAGING_WHATSAPP_SESSION_HOURS: int = Field(default=24, ge=1, le=24)
     MESSAGING_WHATSAPP_SESSION_GRACE_MINUTES: int = Field(default=2, ge=0, le=60)
@@ -296,9 +300,16 @@ class Settings(BaseSettings):
     AI_AGENT_MAX_TOKENS: int = Field(default=16_000, ge=1)
     AI_AGENT_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=3600)
     AI_APPROVAL_TTL_SECONDS: int = Field(default=900, ge=30, le=86_400)
+    AI_APPROVAL_EXECUTION_LEASE_SECONDS: int = Field(default=300, ge=30, le=3_600)
+    AI_TURN_LEASE_SECONDS: int = Field(default=300, ge=30, le=3_600)
+    ASSISTANT_MCP_TOOL_RESERVE: int = Field(default=4, ge=0, le=32)
     INTEGRATION_CREDENTIAL_KEY: SecretStr = SecretStr("")
     INTEGRATION_CREDENTIAL_PREVIOUS_KEYS_JSON: SecretStr = SecretStr("[]")
     AI_MCP_ENABLED: bool = False
+    # MCP-B02 gates: multiple accounts per owner scope/server and
+    # organization-owned integrations stay disabled until acceptance passes.
+    AI_MCP_MULTIPLE_ACCOUNTS: bool = False
+    AI_MCP_ORGANIZATION_INTEGRATIONS: bool = False
     AI_AGENTS_ENABLED: bool = True
     AI_MCP_CREDENTIAL_KEY: SecretStr = SecretStr("")
     AI_MCP_SERVERS_JSON: str = ""
@@ -416,6 +427,7 @@ class Settings(BaseSettings):
     MEETING_ANALYSIS_OVERLAP_SEGMENTS: int = Field(default=4, ge=0, le=20)
     MEETING_ANALYSIS_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
     MEETING_ANALYSIS_MAX_OUTPUT_TOKENS: int = Field(default=4000, ge=256, le=16_000)
+    MEETING_ANALYSIS_MAX_TOTAL_TOKENS: int = Field(default=200_000, ge=1_000, le=2_000_000)
 
     # Dedicated speech-adjacent domain modules.
     NOTES_ENABLED: bool = True

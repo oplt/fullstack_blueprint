@@ -11,6 +11,8 @@ from backend.modules.memory.domain import (
     ConsolidationOperation,
     MemoryCandidate,
     MemoryItem,
+    MemoryLevel,
+    MemoryMetadata,
     MemoryType,
 )
 from backend.modules.memory.governance import memory_content_hash
@@ -49,23 +51,56 @@ class ConsolidationDecision:
     relations: tuple[dict[str, Any], ...] = ()
 
 
-def exact_memory_key(item: MemoryItem) -> tuple[str, ...]:
-    meta = item.metadata
-    identity = (
+def canonical_scope_key(meta: MemoryMetadata) -> tuple[str, ...]:
+    scope = meta.scope.value if meta.scope else ""
+    if meta.memory_level == MemoryLevel.USER:
+        return (meta.user_id, meta.memory_level.value, meta.memory_type.value, scope)
+    if meta.memory_level == MemoryLevel.AGENT:
+        return (
+            meta.user_id,
+            meta.memory_level.value,
+            meta.memory_type.value,
+            meta.agent_id or "",
+            scope,
+        )
+    if meta.memory_level == MemoryLevel.PROJECT:
+        return (
+            meta.user_id,
+            meta.memory_level.value,
+            meta.memory_type.value,
+            meta.project_id or "",
+            scope,
+        )
+    if meta.memory_level == MemoryLevel.SESSION:
+        return (
+            meta.user_id,
+            meta.memory_level.value,
+            meta.memory_type.value,
+            meta.agent_id or "",
+            meta.run_id or "",
+            meta.project_id or "",
+            scope,
+        )
+    return (
         meta.user_id,
         meta.memory_level.value,
         meta.memory_type.value,
-        meta.agent_id,
-        meta.run_id or "",
         meta.project_id or "",
+        meta.run_id or "",
+        scope,
     )
+
+
+def exact_memory_key(item: MemoryItem) -> tuple[str, ...]:
+    meta = item.metadata
+    scope = canonical_scope_key(meta)
     if meta.memory_type in _IMMUTABLE_HISTORY_TYPES:
-        return (*identity, item.id)
+        return (*scope, item.id)
     return (
-        *identity,
+        *scope,
         memory_content_hash(item.content),
         meta.valid_from.isoformat() if meta.valid_from else "",
-        meta.expires_at.isoformat() if meta.expires_at else "",
+        requested_expiry(meta).isoformat() if requested_expiry(meta) else "",
     )
 
 
@@ -75,6 +110,26 @@ def eligible_memory(item: MemoryItem, *, now: datetime | None = None) -> bool:
     return item.metadata.provenance.get("status", "active") == "active" and (
         expiry is None or expiry > (now or datetime.now(UTC))
     )
+
+
+def requested_expiry_value(provenance: dict | None, fallback: datetime | None):
+    if not isinstance(provenance, dict) or "requested_expires_at" not in provenance:
+        return fallback
+    raw = provenance.get("requested_expires_at")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return fallback
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return fallback
+
+
+def requested_expiry(metadata: MemoryMetadata) -> datetime | None:
+    """Compare explicit validity, not generated retention timestamps."""
+    return requested_expiry_value(metadata.provenance, metadata.expires_at)
 
 
 class MemoryConsolidator:
@@ -131,7 +186,7 @@ class MemoryConsolidator:
                 if (
                     target
                     and target.id != item.id
-                    and exact_memory_key(target)[:6] == exact_memory_key(item)[:6]
+                    and canonical_scope_key(target.metadata) == canonical_scope_key(item.metadata)
                 ):
                     conflicts[item.id].add(target.id)
                     conflicts[target.id].add(item.id)
@@ -157,7 +212,7 @@ class MemoryConsolidator:
             if (
                 eligible_memory(item, now=now)
                 and candidate.valid_from == item.metadata.valid_from
-                and candidate.expires_at == item.metadata.expires_at
+                and candidate.expires_at == requested_expiry(item.metadata)
                 and candidate.memory_type not in _IMMUTABLE_HISTORY_TYPES
                 and item.metadata.memory_type == candidate.memory_type
                 and memory_content_hash(item.content) == candidate_hash

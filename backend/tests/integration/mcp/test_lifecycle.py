@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 from backend.modules.capabilities.models import TenantIntegration
 from backend.modules.mcp import service as module
+from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.schemas import ConnectRequest
 from backend.modules.mcp.service import McpService
@@ -90,3 +91,71 @@ async def test_changed_descriptor_keeps_identity_but_requires_new_consent(migrat
     assert result.tools[0].id == identifier
     assert result.tools[0].approved is False
     assert result.tools[0].version == 2
+
+
+async def test_test_discovery_reports_stale_without_renewing_consent(migrated_db, monkeypatch):
+    _, db = migrated_db
+    await seed_mcp(db)
+    monkeypatch.setattr(module, "servers", lambda: {"test": SERVER})
+    identifier = module.tool_id("connection", CATALOG[0])
+    await db.execute(
+        update(McpConnection).where(McpConnection.id == "connection").values(approved=[identifier])
+    )
+    await db.commit()
+    changed = [{**CATALOG[0], "description": "changed remotely"}]
+    monkeypatch.setattr(module.client, "discover", AsyncMock(return_value=changed))
+
+    result = await McpService(db).test("owner", "connection")
+
+    assert result.status == "unhealthy"
+    assert result.error_code == "stale_catalog"
+    assert not result.tools[0].approved
+    row = await db.get(McpConnection, "connection")
+    assert row.generation == 1
+
+
+async def test_auth_required_is_reconnect_state_not_consent_revocation(migrated_db, monkeypatch):
+    _, db = migrated_db
+    await seed_mcp(db)
+    monkeypatch.setattr(module, "servers", lambda: {"test": SERVER})
+    identifier = module.tool_id("connection", CATALOG[0])
+    await db.execute(
+        update(McpConnection).where(McpConnection.id == "connection").values(
+            approved=[identifier], status="connected", generation=3
+        )
+    )
+    await db.commit()
+    monkeypatch.setattr(
+        module.client,
+        "discover",
+        AsyncMock(side_effect=McpFailure(McpErrorKind.AUTH_REQUIRED)),
+    )
+
+    with pytest.raises(McpFailure) as error:
+        await McpService(db).test("owner", "connection")
+
+    assert error.value.reason == McpErrorKind.AUTH_REQUIRED
+    row = await db.get(McpConnection, "connection")
+    assert row.status == "unhealthy"
+    assert row.error_code == "auth_required"
+    assert row.approved == [identifier]
+    assert row.generation == 3
+
+
+async def test_temporary_test_failures_keep_last_healthy_state(migrated_db, monkeypatch):
+    _, db = migrated_db
+    await seed_mcp(db)
+    monkeypatch.setattr(module, "servers", lambda: {"test": SERVER})
+    monkeypatch.setattr(
+        module.client,
+        "discover",
+        AsyncMock(side_effect=McpFailure(McpErrorKind.RATE_LIMITED)),
+    )
+
+    with pytest.raises(McpFailure) as error:
+        await McpService(db).test("owner", "connection")
+
+    assert error.value.reason == McpErrorKind.RATE_LIMITED
+    row = await db.get(McpConnection, "connection")
+    assert row.status == "connected"
+    assert row.error_code is None

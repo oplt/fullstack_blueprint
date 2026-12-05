@@ -26,6 +26,19 @@ def test_expired_corrected_version_is_hidden_from_history():
     assert record_status(row) == "expired"
 
 
+@pytest.mark.asyncio
+async def test_management_does_not_fetch_withdrawn_content(monkeypatch):
+    service, provider = _service(monkeypatch, payload={})
+    row = _registry_row(memory_id="withdrawn")
+    row.consent_status = "withdrawn"
+    provider.get = AsyncMock()
+
+    record = await MemoryManagement(service).record(row)
+
+    assert not record.content_available
+    provider.get.assert_not_awaited()
+
+
 def test_version_links_reject_self_links_and_branches():
     engine = sa.create_engine("sqlite+pysqlite:///:memory:")
     with engine.begin() as connection:
@@ -206,6 +219,34 @@ async def test_hydration_queue_does_not_consume_provider_timeout(monkeypatch):
 
     assert len(records) == 8
     assert all(record.content_available for record in records)
+
+
+@pytest.mark.asyncio
+async def test_management_records_are_serial_on_shared_session(monkeypatch):
+    service, provider = _service(monkeypatch, payload={})
+    service.config = replace(service.config, max_concurrency=4)
+    active = 0
+    max_active = 0
+
+    async def get(memory_id):
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        await asyncio.sleep(0.01)
+        record = item()
+        record.id = memory_id
+        active -= 1
+        return record
+
+    provider.get = get
+    rows = [_registry_row(memory_id=f"serial-{number}") for number in range(4)]
+    for number, row in enumerate(rows):
+        row.id, row.content_hash = f"serial-row-{number}", None
+
+    records = await MemoryManagement(service).records("user-1", rows)
+
+    assert len(records) == 4
+    assert max_active == 1
 
 
 @pytest.mark.asyncio

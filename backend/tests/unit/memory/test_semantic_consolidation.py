@@ -264,3 +264,17 @@ def test_malformed_relation_provenance_cannot_break_recall(stored):
     old = item()
     old.metadata.provenance["consolidation"] = stored
     assert MemoryConsolidator().mark_contradictions([old]) == [old]
+
+
+@pytest.mark.asyncio
+async def test_model_failure_marks_relation_unknown() -> None:
+    gateway = AsyncMock()
+    gateway.generate.side_effect = TimeoutError
+    result = await MemoryConsolidator().decide_semantic(
+        MemoryCandidate(content="I like short responses.", memory_type=MemoryType.PREFERENCE),
+        [item()],
+        gateway=gateway,
+        config=MemoryConfig.from_settings(),
+    )
+    assert result.operation == ConsolidationOperation.ADD
+    assert result.reason == "relation_unknown"

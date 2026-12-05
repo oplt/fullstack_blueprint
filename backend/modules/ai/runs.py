@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from backend.core.config import settings
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
+from backend.core.processing_policy import current_policy
 from backend.core.prompt_context import RAG_UNTRUSTED_CONTEXT_RULE, render_reference_data
 from backend.modules.ai import metrics
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest
@@ -74,6 +75,7 @@ class _PromptRunOptions(TypedDict):
     agent_run_id: NotRequired[str | None]
     origin: NotRequired[str]
     run_id: NotRequired[str | None]
+    tenant_id: NotRequired[str | None]
     commit: NotRequired[bool]
 
 
@@ -139,6 +141,7 @@ class AiRunService(AiBaseService):
         origin: str = "application",
         commit: bool = True,
         run_id: str | None = None,
+        tenant_id: str | None = None,
     ) -> AiRun:
         resolved_chunk_ids = list(retrieved_chunk_ids or [])
         if retrieval_query and settings.RAG_ENABLED:
@@ -204,7 +207,7 @@ class AiRunService(AiBaseService):
                 {"role": "system", "content": rendered_system_prompt},
                 {"role": "user", "content": stored_user_prompt},
             ],
-            tenant_id=prompt.user_id,
+            tenant_id=tenant_id or prompt.user_id,
             data_region=None,
             input_hash=sha256(stored_user_prompt.encode()).hexdigest(),
             routing_policy_json={"source": "prompt_version", "deterministic": True},
@@ -256,7 +259,15 @@ class AiRunService(AiBaseService):
                     response_format=version.response_format,
                     temperature=version.temperature,
                     max_output_tokens=getattr(version, "max_output_tokens", None),
-                    metadata={"provider_key": run.provider_key, "run_id": run.id},
+                    metadata={
+                        "provider_key": run.provider_key,
+                        "run_id": run.id,
+                        "tenant_id": getattr(run, "tenant_id", None) or run.user_id,
+                        "owner_user_id": run.user_id,
+                        "origin": getattr(run, "origin", "application"),
+                        "prompt_version_id": getattr(run, "prompt_version_id", None) or "",
+                        "processing_policy": current_policy().value,
+                    },
                 )
             )
             provider_completed = True

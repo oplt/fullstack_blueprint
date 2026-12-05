@@ -59,6 +59,15 @@ class MessagingInstallation(Base):
             unique=True,
             postgresql_where=text("status != 'revoked'"),
         ),
+        Index(
+            "uq_messaging_installation_telegram_secret",
+            "webhook_secret_digest",
+            unique=True,
+            postgresql_where=text(
+                "provider = 'telegram' AND webhook_secret_digest IS NOT NULL "
+                "AND status != 'revoked'"
+            ),
+        ),
         Index("ix_messaging_installation_provider_status", "provider", "status"),
         Index("ix_messaging_installation_organization", "organization_id"),
     )
@@ -103,6 +112,7 @@ class MessagingInstallation(Base):
     operation_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    operation_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
     operation_error: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
@@ -221,8 +231,15 @@ class MessagingJob(Base):
     lease_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Cumulative telemetry: generation claims plus durable delivery fences.
+    # Stage eligibility is governed by the two counters below, never by this
+    # legacy shared counter. Migration 0039 conservatively backfilled both stage
+    # counters from it for historical rows.
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     generation_attempt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Charged exactly once when the final fence transitions ready_to_send ->
+    # sending, immediately before provider I/O. Pre-I/O gate denials increment
+    # admission_deferrals instead and never refund or consume this budget.
     delivery_attempt_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     admission_deferrals: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -310,6 +327,7 @@ class MessagingReceipt(Base):
             "provider",
             "provider_message_id",
             "status",
+            "recipient_address",
             name="uq_messaging_receipt",
         ),
         Index("ix_messaging_receipt_message", "provider", "provider_message_id"),

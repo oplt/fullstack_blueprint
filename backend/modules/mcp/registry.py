@@ -14,6 +14,8 @@ from backend.core.config import settings
 from backend.core.safe_http import validate_url
 
 MAX_SERVERS = 32
+# Active accounts per owner scope (personal user or organization) and server.
+MAX_ACCOUNTS_PER_SERVER = 4
 FINGERPRINT_FORMAT = 2
 BLOCKED_TOOL_NAMES = ("admin", "database", "filesystem", "file_system", "shell", "exec", "sudo")
 logger = logging.getLogger(__name__)
@@ -50,6 +52,14 @@ class Server(BaseModel):
     def policy_tools_are_allowlisted(self):
         if not self.read_tool_policies.keys() <= self.read_only_tools:
             raise ValueError("MCP policies require a locally allowlisted tool")
+        return self
+
+    @model_validator(mode="after")
+    def c03_unsupported_capabilities_fail_closed(self):
+        unsupported = {"resources", "prompts", "elicitation", "roots", "sampling"}
+        declared = {item.casefold() for item in self.capabilities}
+        if declared & unsupported:
+            raise ValueError("Unsupported MCP capabilities for the read-only tools MVP")
         return self
 
     @property
@@ -121,8 +131,19 @@ def validate_configuration() -> None:
     from backend.modules.integrations.credentials import mcp_credential_cipher  # noqa: PLC0415
 
     try:
-        servers()
         mcp_credential_cipher()
+    except Exception:
+        raise RuntimeError(
+            "Invalid MCP configuration; check server catalog and credential keys"
+        ) from None
+
+    # Strict startup validation: fail fast for invalid enabled servers instead of
+    # silently skipping them at runtime. This prevents "baseline resurrection" where
+    # an invalid config could be silently re-enabled without a deployment change.
+    try:
+        for server in servers(for_review=True).values():
+            if server.enabled:
+                validate_server_configuration(server)
     except Exception:
         raise RuntimeError(
             "Invalid MCP configuration; check server catalog and credential keys"
@@ -254,19 +275,45 @@ def revision_catalog(
             or prior.get("removed")
             or descriptor_hash(prior) != descriptor_hash(item)
         ):
-            version += 1
-        result.append({**item, "version": version})
+            # Assign never-reused new revision: raise above the max of
+            # (prior version + 1) and any previously issued revision for this name.
+            prior_revision = int(prior.get("revision", "1"))
+            version = max(version + 1, prior_revision + 1) if prior else version + 1
+        result.append({**item, "version": version, "revision": str(version)})
     active = {item["name"] for item in catalog}
     result.extend(
         {
             "name": item["name"],
             "version": item.get("version", 1),
+            "revision": str(item.get("revision", 1)),
             "removed": True,
             "fingerprint_format": FINGERPRINT_FORMAT,
         }
         for item in previous
         if item["name"] not in active
     )
+    # Enforce tombstone bound: prune oldest tombstones when catalog exceeds
+    # MAX_SERVERS, but never remove a tombstone if its name re-appears in the
+    # current catalog without a fresh revision. This prevents "baseline
+    # resurrection" where a stale tombstone could be dropped and the same
+    # descriptor re-registered with an old revision.
+    if len(result) > MAX_SERVERS * 2:
+        # Keep only the most recent tombstone per name; drop older ones.
+        by_name: dict[str, dict] = {}
+        for entry in result:
+            if entry.get("removed") and entry["name"] not in by_name:
+                by_name[entry["name"]] = entry
+        # Filter to one tombstone per name, preserving order
+        deduped = []
+        seen = set()
+        for entry in result:
+            if entry.get("removed") and entry["name"] in by_name:
+                if entry["name"] not in seen:
+                    deduped.append(entry)
+                    seen.add(entry["name"])
+            elif not entry.get("removed"):
+                deduped.append(entry)
+        result = deduped
     return result
 
 

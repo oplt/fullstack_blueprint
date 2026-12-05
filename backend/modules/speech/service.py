@@ -223,6 +223,17 @@ class SpeechService:
         )
         return [RecordingResponse.model_validate(item) for item in recordings], total
 
+    async def segment_manifest(
+        self,
+        *,
+        recording_id: str,
+        user_id: str,
+        organization_id: str | None = None,
+    ) -> list[AudioAssetResponse]:
+        recording = await self._owned(recording_id, user_id, organization_id)
+        assets = await self.repo.list_assets(recording.id, original_only=True)
+        return [AudioAssetResponse.model_validate(asset) for asset in assets]
+
     async def upload_segment(
         self,
         *,
@@ -845,6 +856,37 @@ class SpeechService:
         recording = await self.repo.get_recording_unscoped(current.recording_id)
         if recording is None:
             raise SpeechError(404, "Recording not found")
+        canonical = current
+        if current.kind == "user_edit" and current.parent_transcript_id:
+            parent = await self.repo.get_transcript(current.parent_transcript_id)
+            if parent is not None:
+                canonical = parent
+        if segments:
+            original = await self.repo.list_segments(canonical.id)
+            by_id = {segment.id: segment for segment in original}
+            provided_ids = [str(segment.get("id") or "") for segment in segments]
+            if (
+                not all(provided_ids)
+                or len(provided_ids) != len(set(provided_ids))
+                or set(provided_ids) != set(by_id)
+            ):
+                raise SpeechError(422, "Transcript segments must match the current revision")
+            previous_start = -1
+            speakers = {segment.speaker_id for segment in original}
+            for item in segments:
+                source = by_id[str(item["id"])]
+                start = int(item.get("start_ms") or 0)
+                end = int(item.get("end_ms") or 0)
+                if (
+                    start < source.start_ms
+                    or end > source.end_ms
+                    or start < previous_start
+                    or end <= start
+                    or item.get("speaker_id") not in speakers | {None}
+                ):
+                    raise SpeechError(422, "Transcript segment correction is invalid")
+                previous_start = start
+            text = "\n".join(str(segment.get("text") or "") for segment in segments)
         resolved_text = (
             text
             if text is not None
@@ -855,7 +897,7 @@ class SpeechService:
         transcript = await self.repo.add_transcript(
             recording,
             text=resolved_text,
-            kind="user_edit",
+            kind="revised" if segments else "user_edit",
             status="final",
             language=language or current.language,
             provider=current.provider,
@@ -863,7 +905,7 @@ class SpeechService:
             revision=current.revision + 1,
             processing_ms=None,
             created_by_user_id=user_id,
-            parent_transcript_id=current.id,
+            parent_transcript_id=canonical.id,
         )
         if segments:
             await self.repo.add_segments(transcript, segments)

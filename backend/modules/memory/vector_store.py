@@ -28,6 +28,7 @@ from backend.modules.memory.provider_contract import (
     MemoryProviderUnavailableError,
     ProviderCapabilities,
 )
+from backend.modules.memory.ranking import lexical_terms
 from backend.modules.rag.embedding_registry import EmbeddingModelSpec
 from backend.modules.rag.embeddings import EmbeddingService
 
@@ -40,6 +41,12 @@ def native_embedding_identity(spec: EmbeddingModelSpec) -> str:
         raise RuntimeError("Native memory requires cosine embedding distance")
     payload = f"{spec.key}\0{spec.dimensions}\0cosine"
     return hashlib.sha256(payload.encode()).hexdigest()
+
+
+async def delete_native_registry_rows(db: AsyncSession, registry_id: str) -> None:
+    """Delete native content/embedding/entity rows without provider or model I/O."""
+    for model in (NativeMemoryEmbedding, NativeMemoryEntity, NativeMemoryContent):
+        await db.execute(delete(model).where(model.registry_id == registry_id))
 
 
 class NativeMemoryProvider:
@@ -157,6 +164,7 @@ class NativeMemoryProvider:
             MemoryRegistry.memory_level == level.value,
             MemoryRegistry.status == "active",
             MemoryRegistry.external_memory_id.startswith(NATIVE_PREFIX),
+            MemoryRegistry.consent_status != "withdrawn",
             or_(MemoryRegistry.valid_from.is_(None), MemoryRegistry.valid_from <= now),
             or_(MemoryRegistry.expires_at.is_(None), MemoryRegistry.expires_at > now),
         ]
@@ -172,18 +180,50 @@ class NativeMemoryProvider:
                 ]
             )
         elif level == MemoryLevel.SESSION:
-            clauses.append(MemoryRegistry.run_id == filters["run_id"])
-            clauses.append(MemoryRegistry.project_id == filters.get("project_id"))
+            clauses.extend(
+                [
+                    MemoryRegistry.agent_id == filters["agent_id"],
+                    MemoryRegistry.run_id == filters["run_id"],
+                    MemoryRegistry.project_id == filters.get("project_id"),
+                ]
+            )
         elif level == MemoryLevel.PROJECT:
             clauses.append(MemoryRegistry.project_id == filters["project_id"])
         else:
-            clauses.append(MemoryRegistry.project_id == filters.get("project_id"))
-            clauses.append(MemoryRegistry.run_id == filters.get("run_id"))
+            if filters.get("project_id") is not None:
+                clauses.append(MemoryRegistry.project_id == filters["project_id"])
+            else:
+                clauses.append(MemoryRegistry.project_id.is_(None))
+            if filters.get("run_id") is not None:
+                clauses.append(MemoryRegistry.run_id == filters["run_id"])
+            else:
+                clauses.append(MemoryRegistry.run_id.is_(None))
         return clauses
+
+    async def prepare_query_embedding(self, query: str) -> list[float]:
+        """Embed one query under the current processing policy."""
+        ensure_embeddings_allowed(current_policy(), provider_key=self.spec.provider)
+        vector = await self.embeddings.embed_query(query)
+        if not can_index_embedding(vector, expected_dimensions=self.spec.dimensions):
+            raise MemoryProviderUnavailableError("invalid_embedding")
+        return vector
 
     async def search_scoped(
         self, *, query: str, filters: dict[str, Any], top_k: int
     ) -> list[MemoryItem]:
+        items, _partial = await self.search_scoped_detailed(
+            query=query, filters=filters, top_k=top_k
+        )
+        return items
+
+    async def search_scoped_detailed(
+        self,
+        *,
+        query: str,
+        filters: dict[str, Any],
+        top_k: int,
+        query_vector: list[float] | None = None,
+    ) -> tuple[list[MemoryItem], bool]:
         await self.ensure_compatible()
         embedding = NativeMemoryEmbedding
         current_embedding = (
@@ -203,10 +243,9 @@ class NativeMemoryProvider:
             .where(*self._scope(filters), ~current_embedding)
             .limit(1)
         )
-        if stale is not None:
-            raise MemoryProviderUnavailableError("embedding_reindex_required")
-        ensure_embeddings_allowed(current_policy(), provider_key=self.spec.provider)
-        vector = await self.embeddings.embed_query(query)
+        vector = (
+            query_vector if query_vector is not None else await self.prepare_query_embedding(query)
+        )
         if not can_index_embedding(vector, expected_dimensions=self.spec.dimensions):
             raise MemoryProviderUnavailableError("invalid_embedding")
         dimensions = self.spec.dimensions
@@ -232,10 +271,13 @@ class NativeMemoryProvider:
         )
         result = await self.db.execute(stmt)
         rows = result.all()
-        return [
-            self._item(row, content, max(0.0, min(1.0, 1.0 - float(distance))))
-            for row, content, distance in rows
-        ]
+        return (
+            [
+                self._item(row, content, max(0.0, min(1.0, 1.0 - float(distance))))
+                for row, content, distance in rows
+            ],
+            stale is not None,
+        )
 
     async def search(  # noqa: PLR0913 - matches the established memory provider facade
         self,
@@ -264,7 +306,17 @@ class NativeMemoryProvider:
         self, *, query: str, filters: dict[str, Any], top_k: int
     ) -> list[MemoryItem]:
         await self.ensure_compatible()
-        tsquery = func.plainto_tsquery(literal_column("'simple'::regconfig"), query)
+        terms = sorted(lexical_terms(query))[:16]
+        if not terms:
+            return []
+        tsqueries = [
+            func.plainto_tsquery(literal_column("'simple'::regconfig"), term) for term in terms
+        ]
+        tsquery = tsqueries[0]
+        for part in tsqueries[1:]:
+            # OR-combine meaningful tokens so natural-language keyword queries
+            # are not lost when every term must match (plainto_tsquery ANDs).
+            tsquery = tsquery.op("|")(part)
         rank = func.ts_rank_cd(NativeMemoryContent.search_tsv, tsquery)
         stmt = (
             select(MemoryRegistry, NativeMemoryContent.content)
@@ -328,8 +380,7 @@ class NativeMemoryProvider:
         )
         if row_id is None:
             return
-        for model in (NativeMemoryEmbedding, NativeMemoryEntity, NativeMemoryContent):
-            await self.db.execute(delete(model).where(model.registry_id == row_id))
+        await delete_native_registry_rows(self.db, row_id)
 
     async def aclose(self) -> None:
         # The request owns the SQLAlchemy session and the shared AI gateway.

@@ -175,6 +175,14 @@ class AiRepository:
         )
         return result.scalar_one_or_none()
 
+    async def list_messages_for_run(self, run_id: str) -> list[AiConversationMessage]:
+        result = await self.db.execute(
+            select(AiConversationMessage)
+            .where(AiConversationMessage.run_id == run_id)
+            .order_by(AiConversationMessage.sequence)
+        )
+        return list(result.scalars().all())
+
     async def create_message(self, **kwargs) -> AiConversationMessage:
         message = AiConversationMessage(**kwargs)
         self.db.add(message)
@@ -357,7 +365,12 @@ class AiRepository:
         return result.scalar_one_or_none() is not None
 
     async def mark_tool_approval_executing(
-        self, approval_id: str, workflow_id: str, user_id: str
+        self,
+        approval_id: str,
+        workflow_id: str,
+        user_id: str,
+        *,
+        lease_expires_at=None,
     ) -> bool:
         result = await self.db.execute(
             update(AiToolApproval)
@@ -368,10 +381,55 @@ class AiRepository:
                 AiToolApproval.approved_by_user_id == user_id,
                 AiToolApproval.status == "approved",
             )
-            .values(status="executing")
+            .values(
+                status="executing",
+                execution_lease_expires_at=lease_expires_at,
+                execution_attempts=AiToolApproval.execution_attempts + 1,
+            )
             .returning(AiToolApproval.id)
         )
         return result.scalar_one_or_none() is not None
+
+    async def claim_stale_tool_approval(
+        self,
+        approval_id: str,
+        workflow_id: str,
+        user_id: str,
+        *,
+        now,
+        lease_expires_at,
+    ) -> bool:
+        result = await self.db.execute(
+            update(AiToolApproval)
+            .where(
+                AiToolApproval.id == approval_id,
+                AiToolApproval.workflow_run_id == workflow_id,
+                AiToolApproval.tenant_id == user_id,
+                AiToolApproval.approved_by_user_id == user_id,
+                AiToolApproval.status == "executing",
+                AiToolApproval.execution_lease_expires_at.is_not(None),
+                AiToolApproval.execution_lease_expires_at <= now,
+            )
+            .values(
+                execution_lease_expires_at=lease_expires_at,
+                execution_attempts=AiToolApproval.execution_attempts + 1,
+            )
+            .returning(AiToolApproval.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def list_stale_executing_approvals(self, *, now, limit: int = 100):
+        result = await self.db.execute(
+            select(AiToolApproval)
+            .where(
+                AiToolApproval.status == "executing",
+                AiToolApproval.execution_lease_expires_at.is_not(None),
+                AiToolApproval.execution_lease_expires_at <= now,
+            )
+            .order_by(AiToolApproval.execution_lease_expires_at)
+            .limit(limit)
+        )
+        return list(result.scalars().all())
 
     async def finish_tool_approval(self, approval_id: str, status: str) -> bool:
         if status not in {"completed", "failed", "unknown"}:
@@ -405,6 +463,15 @@ class AiRepository:
         self.db.add(execution)
         await self.db.flush()
         return execution
+
+    async def list_tool_executions_for_approval(self, approval_id: str, *, limit: int = 10):
+        result = await self.db.execute(
+            select(AiToolExecution)
+            .where(AiToolExecution.approval_id == approval_id)
+            .order_by(AiToolExecution.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
 
     async def get_tool_execution_by_key(
         self, idempotency_key: str, *, for_update: bool = False

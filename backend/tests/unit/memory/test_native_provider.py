@@ -6,7 +6,6 @@ import pytest
 from backend.core.processing_policy import PolicyViolation, ProcessingPolicy
 from backend.modules.memory.config import MemoryConfig, validate_memory_config
 from backend.modules.memory.domain import MemorySearchRequest, MemorySearchStatus
-from backend.modules.memory.provider_contract import MemoryProviderUnavailableError
 from backend.modules.memory.service import MemoryService
 from backend.modules.memory.vector_store import NativeMemoryProvider
 
@@ -44,7 +43,7 @@ async def test_local_only_blocks_remote_embedding_before_memory_write(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_semantic_search_rejects_partially_reindexed_scope(monkeypatch) -> None:
+async def test_semantic_search_returns_fresh_rows_and_reports_stale_scope(monkeypatch) -> None:
     config = replace(MemoryConfig.from_settings(), enabled=True, provider="postgres")
     db = AsyncMock()
     db.execute.return_value = MagicMock()
@@ -69,8 +68,10 @@ async def test_semantic_search_rejects_partially_reindexed_scope(monkeypatch) ->
     provider._compatible = True
     monkeypatch.setattr(NativeMemoryProvider, "_item", lambda *args: args)
 
-    with pytest.raises(MemoryProviderUnavailableError, match="embedding_reindex_required"):
-        await provider.search_scoped(
-            query="first", filters={"memory_level": "user", "user_id": "u"}, top_k=5
-        )
-    provider.embeddings.embed_query.assert_not_awaited()
+    items, partial = await provider.search_scoped_detailed(
+        query="first", filters={"memory_level": "user", "user_id": "u"}, top_k=5
+    )
+
+    assert partial is True
+    assert items
+    provider.embeddings.embed_query.assert_awaited_once()

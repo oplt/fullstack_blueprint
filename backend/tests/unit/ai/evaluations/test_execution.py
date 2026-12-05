@@ -21,7 +21,7 @@ def _repo(db) -> AiRepository:
 
 
 @pytest.mark.asyncio
-async def test_stream_preserves_provider_completed_output_without_text_deltas() -> None:
+async def test_stream_preserves_provider_completed_output_without_text_deltas() -> None:  # noqa: C901
     """PERF-07: a provider that returns only a completed event must not have its
     output overwritten by the empty join of accumulated text deltas."""
 
@@ -47,14 +47,20 @@ async def test_stream_preserves_provider_completed_output_without_text_deltas() 
         async def ensure_conversation(self, _user, _conversation_id, **_kwargs):
             return SimpleNamespace(id="conv-1")
 
-        async def validate_voice_sources(self, _user_id, _history):
+        async def validate_voice_sources(self, _user_id, _history, **_kwargs):
             return None
 
-        async def validate_voice_source(self, _user_id, _recording_id, _transcript_id):
+        async def validate_voice_source(self, _user_id, _recording_id, _transcript_id, **_kwargs):
             return None
 
         async def persist_message(self, **_kwargs):
             return SimpleNamespace(id="msg-1")
+
+        async def commit(self):
+            return None
+
+        async def rollback(self):
+            return None
 
         async def create_run(self, _user, **kwargs):
             return SimpleNamespace(

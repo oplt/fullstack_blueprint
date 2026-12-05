@@ -99,12 +99,16 @@ async def _actor(context: ToolExecutionContext):
     """Return a session, actor and whether this call owns/closes the session.
 
     A durable ledger binds its transaction to ``context.db`` so a mutating tool
-    and its execution record commit together.
+    and its execution record commit together. Projects are personal-only until
+    real organization projects exist, so every handler fails closed in an
+    organization scope even if discovery omitted the tool.
     """
 
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.identity.repository import IdentityRepository  # noqa: PLC0415
 
+    if context.organization_id is not None:
+        raise ToolExecutionDenied("Projects are personal-only in organization scope")
     if context.db is not None:
         user = await IdentityRepository(context.db).get_user_by_id(context.user_id)
         if user is None:

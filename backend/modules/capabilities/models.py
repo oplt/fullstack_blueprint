@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,9 +66,31 @@ class IntegrationDefinition(Base):
 
 
 class TenantIntegration(Base):
+    """Credentials for one integration of one tenant.
+
+    ``tenant_id`` is the credential tenant: a personal user id or an
+    organization id. Generic (non-MCP) integrations keep one row per tenant and
+    definition; MCP accounts additionally carry a stable
+    ``provider_account_id`` so several accounts of the same server can coexist.
+    """
+
     __tablename__ = "tenant_integrations"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "integration_definition_id", name="uq_tenant_integration"),
+        Index(
+            "uq_tenant_integration",
+            "tenant_id",
+            "integration_definition_id",
+            unique=True,
+            postgresql_where=text("provider_account_id IS NULL"),
+        ),
+        Index(
+            "uq_tenant_integration_account",
+            "tenant_id",
+            "integration_definition_id",
+            "provider_account_id",
+            unique=True,
+            postgresql_where=text("provider_account_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
@@ -78,6 +101,7 @@ class TenantIntegration(Base):
     integration_definition_id: Mapped[str] = mapped_column(
         ForeignKey("integration_definitions.id", ondelete="CASCADE"), index=True
     )
+    provider_account_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     encrypted_credentials: Mapped[str | None] = mapped_column(Text, nullable=True)
     granted_scopes_json: Mapped[list[str]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(32), default="active", index=True)
@@ -91,6 +115,21 @@ class TenantIntegration(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
+    )
+
+
+    oauth_client_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    oauth_client_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    oauth_state: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    oauth_pkce_verifier: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    oauth_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    oauth_authorization_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_token_last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
 

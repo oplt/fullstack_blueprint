@@ -19,6 +19,7 @@ from backend.modules.meetings.schemas import (
     DecisionResponse,
     ExecuteActionsRequest,
     ExecuteActionsResponse,
+    MeetingAbortRequest,
     MeetingActionUpdate,
     MeetingAnalysisRunResponse,
     MeetingCreate,
@@ -26,6 +27,7 @@ from backend.modules.meetings.schemas import (
     MeetingListResponse,
     MeetingResponse,
     MeetingStartRequest,
+    MeetingTranscriptPatch,
     ParticipantCreate,
     ParticipantResponse,
 )
@@ -110,6 +112,25 @@ async def start_meeting(
         _raise(exc)
 
 
+@router.post("/{meeting_id}/abort", response_model=MeetingResponse)
+async def abort_meeting(
+    meeting_id: str,
+    payload: MeetingAbortRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> MeetingResponse:
+    try:
+        return await _service(db).abort(
+            meeting_id,
+            current_user.id,
+            organization_id,
+            delete_audio=payload.delete_audio,
+        )
+    except SpeechError as exc:
+        _raise(exc)
+
+
 @router.post("/{meeting_id}/stop", response_model=MeetingResponse)
 async def stop_meeting(
     meeting_id: str,
@@ -119,6 +140,22 @@ async def stop_meeting(
 ) -> MeetingResponse:
     try:
         return await _service(db).stop(meeting_id, current_user.id, organization_id)
+    except SpeechError as exc:
+        _raise(exc)
+
+
+@router.patch("/{meeting_id}/transcript")
+async def revise_meeting_transcript(
+    meeting_id: str,
+    payload: MeetingTranscriptPatch,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> dict:
+    try:
+        return await _service(db).revise_transcript(
+            meeting_id, current_user.id, organization_id, payload
+        )
     except SpeechError as exc:
         _raise(exc)
 

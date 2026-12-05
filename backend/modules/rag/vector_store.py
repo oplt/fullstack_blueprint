@@ -87,6 +87,8 @@ class PgVectorAdapter:
             metadata=RetrievalMetadataFilter.model_validate(metadata)
             if metadata is not None
             else None,
+            organization_id=(filters or {}).get("organization_id"),
+            organization_scoped=bool((filters or {}).get("organization_scoped", False)),
         )
 
         versioned = await self.search_repo.similarity_search_versioned(

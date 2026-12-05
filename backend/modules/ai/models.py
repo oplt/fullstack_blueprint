@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -164,6 +165,7 @@ class AiTurnRequest(Base):
     __tablename__ = "ai_turn_requests"
     __table_args__ = (
         UniqueConstraint("actor_id", "scope_key", "client_request_id", name="uq_ai_turn_admission"),
+        Index("ix_ai_turn_requests_status_updated", "status", "updated_at"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
@@ -175,9 +177,19 @@ class AiTurnRequest(Base):
         ForeignKey("ai_runs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     conversation_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    status: Mapped[str] = mapped_column(String(24), default="running", server_default="running")
+    status: Mapped[str] = mapped_column(String(24), default="admitted", server_default="admitted")
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+        server_default=func.now(),
     )
 
 
@@ -380,6 +392,10 @@ class AiToolApproval(Base):
     execution_context_hash: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    execution_lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    execution_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     approved_by_user_id: Mapped[str | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -408,6 +424,7 @@ class AiToolExecution(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     input_json: Mapped[dict] = mapped_column(JSON, default=dict)
     output_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    receipt_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)

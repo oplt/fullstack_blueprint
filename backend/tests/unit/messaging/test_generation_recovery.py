@@ -33,12 +33,19 @@ async def test_ai_failure_classification_uses_provider_cause(kind, status, expec
 
 
 async def test_completed_ai_run_is_reused_after_job_commit_gap(monkeypatch):
-    run = SimpleNamespace(status="completed", output_text="previous answer")
+    run = SimpleNamespace(
+        id="run-1",
+        user_id="owner-1",
+        status="completed",
+        output_text="previous answer",
+        origin="messaging",
+        prompt_version_id="version-1",
+    )
     repository = SimpleNamespace(get_run_for_user=AsyncMock(return_value=run))
     monkeypatch.setattr(worker, "AiRunService", lambda _db: SimpleNamespace(repo=repository))
     result = SimpleNamespace(scalar_one_or_none=lambda: "job-1")
     db = SimpleNamespace(execute=AsyncMock(return_value=result), commit=AsyncMock())
-    job = MessagingJob(id="job-1", ai_run_id="run-1")
+    job = MessagingJob(id="job-1", ai_run_id="run-1", prompt_version_id="version-1")
 
     recovered = await worker._resume_generation(db, job, "owner-1", "claim-1")
 
@@ -49,13 +56,20 @@ async def test_completed_ai_run_is_reused_after_job_commit_gap(monkeypatch):
 
 
 async def test_running_ai_run_is_not_inferred_or_retried(monkeypatch):
-    run = SimpleNamespace(status="running", output_text=None)
+    run = SimpleNamespace(
+        id="run-1",
+        user_id="owner-1",
+        status="running",
+        output_text=None,
+        origin="messaging",
+        prompt_version_id="version-1",
+    )
     repository = SimpleNamespace(get_run_for_user=AsyncMock(return_value=run))
     monkeypatch.setattr(worker, "AiRunService", lambda _db: SimpleNamespace(repo=repository))
     failed = AsyncMock()
     monkeypatch.setattr(worker, "_fail_generation", failed)
     db = SimpleNamespace(rollback=AsyncMock())
-    job = MessagingJob(id="job-1", ai_run_id="run-1")
+    job = MessagingJob(id="job-1", ai_run_id="run-1", prompt_version_id="version-1")
 
     recovered = await worker._resume_generation(db, job, "owner-1", "claim-1")
 
@@ -111,3 +125,27 @@ async def test_send_timeout_marks_delivery_uncertain_without_retry(monkeypatch):
     assert isinstance(failure, DeliveryError)
     assert failure.code == "delivery_timeout"
     assert failure.uncertain is True
+
+
+async def test_correlated_run_with_wrong_tenant_is_rejected():
+    job = MessagingJob(
+        id="job-1",
+        ai_run_id="run-1",
+        ai_run_phase="completed",
+        prompt_version_id="version-1",
+        tenant_id="org-1",
+    )
+    run = SimpleNamespace(
+        id="run-1",
+        user_id="owner-1",
+        origin="messaging",
+        prompt_version_id="version-1",
+        tenant_id="other-org",
+        status="completed",
+        output_text="answer",
+    )
+
+    state, reply = worker._correlated_run_state(job, run, "owner-1")
+
+    assert state == "mismatch"
+    assert reply is None

@@ -89,25 +89,30 @@ def _bounded_chunks(chunks: list[RetrievedChunk]) -> list[KnowledgeChunk]:
     return bounded
 
 
-async def _allowed_document_ids(db, context: ToolExecutionContext) -> set[str]:
+async def _allowed_document_ids(
+    db, context: ToolExecutionContext, requested: set[str] | None = None
+) -> set[str]:
+    """Return authorized IDs among the requested set, never the whole workspace.
+
+    Unrestricted search passes its ACL to retrieval as SQL predicates instead of
+    materializing every document id. Explicit selections validate only the small
+    requested set in one query.
+    """
+
     from backend.modules.rag.models import RagDocument  # noqa: PLC0415
 
-    document_scope = (
-        RagDocument.organization_id == context.organization_id
-        if context.organization_id
-        else RagDocument.organization_id.is_(None)
+    if requested is not None and not requested:
+        return set()
+    statement = select(RagDocument.id).where(
+        RagDocument.user_id == context.user_id,
+        RagDocument.deleted_at.is_(None),
+        RagDocument.organization_id.is_(None)
+        if context.organization_id is None
+        else RagDocument.organization_id == context.organization_id,
     )
-    return set(
-        (
-            await db.scalars(
-                select(RagDocument.id).where(
-                    RagDocument.user_id == context.user_id,
-                    RagDocument.deleted_at.is_(None),
-                    document_scope,
-                )
-            )
-        ).all()
-    )
+    if requested is not None:
+        statement = statement.where(RagDocument.id.in_(requested))
+    return set((await db.scalars(statement)).all())
 
 
 async def knowledge_search(  # noqa: C901
@@ -129,27 +134,29 @@ async def knowledge_search(  # noqa: C901
         raise ToolExecutionDenied("Projects are personal-only in organization scope")
 
     async with SessionLocal() as db:
-        allowed_document_ids = await _allowed_document_ids(db, context)
-        document_ids = payload.document_ids or None
+        document_ids = list(payload.document_ids) or None
         if context.document_ids is not None:
             context_docs = set(context.document_ids)
             if document_ids and not set(document_ids).issubset(context_docs):
                 raise ToolExecutionDenied("Search documents are outside the selected scope")
-            document_ids = document_ids if document_ids is not None else list(context_docs)
-        if document_ids is None:
-            document_ids = list(allowed_document_ids)
-        elif not set(document_ids).issubset(allowed_document_ids):
-            raise ToolExecutionDenied("Search documents are outside the selected scope")
-        if document_ids == []:
-            return KnowledgeSearchOutput(no_matches=True)
+            document_ids = document_ids if document_ids is not None else sorted(context_docs)
+        filters: dict = {
+            "owner_scoped": True,
+            "organization_scoped": True,
+            "organization_id": context.organization_id,
+        }
+        if document_ids is not None:
+            if not document_ids:
+                return KnowledgeSearchOutput(no_matches=True)
+            requested = set(document_ids)
+            if await _allowed_document_ids(db, context, requested) != requested:
+                raise ToolExecutionDenied("Search documents are outside the selected scope")
+            filters["document_ids"] = sorted(requested)
         if project_id:
             try:
                 await ProjectsService(db).get_project(context.user_id, project_id)
             except Exception as exc:  # HTTPException or not found
                 raise ToolExecutionDenied("Project access denied") from exc
-        filters = None
-        if document_ids is not None:
-            filters = {"document_ids": document_ids, "owner_scoped": True}
         try:
             outcome = await RagPipelineService(db, config).retrieval.retrieve(
                 RetrievalRequest(
@@ -158,6 +165,8 @@ async def knowledge_search(  # noqa: C901
                     project_id=project_id,
                     top_k=payload.top_k,
                     filters=filters,
+                    organization_id=context.organization_id,
+                    organization_scoped=True,
                 )
             )
         except Exception:

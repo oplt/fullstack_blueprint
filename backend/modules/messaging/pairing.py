@@ -17,7 +17,8 @@ from .installations import (
     ResolvedInstallation,
     active_installations,
     credential_scope,
-    env_credentials,
+    legacy_account_conflict,
+    legacy_credentials_eligible,
 )
 from .models import MessagingInstallation, MessagingLink, MessagingPair, now, uid
 from .policies import (
@@ -33,7 +34,7 @@ from .policies import (
 from .providers import Incoming, Provider, configured
 
 
-async def create_pair(  # noqa: C901
+async def create_pair(  # noqa: C901, PLR0912
     db: AsyncSession, user_id: str, provider: Provider, installation_id: str | None = None
 ):
     if not settings.MESSAGING_ENABLED or (
@@ -76,7 +77,12 @@ async def create_pair(  # noqa: C901
             raise HTTPException(403, exc.code) from None
         ensure_external_delivery_allowed(policy)
     if installation is None:
-        credentials = env_credentials(provider)
+        credentials = await legacy_credentials_eligible(db, provider)
+        if credentials is None:
+            raise HTTPException(
+                409,
+                "Legacy provider account is unavailable or claimed by an explicit installation",
+            )
         installation_scope = credential_scope(provider, credentials)
         destination = (
             credentials.telegram_bot_username
@@ -102,7 +108,9 @@ async def create_pair(  # noqa: C901
         installation_id=installation.id if installation else None,
         installation_scope=installation_scope,
         status="pending",
-        installation_generation=installation.generation if installation else 0,
+        installation_generation=installation.generation
+        if installation
+        else settings.MESSAGING_LEGACY_GENERATION,
         expires_at=expires,
     )
     db.add(pair)
@@ -248,7 +256,7 @@ async def confirm_pair(  # noqa: C901
         raise HTTPException(410, "Pairing request expired")
     if not pair.remote_address or not pair.provider_event_at:
         raise HTTPException(403, "Account is not eligible for pairing")
-    generation, installation_scope = _confirmed_installation(pair, installation)
+    generation, installation_scope = await _confirmed_installation(db, pair, installation)
     created = now()
     link = MessagingLink(
         id=uid(),
@@ -298,15 +306,27 @@ async def confirm_pair(  # noqa: C901
     return link
 
 
-def _confirmed_installation(pair: MessagingPair, installation) -> tuple[int, str]:
+async def _confirmed_installation(
+    db: AsyncSession, pair: MessagingPair, installation
+) -> tuple[int, str]:
     if not pair.installation_id:
-        scope = (
-            credential_scope(pair.provider, env_credentials(cast(Provider, pair.provider)))
-            or "legacy"
-        )
-        if pair.installation_scope != scope:
+        credentials = await legacy_credentials_eligible(db, cast(Provider, pair.provider))
+        if credentials is None:
+            if await legacy_account_conflict(db, cast(Provider, pair.provider)):
+                raise HTTPException(409, "Provider account changed")
+            # No legacy credentials are configured. Preserve an already-proven
+            # pair only at the current operator generation; the resulting link
+            # cannot send until legacy credentials are configured again.
+            if pair.installation_generation != settings.MESSAGING_LEGACY_GENERATION:
+                raise HTTPException(409, "Provider account changed")
+            return pair.installation_generation, pair.installation_scope or "legacy"
+        scope = credential_scope(pair.provider, credentials) or "legacy"
+        if (
+            pair.installation_scope != scope
+            or pair.installation_generation != settings.MESSAGING_LEGACY_GENERATION
+        ):
             raise HTTPException(409, "Provider account changed")
-        return 0, scope
+        return settings.MESSAGING_LEGACY_GENERATION, scope
     if (
         installation is None
         or installation.status not in {"active", "degraded"}

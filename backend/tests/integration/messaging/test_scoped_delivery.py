@@ -90,18 +90,21 @@ async def seed_sending(db, link):
 async def test_receipt_before_acceptance_and_late_failure(messaging_db, monkeypatch):
     db, sessions = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
-    await seed_sending(db, link)
-    receipt = Receipt("whatsapp", "remote-message", "read", now())
+    job = await seed_sending(db, link)
+    receipt = Receipt("whatsapp", "remote-message", "read", now(), link.address)
     await service.ingest_events(db, bot, NormalizedBatch(receipts=[receipt]))
     assert (await db.scalar(select(MessagingReceipt))).applied_at is None
     monkeypatch.setattr(worker, "SessionLocal", sessions)
     await worker._record_success("send", "attempt", "remote-message")
-    db.expire_all()
-    job = await db.get(MessagingJob, "send")
+    await db.refresh(job)
     assert job.status == "accepted" and job.delivery_status == "read"
     assert job.read_at is not None
     await service.ingest_events(
-        db, bot, NormalizedBatch(receipts=[Receipt("whatsapp", "remote-message", "failed", now())])
+        db,
+        bot,
+        NormalizedBatch(
+            receipts=[Receipt("whatsapp", "remote-message", "failed", now(), link.address)]
+        ),
     )
     await db.refresh(job)
     assert job.delivery_status == "read"
@@ -127,7 +130,9 @@ async def test_receipt_ingest_commits_while_matching_job_is_locked(messaging_db)
                     webhook,
                     bot,
                     NormalizedBatch(
-                        receipts=[Receipt("whatsapp", "remote-message", "read", now())]
+                        receipts=[
+                            Receipt("whatsapp", "remote-message", "read", now(), link.address)
+                        ]
                     ),
                 ),
                 2,
@@ -144,7 +149,11 @@ async def test_acceptance_survives_reconciliation_failure(messaging_db, monkeypa
     link, bot = await seed_account(db, provider="whatsapp")
     await seed_sending(db, link)
     await service.ingest_events(
-        db, bot, NormalizedBatch(receipts=[Receipt("whatsapp", "remote-message", "read", now())])
+        db,
+        bot,
+        NormalizedBatch(
+            receipts=[Receipt("whatsapp", "remote-message", "read", now(), link.address)]
+        ),
     )
     monkeypatch.setattr(worker, "SessionLocal", sessions)
 
@@ -168,7 +177,7 @@ async def test_duplicate_receipt_acceptance_and_maintenance_converge(messaging_d
     db, sessions = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
     await seed_sending(db, link)
-    receipt = Receipt("whatsapp", "remote-message", "read", now())
+    receipt = Receipt("whatsapp", "remote-message", "read", now(), link.address)
     await service.ingest_events(db, bot, NormalizedBatch(receipts=[receipt]))
     monkeypatch.setattr(worker, "SessionLocal", sessions)
     ready = asyncio.Barrier(3)
@@ -230,7 +239,7 @@ async def test_failure_after_acceptance_does_not_retry_send(messaging_db, monkey
     job = await seed_sending(db, link)
     monkeypatch.setattr(worker, "SessionLocal", sessions)
     await worker._record_success("send", "attempt", "remote-message")
-    receipt = Receipt("whatsapp", "remote-message", "failed", now())
+    receipt = Receipt("whatsapp", "remote-message", "failed", now(), link.address)
     await service.ingest_events(db, bot, NormalizedBatch(receipts=[receipt, receipt]))
     await db.refresh(job)
     assert (job.status, job.delivery_status) == ("accepted", "failed")
@@ -263,7 +272,9 @@ async def test_concurrent_read_and_delivery_and_foreign_receipt(messaging_db, mo
     await service.ingest_events(
         db,
         foreign,
-        NormalizedBatch(receipts=[Receipt("whatsapp", "remote-message", "failed", now())]),
+        NormalizedBatch(
+            receipts=[Receipt("whatsapp", "remote-message", "failed", now(), link.address)]
+        ),
     )
     assert (
         await db.get(MessagingJob, "send", populate_existing=True)
@@ -274,7 +285,9 @@ async def test_concurrent_read_and_delivery_and_foreign_receipt(messaging_db, mo
             await service.ingest_events(
                 session,
                 bot,
-                NormalizedBatch(receipts=[Receipt("whatsapp", "remote-message", status, now())]),
+                NormalizedBatch(
+                    receipts=[Receipt("whatsapp", "remote-message", status, now(), link.address)]
+                ),
             )
 
     await asyncio.wait_for(asyncio.gather(receipt("read"), receipt("delivered")), 5)
@@ -284,9 +297,11 @@ async def test_concurrent_read_and_delivery_and_foreign_receipt(messaging_db, mo
 
 async def test_unknown_receipts_expire_without_being_applied(messaging_db):
     db, _ = messaging_db
-    _, bot = await seed_account(db, provider="whatsapp")
+    link, bot = await seed_account(db, provider="whatsapp")
     await service.ingest_events(
-        db, bot, NormalizedBatch(receipts=[Receipt("whatsapp", "unknown", "read", now())])
+        db,
+        bot,
+        NormalizedBatch(receipts=[Receipt("whatsapp", "unknown", "read", now(), link.address)]),
     )
     row = await db.scalar(select(MessagingReceipt))
     assert row.applied_at is None

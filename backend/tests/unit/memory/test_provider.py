@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import pytest
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import MemoryLevel
 from backend.modules.memory.provider import (
+    Mem0Client,
     MemoryProviderUnavailableError,
     NullMem0Adapter,
     build_entity_filters,
@@ -33,6 +35,25 @@ def test_agent_provider_filter_always_includes_user_and_app() -> None:
     }
 
 
+def test_session_provider_filter_includes_agent_and_project() -> None:
+    filters = build_entity_filters(
+        memory_level=MemoryLevel.SESSION,
+        user_id="user-1",
+        agent_id="agent-1",
+        run_id="run-1",
+        project_id="project-1",
+        app_id="app-1",
+    )
+    assert filters == {
+        "memory_level": "session",
+        "user_id": "user-1",
+        "app_id": "app-1",
+        "agent_id": "agent-1",
+        "run_id": "run-1",
+        "project_id": "project-1",
+    }
+
+
 @pytest.mark.parametrize("level", [MemoryLevel.SESSION, MemoryLevel.PROJECT])
 def test_provider_filter_rejects_missing_scope(level: MemoryLevel) -> None:
     with pytest.raises(ValueError):
@@ -44,6 +65,19 @@ def test_provider_filter_rejects_missing_scope(level: MemoryLevel) -> None:
             project_id=None,
             app_id="app-1",
         )
+
+
+@pytest.mark.asyncio
+async def test_delete_requires_initialized_provider_before_accepting_absence(monkeypatch):
+    client = Mem0Client(MemoryConfig.from_settings())
+    missing = MemoryProviderUnavailableError("not_found")
+    adapter = AsyncMock()
+    adapter.delete.side_effect = missing
+    monkeypatch.setattr(client, "_build_adapter", AsyncMock(side_effect=[missing, adapter]))
+    with pytest.raises(MemoryProviderUnavailableError, match="not_found"):
+        await client.delete("memory-id")
+    await client.delete("memory-id")
+    adapter.delete.assert_awaited_once_with("memory-id")
 
 
 @pytest.mark.asyncio

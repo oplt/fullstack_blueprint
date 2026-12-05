@@ -15,9 +15,10 @@ from backend.modules.meetings.analysis_contracts import (
     MeetingAnalysis,
 )
 from backend.modules.meetings.models import Meeting
-from backend.modules.meetings.schemas import MeetingActionUpdate
+from backend.modules.meetings.schemas import MeetingActionUpdate, MeetingCreate
 from backend.modules.meetings.service import MeetingsService
 from backend.modules.speech.provider import SpeechError
+from pydantic import ValidationError
 
 
 def _meeting() -> Meeting:
@@ -36,6 +37,13 @@ def _meeting() -> Meeting:
         created_at=now,
         updated_at=now,
     )
+
+
+def test_meeting_timezone_must_be_valid_iana_name():
+    meeting = MeetingCreate(title="Planning", timezone="Europe/Amsterdam")
+    assert meeting.timezone == "Europe/Amsterdam"
+    with pytest.raises(ValidationError):
+        MeetingCreate(title="Planning", timezone="Not/A_Timezone")
 
 
 @pytest.mark.asyncio
@@ -205,7 +213,7 @@ async def test_editing_approved_action_invalidates_approval() -> None:
         meeting.id,
         action.id,
         "user-1",
-        MeetingActionUpdate(title="Edited", priority="high"),
+        MeetingActionUpdate(title="Edited", priority="high", expected_revision=1),
     )
 
     assert updated.status == "proposed"
@@ -252,6 +260,8 @@ async def test_stale_approved_parameters_are_not_executed() -> None:
 
     assert result.executed == []
     assert result.failed == [action.id]
+    assert result.outcomes[0].status == "requires_review"
+    assert result.outcomes[0].error_code == "revision_or_evidence_changed"
 
 
 @pytest.mark.asyncio
@@ -294,6 +304,7 @@ async def test_recent_executing_action_without_workflow_is_not_failed() -> None:
     assert result.failed == []
     assert result.skipped == [action.id]
     assert action.status == "executing"
+    assert result.outcomes[0].status == "running"
 
 
 @pytest.mark.asyncio
@@ -350,6 +361,25 @@ async def test_ask_returns_citations() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ask_unicode_fallback_matches_multilingual_segment() -> None:
+    service = MeetingsService(AsyncMock())
+    service.repo = AsyncMock()
+    service.repo.get.return_value = _meeting()
+    service.transcript = AsyncMock(
+        return_value={
+            "segments": [
+                {"id": "seg-tr", "start_ms": 0, "text": "Müşteri kayıtlarını kontrol edeceğiz."},
+            ]
+        }
+    )
+
+    result = await service.ask("meeting-1", "user-1", "hangi kayıtları kontrol edeceğiz")
+
+    assert result.mode == "excerpts"
+    assert result.citations[0]["segment_id"] == "seg-tr"
+
+
+@pytest.mark.asyncio
 async def test_meeting_question_searches_only_its_indexed_transcript(monkeypatch) -> None:
     monkeypatch.setattr(settings, "RAG_ENABLED", True)
     service = MeetingsService(AsyncMock())
@@ -369,9 +399,14 @@ async def test_meeting_question_searches_only_its_indexed_transcript(monkeypatch
         lambda _db: SimpleNamespace(retrieval=SimpleNamespace(retrieve=retrieve)),
     )
     service.transcript = AsyncMock(return_value={"segments": []})
+    service._document_is_live = AsyncMock(return_value=True)
 
     await service.ask(meeting.id, meeting.user_id, "question")
-    assert captured[0].filters == {"document_ids": ["this-meeting-document"]}
+    assert captured[0].filters == {
+        "document_ids": ["this-meeting-document"],
+        "organization_scoped": True,
+        "organization_id": None,
+    }
 
     meeting.metadata_json = {}
     await service.ask(meeting.id, meeting.user_id, "question")
@@ -417,3 +452,57 @@ async def test_approval_rejects_proposal_revision_changed_since_review():
     with pytest.raises(SpeechError, match="changed"):
         await service.approve("meeting-1", "user-1", ["action"], expected_revisions={"action": 1})
     service.db.commit.assert_not_awaited()
+
+
+def test_action_update_requires_expected_revision_and_rejects_null_title():
+    with pytest.raises(ValidationError):
+        MeetingActionUpdate(title="Edited")
+    with pytest.raises(ValidationError):
+        MeetingActionUpdate(expected_revision=1, title=None)
+
+
+@pytest.mark.asyncio
+async def test_update_action_requires_current_revision_and_reviewable_state() -> None:
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.project_id = "project-1"
+    action = SimpleNamespace(
+        id="act-1",
+        action_type="task.create",
+        title="Original",
+        description=None,
+        priority="medium",
+        due_date=None,
+        assignee_id=None,
+        status="approved",
+        resolution_status="resolved",
+        revision=2,
+        action_key="key-1",
+        approved_by="user-1",
+        approved_at=datetime.now(UTC),
+        parameters_json={"project_id": "project-1"},
+        parameters_hash="old-hash",
+        evidence_json=[{"segment_id": "seg-1"}],
+    )
+    service._owned = AsyncMock(return_value=meeting)
+    service.repo = AsyncMock()
+    service.repo.get_actions.return_value = [action]
+
+    with pytest.raises(SpeechError) as stale:
+        await service.update_action(
+            meeting.id,
+            action.id,
+            "user-1",
+            MeetingActionUpdate(title="Edited", expected_revision=1),
+        )
+    assert stale.value.status_code == 409
+
+    action.status = "declined"
+    with pytest.raises(SpeechError) as terminal:
+        await service.update_action(
+            meeting.id,
+            action.id,
+            "user-1",
+            MeetingActionUpdate(title="Edited", expected_revision=2),
+        )
+    assert terminal.value.status_code == 409

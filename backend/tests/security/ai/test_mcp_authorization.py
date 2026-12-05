@@ -20,6 +20,10 @@ def route(monkeypatch):
         validate_voice_source=AsyncMock(),
         create_run=AsyncMock(return_value=SimpleNamespace(id="run", model_name="test")),
         persist_message=AsyncMock(),
+        get_turn=AsyncMock(return_value=None),
+        admit_turn=AsyncMock(return_value=(None, True, False)),
+        commit=AsyncMock(),
+        rollback=AsyncMock(),
     )
     monkeypatch.setattr(stream_routes, "AiStreamService", lambda _db: service)
     monkeypatch.setattr(
@@ -46,10 +50,10 @@ def route(monkeypatch):
     monkeypatch.setattr(
         stream_routes,
         "_validate_page_context",
-        AsyncMock(side_effect=lambda _db, _user, page: page),
+        AsyncMock(side_effect=lambda _db, _user, page, **_kwargs: page),
     )
 
-    async def policy(_db, _user, *, recording_id, transcript_id):
+    async def policy(_db, _user, *, recording_id, transcript_id, **_kwargs):
         return strictest(
             current_policy(), ProcessingPolicy.LOCAL_ONLY if recording_id or transcript_id else None
         )
@@ -60,7 +64,7 @@ def route(monkeypatch):
         return await stream_routes.stream_ai_run(
             AiStreamRequest(**kwargs),
             SimpleNamespace(),
-            db=SimpleNamespace(rollback=AsyncMock()),
+            db=SimpleNamespace(rollback=AsyncMock(), commit=AsyncMock()),
             current_user=SimpleNamespace(id="user"),
             _rate_limit=None,
             organization_id=None,

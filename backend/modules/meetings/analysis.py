@@ -29,7 +29,10 @@ from backend.modules.ai.routing import RoutingPolicy
 from backend.modules.meetings.analysis_contracts import MeetingAnalysis
 from backend.modules.meetings.analysis_prompts import MEETING_EXTRACTION_PROMPT
 from backend.modules.meetings.chunking import chunk_transcript, format_segment
-from backend.modules.meetings.evidence import validate_candidates
+from backend.modules.meetings.evidence import (
+    downgrade_unsupported_candidates,
+    validate_candidates,
+)
 from backend.modules.meetings.reconciliation import (
     reconcile_analysis,
     reconcile_with_model,
@@ -70,6 +73,8 @@ class MeetingAnalysisService:
         self.model_name: str | None = None
         self.context_window: int | None = None
         self.count_tokens: Callable[[str], int] = lambda text: len(text.encode())
+        self.total_tokens = 0
+        self._usage_lock = asyncio.Lock()
 
     def _prepare_model(self) -> None:
         with use_policy(self.policy):
@@ -199,6 +204,12 @@ class MeetingAnalysisService:
                     response = await self.gateway.generate(request)
                 analysis = MeetingAnalysis.model_validate(self._response_json(response))
                 validate_candidates([*analysis.decisions, *analysis.commitments], segments)
+                async with self._usage_lock:
+                    self.total_tokens += response.usage.total_tokens
+                    if self.total_tokens > settings.MEETING_ANALYSIS_MAX_TOTAL_TOKENS:
+                        raise MeetingAnalysisUnavailable(
+                            "Meeting analysis exceeded the total token budget"
+                        )
                 return analysis
             except Exception as exc:
                 last_error = exc
@@ -212,7 +223,7 @@ class MeetingAnalysisService:
                     break
         raise MeetingAnalysisUnavailable("Meeting chunk extraction failed") from last_error
 
-    async def analyze(
+    async def analyze(  # noqa: C901
         self,
         segments: list[dict],
         *,
@@ -226,6 +237,11 @@ class MeetingAnalysisService:
             self._prepare_model()
         provider_key, model = self.provider_key, self.model_name
         chunks = self.plan_chunks(segments)
+        planned_tokens = sum(
+            len(json.dumps(chunk, ensure_ascii=False).encode()) // 4 for chunk in chunks
+        )
+        if planned_tokens > settings.MEETING_ANALYSIS_MAX_TOTAL_TOKENS:
+            raise MeetingAnalysisUnavailable("Meeting analysis input exceeds the total budget")
         cached = cached or {}
         semaphore = asyncio.Semaphore(self.concurrency)
 
@@ -300,4 +316,5 @@ class MeetingAnalysisService:
                 else item
                 for item in reconciled.commitments
             ]
+        downgrade_unsupported_candidates(reconciled, segments)
         return reconciled

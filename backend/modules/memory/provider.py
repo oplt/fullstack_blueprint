@@ -14,6 +14,7 @@ from backend.modules.memory.provider_contract import (
     MemoryAdapter,
     MemoryProviderUnavailableError,
     ProviderCapabilities,
+    classify_error,
 )
 from backend.modules.memory.provider_runtime import close_memory_providers as close_memory_providers  # noqa: PLC0414 - public lifecycle API
 from backend.modules.memory.provider_runtime import runtime_for
@@ -47,6 +48,7 @@ def build_entity_filters(
     if memory_level == MemoryLevel.SESSION:
         if not run_id:
             raise ValueError("Session memory requires run_id")
+        filters["agent_id"] = agent_id
         filters["run_id"] = run_id
         if project_id:
             filters["project_id"] = project_id
@@ -230,11 +232,14 @@ class Mem0Client:
         )
 
     async def delete(self, memory_id: str) -> None:
-        try:
-            await self._call("delete", lambda adapter: adapter.delete(memory_id))
-        except MemoryProviderUnavailableError as error:
-            if error.kind != "not_found":
-                raise
+        async def delete_if_present(adapter: MemoryAdapter) -> None:
+            try:
+                await adapter.delete(memory_id)
+            except Exception as error:
+                if classify_error(error, mutation=True).kind != "not_found":
+                    raise
+
+        await self._call("delete", delete_if_present)
 
 
 async def initialize_memory_provider() -> None:

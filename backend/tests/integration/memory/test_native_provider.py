@@ -1,5 +1,6 @@
 """Opt-in native memory migration and scoped retrieval on disposable PostgreSQL."""
 
+import asyncio
 import importlib
 import os
 from dataclasses import replace
@@ -13,6 +14,7 @@ from alembic.operations import Operations
 from backend.core.processing_policy import PolicyViolation, ProcessingPolicy
 from backend.modules.memory import vector_store as native_module
 from backend.modules.memory.config import MemoryConfig
+from backend.modules.memory.domain import MemoryLevel, MemorySearchRequest
 from backend.modules.memory.governance import memory_content_hash
 from backend.modules.memory.models import (
     MemoryCandidateKey,
@@ -26,6 +28,7 @@ from backend.modules.memory.models import (
 from backend.modules.memory.native_import import NativeMemoryImporter
 from backend.modules.memory.native_reindex import NativeMemoryReindexer
 from backend.modules.memory.provider_contract import MemoryProviderUnavailableError
+from backend.modules.memory.search import _native_channels
 from backend.modules.memory.service import MemoryService
 from backend.modules.memory.vector_store import NativeMemoryProvider, native_embedding_identity
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -36,11 +39,13 @@ class FakeEmbeddings:
         self.spec = SimpleNamespace(
             provider="ollama", dimensions=3, key="native-test", distance_metric="cosine"
         )
+        self.query_calls = 0
 
     async def embed_texts(self, texts, *, role):  # noqa: ARG002 - test adapter contract
         return [[1.0, 0.0, 0.0] for _ in texts]
 
     async def embed_query(self, query):  # noqa: ARG002 - test adapter contract
+        self.query_calls += 1
         return [1.0, 0.0, 0.0]
 
 
@@ -82,6 +87,12 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
                 migration.upgrade()
 
             await connection.run_sync(upgrade)
+            await connection.execute(
+                sa.text(
+                    "ALTER TABLE native_memory_imports "
+                    "ADD COLUMN purge_on_delete boolean NOT NULL DEFAULT true"
+                )
+            )
             await connection.run_sync(MemoryCandidateKey.__table__.create)
             for table in (
                 MemoryEntity.__table__,
@@ -100,15 +111,21 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
             service = MemoryService(
                 session, replace(config, write_enabled=True, audit_enabled=False)
             )
-            written = await service.remember(
-                user_id="service-user",
-                agent_id="default",
-                content="The user prefers concise answers.",
-                memory_level="user",
-                memory_type="fact",
-                skip_policy=True,
-                deduplicate=False,
-            )
+
+            async def manual_write():
+                async with AsyncSession(engine, expire_on_commit=False) as writer:
+                    return await MemoryService(writer, service.config).remember(
+                        user_id="service-user",
+                        agent_id="default",
+                        content="The user prefers concise answers.",
+                        memory_level="user",
+                        memory_type="fact",
+                        skip_policy=True,
+                    )
+
+            written, duplicate = await asyncio.gather(manual_write(), manual_write())
+            assert written.accepted and duplicate.accepted
+            assert written.memory_id == duplicate.memory_id
             assert written.accepted and written.memory_id.startswith("native:")
             assert (
                 await service.get_memory(user_id="service-user", memory_id=written.memory_id)
@@ -153,6 +170,41 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
             lexical = await provider.lexical_search(query="ID-9472", filters=filters, top_k=1)
             assert [item.id for item in semantic] == ["native:one"]
             assert [item.id for item in lexical] == ["native:one"]
+            natural = await provider.lexical_search(
+                query="How do I deploy ID-9472?", filters=filters, top_k=1
+            )
+            assert [item.id for item in natural] == ["native:one"]
+            request = MemorySearchRequest(
+                user_id="u1",
+                agent_id="default",
+                query="deploy",
+                memory_levels=[MemoryLevel.USER, MemoryLevel.AGENT],
+            )
+            calls_before = provider.embeddings.query_calls
+            await _native_channels(
+                provider,
+                replace(config, hybrid_search_enabled=True),
+                request,
+                [MemoryLevel.USER, MemoryLevel.AGENT],
+                1,
+            )
+            assert provider.embeddings.query_calls == calls_before + 1
+            original_detailed = provider.search_scoped_detailed
+
+            async def broken_semantic(**_kwargs):
+                await provider.db.execute(sa.text("SELECT * FROM missing_memory_table"))
+
+            provider.search_scoped_detailed = broken_semantic
+            recovered = await _native_channels(
+                provider,
+                replace(config, hybrid_search_enabled=True),
+                request,
+                [MemoryLevel.USER],
+                1,
+            )
+            provider.search_scoped_detailed = original_detailed
+            assert recovered.partial is True
+            assert any(item.id == "native:one" for item in recovered.items)
             assert await provider.get("native:one") is not None
             assert [
                 item.id for item in await provider.get_all_scoped(filters=filters, top_k=1)
@@ -167,8 +219,10 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
             provider.spec.provider = "ollama"
 
             provider.embedding_identity = "different-model"
-            with pytest.raises(MemoryProviderUnavailableError, match="embedding_reindex_required"):
-                await provider.search_scoped(query="deploy", filters=filters, top_k=1)
+            stale_items, stale_partial = await provider.search_scoped_detailed(
+                query="deploy", filters=filters, top_k=1
+            )
+            assert stale_items == [] and stale_partial is True
             assert [
                 item.id
                 for item in await provider.lexical_search(query="ID-9472", filters=filters, top_k=1)
@@ -204,6 +258,7 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
         async with sessions() as session:
             legacy = _row("legacy", "u1", "Legacy note")
             legacy.external_memory_id = "mem0-legacy"
+            legacy.provider_instance_id = "old-provider"
             session.add(legacy)
             await session.commit()
             with pytest.raises(MemoryProviderUnavailableError, match="legacy_import_required"):
@@ -227,6 +282,123 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
         async with sessions() as session:
             row = await session.get(MemoryRegistry, "legacy")
             assert row.external_memory_id == "mem0-legacy"
+            assert row.provider_instance_id == "old-provider"
+
+        # A complete owner-scoped correction chain must migrate links atomically.
+        chain_specs = [
+            ("chain-a", "mem0-a", "Chain A", 1, "superseded", None, "mem0-b"),
+            ("chain-b", "mem0-b", "Chain B", 2, "corrected", "mem0-a", "mem0-c"),
+            ("chain-c", "mem0-c", "Chain C", 3, "active", "mem0-b", None),
+        ]
+        async with sessions() as session:
+            for row_id, external_id, content, version, status, previous, successor in chain_specs:
+                session.add(
+                    MemoryRegistry(
+                        id=row_id,
+                        external_memory_id=external_id,
+                        provider_instance_id="old-provider",
+                        user_id="u1",
+                        agent_id="default",
+                        memory_level="user",
+                        memory_type="fact",
+                        status=status,
+                        version=version,
+                        supersedes_external_id=previous,
+                        corrected_by_external_id=successor,
+                        content_hash=memory_content_hash(content),
+                        consent_status="explicit",
+                        entities_json="[]",
+                    )
+                )
+            await session.commit()
+        contents = {
+            "mem0-legacy": "Legacy note",
+            "mem0-a": "Chain A",
+            "mem0-b": "Chain B",
+            "mem0-c": "Chain C",
+        }
+        importer.source = SimpleNamespace(
+            instance_id="old-provider",
+            get=AsyncMock(
+                side_effect=lambda memory_id: SimpleNamespace(
+                    id=memory_id, content=contents[memory_id]
+                )
+            ),
+        )
+        report = await importer.run(apply=True)
+        assert report.imported == 4
+        async with sessions() as session:
+            a = await session.get(MemoryRegistry, "chain-a")
+            b = await session.get(MemoryRegistry, "chain-b")
+            c = await session.get(MemoryRegistry, "chain-c")
+            assert a.external_memory_id == b.supersedes_external_id == "native:chain-a"
+            assert b.external_memory_id == c.supersedes_external_id == "native:chain-b"
+            assert a.corrected_by_external_id == b.external_memory_id
+            assert b.corrected_by_external_id == c.external_memory_id
+            assert [a.provider_instance_id, b.provider_instance_id, c.provider_instance_id] == [
+                None,
+                None,
+                None,
+            ]
+        assert await importer.rollback() == 4
+        async with sessions() as session:
+            a = await session.get(MemoryRegistry, "chain-a")
+            b = await session.get(MemoryRegistry, "chain-b")
+            c = await session.get(MemoryRegistry, "chain-c")
+            assert [a.external_memory_id, b.external_memory_id, c.external_memory_id] == [
+                "mem0-a",
+                "mem0-b",
+                "mem0-c",
+            ]
+            assert [a.supersedes_external_id, b.supersedes_external_id] == [None, "mem0-a"]
+            assert c.supersedes_external_id == "mem0-b"
+            assert [a.corrected_by_external_id, b.corrected_by_external_id] == [
+                "mem0-b",
+                "mem0-c",
+            ]
+            assert [a.provider_instance_id, b.provider_instance_id, c.provider_instance_id] == [
+                "old-provider",
+                "old-provider",
+                "old-provider",
+            ]
+        async with sessions() as session:
+            session.add(
+                MemoryRegistry(
+                    id="broken",
+                    external_memory_id="mem0-broken",
+                    provider_instance_id="old-provider",
+                    user_id="u1",
+                    memory_level="user",
+                    memory_type="fact",
+                    status="active",
+                    version=1,
+                    supersedes_external_id="mem0-missing",
+                    content_hash=memory_content_hash("Broken"),
+                    consent_status="explicit",
+                    entities_json="[]",
+                )
+            )
+            session.add(
+                MemoryRegistry(
+                    id="no-identity",
+                    external_memory_id="mem0-no-identity",
+                    user_id="u1",
+                    memory_level="user",
+                    memory_type="fact",
+                    status="active",
+                    version=1,
+                    content_hash=memory_content_hash("No identity"),
+                    consent_status="explicit",
+                    entities_json="[]",
+                )
+            )
+            await session.commit()
+        contents["mem0-broken"] = "Broken"
+        contents["mem0-no-identity"] = "No identity"
+        dry_run = await importer.run()
+        assert dry_run.broken == 1
+        assert dry_run.mismatched == 1
+        assert dry_run.imported == 0
         async with sessions() as session:
             transient = _row("rolled-back", "u1", "Rollback fact")
             session.add(transient)

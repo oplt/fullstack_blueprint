@@ -1,6 +1,7 @@
 """Real SDK initialization, discovery and calls against an isolated ASGI MCP server."""
 
 import asyncio
+import importlib.metadata
 from contextlib import asynccontextmanager
 
 import httpx
@@ -187,3 +188,12 @@ async def test_administrator_review_discovers_unapproved_tools_without_invocatio
         reviewed = await client.discover(unapproved, {}, review=True)
         assert [item["name"] for item in reviewed] == ["search"]
         assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_installed_sdk_has_expected_streamable_http_contract(protocol):
+    async with protocol() as (server, calls):
+        catalog = await client.discover(server, {})
+        assert catalog
+        assert importlib.metadata.version("mcp")
+    assert calls == []

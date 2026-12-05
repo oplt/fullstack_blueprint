@@ -64,6 +64,8 @@ async def test_entity_links_are_scoped_and_deleted_with_registry() -> None:
                 MemoryEntity.__table__,
                 MemoryRegistry.__table__,
             ):
-                await connection.run_sync(lambda sync, target=table: target.drop(sync, checkfirst=True))
+                await connection.run_sync(
+                    lambda sync, target=table: target.drop(sync, checkfirst=True)
+                )
             await connection.execute(sa.text("DROP TABLE IF EXISTS users"))
         await engine.dispose()

@@ -105,6 +105,8 @@ class RetrievalCacheInputs:
     config: RagConfig
     ranker: RerankerPort
     parent_context_enabled: bool
+    organization_id: str | None = None
+    organization_scoped: bool = False
 
 
 async def _completed_branch() -> RetrievalBranchResult:
@@ -202,6 +204,8 @@ def _filters_for_cache(
     intent: str,
     retrieval_mode: str = "hybrid",
     index_revision_ids: list[str] | None = None,
+    organization_id: str | None = None,
+    organization_scoped: bool = False,
 ) -> dict:
     """Always include document_ids key when not None so [] ≠ omitted (I1/I5)."""
     filters: dict = {
@@ -213,6 +217,9 @@ def _filters_for_cache(
         filters["document_ids"] = sorted(document_ids)
     if index_revision_ids is not None:
         filters["index_revision_ids"] = sorted(index_revision_ids)
+    if organization_scoped:
+        filters["organization_scoped"] = True
+        filters["organization_id"] = organization_id
     return filters
 
 
@@ -234,6 +241,8 @@ def _build_retrieval_cache_context(inputs: RetrievalCacheInputs) -> RetrievalCac
         intent=intent,
         retrieval_mode=retrieval_mode,
         index_revision_ids=index_revision_ids,
+        organization_id=inputs.organization_id,
+        organization_scoped=inputs.organization_scoped,
     )
     if metadata is not None:
         filters["metadata"] = metadata.model_dump(mode="json", exclude_none=True)
@@ -500,6 +509,8 @@ class RetrievalService:
                 tuple(index_revision_ids) if index_revision_ids is not None else None
             ),
             metadata=request.metadata,
+            organization_id=request.organization_id,
+            organization_scoped=request.organization_scoped,
         )
 
         # I1: explicit empty allow-list → zero evidence, never widen.
@@ -525,6 +536,8 @@ class RetrievalService:
                 config=self.config,
                 ranker=self.ranker,
                 parent_context_enabled=parent_context_enabled,
+                organization_id=request.organization_id,
+                organization_scoped=request.organization_scoped,
             )
         )
         started = perf_counter()
@@ -550,7 +563,11 @@ class RetrievalService:
                 async with self._database_branch() as branch_db:
                     repo = self.repo if branch_db is self.db else RagRepository(branch_db)
                     allowed = await repo.filter_document_ids_for_user(
-                        user_id, list(document_set), project_id=project_id
+                        user_id,
+                        list(document_set),
+                        project_id=project_id,
+                        organization_id=request.organization_id,
+                        organization_scoped=request.organization_scoped,
                     )
                 if set(allowed) != document_set:
                     cached = None

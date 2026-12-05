@@ -7,10 +7,11 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from backend.core.config import settings
 from backend.modules.identity.models import User
 from backend.modules.messaging import installations, service, worker
 from backend.modules.messaging.models import MessagingInstallation, MessagingJob, MessagingLink, now
-from backend.modules.messaging.providers import DeliveryResult
+from backend.modules.messaging.providers import DeliveryResult, ProviderCredentials
 from backend.tests.factories.messaging import seed_account
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -258,3 +259,158 @@ async def test_expired_or_rebound_claim_cannot_send(messaging_db, monkeypatch):
     assert await worker.generate(*replacement) is False
     await db.refresh(job)
     assert job.status == "failed" and job.error == "channel_unavailable"
+
+
+async def seed_legacy_job(db, credentials, *, generation=None):
+    owner = User(
+        id=f"legacy-{uuid4().hex}",
+        email=f"legacy-{uuid4().hex}@example.test",
+        password_hash="x",  # noqa: S106
+    )
+    scope = installations.credential_scope("telegram", credentials)
+    db.add(owner)
+    await db.flush()
+    link = MessagingLink(
+        id=str(uuid4()),
+        user_id=owner.id,
+        installation_id=None,
+        installation_scope=scope,
+        provider="telegram",
+        address="32470000009",
+        status="active",
+        generation=(settings.MESSAGING_LEGACY_GENERATION if generation is None else generation),
+        binding_epoch=0,
+        last_inbound_at=now(),
+    )
+    db.add(link)
+    await db.flush()
+    job = MessagingJob(
+        id=str(uuid4()),
+        link_id=link.id,
+        installation_id=None,
+        installation_scope=scope,
+        installation_generation=link.generation,
+        binding_epoch=0,
+        recipient_address=link.address,
+        provider="telegram",
+        event_key=str(uuid4()),
+        direction="outbound",
+        text="legacy",
+        status="ready_to_send",
+        next_attempt_at=now(),
+    )
+    db.add(job)
+    await db.commit()
+    return link, job
+
+
+async def test_explicit_revoked_account_permanently_blocks_env_alias(messaging_db, monkeypatch):
+    db, _ = messaging_db
+    _link, resolved = await seed_account(db)
+    row = await db.get(MessagingInstallation, resolved.installation_id)
+    row.status = "revoked"
+    await db.commit()
+    monkeypatch.setattr(installations, "env_credentials", lambda _provider: resolved.credentials)
+    legacy_link = MessagingLink(
+        id="legacy-alias",
+        user_id=resolved.installation.owner_user_id or "owner",
+        installation_id=None,
+        installation_scope=resolved.scope,
+        provider="telegram",
+        address="32470000001",
+        status="active",
+        generation=settings.MESSAGING_LEGACY_GENERATION,
+        binding_epoch=0,
+        last_inbound_at=now(),
+    )
+
+    assert await installations.legacy_account_conflict(db, "telegram") is True
+    assert await installations.legacy_credentials_eligible(db, "telegram") is None
+    assert await installations.installation_credentials_by_link(db, legacy_link) is None
+    assert (
+        await installations.resolve_installation(
+            db,
+            "telegram",
+            webhook_secret=resolved.credentials.telegram_webhook_secret,
+        )
+        is None
+    )
+
+
+async def test_legacy_generation_marker_blocks_old_queued_send(messaging_db, monkeypatch):
+    db, sessions = messaging_db
+    credentials = ProviderCredentials(
+        telegram_token="200001:" + "x" * 32,
+        telegram_webhook_secret="legacy-rotation-secret",  # noqa: S106 - test secret
+    )
+    monkeypatch.setattr(installations, "env_credentials", lambda _provider: credentials)
+    link, job = await seed_legacy_job(db, credentials, generation=0)
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+    monkeypatch.setattr(settings, "MESSAGING_LEGACY_GENERATION", 1)
+    monkeypatch.setattr(worker, "admit_send", AsyncMock())
+    provider = AsyncMock()
+    monkeypatch.setattr(worker, "get_adapter", lambda _provider: SimpleNamespace(send=provider))
+
+    claim = await worker.claim()
+    assert claim is not None
+    await worker.send(object(), *claim)
+
+    provider.assert_not_awaited()
+    fresh = await db.get(MessagingJob, job.id, populate_existing=True)
+    assert fresh.status == "failed"
+    assert fresh.error == "channel_unavailable"
+    current_link = await db.get(MessagingLink, link.id, populate_existing=True)
+    assert current_link.generation == 0
+
+
+async def test_env_account_change_cannot_retarget_legacy_job(messaging_db, monkeypatch):
+    db, sessions = messaging_db
+    old_credentials = ProviderCredentials(
+        telegram_token="200001:" + "x" * 32,
+        telegram_webhook_secret="legacy-old-secret",  # noqa: S106 - test secret
+    )
+    monkeypatch.setattr(installations, "env_credentials", lambda _provider: old_credentials)
+    link, job = await seed_legacy_job(db, old_credentials)
+    new_credentials = ProviderCredentials(
+        telegram_token="300001:" + "x" * 32,
+        telegram_webhook_secret="legacy-new-secret",  # noqa: S106 - test secret
+    )
+    monkeypatch.setattr(installations, "env_credentials", lambda _provider: new_credentials)
+    monkeypatch.setattr(worker, "SessionLocal", sessions)
+    monkeypatch.setattr(worker, "admit_send", AsyncMock())
+    provider = AsyncMock()
+    monkeypatch.setattr(worker, "get_adapter", lambda _provider: SimpleNamespace(send=provider))
+
+    claim = await worker.claim()
+    assert claim is not None
+    await worker.send(object(), *claim)
+
+    provider.assert_not_awaited()
+    fresh = await db.get(MessagingJob, job.id, populate_existing=True)
+    assert fresh.status == "failed"
+    assert fresh.error == "channel_unavailable"
+    assert fresh.recipient_address == link.address
+
+
+async def test_duplicate_telegram_webhook_secret_is_rejected(messaging_db, monkeypatch):
+    db, _ = messaging_db
+    _link, resolved = await seed_account(db)
+    row = await db.get(MessagingInstallation, resolved.installation_id)
+    monkeypatch.setattr(
+        installations, "verify_identity", AsyncMock(return_value=("600001", "second_bot"))
+    )
+    credentials = ProviderCredentials(
+        telegram_token="600001:" + "x" * 32,
+        telegram_webhook_secret=resolved.credentials.telegram_webhook_secret,
+    )
+
+    with pytest.raises(HTTPException) as collision:
+        await installations.create_installation(
+            db,
+            provider="telegram",
+            credentials=credentials,
+            label="second",
+            owner_user_id=row.owner_user_id or "owner",
+        )
+
+    assert collision.value.status_code == 409

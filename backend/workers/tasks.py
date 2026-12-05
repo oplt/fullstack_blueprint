@@ -1,9 +1,15 @@
+from backend.core.processing_policy import PolicyViolation
+from backend.modules.ai.approval_service import (
+    recover_executing_assistant_approvals_sync,
+)
 from backend.modules.ai.jobs import run_evaluation_sync
 from backend.modules.meetings.jobs import (
     analyze_meeting_sync,
     recover_meeting_analysis_jobs_sync,
 )
+from backend.modules.memory.domain import PermanentExtractionError
 from backend.modules.memory.jobs import (
+    TURN_EXTRACTION_LEASE_SECONDS,
     enforce_memory_lifecycle_sync,
     extract_turn_memories_sync,
     reindex_native_memories_sync,
@@ -112,30 +118,37 @@ def run_ai_evaluation_task(
 @celery_app.task(
     name="backend.workers.tasks.extract_turn_memories_task",
     autoretry_for=(Exception,),
-    retry_backoff=True,
-    retry_jitter=True,
+    dont_autoretry_for=(PolicyViolation, PermanentExtractionError),
+    retry_backoff=TURN_EXTRACTION_LEASE_SECONDS,
+    retry_jitter=False,
     max_retries=3,
 )
 def extract_turn_memories_task(
     *,
     user_id: str,
     agent_id: str,
-    run_id: str,
+    run_id: str | None,
     project_id: str | None,
-    user_message: str,
-    assistant_message: str,
     source_message_id: str,
+    source_revision: str | None = None,
+    source_kind: str | None = None,
+    source_item_id: str | None = None,
     processing_policy: str | None = None,
+    user_message: str | None = None,
+    assistant_message: str | None = None,
 ) -> None:
     extract_turn_memories_sync(
         user_id=user_id,
         agent_id=agent_id,
         run_id=run_id,
         project_id=project_id,
+        source_message_id=source_message_id,
+        source_revision=source_revision,
+        source_kind=source_kind,
+        source_item_id=source_item_id,
+        processing_policy=processing_policy,
         user_message=user_message,
         assistant_message=assistant_message,
-        source_message_id=source_message_id,
-        processing_policy=processing_policy,
     )
 
 
@@ -201,6 +214,11 @@ def analyze_meeting_task(*, analysis_run_id: str) -> None:
 @celery_app.task(name="backend.workers.tasks.recover_meeting_analysis_jobs_task")
 def recover_meeting_analysis_jobs_task(*, limit: int = 100) -> None:
     recover_meeting_analysis_jobs_sync(limit=limit)
+
+
+@celery_app.task(name="backend.workers.tasks.recover_assistant_approvals_task")
+def recover_assistant_approvals_task(*, limit: int = 100) -> None:
+    recover_executing_assistant_approvals_sync(limit=limit)
 
 
 @celery_app.task(name="backend.workers.tasks.enforce_speech_retention_task")
