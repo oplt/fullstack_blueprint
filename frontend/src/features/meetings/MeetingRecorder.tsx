@@ -31,6 +31,7 @@ export function MeetingRecorder({
         discardRecovery,
         start,
         stop,
+        abort,
         retryUpload,
     } = useMeetingRecorder(meetingId, recordingId, currentUser?.id);
     return (
@@ -92,6 +93,11 @@ export function MeetingRecorder({
                         <Mic className="size-4" /> Record meeting
                     </Button>
                 )}
+                {recording ? (
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => void abort()}>
+                        Cancel recording
+                    </Button>
+                ) : null}
                 {audioReady && !busy ? (
                     <Button type="button" variant="outline" onClick={() => void retryUpload()}>
                         Retry upload

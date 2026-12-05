@@ -55,6 +55,9 @@ export type ApiPaths = {
   "/api/v1/ai/conversations/{conversation_id}/messages": {
     get: {"operationId":"list_conversation_messages_api_v1_ai_conversations__conversation_id__messages_get","tags":["ai"]};
   };
+  "/api/v1/ai/conversations/{conversation_id}/pending-approval": {
+    get: {"operationId":"get_pending_conversation_approval_api_v1_ai_conversations__conversation_id__pending_approval_get","tags":["ai"]};
+  };
   "/api/v1/ai/documents": {
     get: {"operationId":"list_documents_api_v1_ai_documents_get","tags":["ai"]};
     post: {"operationId":"create_document_api_v1_ai_documents_post","tags":["ai"]};
@@ -131,6 +134,9 @@ export type ApiPaths = {
   };
   "/api/v1/ai/stream": {
     post: {"operationId":"stream_ai_run_api_v1_ai_stream_post","tags":["ai"]};
+  };
+  "/api/v1/ai/turns/status": {
+    get: {"operationId":"assistant_turn_status_api_v1_ai_turns_status_get","tags":["ai"]};
   };
   "/api/v1/auth/forgot-password": {
     post: {"operationId":"forgot_password_api_v1_auth_forgot_password_post","tags":["auth"]};
@@ -227,6 +233,9 @@ export type ApiPaths = {
   "/api/v1/meetings/{meeting_id}": {
     get: {"operationId":"get_meeting_api_v1_meetings__meeting_id__get","tags":["meetings"]};
   };
+  "/api/v1/meetings/{meeting_id}/abort": {
+    post: {"operationId":"abort_meeting_api_v1_meetings__meeting_id__abort_post","tags":["meetings"]};
+  };
   "/api/v1/meetings/{meeting_id}/actions": {
     get: {"operationId":"list_actions_api_v1_meetings__meeting_id__actions_get","tags":["meetings"]};
   };
@@ -275,6 +284,7 @@ export type ApiPaths = {
   };
   "/api/v1/meetings/{meeting_id}/transcript": {
     get: {"operationId":"get_meeting_transcript_api_v1_meetings__meeting_id__transcript_get","tags":["meetings"]};
+    patch: {"operationId":"revise_meeting_transcript_api_v1_meetings__meeting_id__transcript_patch","tags":["meetings"]};
   };
   "/api/v1/memory": {
     get: {"operationId":"list_memories_api_v1_memory_get","tags":["memory"]};
@@ -617,6 +627,7 @@ export type ApiPaths = {
     post: {"operationId":"finalize_recording_api_v1_speech_recordings__recording_id__finalize_post","tags":["speech"]};
   };
   "/api/v1/speech/recordings/{recording_id}/segments": {
+    get: {"operationId":"list_segments_api_v1_speech_recordings__recording_id__segments_get","tags":["speech"]};
     post: {"operationId":"upload_segment_api_v1_speech_recordings__recording_id__segments_post","tags":["speech"]};
   };
   "/api/v1/speech/transcriptions": {
@@ -1234,6 +1245,7 @@ export type AskMeetingRequest = {
 export type AskMeetingResponse = {
     "answer": string;
     "citations"?: Array<Record<string, unknown>>;
+    "mode"?: "grounded_answer" | "excerpts" | "no_evidence" | "degraded";
   };
 
 export type AssistantApprovalDecision = {
@@ -1474,7 +1486,9 @@ export type ConnectionView = {
     "error_code"?: string | null;
     "generation": number;
     "id": string;
+    "label"?: string | null;
     "last_checked_at": string | null;
+    "owner_scope"?: "personal" | "organization";
     "server_name": string;
     "status": string;
     "tools": Array<ToolView>;
@@ -1482,6 +1496,7 @@ export type ConnectionView = {
 
 export type ConnectRequest = {
     "bearer_token"?: string | null;
+    "label"?: string | null;
     "server_name": string;
   };
 
@@ -1581,6 +1596,7 @@ export type ExecuteActionsRequest = {
 export type ExecuteActionsResponse = {
     "executed"?: Array<ActionProposalResponse>;
     "failed"?: Array<string>;
+    "outcomes"?: Array<MeetingActionOutcome>;
     "skipped"?: Array<string>;
   };
 
@@ -1722,11 +1738,23 @@ export type LiveSessionResponse = {
     "websocket_path": string;
   };
 
+export type MeetingAbortRequest = {
+    "delete_audio"?: boolean;
+  };
+
+export type MeetingActionOutcome = {
+    "action_id": string;
+    "error_code"?: string | null;
+    "execution_ref"?: string | null;
+    "retryable"?: boolean;
+    "status": "executed" | "already_executed" | "running" | "failed" | "unknown" | "requires_review";
+  };
+
 export type MeetingActionUpdate = {
     "assignee_id"?: string | null;
     "description"?: string | null;
     "due_date"?: string | null;
-    "expected_revision"?: number | null;
+    "expected_revision": number;
     "priority"?: string | null;
     "reviewed"?: boolean;
     "title"?: string | null;
@@ -1752,6 +1780,7 @@ export type MeetingCreate = {
     "metadata"?: Record<string, unknown>;
     "project_id"?: string | null;
     "recording_id"?: string | null;
+    "timezone"?: string | null;
     "title"?: string;
   };
 
@@ -1768,6 +1797,7 @@ export type MeetingDetail = {
     "started_at"?: string | null;
     "status": string;
     "summary"?: string | null;
+    "timezone"?: string | null;
     "title": string;
     "unresolved_commitments"?: Array<Record<string, unknown>>;
   };
@@ -1787,11 +1817,18 @@ export type MeetingResponse = {
     "started_at"?: string | null;
     "status": string;
     "summary"?: string | null;
+    "timezone"?: string | null;
     "title": string;
   };
 
 export type MeetingStartRequest = {
     "consent_acknowledged"?: boolean;
+  };
+
+export type MeetingTranscriptPatch = {
+    "expected_transcript_version": number;
+    "segments"?: Array<TranscriptSegmentEdit>;
+    "text"?: string | null;
   };
 
 export type MemoryAuditLogResponse = {
@@ -2355,6 +2392,7 @@ export type PairView = {
 
 export type ParticipantCreate = {
     "display_name": string;
+    "identity_verified"?: boolean;
     "role"?: string;
     "speaker_label": string;
     "user_id"?: string | null;
@@ -2363,6 +2401,8 @@ export type ParticipantCreate = {
 export type ParticipantResponse = {
     "display_name": string;
     "id": string;
+    "identity_verified"?: boolean;
+    "mapping_source"?: string | null;
     "role": string;
     "speaker_label": string;
     "user_id"?: string | null;
@@ -3012,6 +3052,8 @@ export type ToolConsent = {
 export type ToolView = {
     "approved": boolean;
     "description": string;
+    "eligible_reason"?: string | null;
+    "executable"?: boolean;
     "fingerprint": string;
     "id": string;
     "input_schema": Record<string, unknown>;
@@ -3082,6 +3124,7 @@ export type TranscriptResponse = {
 export type TranscriptSegmentEdit = {
     "confidence"?: number | null;
     "end_ms": number;
+    "id"?: string | null;
     "language"?: string | null;
     "speaker_id"?: string | null;
     "start_ms": number;

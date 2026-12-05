@@ -14,8 +14,8 @@ const row: McpConnection = {
     discovered_at: null,
     last_checked_at: null,
     tools: [
-        { id: "first", name: "first", description: "", approved: true, input_schema: { type: "object" }, fingerprint: "abc" },
-        { id: "second", name: "second", description: "", approved: false, input_schema: { type: "object" }, fingerprint: "def" },
+        { id: "first", name: "first", description: "", approved: true, executable: true, eligible_reason: null, input_schema: { type: "object" }, fingerprint: "abc" },
+        { id: "second", name: "second", description: "", approved: false, executable: true, eligible_reason: null, input_schema: { type: "object" }, fingerprint: "def" },
     ],
 };
 
@@ -72,4 +72,64 @@ it("uses the current revision for edits after a clean draft is refreshed", () =>
     fireEvent.click(screen.getByRole("checkbox", { name: "Approve second" }));
     expect(screen.getByRole("button", { name: "Save approvals" })).toBeEnabled();
     expect(screen.queryByText(/Review your draft against the latest catalog/)).not.toBeInTheDocument();
+});
+
+it("shows eligible_reason and disables checking a scope-ineligible tool", () => {
+    const client = new QueryClient();
+    const ineligible: McpConnection = {
+        ...row,
+        tools: [
+            { ...row.tools[0]!, executable: true, eligible_reason: null },
+            { ...row.tools[1]!, executable: false, eligible_reason: "missing provider scopes: issues:read" },
+        ],
+    };
+    render(
+        <QueryClientProvider client={client}>
+            <McpConnectionDetails owner="owner" connection={ineligible} onChanged={vi.fn()} />
+        </QueryClientProvider>,
+    );
+    expect(screen.getByText(/missing provider scopes: issues:read/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Approve second" })).toHaveAttribute("aria-disabled", "true");
+});
+
+it("allows unchecking an approved but scope-ineligible tool", () => {
+    const client = new QueryClient();
+    const ineligibleButApproved: McpConnection = {
+        ...row,
+        tools: [
+            { ...row.tools[0]!, executable: true, eligible_reason: null },
+            { ...row.tools[1]!, approved: true, executable: false, eligible_reason: "missing provider scopes: issues:read" },
+        ],
+    };
+    const show = (connection: McpConnection) => (
+        <QueryClientProvider client={client}>
+            <McpConnectionDetails owner="owner" connection={connection} onChanged={vi.fn()} />
+        </QueryClientProvider>
+    );
+    render(show(ineligibleButApproved));
+    expect(screen.getByRole("checkbox", { name: "Approve second" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Approve second" })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Approve second" }));
+    expect(screen.getByRole("checkbox", { name: "Approve second" })).not.toBeChecked();
+});
+
+it("shows stale catalog and reconnect states as review actions", () => {
+    const stale = { ...row, status: "unhealthy", error_code: "stale_catalog" };
+    const { rerender } = render(
+        <QueryClientProvider client={new QueryClient()}>
+            <McpConnectionDetails owner="owner" connection={stale} onChanged={vi.fn()} />
+        </QueryClientProvider>,
+    );
+    expect(screen.getByText("Catalog review required")).toBeInTheDocument();
+
+    rerender(
+        <QueryClientProvider client={new QueryClient()}>
+            <McpConnectionDetails
+                owner="owner"
+                connection={{ ...row, status: "unhealthy", error_code: "auth_required" }}
+                onChanged={vi.fn()}
+            />
+        </QueryClientProvider>,
+    );
+    expect(screen.getByText("Reconnect required")).toBeInTheDocument();
 });

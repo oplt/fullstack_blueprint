@@ -59,3 +59,21 @@ export const saveConfiguration = (name: string, payload: McpServerConfigurationW
         method: "PUT",
         body: JSON.stringify(payload),
     });
+
+export const disableConfiguration = (name: string, revision: string | null) =>
+    apiFetch<McpServerConfiguration>(`${base}/admin/servers/${encodeURIComponent(name)}/disable`, {
+        method: "POST",
+        body: JSON.stringify({ expected_revision: revision }),
+    });
+
+export const deleteConfiguration = (name: string, revision: string | null) =>
+    apiFetch<void>(`${base}/admin/servers/${encodeURIComponent(name)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ expected_revision: revision }),
+    });
+
+export const resetConfiguration = (name: string, revision: string | null) =>
+    apiFetch<void>(`${base}/admin/servers/${encodeURIComponent(name)}/reset`, {
+        method: "POST",
+        body: JSON.stringify({ expected_revision: revision }),
+    });

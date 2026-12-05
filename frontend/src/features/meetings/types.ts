@@ -16,7 +16,7 @@ export type MeetingAction = ActionProposalResponse;
 export type MeetingParticipant = ParticipantResponse;
 export type MeetingList = MeetingListResponse;
 
-export type MeetingTab = "overview" | "transcript" | "decisions" | "actions";
+export type MeetingTab = "overview" | "transcript" | "decisions" | "actions" | "ask";
 
 export type MeetingTranscriptSegment = {
     id: string;

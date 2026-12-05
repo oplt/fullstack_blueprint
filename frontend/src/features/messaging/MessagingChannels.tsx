@@ -29,8 +29,9 @@ const DESCRIPTIONS: Record<Provider, string> = {
 type Status = { label: string; tone: "outline" | "warning" | "success" };
 
 function availabilityStatus(channel: Channel): Status | null {
-    if (channel.delivery_allowed === false) return { label: "Policy blocked", tone: "warning" };
+    if (channel.link_status === "provider_disabled") return { label: "Provider disabled", tone: "outline" };
     if (channel.link_status === "requires_repair") return { label: "Re-link required", tone: "warning" };
+    if (channel.delivery_allowed === false) return { label: "Policy blocked", tone: "warning" };
     if (!channel.configured) return { label: "Not configured", tone: "outline" };
     return null;
 }

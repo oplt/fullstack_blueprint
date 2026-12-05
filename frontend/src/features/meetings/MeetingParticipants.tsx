@@ -15,7 +15,7 @@ export function MeetingParticipants({ participants }: { participants: MeetingPar
                     <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate font-medium">{participant.display_name}</span>
                     <span className="text-xs text-muted-foreground">{participant.speaker_label}</span>
-                    {participant.user_id ? (
+                    {participant.identity_verified ? (
                         <Badge variant="outline" className="gap-1">
                             <BadgeCheck className="size-3" aria-hidden="true" /> Verified
                         </Badge>

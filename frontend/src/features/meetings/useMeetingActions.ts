@@ -44,8 +44,10 @@ export function useMeetingActions(meetingId: string) {
         onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
     });
     const decline = useMutation({
-        mutationFn: (actionIds: string[]) => declineMeetingActions(meetingId, actionIds),
+        mutationFn: ({ actionIds, revisions }: { actionIds: string[]; revisions: Record<string, number> }) =>
+            declineMeetingActions(meetingId, actionIds, revisions),
         onSuccess: invalidate,
+        onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
     });
     const update = useMutation({
         mutationFn: ({
@@ -56,6 +58,7 @@ export function useMeetingActions(meetingId: string) {
             payload: Parameters<typeof updateMeetingAction>[2];
         }) => updateMeetingAction(meetingId, actionId, payload),
         onSuccess: invalidate,
+        onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
     });
     const execute = useMutation({
         mutationFn: ({ actionIds, revisions, idempotencyKey }: { actionIds: string[]; revisions: Record<string, number>; idempotencyKey: string }) =>

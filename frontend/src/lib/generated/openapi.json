@@ -3661,6 +3661,17 @@
             },
             "title": "Citations",
             "type": "array"
+          },
+          "mode": {
+            "default": "excerpts",
+            "enum": [
+              "grounded_answer",
+              "excerpts",
+              "no_evidence",
+              "degraded"
+            ],
+            "title": "Mode",
+            "type": "string"
           }
         },
         "required": [
@@ -4884,6 +4895,18 @@
             ],
             "title": "Bearer Token"
           },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "server_name": {
             "maxLength": 160,
             "minLength": 1,
@@ -4961,6 +4984,17 @@
             "title": "Id",
             "type": "string"
           },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
           "last_checked_at": {
             "anyOf": [
               {
@@ -4972,6 +5006,15 @@
               }
             ],
             "title": "Last Checked At"
+          },
+          "owner_scope": {
+            "default": "personal",
+            "enum": [
+              "personal",
+              "organization"
+            ],
+            "title": "Owner Scope",
+            "type": "string"
           },
           "server_name": {
             "title": "Server Name",
@@ -5546,6 +5589,13 @@
               "type": "string"
             },
             "title": "Failed",
+            "type": "array"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingActionOutcome"
+            },
+            "title": "Outcomes",
             "type": "array"
           },
           "skipped": {
@@ -6523,6 +6573,70 @@
         "title": "LiveSessionResponse",
         "type": "object"
       },
+      "MeetingAbortRequest": {
+        "properties": {
+          "delete_audio": {
+            "default": false,
+            "title": "Delete Audio",
+            "type": "boolean"
+          }
+        },
+        "title": "MeetingAbortRequest",
+        "type": "object"
+      },
+      "MeetingActionOutcome": {
+        "properties": {
+          "action_id": {
+            "title": "Action Id",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "execution_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Ref"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "executed",
+              "already_executed",
+              "running",
+              "failed",
+              "unknown",
+              "requires_review"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action_id",
+          "status"
+        ],
+        "title": "MeetingActionOutcome",
+        "type": "object"
+      },
       "MeetingActionUpdate": {
         "properties": {
           "assignee_id": {
@@ -6562,16 +6676,9 @@
             "title": "Due Date"
           },
           "expected_revision": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Revision"
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
           },
           "priority": {
             "anyOf": [
@@ -6604,6 +6711,9 @@
             "title": "Title"
           }
         },
+        "required": [
+          "expected_revision"
+        ],
         "title": "MeetingActionUpdate",
         "type": "object"
       },
@@ -6739,6 +6849,18 @@
             ],
             "title": "Recording Id"
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
           "title": {
             "default": "Untitled meeting",
             "maxLength": 255,
@@ -6852,6 +6974,17 @@
               }
             ],
             "title": "Summary"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "title": {
             "title": "Title",
@@ -6979,6 +7112,17 @@
             ],
             "title": "Summary"
           },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -7002,6 +7146,41 @@
           }
         },
         "title": "MeetingStartRequest",
+        "type": "object"
+      },
+      "MeetingTranscriptPatch": {
+        "properties": {
+          "expected_transcript_version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Expected Transcript Version",
+            "type": "integer"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSegmentEdit"
+            },
+            "maxItems": 10000,
+            "title": "Segments",
+            "type": "array"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 200000,
+                "minLength": 0,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "expected_transcript_version"
+        ],
+        "title": "MeetingTranscriptPatch",
         "type": "object"
       },
       "MemoryAuditLogResponse": {
@@ -10080,6 +10259,11 @@
             "title": "Display Name",
             "type": "string"
           },
+          "identity_verified": {
+            "default": false,
+            "title": "Identity Verified",
+            "type": "boolean"
+          },
           "role": {
             "default": "attendee",
             "maxLength": 32,
@@ -10121,6 +10305,22 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "identity_verified": {
+            "default": false,
+            "title": "Identity Verified",
+            "type": "boolean"
+          },
+          "mapping_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapping Source"
           },
           "role": {
             "title": "Role",
@@ -14332,6 +14532,22 @@
             "title": "Description",
             "type": "string"
           },
+          "eligible_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible Reason"
+          },
+          "executable": {
+            "default": false,
+            "title": "Executable",
+            "type": "boolean"
+          },
           "fingerprint": {
             "title": "Fingerprint",
             "type": "string"
@@ -14568,6 +14784,18 @@
             "minimum": 0.0,
             "title": "End Ms",
             "type": "integer"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
           },
           "language": {
             "anyOf": [
@@ -16886,6 +17114,22 @@
             }
           },
           {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -16923,6 +17167,79 @@
           }
         },
         "summary": "List Conversation Messages",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/conversations/{conversation_id}/pending-approval": {
+      "get": {
+        "description": "Reload a pending approval even when the local chat cache was lost.",
+        "operationId": "get_pending_conversation_approval_api_v1_ai_conversations__conversation_id__pending_approval_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Pending Conversation Approval",
         "tags": [
           "ai"
         ]
@@ -18968,6 +19285,79 @@
           }
         },
         "summary": "Stream Ai Run",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/turns/status": {
+      "get": {
+        "description": "Authoritative reload point for a turn after disconnect or reload.",
+        "operationId": "assistant_turn_status_api_v1_ai_turns_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client_request_id",
+            "required": true,
+            "schema": {
+              "title": "Client Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assistant Turn Status",
         "tags": [
           "ai"
         ]
@@ -21077,6 +21467,90 @@
         ]
       }
     },
+    "/api/v1/meetings/{meeting_id}/abort": {
+      "post": {
+        "operationId": "abort_meeting_api_v1_meetings__meeting_id__abort_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingAbortRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Abort Meeting",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
     "/api/v1/meetings/{meeting_id}/actions": {
       "get": {
         "operationId": "list_actions_api_v1_meetings__meeting_id__actions_get",
@@ -22447,6 +22921,90 @@
         "tags": [
           "meetings"
         ]
+      },
+      "patch": {
+        "operationId": "revise_meeting_transcript_api_v1_meetings__meeting_id__transcript_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meeting_id",
+            "required": true,
+            "schema": {
+              "title": "Meeting Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingTranscriptPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revise Meeting Transcript Api V1 Meetings  Meeting Id  Transcript Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revise Meeting Transcript",
+        "tags": [
+          "meetings"
+        ]
       }
     },
     "/api/v1/memory": {
@@ -23682,6 +24240,29 @@
       "get": {
         "operationId": "installations_api_v1_messaging_installations_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
           {
             "in": "cookie",
             "name": "blueprint_access",
@@ -31114,6 +31695,82 @@
       }
     },
     "/api/v1/speech/recordings/{recording_id}/segments": {
+      "get": {
+        "operationId": "list_segments_api_v1_speech_recordings__recording_id__segments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AudioAssetResponse"
+                  },
+                  "title": "Response List Segments Api V1 Speech Recordings  Recording Id  Segments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Segments",
+        "tags": [
+          "speech"
+        ]
+      },
       "post": {
         "operationId": "upload_segment_api_v1_speech_recordings__recording_id__segments_post",
         "parameters": [

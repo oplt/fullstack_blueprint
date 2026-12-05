@@ -10,8 +10,10 @@ import { AiReadiness } from "./AiReadiness";
 import { MessagingChannels } from "./MessagingChannels";
 import { MessagingDiagnostics } from "./MessagingDiagnostics";
 import { MessagingHistory } from "./MessagingHistory";
-import { errorText, safeCode } from "./messagingModel";
+import { errorText, PROVIDER_LABELS, safeCode } from "./messagingModel";
 
+// Presentational status row; splitting it would only spread the same JSX branches.
+// eslint-disable-next-line complexity
 function HealthBadges({ health }: { health: MessagingHealth }) {
     const whatsappConfigured = health.providers?.some(
         (item) => item.provider === "whatsapp" && item.credential_status !== "unconfigured",
@@ -26,7 +28,7 @@ function HealthBadges({ health }: { health: MessagingHealth }) {
             </Badge>
             <Badge variant="outline">{health.installations} installation(s)</Badge>
             <Badge variant={health.local_inference_ready ? "success" : "warning"}>
-                Local inference: {health.local_inference_ready ? "ready" : "unavailable"}
+                Assistant: {health.local_inference_ready ? "Configured" : "Not configured"}
             </Badge>
             <Badge variant={health.processing_policy_allowed ? "success" : "warning"}>
                 External delivery: {health.processing_policy_allowed ? "allowed" : "blocked"}
@@ -49,33 +51,73 @@ function ProviderStates({ providers }: { providers: MessagingHealth["providers"]
     ));
 }
 
+function ChecklistSteps({ label, steps }: { label: string; steps: Array<{ done: boolean; label: string }> }) {
+    return (
+        <ol aria-label={label} className="grid gap-1 text-sm text-muted-foreground">
+            {steps.map((step) => (
+                <li key={step.label} className="flex items-start gap-2">
+                    {step.done ? (
+                        <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-success" />
+                    ) : (
+                        <Circle aria-hidden="true" className="mt-0.5 size-4" />
+                    )}
+                    <span>{step.label}</span>
+                </li>
+            ))}
+        </ol>
+    );
+}
+
 function SetupChecklist({ health }: { health: MessagingHealth }) {
     const providers = health.providers ?? [];
-    const configured = providers.some((item) => item.credential_status !== "unconfigured");
-    const webhook = providers.some((item) => ["configured", "observed"].includes(item.webhook_status));
-    const linked = providers.some((item) => item.linked);
-    const steps = [
-        { done: configured, label: "Configure a provider installation" },
-        { done: webhook, label: "Register or observe the provider webhook" },
-        { done: health.local_inference_ready, label: "Publish a local assistant prompt and test inference" },
-        { done: linked, label: "Pair your phone in the channel below" },
-        { done: false, label: "Send a test message and check its delivery state" },
-    ];
     return (
-        <div className="grid gap-2">
+        <div className="grid gap-3">
             <h3 className="text-sm font-medium">Setup checklist</h3>
-            <ol aria-label="Messaging setup checklist" className="grid gap-1 text-sm text-muted-foreground">
-                {steps.map((step) => (
-                    <li key={step.label} className="flex items-start gap-2">
-                        {step.done ? (
-                            <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 text-success" />
-                        ) : (
-                            <Circle aria-hidden="true" className="mt-0.5 size-4" />
-                        )}
-                        <span>{step.label}</span>
-                    </li>
-                ))}
-            </ol>
+            {providers.map((provider) => {
+                const name = PROVIDER_LABELS[provider.provider];
+                return (
+                    <div key={provider.provider} className="grid gap-1">
+                        <p className="text-sm font-medium">{name}</p>
+                        <ChecklistSteps
+                            label={`${name} setup checklist`}
+                            steps={[
+                                {
+                                    done: provider.credential_status !== "unconfigured",
+                                    label: `Configure ${name} credentials`,
+                                },
+                                {
+                                    done: ["configured", "observed"].includes(provider.webhook_status),
+                                    label: `Register or observe the ${name} webhook`,
+                                },
+                                {
+                                    done: provider.linked,
+                                    label: `Pair your phone for ${name}`,
+                                },
+                                {
+                                    done: false,
+                                    label: `Send a manual ${name} test and verify its delivery state`,
+                                },
+                            ]}
+                        />
+                    </div>
+                );
+            })}
+            <div className="grid gap-1">
+                <p className="text-sm font-medium">Assistant</p>
+                <ChecklistSteps
+                    label="Assistant setup checklist"
+                    steps={[
+                        {
+                            done: health.local_inference_ready === true,
+                            label: "Publish and activate a local assistant prompt and endpoint",
+                        },
+                        {
+                            done: false,
+                            label: "Run the explicit assistant inference test above",
+                        },
+                    ]}
+                />
+            </div>
         </div>
     );
 }

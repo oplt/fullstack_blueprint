@@ -13,7 +13,11 @@ const DB_NAME = "blueprint-speech-recovery";
 const STORE = "audio-checkpoints";
 
 /** Supply an authenticated user/workspace scope; omit for private, memory-only capture. */
-type RecoveryOptions = { recoveryScope?: string };
+type RecoveryOptions = {
+    recoveryScope?: string;
+    /** Opt-in incremental chunk hook; the short voice recorder leaves it unset. */
+    onChunk?: (blob: Blob, sequence: number, elapsedMs: number) => void;
+};
 
 type Checkpoint = {
     scope: string;
@@ -51,6 +55,7 @@ type Session = {
     started: boolean;
     bytes: number;
     elapsedMs: number;
+    chunkSequence: number;
     journal: Journal | null;
     stop: () => void;
     sessionTimer?: ReturnType<typeof setTimeout>;
@@ -240,6 +245,10 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         limits?.maxSessionMs ?? (limits?.maxAudioMs ? Math.max(maxAudioMs * 2, 60_000) : MAX_SESSION_MS);
     const maxAudioBytes = limits?.maxAudioBytes ?? MAX_AUDIO_BYTES;
     const scope = options?.recoveryScope?.trim() || undefined;
+    const onChunkRef = useRef(options?.onChunk);
+    useEffect(() => {
+        onChunkRef.current = options?.onChunk;
+    }, [options?.onChunk]);
     const waveformRef = useRef<HTMLDivElement>(null);
     const sessionRef = useRef<Session | null>(null);
     const journalRef = useRef<Journal | null>(null);
@@ -364,8 +373,8 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
     }, [fail]);
 
     // eslint-disable-next-line complexity
-    const start = useCallback(async () => {
-        if (sessionRef.current || pendingRef.current || !waveformRef.current) return;
+    const start = useCallback(async (): Promise<boolean> => {
+        if (sessionRef.current || pendingRef.current || !waveformRef.current) return false;
         const attempt = ++attemptRef.current;
         pendingRef.current = true;
         setError("");
@@ -377,12 +386,12 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         setStatus("requesting");
         journalRef.current = null;
         await nextFrame();
-        if (attemptRef.current !== attempt) return;
+        if (attemptRef.current !== attempt) return false;
         const container = waveformRef.current;
         if (!container) {
             pendingRef.current = false;
             setStatus("idle");
-            return;
+            return false;
         }
 
         let wave: WaveSurfer | null = null;
@@ -421,6 +430,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                 started: false,
                 bytes: 0,
                 elapsedMs: 0,
+                chunkSequence: 0,
                 listeners: [],
                 stop,
             };
@@ -444,6 +454,8 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                     if (!isCurrent() || current.recorded || !blob.size) return;
                     current.bytes += blob.size;
                     setRecordedBytes(current.bytes);
+                    const sequence = current.chunkSequence++;
+                    onChunkRef.current?.(blob, sequence, current.elapsedMs);
                     if (current.bytes <= maxAudioBytes && journal) {
                         checkpoint(journal, blob, current.elapsedMs, false, onStorageError);
                     }
@@ -472,7 +484,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             const stream = await recorder.startMic();
             if (!isCurrent()) {
                 stream.getTracks().forEach((track) => track.stop());
-                return;
+                return false;
             }
             for (const track of stream.getAudioTracks()) {
                 const onEnded = () => {
@@ -486,7 +498,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             await recorder.startRecording();
             if (!isCurrent()) {
                 stream.getTracks().forEach((track) => track.stop());
-                return;
+                return false;
             }
             current.started = true;
             if (!current.finishing && !current.recorded) {
@@ -495,6 +507,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                     if (isCurrent()) stop();
                 }, maxSessionMs);
             }
+            return true;
         } catch {
             if (session) {
                 dispose(session);
@@ -510,6 +523,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                 setError("Microphone unavailable. Check your browser permissions and HTTPS.");
                 setStatus("error");
             }
+            return false;
         } finally {
             if (attemptRef.current === attempt) pendingRef.current = false;
         }

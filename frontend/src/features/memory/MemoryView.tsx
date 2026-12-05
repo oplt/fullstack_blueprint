@@ -64,6 +64,7 @@ export default function MemoryView() {
                         onForget={() => {
                             if (detailQuery.data) setConfirmDelete(detailQuery.data);
                         }}
+                        onSelectMemory={(memoryId) => workspace.setSelectedId(memoryId)}
                         history={historyQuery.data?.items ?? []}
                         isHistoryLoading={historyQuery.isLoading}
                         isHistoryError={historyQuery.isError}

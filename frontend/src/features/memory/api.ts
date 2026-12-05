@@ -74,6 +74,43 @@ export async function listMemoryVersions(memoryId: string, options?: ApiRequestO
     return apiFetch(`${BASE}/${encodeURIComponent(memoryId)}/versions`, options);
 }
 
+export type MemoryRelationTarget = {
+    id: string;
+    relation: string;
+};
+
+export type MemoryRelationSummary = {
+    targets: MemoryRelationTarget[];
+    status: string | null;
+};
+
+function parseRelationEntry(entry: unknown): MemoryRelationTarget | null {
+    if (!entry || typeof entry !== "object") return null;
+    const record = entry as Record<string, unknown>;
+    const id = typeof record.existing_id === "string" ? record.existing_id : "";
+    const relation = typeof record.relation === "string" ? record.relation : "";
+    if (!id || (relation !== "contradicts" && relation !== "extends" && relation !== "equivalent")) {
+        return null;
+    }
+    return { id, relation };
+}
+
+export function extractMemoryRelations(item: MemoryItem): MemoryRelationSummary {
+    const provenance = item.metadata.provenance ?? {};
+    const seen = new Map<string, MemoryRelationTarget>();
+    const rawConsolidation = Array.isArray(provenance.consolidation) ? provenance.consolidation : [];
+    for (const entry of rawConsolidation) {
+        const parsed = parseRelationEntry(entry);
+        if (parsed) seen.set(`${parsed.relation}:${parsed.id}`, parsed);
+    }
+    const rawConflicts = Array.isArray(provenance.conflicts_with) ? provenance.conflicts_with : [];
+    for (const id of rawConflicts) {
+        if (typeof id === "string" && id) seen.set(`contradicts:${id}`, { id, relation: "contradicts" });
+    }
+    const status = typeof provenance.consolidation_status === "string" ? provenance.consolidation_status : null;
+    return { targets: Array.from(seen.values()), status };
+}
+
 export function memoryReference(item: MemoryItem): string {
     return item.registry_id ? `registry:${item.registry_id}` : item.id;
 }
@@ -97,8 +134,28 @@ export async function correctMemory(item: MemoryItem, content: string, reason: s
         body: JSON.stringify({ content, reason }),
     });
     if (!result.accepted || result.status !== "active")
-        throw new Error(result.rejection_reason ?? "Correction was not saved.");
+        throw new Error(correctionErrorMessage(result.rejection_reason));
     return result;
+}
+
+const CORRECTION_REJECTION_MESSAGES: Record<string, string> = {
+    version_chain_changed: "This memory changed. Refresh before correcting.",
+    embedding_unavailable: "Memory embedding is unavailable. Try again later.",
+    native_write_failed: "Memory could not be saved. Try again later.",
+    mem0_unavailable: "Memory is temporarily unavailable. Try again later.",
+    remote_write_failed: "Memory could not be saved. Try again later.",
+    remote_write_uncertain: "The write outcome is uncertain. Refresh before retrying.",
+    memory_disabled: "Memory writes are disabled.",
+    memory_write_disabled: "Memory writes are disabled.",
+    sensitive_information: "The correction contains sensitive information and was not saved.",
+    consent_required: "Explicit consent is required before saving this correction.",
+    consent_withdrawn: "Withdrawn memory cannot be corrected.",
+    confidence_below_threshold: "The correction did not meet the memory quality threshold.",
+    project_scope_required: "This memory needs an authorized project.",
+};
+
+export function correctionErrorMessage(reason: string | null | undefined): string {
+    return (reason && CORRECTION_REJECTION_MESSAGES[reason]) || "Correction was not saved.";
 }
 
 export async function downloadMemoryExport(): Promise<"ok" | "partial"> {

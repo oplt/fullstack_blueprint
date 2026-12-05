@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { SectionCard } from "@/components/Section";
-import type { MemoryAuditLog, MemoryItem, MemoryVersion } from "@/features/memory/api";
+import { extractMemoryRelations, type MemoryAuditLog, type MemoryItem, type MemoryVersion } from "@/features/memory/api";
 import { MemoryProvenance } from "./MemoryProvenance";
 
 type MemoryDetailProps = {
@@ -13,6 +13,7 @@ type MemoryDetailProps = {
     error: unknown;
     onRetry: () => void;
     onForget: () => void;
+    onSelectMemory?: (memoryId: string) => void;
     history: MemoryAuditLog[];
     isHistoryLoading: boolean;
     isHistoryError: boolean;
@@ -153,6 +154,54 @@ function MemoryOrigin({ item }: { item: MemoryItem }) {
     );
 }
 
+function MemoryRelations({
+    item,
+    onSelectMemory,
+}: {
+    item: MemoryItem;
+    onSelectMemory?: (memoryId: string) => void;
+}) {
+    const { targets, status } = extractMemoryRelations(item);
+    if (targets.length === 0 && status !== "unknown") return null;
+    return (
+        <div className="flex flex-col gap-1.5 text-sm/5">
+            <h3 className="font-medium">Relations & conflicts</h3>
+            {status === "unknown" && (
+                <p className="text-muted-foreground">
+                    Relation check was unavailable; confirm or correct manually.
+                </p>
+            )}
+            {targets.length > 0 && (
+                <ul className="flex flex-col gap-1.5">
+                    {targets.map((target) => (
+                        <li
+                            key={`${target.relation}:${target.id}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2"
+                        >
+                            <div className="flex min-w-0 items-center gap-2">
+                                <Badge variant={target.relation === "contradicts" ? "destructive" : "outline"}>
+                                    {target.relation}
+                                </Badge>
+                                <span className="min-w-0 break-all text-muted-foreground">{target.id}</span>
+                            </div>
+                            {onSelectMemory ? (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => onSelectMemory(target.id)}
+                                >
+                                    Inspect target
+                                </Button>
+                            ) : null}
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
+
 export function MemoryDetail({
     item,
     isLoading,
@@ -160,6 +209,7 @@ export function MemoryDetail({
     error,
     onRetry,
     onForget,
+    onSelectMemory,
     history,
     isHistoryLoading,
     isHistoryError,
@@ -195,6 +245,7 @@ export function MemoryDetail({
                             <MemoryEntities entities={item.metadata.entities} />
                         </dl>
                         <MemoryProvenance item={item} />
+                        <MemoryRelations item={item} onSelectMemory={onSelectMemory} />
                         <div className="flex flex-col gap-1.5">
                             <h3 className="text-sm font-medium">Versions</h3>
                             <MemoryVersions

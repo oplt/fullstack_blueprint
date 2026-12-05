@@ -1,4 +1,34 @@
 import { useMemo, useRef, useState } from "react";
+
+const EXECUTION_REQUEST_PREFIX = "blueprint:meeting-execution:v1";
+
+function executionStorageKey(meetingId: string, signature: string) {
+    return `${EXECUTION_REQUEST_PREFIX}:${meetingId}:${signature}`;
+}
+
+function readExecutionKey(meetingId: string, signature: string): string | null {
+    try {
+        return window.localStorage.getItem(executionStorageKey(meetingId, signature));
+    } catch {
+        return null;
+    }
+}
+
+function persistExecutionKey(meetingId: string, signature: string, key: string) {
+    try {
+        window.localStorage.setItem(executionStorageKey(meetingId, signature), key);
+    } catch {
+        /* storage is an optimization; the in-memory key still works */
+    }
+}
+
+function clearExecutionKey(meetingId: string, signature: string) {
+    try {
+        window.localStorage.removeItem(executionStorageKey(meetingId, signature));
+    } catch {
+        /* ignore unavailable storage */
+    }
+}
 import { CheckCheck, Play, XCircle } from "lucide-react";
 
 import { ApiError } from "@/lib/api";
@@ -11,7 +41,15 @@ import type { MeetingAction, MeetingEvidence } from "./types";
 import { useMeetingActions } from "./useMeetingActions";
 
 // eslint-disable-next-line complexity
-export function MeetingActionReview({ meetingId, actions }: { meetingId: string; actions: MeetingAction[] }) {
+export function MeetingActionReview({
+    meetingId,
+    actions,
+    unresolvedCommitments = [],
+}: {
+    meetingId: string;
+    actions: MeetingAction[];
+    unresolvedCommitments?: { title?: string; status?: string; reason?: string }[];
+}) {
     const [selected, setSelected] = useState<Map<string, string>>(() => new Map());
     const [evidence, setEvidence] = useState<{ title: string; items: MeetingEvidence[] } | null>(null);
     const [message, setMessage] = useState("");
@@ -19,13 +57,18 @@ export function MeetingActionReview({ meetingId, actions }: { meetingId: string;
     const [editError, setEditError] = useState("");
     const executionAttempt = useRef<{ signature: string; key: string } | null>(null);
     const { approve, decline, update, execute } = useMeetingActions(meetingId);
+    // Selection and eligibility are separate: unresolved proposals can be
+    // reviewed/declined, but not approved or executed until resolved.
     const selectable = useMemo(
-        () => actions.filter((action) => action.resolution_status === "resolved" && (action.status === "proposed" || action.status === "approved")),
+        () => actions.filter((action) => action.status === "proposed" || action.status === "approved"),
         [actions],
     );
     const selectionKey = (action: MeetingAction) => `${meetingId}:${action.analysis_version}:${action.revision ?? 1}:${action.parameters_hash ?? ""}`;
     const selectedIds = selectable.filter((action) => selected.get(action.id) === selectionKey(action)).map((action) => action.id);
-    const proposedActions = selectable.filter((action) => action.status === "proposed" && selectedIds.includes(action.id));
+    const proposedActions = selectable.filter((action) => action.status === "proposed" && action.resolution_status === "resolved" && selectedIds.includes(action.id));
+    const declinableSelected = selectedIds.filter(
+        (id) => actions.find((action) => action.id === id)?.status !== "executed" && actions.find((action) => action.id === id)?.status !== "executing",
+    );
     const busy = approve.isPending || decline.isPending || update.isPending || execute.isPending;
     const currentEditing = editing && actions.find((action) => action.id === editing.id && selectionKey(action) === selectionKey(editing));
     const approvedSelected = selectedIds.filter(
@@ -54,14 +97,21 @@ export function MeetingActionReview({ meetingId, actions }: { meetingId: string;
     }
 
     async function declineSelected() {
-        if (!selectedIds.length) return;
+        if (!declinableSelected.length) return;
+        const revisions = Object.fromEntries(
+            actions
+                .filter((action) => declinableSelected.includes(action.id))
+                .map((action) => [action.id, action.revision ?? 1]),
+        );
         setMessage("");
         try {
-            await decline.mutateAsync(selectedIds);
+            await decline.mutateAsync({ actionIds: declinableSelected, revisions });
             setSelected(new Map());
             setMessage("Selected proposals were declined.");
-        } catch {
-            setMessage("The selected proposals could not be declined.");
+        } catch (error) {
+            setMessage(error instanceof ApiError && error.status === 409
+                ? "A proposal changed. Reload and review its current revision."
+                : "The selected proposals could not be declined.");
         }
     }
 
@@ -70,17 +120,28 @@ export function MeetingActionReview({ meetingId, actions }: { meetingId: string;
         const revisions = Object.fromEntries(actions.filter((action) => approvedSelected.includes(action.id)).map((action) => [action.id, action.revision ?? 1]));
         const signature = JSON.stringify([meetingId, [...approvedSelected].sort(), revisions]);
         if (executionAttempt.current?.signature !== signature) {
-            executionAttempt.current = { signature, key: crypto.randomUUID() };
+            const key = readExecutionKey(meetingId, signature) ?? crypto.randomUUID();
+            executionAttempt.current = { signature, key };
+            persistExecutionKey(meetingId, signature, key);
         }
         setMessage("");
         try {
             const result = await execute.mutateAsync({ actionIds: approvedSelected, revisions, idempotencyKey: executionAttempt.current.key });
             executionAttempt.current = null;
+            clearExecutionKey(meetingId, signature);
             setSelected(new Map());
-            setMessage(`${result.executed.length} executed · ${result.skipped.length} already executed · ${result.failed.length} failed. Review current action status before retrying.`);
+            const outcomes = result.outcomes ?? [];
+            const running = outcomes.filter((item) => item.status === "running").length;
+            const review = outcomes.filter((item) => item.status === "requires_review").length;
+            setMessage(
+                `${result.executed.length} executed · ${result.skipped.length} already executed · ${running} in progress · ${review} need review · ${result.failed.length} failed.`,
+            );
         } catch (error) {
-            if (error instanceof ApiError && error.status === 409) executionAttempt.current = null;
-            setMessage(error instanceof ApiError && error.status === 409 ? "The request or proposal changed. Reload and review before execution." : "Execution status could not be confirmed. Retry to safely check the same request.");
+            // Keep the same request key after an ambiguous 409/network failure so
+            // the server can return the durable outcome instead of a duplicate.
+            setMessage(error instanceof ApiError && error.status === 409
+                ? "The request or proposal changed. Reload and review before execution; the saved request can be safely retried."
+                : "Execution status could not be confirmed. Retry to safely check the same request.");
         }
     }
 
@@ -90,6 +151,20 @@ export function MeetingActionReview({ meetingId, actions }: { meetingId: string;
 
     return (
         <div className="flex flex-col gap-3">
+            {unresolvedCommitments.length ? (
+                <section className="rounded-lg border border-warning/40 bg-warning-soft p-3" aria-label="Unresolved meeting commitments">
+                    <h3 className="font-semibold">Needs review</h3>
+                    <ul className="mt-1 flex flex-col gap-1 text-sm/5">
+                        {unresolvedCommitments.map((item, index) => (
+                            <li key={`${item.title ?? "commitment"}-${index}`}>
+                                <span className="font-medium">{item.title ?? "Unresolved commitment"}</span>
+                                {item.status ? <span className="text-muted-foreground"> · {item.status}</span> : null}
+                                {item.reason ? <p className="text-xs text-muted-foreground">{item.reason}</p> : null}
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2">
                 <Button
                     type="button"
@@ -102,7 +177,7 @@ export function MeetingActionReview({ meetingId, actions }: { meetingId: string;
                 <Button
                     type="button"
                     variant="outline"
-                    disabled={!selectedIds.length || busy}
+                    disabled={!declinableSelected.length || busy}
                     onClick={() => void declineSelected()}
                 >
                     <XCircle className="size-4" /> Decline selected
@@ -156,7 +231,13 @@ export function MeetingActionReview({ meetingId, actions }: { meetingId: string;
                     if (!currentEditing || busy) return;
                     setEditError("");
                     void update
-                        .mutateAsync({ actionId: currentEditing.id, payload })
+                        .mutateAsync({
+                            actionId: currentEditing.id,
+                            payload: {
+                                ...payload,
+                                expected_revision: currentEditing.revision ?? 1,
+                            },
+                        })
                         .then(() => {
                             setEditing(null);
                             setSelected(new Map());

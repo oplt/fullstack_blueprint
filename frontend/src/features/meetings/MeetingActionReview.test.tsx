@@ -29,9 +29,10 @@ describe("meeting action review safety", () => {
         view.rerender(<MeetingActionReview meetingId="meeting" actions={[{ ...action, parameters_hash: "hash-2" }]} />);
         expect(screen.getByRole("checkbox", { name: /Select Review/ })).not.toBeChecked();
     });
-    it("requires review before an unresolved proposal can be selected", () => {
+    it("allows an unresolved proposal to be selected for decline but not approval", () => {
         render(<MeetingActionReview meetingId="meeting" actions={[{ ...action, status: "proposed", resolution_status: "needs_review" }]} />);
-        expect(screen.queryByRole("checkbox", { name: /Select Review/ })).not.toBeInTheDocument();
+        expect(screen.getByRole("checkbox", { name: /Select Review/ })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /Approve selected/ })).toBeDisabled();
         expect(screen.getByRole("button", { name: /Edit/ })).toBeEnabled();
     });
 });

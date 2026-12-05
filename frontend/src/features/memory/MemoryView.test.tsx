@@ -133,7 +133,14 @@ describe("memory search feedback", () => {
                 }),
             );
             await waitFor(() => expect(api.reviewMemory).toHaveBeenCalledWith(pending, action));
-            await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["memory"] }));
+            await waitFor(() =>
+                expect(invalidate).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        queryKey: ["memory"],
+                        predicate: expect.any(Function),
+                    }),
+                ),
+            );
         },
     );
 
@@ -146,5 +153,44 @@ describe("memory search feedback", () => {
         fireEvent.click(await screen.findByRole("button", { name: "Confirm memory" }));
         await waitFor(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ severity: "error" })));
         expect(notify).not.toHaveBeenCalledWith(expect.objectContaining({ severity: "success" }));
+    });
+
+    it("surfaces conflicting targets and navigates to inspect/correct them", async () => {
+        const conflictingPending: api.MemoryItem = {
+            ...pending,
+            metadata: {
+                ...pending.metadata,
+                provenance: {
+                    verification: "source_verified",
+                    consolidation: [{ relation: "contradicts", existing_id: "existing-old" }],
+                },
+            },
+        };
+        const targetMemory: api.MemoryItem = {
+            id: "existing-old",
+            content: "The user prefers long answers.",
+            status: "active",
+            content_available: true,
+            metadata: {
+                user_id: "u",
+                agent_id: "default",
+                memory_level: "user",
+                memory_type: "fact",
+                source: "chat",
+                version: 1,
+            },
+        };
+        vi.mocked(api.listMemories).mockResolvedValue({ items: [conflictingPending], total: 1, limit: 20, offset: 0 });
+        vi.mocked(api.getMemory).mockImplementation(async (id) =>
+            id === "existing-old" ? targetMemory : conflictingPending,
+        );
+        renderWorkspace();
+        fireEvent.click(await screen.findByRole("button", { name: /The user likes concise examples/ }));
+        expect((await screen.findAllByText(/contradicts/i)).length).toBeGreaterThanOrEqual(1);
+        const inspectButtons = await screen.findAllByRole("button", { name: /Inspect target/i });
+        fireEvent.click(inspectButtons[0]!);
+        await waitFor(() => expect(api.getMemory).toHaveBeenCalledWith("existing-old", expect.anything()));
+        expect((await screen.findAllByText("The user prefers long answers.")).length).toBeGreaterThanOrEqual(1);
+        expect(await screen.findByRole("button", { name: "Save correction" })).toBeInTheDocument();
     });
 });

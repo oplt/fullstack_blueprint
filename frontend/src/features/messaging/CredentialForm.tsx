@@ -15,15 +15,6 @@ const CREDENTIAL_GUIDANCE: Record<Provider, string> = {
         "Use the Meta WhatsApp Business phone number ID, full international display number, access token, app secret and the verify token configured in Meta.",
 };
 
-function saveAllowed(pending: boolean, valid: boolean, rotating: boolean, confirmed: boolean): boolean {
-    return !pending && valid && (!rotating || confirmed);
-}
-
-function saveLabel(pending: boolean, rotating: boolean): string {
-    if (pending) return "Saving…";
-    return rotating ? "Save rotated credentials" : "Add installation";
-}
-
 export function CredentialForm({
     provider,
     initialLabel = "",
@@ -53,7 +44,6 @@ export function CredentialForm({
         },
         onError: (cause) => {
             setError(errorText(cause));
-            // Keep the provider and non-secret metadata, drop only secrets.
             setForm((current) => clearSecrets(current));
             save.reset();
         },
@@ -70,16 +60,20 @@ export function CredentialForm({
         };
     }, [onPendingChange, pending]);
 
-    // Never retain mutation state (which may briefly hold credentials) after close.
     function cancel() {
         setForm(clearSecrets(form));
         onCancel();
     }
 
+    const isValid =
+        !pending &&
+        valid &&
+        (!rotating || confirmed) &&
+        form.provider === provider;
+
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (form.provider !== provider) return;
-        if (!saveAllowed(save.isPending, valid, rotating, confirmed)) return;
+        if (!isValid) return;
         setError("");
         save.mutate(form);
     }
@@ -155,8 +149,8 @@ export function CredentialForm({
                 </p>
             )}
             <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={!saveAllowed(save.isPending, valid, rotating, confirmed)}>
-                    {saveLabel(save.isPending, rotating)}
+                <Button type="submit" disabled={!isValid}>
+                    {isValid ? "Save" : "Save disabled"}
                 </Button>
                 <Button type="button" variant="ghost" disabled={save.isPending} onClick={cancel}>
                     Cancel

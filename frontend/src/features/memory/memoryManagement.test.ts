@@ -64,8 +64,10 @@ describe("memory management transport", () => {
     });
 
     it("does not report a rejected correction as saved", async () => {
-        respond({ accepted: false, status: "rejected", rejection_reason: "policy rejected" });
-        await expect(correctMemory(pending, "new content", "test correction")).rejects.toThrow("policy rejected");
+        respond({ accepted: false, status: "rejected", rejection_reason: "version_chain_changed" });
+        await expect(correctMemory(pending, "new content", "test correction")).rejects.toThrow(
+            "This memory changed",
+        );
     });
 });
 

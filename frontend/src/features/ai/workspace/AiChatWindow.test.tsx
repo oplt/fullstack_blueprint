@@ -9,6 +9,16 @@ const mcpMock = vi.hoisted(() => ({ listConnections: vi.fn() }));
 vi.mock("./streamChat.ts", () => ({
     streamChat: streamMock.streamChat,
     buildAssistantCommand: vi.fn(),
+    AssistantStreamError: class AssistantStreamError extends Error {
+        readonly errorType: string;
+        readonly errorReason: string | undefined;
+        constructor(errorType: string, errorReason: string | undefined, message: string) {
+            super(message);
+            this.name = "AssistantStreamError";
+            this.errorType = errorType;
+            this.errorReason = errorReason;
+        }
+    },
 }));
 vi.mock("@/features/identity/authContext", () => ({ useAuth: () => ({ currentUser: { id: "user-1" } }) }));
 vi.mock("@/api/mcpConnections", () => ({ listMcpConnections: mcpMock.listConnections }));
@@ -64,7 +74,7 @@ describe("AiChatWindow", () => {
     it("narrows a fresh chat to a reviewed account", async () => {
         mcpMock.listConnections.mockResolvedValue([{
             id: "connection", server_name: "github", status: "connected", available: true,
-            tools: [{ id: "tool", approved: true }],
+            tools: [{ id: "tool", approved: true, executable: true }],
         }]);
         streamMock.streamChat.mockResolvedValue({
             content: "answer", conversationId: "conv-1", citations: [],

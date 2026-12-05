@@ -15,11 +15,19 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError } from "@/lib/api";
-import { saveConfiguration, type McpServerConfiguration, type McpServerConfigurationWrite } from "./api";
+import {
+    disableConfiguration,
+    deleteConfiguration,
+    resetConfiguration,
+    saveConfiguration,
+    type McpServerConfiguration,
+    type McpServerConfigurationWrite,
+} from "./api";
 import { providerPresets } from "./providerCatalog";
 import { McpConfigurationDiscovery } from "./McpConfigurationDiscovery";
 import type { ReadToolPolicy } from "@/lib/generated/types";
 
+/* eslint-disable no-unused-vars */
 type Props = {
     title: string;
     providerId?: string;
@@ -28,6 +36,7 @@ type Props = {
     onClose: () => void;
     onSaved: (name: string) => Promise<void>;
 };
+/* eslint-enable no-unused-vars */
 
 function splitList(value: string) {
     return [
@@ -50,7 +59,7 @@ function message(cause: unknown) {
 }
 
 // This dialog keeps a revision-bound draft and its submission lifecycle together.
-// eslint-disable-next-line complexity
+ // eslint-disable-next-line complexity
 export function McpConfigurationDialog({ title, providerId, existing, enabled, onClose, onSaved }: Props) {
     const preset = providerPresets[providerId ?? "custom"] ?? providerPresets.custom;
     const [name, setName] = useState(existing?.name ?? preset.name);
@@ -66,6 +75,8 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
     const [active, setActive] = useState(existing?.enabled ?? true);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [showManagement, setShowManagement] = useState(false);
+    const [managementAction, setManagementAction] = useState<"disable" | "delete" | "reset" | null>(null);
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -91,11 +102,42 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
         };
         try {
             const result = await saveConfiguration(name.trim(), payload);
-            await onSaved(result.name);
+            if (result) await onSaved(result.name);
         } catch (cause) {
             setError(message(cause));
         } finally {
             setPending(false);
+        }
+    }
+
+    async function handleManagementAction(action: "disable" | "delete" | "reset") {
+        if (pending) return;
+        setPending(true);
+        setError(null);
+        setManagementAction(action);
+        try {
+            let result;
+            // eslint-disable-next-line no-unused-vars
+            const revision = managementRev ?? existing?.revision ?? "";
+            if (action === "disable") {
+                result = await disableConfiguration(name.trim(), revision);
+            } else if (action === "delete") {
+                result = await deleteConfiguration(name.trim(), revision);
+            } else {
+                result = await resetConfiguration(name.trim(), revision);
+            }
+            await onSaved(result.name);
+            setShowManagement(false);
+            setManagementAction(null);
+        } catch (cause) {
+            if (cause instanceof ApiError && cause.status === 409) {
+                setError("Configuration changed in another session. Close, refresh and review it again.");
+            } else {
+                setError("The management operation could not be completed. Check the configuration and try again.");
+            }
+        } finally {
+            setPending(false);
+            setManagementAction(null);
         }
     }
 
@@ -281,6 +323,18 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
                             {error}
                         </p>
                     )}
+                    {showManagement && (
+                        <div className="rounded-md border border-border p-4 text-xs text-muted-foreground">
+                            <p>{managementAction === "disable" ? "Disabling this server will invalidate existing connections." : managementAction === "delete" ? "Deleting this server will remove all configuration and audit records." : "Resetting this server will restore the environment configuration and invalidate existing connections."}</p>
+                            <p>Expected revision: {managementRev ?? "latest"}</p>
+                            <div className="flex gap-2 mt-3">
+                                <Button type="button" variant="outline" onClick={() => setShowManagement(false)}>Cancel</Button>
+                                <Button type="button" variant="destructive" onClick={() => handleManagementAction(managementAction)} disabled={pending}>
+                                    {pending ? "Processing…" : managementAction === "disable" ? "Disable" : managementAction === "delete" ? "Delete" : "Reset"}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
                     <DialogFooter>
                         <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
                             Cancel
@@ -295,8 +349,10 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
     );
 }
 
+/* eslint-disable no-unused-vars */
 function ToolPolicyFields({ policy, onChange }: { policy: ReadToolPolicy; onChange: (value: ReadToolPolicy) => void }) {
     const [scopes, setScopes] = useState(policy.required_scopes?.join(", ") ?? "");
+/* eslint-enable no-unused-vars */
     return (
         <div className="grid gap-2">
             <label className="flex items-center gap-2">
@@ -314,7 +370,7 @@ function ToolPolicyFields({ policy, onChange }: { policy: ReadToolPolicy; onChan
                 value={policy.timeout_seconds ?? ""}
                 onChange={(event) => onChange({
                     ...policy,
-                    timeout_seconds: event.target.value ? event.target.valueAsNumber : null,
+                    timeout_seconds: event.target.valueAsNumber ? event.target.valueAsNumber : null,
                 })} />
             <p className="text-xs text-muted-foreground">Personal accounts only. Scopes require a verified account grant.</p>
         </div>

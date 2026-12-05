@@ -20,12 +20,14 @@ export function MeetingCreateDialog({
     const queryClient = useQueryClient();
     const [title, setTitle] = useState("");
     const [language, setLanguage] = useState("");
+    const [timezone, setTimezone] = useState("");
     const [error, setError] = useState("");
     const create = useMutation({
         mutationFn: () =>
             createMeeting({
                 title: title.trim() || "Untitled meeting",
                 language: language.trim() || undefined,
+                timezone: timezone.trim() || undefined,
             }),
         onSuccess: async (meeting) => {
             await queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all });
@@ -64,6 +66,15 @@ export function MeetingCreateDialog({
                             maxLength={16}
                             placeholder="en"
                             onChange={(event) => setLanguage(event.currentTarget.value)}
+                        />
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm/5">
+                        <span className="font-medium">Timezone (IANA)</span>
+                        <Input
+                            value={timezone}
+                            maxLength={64}
+                            placeholder="UTC"
+                            onChange={(event) => setTimezone(event.currentTarget.value)}
                         />
                     </label>
                     {error ? (

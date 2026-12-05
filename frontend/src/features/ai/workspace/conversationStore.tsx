@@ -38,6 +38,7 @@ const storedChat = z.object({
     draft: z.string().max(MAX_PROMPT_LENGTH),
     messages: z.array(storedMessage).max(MAX_MESSAGES),
     serverConversationId: z.string().min(1).optional(),
+    draftRequestId: z.string().min(1).optional(),
     sessionOnly: z.boolean().default(false),
     draftVoiceSources: z
         .array(z.object({ recordingId: z.string().min(1), transcriptId: z.string().min(1) }))

@@ -21,6 +21,8 @@ export type RagQueryListParams = {
 export const queryKeys = {
     assistant: {
         approval: (runId: string, approvalId: string) => ["assistant", "approval", runId, approvalId] as const,
+        pendingApproval: (conversationId: string) =>
+            ["assistant", "pending-approval", conversationId] as const,
     },
     auth: {
         all: ["auth"] as const,

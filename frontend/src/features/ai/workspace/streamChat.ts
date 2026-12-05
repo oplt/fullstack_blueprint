@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiFetchStream } from "@/lib/api";
+import { apiFetch, apiFetchStream } from "@/lib/api";
 import { readSseFrames } from "./streaming";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import { aiCitationSchema } from "./types";
@@ -24,6 +24,24 @@ const approvalEvent = envelope.extend({
     parameters: z.record(z.string(), z.unknown()).optional(),
 });
 
+const failedEvent = envelope.extend({
+    error_type: z.string().min(1),
+    message: z.string().min(1),
+    error_reason: z.string().optional(),
+});
+
+/** Error surfaced from a failed assistant stream event; never a raw remote detail. */
+export class AssistantStreamError extends Error {
+    readonly errorType: string;
+    readonly errorReason: string | undefined;
+    constructor(errorType: string, errorReason: string | undefined, message: string) {
+        super(message);
+        this.name = "AssistantStreamError";
+        this.errorType = errorType;
+        this.errorReason = errorReason;
+    }
+}
+
 /** Real IDs supplied by a persistent speech service; never manufacture IDs from text. */
 type VoiceSource = Readonly<{ recordingId: string; transcriptId: string }>;
 export type ChatContextMessage = Readonly<{
@@ -39,6 +57,8 @@ export type ChatContext = Readonly<{
     conversationId?: string | null;
     pageContext?: AssistantPageContext;
     mcpConnectionId?: string;
+    /** Stable ID for one user intent, reused across reconnect/status retries. */
+    requestId?: string;
 }>;
 
 /**
@@ -160,6 +180,20 @@ function wire(source?: VoiceSource) {
     return source ? { recording_id: source.recordingId, transcript_id: source.transcriptId } : undefined;
 }
 
+export async function getAssistantTurnStatus(
+    requestId: string,
+    signal?: AbortSignal,
+): Promise<{
+    client_request_id: string;
+    status: string;
+    run_id: string | null;
+    conversation_id: string | null;
+    error_code: string | null;
+}> {
+    const params = new URLSearchParams({ client_request_id: requestId });
+    return apiFetch(`/ai/turns/status?${params.toString()}`, { method: "GET", signal });
+}
+
 /** Bound history by newest messages and total characters. */
 function buildHistory(history: readonly ChatContextMessage[] = []) {
     const selected: ChatContextMessage[] = [];
@@ -202,7 +236,7 @@ export async function streamChat(
     if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
         throw new Error("Invalid AI prompt length.");
     }
-    const command = buildAssistantCommand(prompt, context);
+    const command = buildAssistantCommand(prompt, context, context?.requestId);
     const response = await apiFetchStream(
         "/ai/stream",
         {
@@ -304,7 +338,12 @@ export async function streamChat(
                 const identifier = parsed.tool_identifier?.trim();
                 if (identifier) {
                     onProgress?.({
-                        id: parsed.tool_call_id ?? `${identifier}:${parsed.attempt ?? 0}`,
+                        id: [
+                            parsed.run_id,
+                            String(parsed.sequence),
+                            parsed.tool_call_id ?? identifier,
+                            String(parsed.attempt ?? 0),
+                        ].join(":"),
                         toolIdentifier: identifier,
                         status:
                             parsed.type === "tool.started"
@@ -339,9 +378,12 @@ export async function streamChat(
                 onText(finalText);
                 return { content: finalText, conversationId, citations, retrieval, runId, ...(approval ? { approval } : {}) };
             }
-            case "run.failed":
+            case "run.failed": {
+                const failure = failedEvent.parse(payload);
+                throw new AssistantStreamError(failure.error_type, failure.error_reason, failure.message);
+            }
             case "run.cancelled":
-                throw new Error("AI generation did not complete.");
+                throw new Error("AI generation cancelled.");
             default:
                 break;
         }

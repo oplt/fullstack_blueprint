@@ -37,7 +37,8 @@ export function MeetingActionCard({
     );
     const parameters = Object.entries(action.parameters_json ?? {});
     const canEdit = action.status === "proposed" || action.status === "approved";
-    const canSelect = canEdit && action.resolution_status === "resolved";
+    // Selection is also used for decline; approval/execution enforce resolved.
+    const canSelect = canEdit;
     return (
         <li className="rounded-lg border border-border p-3">
             <div className="flex min-w-0 items-start gap-2">

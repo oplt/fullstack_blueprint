@@ -31,6 +31,24 @@ describe("streamChat backend wire adapter", () => {
         mock.mockResolvedValue(response([{ ...base, sequence: 1, type: "text.delta", delta: "Hi" }]));
         await expect(streamChat("Hello", vi.fn(), new AbortController().signal)).rejects.toThrow("before completion");
     });
+    it("surfaces structured run.failed reason without leaking remote detail", async () => {
+        mock.mockResolvedValue(
+            response([
+                { ...base, sequence: 1, type: "run.failed", error_type: "authentication", error_reason: "auth_required", message: "Reconnect to authorize this MCP account" },
+            ]),
+        );
+        await expect(streamChat("Hello", vi.fn(), new AbortController().signal)).rejects.toThrow(
+            "Reconnect to authorize this MCP account",
+        );
+    });
+    it("surfaces run.failed without error_reason", async () => {
+        mock.mockResolvedValue(
+            response([{ ...base, sequence: 1, type: "run.failed", error_type: "provider", message: "AI provider execution failed" }]),
+        );
+        await expect(streamChat("Hello", vi.fn(), new AbortController().signal)).rejects.toThrow(
+            "AI provider execution failed",
+        );
+    });
 });
 
 describe("structured conversation transport", () => {

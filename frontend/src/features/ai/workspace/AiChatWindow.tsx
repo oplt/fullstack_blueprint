@@ -12,7 +12,7 @@ import { ConversationHistory } from "./components";
 import { useAssistantApproval } from "./useAssistantApproval";
 import { AssistantActionCard } from "./AssistantActionCard";
 import { AssistantToolActivity } from "./AssistantToolActivity";
-import { streamChat, type AssistantToolProgress, type ChatContextMessage } from "./streamChat.ts";
+import { streamChat, getAssistantTurnStatus, AssistantStreamError, type AssistantToolProgress, type ChatContextMessage } from "./streamChat.ts";
 import { ApiError, apiFetch } from "@/lib/api";
 import { listMcpConnections } from "@/api/mcpConnections";
 import { queryKeys } from "@/lib/queryKeys";
@@ -167,6 +167,7 @@ function ChatWorkspace({
         setTurn(null);
     }
 
+    // eslint-disable-next-line complexity
     async function decideApproval(approved: boolean) {
         if (!approval || approvalBusy) return;
         setApprovalBusy(true);
@@ -176,24 +177,28 @@ function ChatWorkspace({
                 status: string;
                 approval_id?: string;
                 output_text?: string;
+                error_code?: string;
+                sources?: StoredMessage["citations"];
             }>(`/ai/runs/${approval.runId}/approvals/${approval.approvalId}`, {
                 method: "POST",
                 body: JSON.stringify({ approved }),
             });
             if (result.status === "awaiting_approval" && result.approval_id) {
                 setPending(approval.chatId, { runId: approval.runId, approvalId: result.approval_id });
+            } else if (result.status === "failed") {
+                setApprovalError(result.error_code ?? "The approved action did not complete.");
             } else {
                 const content =
                     result.output_text ??
                     (approved
-                        ? ""
+                        ? "The approved action completed."
                         : t("ai.chat.approvalDeclined", { defaultValue: "Action declined." }));
                 if (content) {
                     const message: StoredMessage = {
                         id: crypto.randomUUID(),
                         role: "assistant",
                         content,
-                        citations: [],
+                        citations: result.sources ?? [],
                     };
                     updateChat(
                         approval.chatId,
@@ -279,8 +284,14 @@ function ChatWorkspace({
     async function send(text: string, voiceSources?: { recordingId: string; transcriptId: string }[]) {
         const voiceSource = voiceSources?.[0];
         const contextForRun = contextEnabled ? pageContext : undefined;
-        if (selectedMcpId && (contextForRun || voiceSources?.length || chat.messages.length || chat.serverConversationId)) {
-            setError("External accounts require a new text conversation without application context.");
+        // Block external account send if application context is present (one-turn limitation).
+        // Show a clear action to start a new external query instead.
+        if (selectedMcpId && (contextForRun || voiceSources?.length || chat.serverConversationId)) {
+            setError("External accounts require a new text conversation without application context. Start a new chat to use external tools.");
+            return;
+        }
+        if (selectedMcpId && chat.messages.length > 0) {
+            setError("External accounts support one-turn only. Start a new chat to use external tools again.");
             return;
         }
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
@@ -298,6 +309,9 @@ function ChatWorkspace({
             ...(voiceSources?.length ? { voiceSources } : {}),
         };
         const assistant: StoredMessage = { id: crypto.randomUUID(), role: "assistant", content: "", citations: [] };
+        // One stable ID per user intent, persisted before the network call so a
+        // reconnect can ask the server for the same turn instead of duplicating it.
+        const requestId = crypto.randomUUID();
         // Retain the draft and provenance durably until a terminal success.
         updateChat(
             current.id,
@@ -305,6 +319,7 @@ function ChatWorkspace({
                 ...value,
                 draft: text,
                 draftVoiceSources: voiceSources ?? [],
+                draftRequestId: requestId,
             }),
             true,
         );
@@ -329,6 +344,7 @@ function ChatWorkspace({
                 {
                     history: context,
                     conversationId: current.serverConversationId,
+                    requestId,
                     ...(voiceSource ? { voiceSource } : {}),
                     ...(voiceSources?.length ? { voiceSources } : {}),
                     ...(contextForRun ? { pageContext: contextForRun } : {}),
@@ -350,6 +366,7 @@ function ChatWorkspace({
                     ...value,
                     draft: "",
                     draftVoiceSources: [],
+                    draftRequestId: undefined,
                     serverConversationId: final.conversationId ?? value.serverConversationId,
                     pendingApproval: final.approval ? { runId: final.approval.runId, approvalId: final.approval.approvalId } : undefined,
                     messages: [
@@ -370,14 +387,54 @@ function ChatWorkspace({
             setApprovalError("");
         } catch (cause) {
             if (request.current === controller && !controller.signal.aborted) {
-                setError(cause instanceof ApiError && selectedMcpId
-                    ? cause.status === 404 ? "Selected account is unavailable. Choose another account."
-                    : cause.status === 409 ? "Selected account or model needs review. Refresh the connection or choose another model."
-                    : cause.status === 403 ? "External account use is blocked in this context. Start a new personal chat."
-                    : "External account is temporarily unavailable. Try again later."
-                    : t("ai.chat.responseFailed", {
-                        defaultValue: "The AI response could not be completed. Your draft has been kept.",
-                    }));
+                try {
+                    const turn = await getAssistantTurnStatus(requestId, controller.signal);
+                    if (turn.status === "completed" && turn.conversation_id) {
+                        updateChat(
+                            current.id,
+                            (value) => ({
+                                ...value,
+                                draft: "",
+                                draftRequestId: undefined,
+                                serverConversationId: turn.conversation_id ?? undefined,
+                            }),
+                            true,
+                        );
+                    } else if (turn.status === "awaiting_approval") {
+                        setApprovalError("The action is awaiting approval. Reload or use the pending approval card.");
+                    }
+                } catch {
+                    // Stream error handling below remains authoritative; status
+                    // refresh is only an additional replay/reconnect safeguard.
+                }
+                if (cause instanceof AssistantStreamError) {
+                    setError(
+                        cause.errorReason === "auth_required"
+                            ? "Selected account needs reconnection. Open account settings and reconnect."
+                            : cause.errorReason === "forbidden"
+                            ? "External account use is blocked in this context. Start a new personal chat."
+                            : cause.errorReason === "rate_limited"
+                            ? "External account is temporarily busy. Try again shortly."
+                            : cause.errorReason === "timeout"
+                            ? "The external account did not respond in time. Try again later."
+                            : cause.errorReason === "stale_catalog"
+                            ? "Selected account tools changed. Refresh the connection or choose another account."
+                            : cause.errorReason === "unavailable"
+                            ? "External account is temporarily unavailable. Try again later."
+                            : cause.errorReason === "invalid_arguments"
+                            ? "Selected account request is invalid. Refresh the connection."
+                            : "The AI response could not be completed. Your draft has been kept.",
+                    );
+                } else {
+                    setError(cause instanceof ApiError && selectedMcpId
+                        ? cause.status === 404 ? "Selected account is unavailable. Choose another account."
+                        : cause.status === 409 ? "Selected account or model needs review. Refresh the connection or choose another model."
+                        : cause.status === 403 ? "External account use is blocked in this context. Start a new personal chat."
+                        : "External account is temporarily unavailable. Try again later."
+                        : t("ai.chat.responseFailed", {
+                            defaultValue: "The AI response could not be completed. Your draft has been kept.",
+                        }));
+                }
             }
         } finally {
             if (request.current === controller) {
@@ -467,7 +524,7 @@ function ChatWorkspace({
                 </div>
             )}
             <AssistantToolActivity progress={toolProgress} />
-            {(selectedMcpId || (mcpAvailable && chat.messages.length === 0)) && !generating && (
+            {(!generating) && mcpAvailable && (
                 <label className="flex items-center gap-2 text-xs/4">
                     External account
                     <NativeSelect
@@ -477,11 +534,16 @@ function ChatWorkspace({
                         disabled={!selectedMcpId && (mcpConnections.isPending || mcpConnections.isError || !!(contextEnabled && pageContext))}
                     >
                         <option value="">Automatic tools</option>
-                        {mcpConnections.data?.filter((item) => item.status === "connected" && item.available && item.tools.some((tool) => tool.approved)).map((item) => (
+                        {mcpConnections.data?.filter((item) => item.status === "connected" && item.available && item.tools.some((tool) => tool.approved && tool.executable)).map((item) => (
                             <option key={item.id} value={item.id}>{item.server_name}</option>
                         ))}
                     </NativeSelect>
                 </label>
+            )}
+            {selectedMcpId && chat.messages.length > 0 && !generating && (
+                <p className="text-xs/4 text-muted-foreground">
+                    {t("ai.chat.externalAccountOneTurn", { defaultValue: "External accounts support one-turn only. Start a new chat to use external tools again." })}
+                </p>
             )}
             {mcpAvailable && mcpConnections.isError && (
                 <p role="alert" className="text-xs/4 text-destructive-deep">

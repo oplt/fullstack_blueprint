@@ -1,6 +1,7 @@
 import { ApiError, apiFetch, type ApiRequestOptions } from "@/lib/api";
 import type {
     ActionProposalResponse,
+    AskMeetingResponse,
     MeetingAnalysisRunResponse,
     MeetingCreate,
     MeetingDetail,
@@ -40,11 +41,48 @@ export async function stopMeeting(meetingId: string): Promise<MeetingResponse> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/stop`, { method: "POST" });
 }
 
+export async function abortMeeting(meetingId: string, deleteAudio = false): Promise<MeetingResponse> {
+    return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/abort`, {
+        method: "POST",
+        body: JSON.stringify({ delete_audio: deleteAudio }),
+    });
+}
+
 export async function getMeetingTranscript(
     meetingId: string,
     options?: ApiRequestOptions,
 ): Promise<MeetingTranscript> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/transcript`, options);
+}
+
+export async function reviseMeetingTranscript(
+    meetingId: string,
+    payload: {
+        expected_transcript_version: number;
+        text?: string;
+        segments?: {
+            id: string;
+            start_ms: number;
+            end_ms: number;
+            text: string;
+            speaker_id?: string | null;
+        }[];
+    },
+): Promise<{ transcript_id: string; transcript_version: number }> {
+    return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/transcript`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+    });
+}
+
+export async function askMeeting(
+    meetingId: string,
+    question: string,
+): Promise<AskMeetingResponse> {
+    return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/ask`, {
+        method: "POST",
+        body: JSON.stringify({ question }),
+    });
 }
 
 export async function queueMeetingAnalysis(meetingId: string): Promise<MeetingAnalysisRunResponse> {
@@ -93,10 +131,11 @@ export async function approveMeetingActions(
 export async function declineMeetingActions(
     meetingId: string,
     actionIds: string[],
+    expectedRevisions: Record<string, number>,
 ): Promise<ActionProposalResponse[]> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/actions/decline`, {
         method: "POST",
-        body: JSON.stringify({ action_ids: actionIds }),
+        body: JSON.stringify({ action_ids: actionIds, expected_revisions: expectedRevisions }),
     });
 }
 
@@ -104,6 +143,7 @@ export async function updateMeetingAction(
     meetingId: string,
     actionId: string,
     payload: {
+        expected_revision: number;
         reviewed?: boolean;
         title?: string;
         description?: string | null;
@@ -123,11 +163,29 @@ export async function executeMeetingActions(
     actionIds: string[],
     idempotencyKey: string,
     expectedRevisions: Record<string, number>,
-): Promise<{ executed: ActionProposalResponse[]; skipped: string[]; failed: string[] }> {
+): Promise<{
+    executed: ActionProposalResponse[];
+    skipped: string[];
+    failed: string[];
+    outcomes?: {
+        action_id: string;
+        status: "executed" | "already_executed" | "running" | "failed" | "unknown" | "requires_review";
+        error_code?: string | null;
+        execution_ref?: string | null;
+        retryable: boolean;
+    }[];
+}> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/actions/execute`, {
         method: "POST",
         body: JSON.stringify({ action_ids: actionIds, idempotency_key: idempotencyKey, expected_revisions: expectedRevisions }),
     });
+}
+
+export async function getMeetingSegmentManifest(
+    recordingId: string,
+    signal?: AbortSignal,
+): Promise<{ sequence: number; sha256: string; size_bytes: number }[]> {
+    return apiFetch(`/speech/recordings/${encodeURIComponent(recordingId)}/segments`, { signal });
 }
 
 /** Upload captured meeting audio to the server-created recording. */

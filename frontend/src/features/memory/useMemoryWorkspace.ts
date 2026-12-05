@@ -11,6 +11,7 @@ import {
     searchMemories,
     reviewMemory,
     correctMemory,
+    correctionErrorMessage,
     downloadMemoryExport,
     memoryReference,
     type MemoryItem,
@@ -23,6 +24,14 @@ import { useAuth } from "../identity/useAuth";
 
 const PAGE_SIZE = 20;
 export const MEMORY_LEVELS = ["session", "user", "agent", "project", "episodic"] as const;
+function containsActorId(value: unknown, actorId: string): boolean {
+    if (!actorId) return false;
+    if (typeof value === "string") return value === actorId;
+    if (Array.isArray(value)) return value.some((entry) => containsActorId(entry, actorId));
+    if (value && typeof value === "object")
+        return Object.values(value).some((entry) => containsActorId(entry, actorId));
+    return false;
+}
 
 type MemorySearchCriteria = {
     query: string;
@@ -152,7 +161,8 @@ function useMemorySearch(scope: {
 export function useMemoryWorkspace() {
     const client = useQueryClient();
     const actorId = useAuth().currentUser?.id ?? "";
-    const [projectId, setProjectId] = useState("");
+    const invalidateActorMemory = () =>
+        client.invalidateQueries({ queryKey: queryKeys.memory.all, predicate: (query) => containsActorId(query.queryKey, actorId) });    const [projectId, setProjectId] = useState("");
     const [agentId, setAgentId] = useState("");
     const [runId, setRunId] = useState("");
     const [status, setStatus] = useState("active");
@@ -185,14 +195,17 @@ export function useMemoryWorkspace() {
         onSuccess: async (_result, vars) => {
             setConfirmDelete(null);
             if (selectedId === memoryReference(vars.item)) setSelectedId(null);
-            notify({ message: "Memory forgotten.", severity: "success" });
+            notify({
+                message: "Memory forgotten. Remote provider deletion may still be pending.",
+                severity: "success",
+            });
         },
         onError: (error) =>
             notify({
                 message: getQueryErrorMessage(error, "Forget failed."),
                 severity: "error",
             }),
-        onSettled: () => client.invalidateQueries({ queryKey: queryKeys.memory.all }),
+        onSettled: () => invalidateActorMemory(),
     });
 
     const reviewMutation = useMutation({
@@ -209,17 +222,29 @@ export function useMemoryWorkspace() {
                 message: getQueryErrorMessage(error, "Review failed. Refresh before retrying."),
                 severity: "error",
             }),
-        onSettled: () => client.invalidateQueries({ queryKey: queryKeys.memory.all }),
+        onSettled: () => invalidateActorMemory(),
     });
     const correctionMutation = useMutation({
         mutationFn: (vars: { item: MemoryItem; content: string; reason: string }) =>
             correctMemory(vars.item, vars.content, vars.reason),
         onSuccess: (result) => {
-            setSelectedId(result.registry_id ? `registry:${result.registry_id}` : result.memory_id);
+            if (!result.accepted) {
+                notify({
+                    message: correctionErrorMessage(result.rejection_reason),
+                    severity: "error",
+                });
+                return;
+            }
+            const reference = result.registry_id ? `registry:${result.registry_id}` : result.memory_id;
+            if (!reference) {
+                notify({ message: "Correction was not saved.", severity: "error" });
+                return;
+            }
+            setSelectedId(reference);
             notify({ message: "Correction saved.", severity: "success" });
         },
         onError: (error) => notify({ message: getQueryErrorMessage(error, "Correction failed."), severity: "error" }),
-        onSettled: () => client.invalidateQueries({ queryKey: queryKeys.memory.all }),
+        onSettled: () => invalidateActorMemory(),
     });
     const exportMutation = useMutation({
         mutationFn: downloadMemoryExport,

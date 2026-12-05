@@ -152,25 +152,32 @@ export function buildCatalog(
     return [...known, ...[...names].flatMap((name) => configured(name))];
 }
 
+function toolHasApprovedExecutable(tool: {
+    approved: boolean;
+    executable: boolean;
+}): boolean {
+    return tool.approved && tool.executable;
+}
+
 export function connectionStatus(entry: CatalogEntry): { label: string; tone: "success" | "warning" | "neutral" } {
     const connection = entry.connection;
-    if (connection) {
-        if (!connection.available || !entry.server) return { label: "Configuration changed", tone: "warning" };
-        if (connection.status === "connected") {
-            if (!connection.tools.length) return { label: "No available tools", tone: "warning" };
-            if (!connection.tools.some((tool) => tool.approved))
-                return { label: "Permissions required", tone: "warning" };
-            return { label: "Connected", tone: "success" };
-        }
-        return { label: "Needs attention", tone: "warning" };
-    }
+    if (!connection) return connectionNotConfigured(entry);
+    if (!connection.available || !entry.server) return { label: "Configuration changed", tone: "warning" };
+    if (connection.status !== "connected") return { label: "Needs attention", tone: "warning" };
+    if (!connection.tools.length) return { label: "No available tools", tone: "warning" };
+    const hasExecutableTool = connection.tools.some(toolHasApprovedExecutable);
+    if (!hasExecutableTool) return { label: "Permissions required", tone: "warning" };
+    return { label: "Connected", tone: "success" };
+}
+
+function connectionNotConfigured(entry: CatalogEntry): { label: string; tone: "success" | "warning" | "neutral" } {
     if (entry.server) return { label: "Not connected", tone: "neutral" };
-    if (entry.configuration?.status === "invalid")
-        return { label: "Configuration invalid", tone: "warning" };
-    if (entry.configuration)
-        return entry.configuration.enabled
-            ? { label: "Configuration unavailable", tone: "warning" }
-            : { label: "Disabled", tone: "neutral" };
+    const config = entry.configuration;
+    if (config && config.status === "invalid") return { label: "Configuration invalid", tone: "warning" };
+    if (config) {
+        if (config.enabled) return { label: "Configuration unavailable", tone: "warning" };
+        return { label: "Disabled", tone: "neutral" };
+    }
     return { label: "Not configured", tone: "neutral" };
 }
 

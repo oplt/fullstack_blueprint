@@ -1,6 +1,8 @@
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { MeetingAudio } from "./MeetingAudio";
 import { Play } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { PageHeader, PageShell, PageTabs, Stack, TabsPanel } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
@@ -18,12 +20,14 @@ import { MeetingTranscript } from "./MeetingTranscript";
 import type { MeetingTab } from "./types";
 import { useMeetingActions } from "./useMeetingActions";
 import { useMeetingAnalysis, useMeetingDetail } from "./useMeetingDetail";
+import { askMeeting } from "./api";
 
 const TABS: { value: MeetingTab; label: string }[] = [
     { value: "overview", label: "Overview" },
     { value: "transcript", label: "Transcript" },
     { value: "decisions", label: "Decisions" },
     { value: "actions", label: "Actions" },
+    { value: "ask", label: "Ask" },
 ];
 
 // eslint-disable-next-line complexity
@@ -35,6 +39,10 @@ export default function MeetingDetailPage() {
     const meeting = useMeetingDetail(meetingId);
     const analysis = useMeetingAnalysis(meetingId);
     const { queue, retry, cancel } = useMeetingActions(meetingId);
+    const [question, setQuestion] = useState("");
+    const ask = useMutation({
+        mutationFn: (value: string) => askMeeting(meetingId, value),
+    });
 
     if (meeting.isPending) {
         return (
@@ -114,7 +122,83 @@ export default function MeetingDetailPage() {
                                 title="Action proposals"
                                 description="Review exact assignee, deadline and target before approving. Execution is separate from approval."
                             >
-                                <MeetingActionReview meetingId={detail.id} actions={detail.actions ?? []} />
+                                <MeetingActionReview
+                                    meetingId={detail.id}
+                                    actions={detail.actions ?? []}
+                                    unresolvedCommitments={detail.unresolved_commitments ?? []}
+                                />
+                            </SectionCard>
+                        </div>
+                    </TabsPanel>
+                    <TabsPanel value="ask">
+                        <div className="pt-2">
+                            <SectionCard
+                                title="Ask this meeting"
+                                description="Read-only questions grounded in the canonical finalized transcript."
+                            >
+                                {canRecord || detail.status === "processing" ? (
+                                    <p className="text-sm/5 text-muted-foreground">
+                                        Ask Meeting is unavailable until recording and transcription are finalized.
+                                    </p>
+                                ) : (
+                                    <form
+                                        className="flex flex-col gap-3"
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
+                                            if (question.trim()) ask.mutate(question.trim());
+                                        }}
+                                    >
+                                        <label className="flex flex-col gap-1 text-sm/5">
+                                            <span className="font-medium">Question</span>
+                                            <textarea
+                                                className="min-h-24 rounded-md border border-border bg-background px-3 py-2"
+                                                value={question}
+                                                maxLength={2000}
+                                                onChange={(event) => setQuestion(event.currentTarget.value)}
+                                            />
+                                        </label>
+                                        <Button type="submit" disabled={ask.isPending || !question.trim()}>
+                                            {ask.isPending ? "Asking…" : "Ask meeting"}
+                                        </Button>
+                                    </form>
+                                )}
+                                {ask.error && (
+                                    <p role="alert" className="text-sm/5 text-destructive-deep">
+                                        The meeting question could not be answered.
+                                    </p>
+                                )}
+                                {ask.data && (
+                                    <div className="mt-3 flex flex-col gap-2" role="status">
+                                        <p className="text-sm/5 whitespace-pre-wrap">{ask.data.answer}</p>
+                                        {ask.data.mode !== "excerpts" && (
+                                            <p className="text-xs text-muted-foreground">
+                                                Mode: {ask.data.mode}
+                                            </p>
+                                        )}
+                                        {(ask.data.citations?.length ?? 0) > 0 && (
+                                            <ul className="flex flex-col gap-1">
+                                                {(ask.data.citations ?? []).map((citation, index) => {
+                                                    const segmentId = typeof citation.segment_id === "string" ? citation.segment_id : null;
+                                                    const startMs = typeof citation.start_ms === "number" ? citation.start_ms : null;
+                                                    return (
+                                                        <li key={`${segmentId ?? "citation"}-${index}`} className="text-xs/5">
+                                                            {segmentId && startMs !== null ? (
+                                                                <Link
+                                                                    className="text-link underline underline-offset-2"
+                                                                    to={`?tab=transcript&segment=${encodeURIComponent(segmentId)}&at=${startMs}`}
+                                                                >
+                                                                    {typeof citation.text === "string" ? citation.text.slice(0, 240) : "View transcript evidence"}
+                                                                </Link>
+                                                            ) : (
+                                                                <span>{typeof citation.text === "string" ? citation.text : "Transcript evidence"}</span>
+                                                            )}
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ul>
+                                        )}
+                                    </div>
+                                )}
                             </SectionCard>
                         </div>
                     </TabsPanel>

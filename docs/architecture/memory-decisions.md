@@ -139,11 +139,13 @@ and the frontend design-system check passed. Full repository quality gates and
 live provider quality evaluations were not run for this scoped change.
 The controlled PostgreSQL fixture uses 100 synthetic records, two warm-up queries
 and 20 measured identifier queries. Its deliberately incomplete provider fixture
-returns no target IDs: provider-only Recall@5 is 0/20; independent lexical recall
-recovers 20/20. Measured search-and-rank p95 was **3.48 ms**. This measurement
-includes real PostgreSQL index reads and deterministic provider hydration/ranking,
-not network embedding calls, live model quality, full application authorization,
-production concurrency or an SLA. Reproduce with:
+returns no target IDs: provider-only Recall@5 is 0/20; independent candidate and
+hybrid recall recover 20/20, prompt Recall@10 is 20/20, and provider-degraded
+lexical fallback also recovers the target. The latest local run measured
+search-and-rank p50/p95 of about **5.9/6.6 ms** with zero cross-owner leakage.
+This measurement includes real PostgreSQL index reads and deterministic provider
+hydration/ranking, not network embedding calls, live model quality, full
+application authorization, production concurrency or an SLA. Reproduce with:
 
 ```bash
 MEMORY_INDEX_TEST_URL=<disposable-postgresql-asyncpg-url> \
@@ -330,10 +332,20 @@ Only embeddings with the current complete model identity, dimension, registry
 version and content hash participate in semantic search. A failed embedding
 query can leave lexical results marked partial. Search uses exact cosine distance
 over the scoped set; no HNSW index is created for a model/dimension the migration
-cannot know. Synthetic three-dimensional, 1%-tenant EXPLAIN runs on the
-disposable pgvector 18 image took about 0.9 ms at 10k and 1.6 ms at 100k rows;
-these do not establish production latency for large tenants or high dimensions.
-Benchmark production-like distributions before adding model-specific indexes.
+cannot know.
+
+P2-03 EXPLAIN (ANALYZE, BUFFERS) verification on the disposable pgvector 18 image
+used 1536-dimensional vectors and the real join/scope shape: 10k active rows for
+one tenant took about 72 ms; 100k active rows for one tenant took about
+930-937 ms; and a 1k-row tenant inside 199k total rows took about 47 ms. The
+large single-tenant plan was an exact scan with a top-N sort over 100k rows, and
+the selective tenant plan used the owner index followed by bounded hydration.
+The fixture used synthetic identical vectors and a single-node local database;
+it does not establish production latency, concurrency, recall or high-cardinality
+tenant distributions. No ANN index is justified from this evidence alone. Add a
+model-specific HNSW/expression/partial index only after a production-like
+dimension/scope/volume plan and recall evaluation show exact search misses an
+explicit SLO.
 
 A model switch that leaves even one active memory without a matching vector
 blocks semantic results for that authorized scope; lexical search remains
@@ -384,6 +396,40 @@ up to 100 active, unexpired, consented records with missing embeddings, using
 the existing local-only reindexer. Downgrades refuse to discard pending purge
 targets or entity links. This design does not assert legal compliance by itself.
 
+## Configuration, indexes and storage audit (P2-03)
+
+`MEMORY_PROVIDER` is the authoritative selector when nonempty; an empty value
+preserves the legacy `MEM0_MODE` behavior. No additional provider alias was
+introduced. `backend/.env.example` records the validated defaults in `backend/core/config.py`;
+the OSS vector-store entry is the local Qdrant example, not a core fallback.
+Memory is off by default, writes/audit/extraction,
+hybrid search, consolidation and entity extraction are enabled behind the master
+gate, extraction has a 20-second deadline and two attempts, provider calls have
+10-second/30-second call/init deadlines, hybrid retrieval uses a 4-call
+concurrency budget, and the lifecycle/reindex schedules are the fixed ten-minute
+and hourly entries in `backend/workers/celery_app.py`. `infra/.env.example`
+contains local Compose settings only; its memory profile supplies Qdrant and
+does not override memory configuration.
+
+Revisions 0031-0035 already provide the relevant indexes: generated `simple` FTS
+GIN, embedding identity/dimension lookup, native registry scope partial index,
+entity lookup, candidate lookup, registry management and lifecycle due indexes.
+P2-03 adds no migration or index because the EXPLAIN evidence above does not
+justify an ANN index. Individual registry indexes remain because management,
+lookup, lifecycle and provider paths use different leading columns; removing
+them would be speculative. Keep the embedding identity/dimension fields in the
+index: stale-model detection filters on them before semantic participation.
+
+Storage audit: `memory_candidate_keys` is read by lexical/identity candidate
+search and is therefore live derived data. `native_memory_entities` is written by
+native persistence and removed by native deletion, but has no current read path;
+`memory_entities`/`memory_entity_aliases`/`memory_entity_links` are maintained by
+registry writes, confirmation and lifecycle deletion, also without a current
+read query. They are retained as explicit compatibility/audit structures until a
+versioned migration and consumer plan exists; P2-03 does not delete persisted
+entity data speculatively. No `history.py`, `utils.py`, dependency or broad
+refactor was added.
+
 ## Provider synchronization
 
 PostgreSQL and an external Mem0 service cannot share a transaction. Current
@@ -395,15 +441,16 @@ not enabled by default because the current flow is synchronous and bounded.
 
 ## Source coverage and release boundaries
 
-Automatic ingestion currently starts from a completed agent run. Its worker
-checks a stored user message or completed run before extraction. It does not
-ingest meeting transcripts, speech, messaging, MCP/tool output, RAG documents or
-unified assistant turns. The source enum names these possible origins, but an
-enum value is not authorization or an ingestion pipeline. Organization-scoped
-assistant execution does not grant organization memory access; the memory
-contract currently has owner, agent, run and project boundaries only. Add a
-trusted source contract, source revision checks and revocation tests before
-enabling another ingestion path.
+Automatic ingestion starts from a completed agent run, a unified assistant turn
+after its canonical user message is committed, a messaging reply after successful
+AI completion, and published/approved meeting decisions or owner-assigned
+commitments. Each adapter uses the existing ID-based queue and resolver; raw
+transcript, assistant output, bot output, receipts and tool/webhook content are
+not trusted. Meeting transcript versions, source revisions and revoked sources
+invalidate unconfirmed proposals. MCP/tool output still has no approved durable
+memory contract and stays off. Organization-scoped assistant execution does not
+grant organization memory access; the memory contract currently has owner,
+agent, run and project boundaries only.
 
 The optional Mem0 SDK is pinned to the locked `mem0ai==2.2.1` release. The
 application uses the SDK through its provider adapter and does not copy Mem0

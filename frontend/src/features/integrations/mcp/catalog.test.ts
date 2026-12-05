@@ -11,7 +11,7 @@ const connection = (serverName: string, id = serverName): McpConnection => ({
     generation: 1,
     discovered_at: null,
     last_checked_at: null,
-    tools: [{ id: `${id}-tool`, name: "search", description: "", approved: true, version: 1,
+    tools: [{ id: `${id}-tool`, name: "search", description: "", approved: true, executable: true, eligible_reason: null, version: 1,
         input_schema: { type: "object" }, fingerprint: "test" }],
 });
 
@@ -70,6 +70,24 @@ describe("integration catalog", () => {
         );
         expect(connectionStatus(noConsent.find((entry) => entry.title === "GitHub")!).label).toBe(
             "Permissions required",
+        );
+    });
+
+    it("reports permissions required when approved tools are not executable due to missing scopes", () => {
+        const scoped = connection("github");
+        scoped.tools[0] = { ...scoped.tools[0]!, approved: true, executable: false, eligible_reason: "missing provider scopes: issues:read" };
+        const entries = buildCatalog([server("github")], [scoped]);
+        expect(connectionStatus(entries.find((entry) => entry.title === "GitHub")!).label).toBe(
+            "Permissions required",
+        );
+    });
+
+    it("reports connected when approved tools are executable", () => {
+        const scoped = connection("github");
+        scoped.tools[0] = { ...scoped.tools[0]!, approved: true, executable: true, eligible_reason: null };
+        const entries = buildCatalog([server("github")], [scoped]);
+        expect(connectionStatus(entries.find((entry) => entry.title === "GitHub")!).label).toBe(
+            "Connected",
         );
     });
 });

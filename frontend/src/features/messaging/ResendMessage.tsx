@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { messagingApi, type Channel, type Message } from "@/api/messaging";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,40 +38,104 @@ function useRefreshHistory(userId: string) {
 }
 
 /** Explicit, owner-scoped resend bound to the original reviewed phone. */
+function resendEligible(message: Message): boolean {
+    return message.direction === "outbound" && (message.status === "uncertain" || message.status === "failed");
+}
+
+function channelMatchesMessage(channel: Channel | undefined, message: Message): boolean {
+    return (
+        !!message.binding_id &&
+        channel?.binding_id === message.binding_id &&
+        (channel?.installation_id ?? null) === (message.installation_id ?? null) &&
+        channel?.provider === message.provider
+    );
+}
+
+function channelUsable(channel: Channel | undefined): boolean {
+    return (
+        channel?.linked === true &&
+        channel.configured === true &&
+        channel.window_open !== false &&
+        channel.delivery_allowed !== false
+    );
+}
+
+function canResend(message: Message, channel: Channel | undefined, resendEnabled?: boolean): boolean {
+    return (
+        resendEnabled === true &&
+        !!message.binding_id &&
+        channelMatchesMessage(channel, message) &&
+        channelUsable(channel)
+    );
+}
+
+function destinationLabel(channel: Channel | undefined): string {
+    return channel?.address_hint ?? "the original linked phone";
+}
+
 export function ResendMessage({ message, channel, userId }: { message: Message; channel?: Channel; userId: string }) {
     const health = useMessagingHealth(userId);
     const refresh = useRefreshHistory(userId);
-    const [open, setOpen] = useState(false);
-    const [acknowledged, setAcknowledged] = useState(false);
     const bindingId = message.binding_id ?? null;
-    const eligible = message.status === "uncertain" || message.status === "failed";
+    // One stable request ID per unresolved owner/message/binding action. Closing
+    // and reopening the dialog or retrying after an error must reuse it. A
+    // confirmed success (or a different action scope) creates a fresh ID.
+    const attemptKey = `${userId}:${message.id}:${bindingId ?? ""}`;
+    const [open, setOpen] = useState(false);
+    const [acknowledgedKey, setAcknowledgedKey] = useState<string | null>(null);
+    const acknowledged = acknowledgedKey === attemptKey;
+    const attemptRef = useRef<{ key: string; id: string } | null>(null);
+    const submittingRef = useRef(false);
     const resend = useMutation({
         gcTime: 0,
         retry: false,
-        mutationFn: () =>
+        mutationFn: (requestId: string) =>
             messagingApi.resend(message.id, {
-                request_id: crypto.randomUUID(),
+                request_id: requestId,
                 binding_id: bindingId!,
                 acknowledge_duplicate: true,
             }),
-        onSuccess: async () => {
+        onSuccess: async (_job, requestId) => {
+            submittingRef.current = false;
+            // Clear the stored request ID only on confirmed success so that a
+            // subsequent resend of the same action reuses the same idempotency key.
+            if (attemptRef.current?.id === requestId) attemptRef.current = null;
             setOpen(false);
-            setAcknowledged(false);
+            setAcknowledgedKey(null);
             await refresh();
         },
+        onError: () => {
+            submittingRef.current = false;
+        },
     });
-    if (!eligible) return null;
-    const bindingMatches = !channel?.installation_id || channel.installation_id === message.installation_id;
-    if (!health.data?.resend_enabled || !bindingId || !bindingMatches) {
+    if (!resendEligible(message)) return null;
+    if (!canResend(message, channel, health.data?.resend_enabled)) {
         return (
             <p className="text-xs text-muted-foreground">
                 Manual resend is disabled. Check the original phone before composing a new message.
             </p>
         );
     }
-    const destination = channel?.address_hint ?? "the original linked phone";
+    const destination = destinationLabel(channel);
+    function requestId(): string {
+        // Reuse the stored request ID if the scope (user/message/binding) has not
+        // changed; only generate a fresh UUID when the action scope changes.
+        if (!attemptRef.current || attemptRef.current.key !== attemptKey) {
+            attemptRef.current = { key: attemptKey, id: crypto.randomUUID() };
+        }
+        return attemptRef.current.id;
+    }
+    function submitResend() {
+        if (!acknowledged || resend.isPending || submittingRef.current) return;
+        submittingRef.current = true;
+        resend.mutate(requestId());
+    }
+    function changeOpen(next: boolean) {
+        setOpen(next);
+        if (!next) setAcknowledgedKey(null);
+    }
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={changeOpen}>
             <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
                 <RotateCcw aria-hidden="true" /> Resend explicitly
             </DialogTrigger>
@@ -81,19 +145,23 @@ export function ResendMessage({ message, channel, userId }: { message: Message; 
                     <DialogDescription>
                         The original delivery may already have reached the provider. Resending can create a duplicate.
                         The new message keeps the original reviewed phone binding and is blocked if that binding
-                        changed.
+                        changed. Reloading the page clears this retry identity; review history before starting another
+                        resend.
                     </DialogDescription>
                 </DialogHeader>
                 <label className="flex items-start gap-2 text-sm">
-                    <Checkbox checked={acknowledged} onCheckedChange={(value) => setAcknowledged(Boolean(value))} />I
-                    understand this explicit resend may duplicate the original message.
+                    <Checkbox
+                        checked={acknowledged}
+                        onCheckedChange={(value) => setAcknowledgedKey(value ? attemptKey : null)}
+                    />
+                    I understand this explicit resend may duplicate the original message.
                 </label>
                 {resend.isError && <p role="alert">{errorText(resend.error)}</p>}
                 <div className="flex flex-wrap gap-2">
-                    <Button type="button" disabled={!acknowledged || resend.isPending} onClick={() => resend.mutate()}>
+                    <Button type="button" disabled={!acknowledged || resend.isPending} onClick={submitResend}>
                         {resend.isPending ? "Queuing resend…" : "Confirm resend"}
                     </Button>
-                    <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+                    <Button type="button" variant="ghost" onClick={() => changeOpen(false)}>
                         Cancel
                     </Button>
                 </div>

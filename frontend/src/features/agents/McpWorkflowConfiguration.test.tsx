@@ -10,8 +10,8 @@ vi.mock("@/api/mcpConnections", () => ({
     listMcpConnections: vi.fn().mockResolvedValue([{
         id: "c1", server_name: "reference", available: true, status: "connected",
         tools: [
-            { id: "mcp_approved", name: "search", fingerprint: "reviewed", approved: true },
-            { id: "mcp_unapproved", name: "unapproved", fingerprint: "hidden", approved: false },
+            { id: "mcp_approved", name: "search", fingerprint: "reviewed", approved: true, executable: true, eligible_reason: null },
+            { id: "mcp_unapproved", name: "unapproved", fingerprint: "hidden", approved: false, executable: true, eligible_reason: null },
         ],
     }]),
 }));

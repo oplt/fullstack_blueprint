@@ -189,6 +189,28 @@
       ],
       "title": "Audit failures in the last five minutes",
       "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 16},
+      "id": 8,
+      "targets": [
+        {"expr": "sum by (reason) (increase(mcp_health_failures_total[5m]))", "refId": "A"}
+      ],
+      "title": "Health failures by reason",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short"}},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 16},
+      "id": 9,
+      "targets": [
+        {"expr": "sum by (reason) (increase(mcp_tool_failures_total[5m]))", "refId": "A"}
+      ],
+      "title": "Tool failures by reason",
+      "type": "timeseries"
     }
   ],
   "time": {
