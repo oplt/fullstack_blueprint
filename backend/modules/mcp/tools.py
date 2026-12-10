@@ -141,9 +141,7 @@ def _select_tools(
         )
         name_terms = terms(searchable)
         relevance = len(prompt_terms & name_terms)
-        if prompt_terms and all(
-            term in searchable.casefold() for term in prompt_terms
-        ):
+        if prompt_terms and all(term in searchable.casefold() for term in prompt_terms):
             relevance += 2
         ranked.append((-relevance, ranks[connection], connection, name, size))
         ranks[connection] += 1
@@ -221,6 +219,7 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913, PLR0915
     expected_fingerprints: dict[str, str] | None = None,
     prompt: str = "",
     tool_limit: int = MAX_MCP_TOOLS,
+    required_ids: set[str] | None = None,
 ) -> list[str]:
     if allowed_ids is not None and len(allowed_ids) > min(MAX_MCP_TOOLS, tool_limit):
         raise HTTPException(422, "Too many requested MCP tools")
@@ -303,11 +302,27 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913, PLR0915
             )
             for definition in registry.schemas()
         )
+        required_sizes = [
+            entry
+            for entry in sizes
+            if tool_id(entry[0], candidates[entry[0], entry[1]][1]) in (required_ids or set())
+        ]
+        if required_ids and not required_ids <= matched_ids:
+            raise HTTPException(409, "Required MCP tools are no longer authorized")
         selected = _select_tools(
-            sizes,
+            required_sizes,
             prompt,
             tool_limit=min(MAX_MCP_TOOLS, tool_limit),
             byte_limit=max(0, MAX_MODEL_SCHEMA_BYTES - native_bytes),
+            required=True,
+        )
+        selected += _select_tools(
+            [entry for entry in sizes if entry not in required_sizes],
+            prompt,
+            tool_limit=max(0, min(MAX_MCP_TOOLS, tool_limit) - len(selected)),
+            byte_limit=max(
+                0, MAX_MODEL_SCHEMA_BYTES - native_bytes - sum(s for _, _, s in selected)
+            ),
             required=allowed_ids is not None,
             metadata=tool_metadata,
         )
@@ -316,9 +331,7 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913, PLR0915
         registered: list[str] = []
         for cid, name, _ in selected:
             server, item = candidates[cid, name]
-            identifier = _register_tool(
-                registry, owner=owner, cid=cid, server=server, item=item
-            )
+            identifier = _register_tool(registry, owner=owner, cid=cid, server=server, item=item)
             if identifier is not None:
                 registered.append(identifier)
         return registered

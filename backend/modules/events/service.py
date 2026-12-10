@@ -31,11 +31,15 @@ class OutboxService:
         *,
         limit: int = 100,
     ) -> int:
-        """Deliver a claimed batch with idempotent status transitions."""
+        """Commit each event before claiming the next one."""
 
         delivered = 0
-        rows = await self.repository.claim_batch(limit=limit)
-        for row in rows:
+        for _ in range(limit):
+            rows = await self.repository.claim_batch(limit=1)
+            if not rows:
+                await self.db.rollback()
+                break
+            row = rows[0]
             try:
                 handler = handlers.get(row.event_type)
                 event = DomainEvent.model_validate(row.payload_json)
@@ -56,7 +60,7 @@ class OutboxService:
             else:
                 await self.repository.mark_published(row)
                 delivered += 1
-        await self.db.commit()
+            await self.db.commit()
         return delivered
 
     async def consume_once(

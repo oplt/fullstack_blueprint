@@ -292,6 +292,43 @@ def test_descriptor_revision_tracks_full_metadata_and_removal():
     )
 
 
+def test_catalog_churn_rejects_overflow_without_forgetting_revisions():
+    history = []
+    for index in range(64):
+        history = revision_catalog(
+            [{"name": f"tool_{index}", "description": "", "schema": SCHEMA}], history
+        )
+    assert len(history) == 64
+    before = [dict(item) for item in history]
+    with pytest.raises(HTTPException) as exc:
+        revision_catalog([{"name": "tool_64", "description": "", "schema": SCHEMA}], history)
+    assert exc.value.status_code == 409
+    assert history == before
+    revived = revision_catalog([{"name": "tool_0", "description": "", "schema": SCHEMA}], history)
+    assert len(revived) == 64
+    assert revived[0]["version"] == 2
+    assert all(
+        set(item) == {"name", "version", "revision", "removed", "fingerprint_format"}
+        for item in revived
+        if item.get("removed")
+    )
+
+
+def test_catalog_byte_bound_is_exact_and_preserves_input(monkeypatch):
+    import json  # noqa: PLC0415
+
+    descriptor = {"name": "search", "description": "é", "schema": SCHEMA}
+    expected = revision_catalog([descriptor], [])
+    size = len(json.dumps(expected, ensure_ascii=True, allow_nan=False).encode())
+    monkeypatch.setattr(registry, "MAX_CATALOG_BYTES", size)
+    assert revision_catalog([descriptor], []) == expected
+    monkeypatch.setattr(registry, "MAX_CATALOG_BYTES", size - 1)
+    with pytest.raises(HTTPException) as exc:
+        revision_catalog([descriptor], [])
+    assert exc.value.status_code == 409
+    assert "version" not in descriptor
+
+
 @pytest.mark.asyncio
 async def test_duplicate_remote_name_rejected_even_when_first_descriptor_is_invalid():
     session = SimpleNamespace(
@@ -465,6 +502,8 @@ def test_view_marks_scope_ineligible_tools_not_executable():
     }
     row = SimpleNamespace(
         id="conn-123",
+        label=None,
+        organization_id=None,
         server_name="test",
         endpoint_hash=server.endpoint_hash,
         status="connected",
@@ -498,6 +537,8 @@ def test_view_marks_scope_eligible_tools_executable():
     }
     row = SimpleNamespace(
         id="conn-123",
+        label=None,
+        organization_id=None,
         server_name="test",
         endpoint_hash=server.endpoint_hash,
         status="connected",
@@ -531,6 +572,8 @@ def test_view_no_required_scopes_means_executable_with_empty_scopes():
         id="conn-123",
         server_name="test",
         endpoint_hash=SERVER.endpoint_hash,
+        label=None,
+        organization_id=None,
         status="connected",
         generation=1,
         discovered_at=None,
@@ -544,6 +587,35 @@ def test_view_no_required_scopes_means_executable_with_empty_scopes():
     assert len(view.tools) == 1
     assert view.tools[0].executable is True
     assert view.tools[0].eligible_reason is None
+
+
+@pytest.mark.parametrize(
+    ("status", "scopes", "schema", "reason"),
+    [
+        ("connected", None, SCHEMA, "credentials"),
+        ("revoked", [], SCHEMA, "revoked"),
+        ("unhealthy", [], SCHEMA, "connection"),
+        ("connected", [], {"type": "object", "x-provider-extension": True}, "schema"),
+    ],
+)
+def test_view_never_reports_unavailable_tools_executable(status, scopes, schema, reason):
+    row = McpConnection(
+        id="connection",
+        owner_id="owner",
+        provider_account_id="account",
+        integration_id="integration",
+        server_name="test",
+        status=status,
+        endpoint_hash=SERVER.endpoint_hash,
+        generation=0,
+        approved=[],
+        catalog=[{"name": "search", "description": "", "schema": schema, "fingerprint_format": 2}],
+    )
+    view = mcp_service.McpService(None).view(row, {"test": SERVER}, granted_scopes=scopes)
+    assert not view.tools[0].executable
+    assert reason in view.tools[0].eligible_reason
+    if scopes is None:
+        assert view.status == "unhealthy"
 
 
 def test_consent_rejects_scope_ineligible_tool():
@@ -568,6 +640,9 @@ def test_consent_rejects_scope_ineligible_tool():
     )
 
     class FakeDb:
+        async def scalar(self, _stmt):
+            return []
+
         async def get(self, model, _ident):
             if model is TenantIntegration:
                 return SimpleNamespace(granted_scopes_json=[], status="active")
@@ -621,9 +696,14 @@ def test_consent_allows_revoking_scope_ineligible_tool():
         catalog=[{"name": "search", "description": "", "schema": SCHEMA, "version": 1}],
         approved=[identifier],
         integration_id="integration",
+        label=None,
+        organization_id=None,
     )
 
     class FakeDb:
+        async def scalar(self, _stmt):
+            return []
+
         async def get(self, model, _ident):
             if model is TenantIntegration:
                 return SimpleNamespace(granted_scopes_json=[], status="active")
@@ -663,9 +743,7 @@ async def test_connect_passes_before_session_to_discover(monkeypatch):
     """Connect must pass a before_session revalidation callback to client.discover."""
     captured = {}
 
-    async def fake_discover(
-        _server, _headers, *, _timeout_seconds, _principal, before_session=None, **_kwargs
-    ):
+    async def fake_discover(_server, _headers, *, before_session=None, **_kwargs):
         captured["before_session"] = before_session
         raise HTTPException(409, "discover aborted for test")
 
@@ -703,6 +781,7 @@ async def test_connect_passes_before_session_to_discover(monkeypatch):
 async def test_connect_revalidate_rejects_config_change(monkeypatch):
     """Connect's before_session must reject when server config changes before remote I/O."""
     captured = {}
+    monkeypatch.setattr(mcp_service.PlatformConfigService, "ensure_module_enabled", AsyncMock())
     catalog_calls = []
 
     async def fake_catalog():
@@ -711,9 +790,7 @@ async def test_connect_revalidate_rejects_config_change(monkeypatch):
             return {"test": SERVER}  # connect finds server, proceeds to discover
         return {}  # before_session: server vanished -> reject
 
-    async def fake_discover(
-        _server, _headers, *, _timeout_seconds, _principal, before_session=None, **_kwargs
-    ):
+    async def fake_discover(_server, _headers, *, before_session=None, **_kwargs):
         captured["before_session"] = before_session
         if before_session is not None:
             await before_session()
@@ -762,12 +839,15 @@ async def test_execute_passes_on_dispatch_to_invoke(monkeypatch):  # noqa: C901
         *,
         before_dispatch,
         on_dispatch=None,
-        _before_session=None,
+        before_session=None,
         _principal=None,
         **_kwargs,
     ):
         captured["on_dispatch"] = on_dispatch
         captured["before_dispatch"] = before_dispatch
+        await before_session()
+        await before_dispatch()
+        await on_dispatch()
         return {"ok": True}
 
     monkeypatch.setattr(mcp_service.client, "invoke", fake_invoke)
@@ -789,7 +869,7 @@ async def test_execute_passes_on_dispatch_to_invoke(monkeypatch):  # noqa: C901
             return None
 
         async def scalar(self, _stmt):
-            return None
+            return SimpleNamespace(status="active", encrypted_credentials="encrypted")
 
     class FakeIntegrations:
         async def audit(self, *_args, **_kwargs):
@@ -816,8 +896,11 @@ async def test_execute_passes_on_dispatch_to_invoke(monkeypatch):  # noqa: C901
         async def headers(self, _owner, _row, _server):
             return {"Authorization": "Bearer token"}
 
-        async def _verify_execution(self, _owner, _cid, _identifier, _snapshot, _integration_id):
-            return SimpleNamespace(), SERVER, catalog_item
+        async def _verify_execution(
+            self, _owner, _cid, _identifier, _snapshot, _integration_id, *, lock=False
+        ):
+            del lock
+            return SimpleNamespace(integration_id="integration"), SERVER, catalog_item
 
     service = FakeService(FakeDb())  # type: ignore[arg-type]
     service.integrations = FakeIntegrations

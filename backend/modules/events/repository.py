@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,13 +33,10 @@ class OutboxRepository:
             dedupe_key=event.dedupe_key,
         )
         statement = (
-            insert(OutboxEvent).values(**values).on_conflict_do_nothing().returning(OutboxEvent.id)
+            insert(OutboxEvent).values(**values).on_conflict_do_nothing().returning(OutboxEvent)
         )
-        inserted_id = (await self.db.execute(statement)).scalar_one_or_none()
-        if inserted_id is not None:
-            inserted_event = await self.db.get(OutboxEvent, inserted_id)
-            if inserted_event is None:
-                raise RuntimeError("Inserted outbox event could not be loaded")
+        inserted_event = (await self.db.scalars(statement)).one_or_none()
+        if inserted_event is not None:
             return inserted_event
 
         conditions = [OutboxEvent.event_id == event.event_id]
@@ -93,6 +90,52 @@ class OutboxRepository:
             row.attempts += 1
         await self.db.flush()
         return rows
+
+    async def latest_delivery_states(
+        self, *, event_type: str, aggregate_type: str, aggregate_ids: list[str]
+    ) -> dict[str, tuple[str, datetime | None, int]]:
+        if not aggregate_ids:
+            return {}
+        ranked = (
+            select(
+                OutboxEvent.aggregate_id,
+                OutboxEvent.status,
+                OutboxEvent.published_at,
+                OutboxEvent.updated_at,
+                func.count(OutboxEvent.id)
+                .over(partition_by=OutboxEvent.aggregate_id)
+                .label("delivery_count"),
+                func.row_number()
+                .over(
+                    partition_by=OutboxEvent.aggregate_id,
+                    order_by=(OutboxEvent.created_at.desc(), OutboxEvent.id.desc()),
+                )
+                .label("rank"),
+            )
+            .where(
+                OutboxEvent.event_type == event_type,
+                OutboxEvent.aggregate_type == aggregate_type,
+                OutboxEvent.aggregate_id.in_(aggregate_ids),
+            )
+            .subquery()
+        )
+        rows = await self.db.execute(
+            select(
+                ranked.c.aggregate_id,
+                ranked.c.status,
+                ranked.c.published_at,
+                ranked.c.updated_at,
+                ranked.c.delivery_count,
+            ).where(ranked.c.rank == 1)
+        )
+        return {
+            aggregate_id: (
+                status,
+                (published_at or updated_at) if status == "published" else updated_at,
+                delivery_count,
+            )
+            for aggregate_id, status, published_at, updated_at, delivery_count in rows
+        }
 
     async def mark_published(self, row: OutboxEvent) -> None:
         row.status = "published"

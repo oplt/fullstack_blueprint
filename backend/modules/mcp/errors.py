@@ -60,6 +60,9 @@ def remote_error(  # noqa: C901, PLR0911
         return error
     if isinstance(error, ExceptionGroup):
         errors = [remote_error(child) for child in error.exceptions]
+        guard = next((e for e in errors if not isinstance(e, McpFailure)), None)
+        if guard is not None:
+            return guard
         failures = [e for e in errors if isinstance(e, McpFailure)]
         if not failures:
             return errors[0]

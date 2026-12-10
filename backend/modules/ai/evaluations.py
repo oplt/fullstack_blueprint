@@ -23,9 +23,32 @@ from backend.modules.identity.repository import IdentityRepository
 
 _EVALUATION_KEYSET_PAGE = 200
 _EVALUATION_PERSIST_BATCH = 200
+_EVALUATION_FLUSH_INTERVAL_SECONDS = 5.0
+_EVALUATION_HEARTBEAT_SECONDS = 60
 _execution: ContextVar[tuple[str, str, datetime] | None] = ContextVar(
     "evaluation_execution", default=None
 )
+
+
+class EvaluationLeaseLost(RuntimeError):
+    pass
+
+
+async def _renew_evaluation_lease_once(run_id: str, owner: str) -> bool:
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415 - independent lease session
+
+    async with SessionLocal() as db:
+        if not await AiRepository(db).owns_evaluation_run(run_id, owner):
+            return False
+        await db.commit()
+        return True
+
+
+async def _renew_evaluation_lease(run_id: str, owner: str) -> None:
+    while True:
+        await asyncio.sleep(_EVALUATION_HEARTBEAT_SECONDS)
+        if not await _renew_evaluation_lease_once(run_id, owner):
+            raise EvaluationLeaseLost("Evaluation execution lease lost")
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,11 +131,17 @@ async def _commit_results(
         repo = AiRepository(db)
         execution = _execution.get()
         if execution and not await repo.owns_evaluation_run(run_id, execution[1]):
-            raise RuntimeError("Evaluation execution lease lost")
+            raise EvaluationLeaseLost("Evaluation execution lease lost")
         await repo.create_evaluation_run_items_batch(items)
         await db.commit()
     for result in batch:
         del pending[result.case_id]
+
+
+async def _flush_pending_results(run_id: str, pending: dict[str, _EvaluationCaseResult]) -> None:
+    while pending:
+        batch = list(islice(pending.values(), _EVALUATION_PERSIST_BATCH))
+        await _commit_results(run_id, batch, pending)
 
 
 async def _persist_evaluation_results(
@@ -121,15 +150,29 @@ async def _persist_evaluation_results(
     pending: dict[str, _EvaluationCaseResult],
 ) -> None:
     batch: list[_EvaluationCaseResult] = []
+    loop = asyncio.get_running_loop()
+    deadline = 0.0
     while True:
-        result = await results.get()
-        if result is not None:
-            batch.append(result)
-        if batch and (len(batch) == _EVALUATION_PERSIST_BATCH or result is None):
+        try:
+            result = (
+                await asyncio.wait_for(results.get(), max(0.0, deadline - loop.time()))
+                if batch
+                else await results.get()
+            )
+        except TimeoutError:
             await _commit_results(evaluation_run_id, batch, pending)
             batch.clear()
+            continue
         if result is None:
+            if batch:
+                await _commit_results(evaluation_run_id, batch, pending)
             return
+        if not batch:
+            deadline = loop.time() + _EVALUATION_FLUSH_INTERVAL_SECONDS
+        batch.append(result)
+        if len(batch) >= _EVALUATION_PERSIST_BATCH or loop.time() >= deadline:
+            await _commit_results(evaluation_run_id, batch, pending)
+            batch.clear()
 
 
 def score_evaluation_case(
@@ -254,7 +297,7 @@ class AiEvaluationService(AiBaseService):
             if execution and not await case_service.repo.owns_evaluation_run(
                 execution[0], execution[1]
             ):
-                raise RuntimeError("Evaluation execution lease lost")
+                raise EvaluationLeaseLost("Evaluation execution lease lost")
             await db.commit()
             existing = await case_service.repo.get_run_for_user(prompt.user_id, ai_run_id)
             await db.rollback()
@@ -359,26 +402,34 @@ class AiEvaluationService(AiBaseService):
                 execution_run.dataset_id,
                 execution_run.prompt_version_id,
             ) != (user_id, dataset_id, prompt_version_id):
+                await self.db.rollback()
                 return
             token = _execution.set((evaluation_run_id, owner, execution_run.created_at))
-            prompt = await self._execution_prompt(user_id, dataset_id, prompt_version_id)
-
             # Atomic claim: only one worker may transition queued -> running, so
             # duplicate Celery deliveries cannot execute the same run twice.
             claimed = await self.repo.claim_evaluation_run(evaluation_run_id, owner=owner)
             if not claimed:
+                await self.db.rollback()
                 logger.info(
                     "Evaluation run %s already claimed/executed; skipping",
                     evaluation_run_id,
                 )
                 return
             await self.db.commit()
+            prompt = await self._execution_prompt(user_id, dataset_id, prompt_version_id)
+            await self.db.commit()
 
-            await self._run_evaluation_cases(
-                prompt=prompt,
-                dataset_id=dataset_id,
-                evaluation_run_id=evaluation_run_id,
-            )
+            async with asyncio.TaskGroup() as group:
+                heartbeat = group.create_task(_renew_evaluation_lease(evaluation_run_id, owner))
+                try:
+                    await self._run_evaluation_cases(
+                        prompt=prompt,
+                        dataset_id=dataset_id,
+                        evaluation_run_id=evaluation_run_id,
+                    )
+                finally:
+                    heartbeat.cancel()
+            await self._end_evaluation_run(evaluation_run_id, status="completed")
         except asyncio.CancelledError:
             if claimed:
                 await self._end_evaluation_run(evaluation_run_id, status="cancelled")
@@ -439,6 +490,8 @@ class AiEvaluationService(AiBaseService):
                             case.id, ai_run_id, 0.0, False, "Execution interrupted", "cancelled"
                         )
                         raise
+                    except EvaluationLeaseLost:
+                        raise
                     except Exception as exc:
                         provider = exc if isinstance(exc, AiProviderError) else exc.__cause__
                         notes = (
@@ -470,12 +523,13 @@ class AiEvaluationService(AiBaseService):
         except (Exception, asyncio.CancelledError):
             # All tasks have stopped. Flush finished and interrupted attempts,
             # including a batch whose commit acknowledgement was interrupted.
-            while pending:
-                batch = list(islice(pending.values(), _EVALUATION_PERSIST_BATCH))
-                await _commit_results(evaluation_run_id, batch, pending)
+            execution = _execution.get()
+            if execution and not await _renew_evaluation_lease_once(
+                evaluation_run_id, execution[1]
+            ):
+                raise
+            await _flush_pending_results(evaluation_run_id, pending)
             raise
-
-        await self._end_evaluation_run(evaluation_run_id, status="completed")
 
     async def _end_evaluation_run(
         self, evaluation_run_id: str, *, status: str = "failed", notes: str | None = None

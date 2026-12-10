@@ -1488,6 +1488,7 @@ export type ConnectionView = {
     "discovered_at": string | null;
     "error_code"?: string | null;
     "generation": number;
+    "granted_scopes"?: Array<string>;
     "id": string;
     "label"?: string | null;
     "last_checked_at": string | null;
@@ -1500,6 +1501,7 @@ export type ConnectionView = {
 export type ConnectRequest = {
     "bearer_token"?: string | null;
     "label"?: string | null;
+    "reconnect_connection_id"?: string | null;
     "server_name": string;
   };
 

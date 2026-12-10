@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 
 from backend.core.config import settings
 from backend.modules.ai.repository import MAX_EVALUATION_ATTEMPTS, AiRepository
@@ -67,17 +68,20 @@ async def queue_evaluation_run(
     )
 
 
-async def enqueue_evaluation_event(db, run) -> None:
+async def enqueue_evaluation_event(db, run, *, repair_index: int | None = None) -> None:
     from backend.modules.events.domain import DomainEvent  # noqa: PLC0415
     from backend.modules.events.service import OutboxService  # noqa: PLC0415
 
+    dedupe_key = f"evaluation:{run.id}:{run.execution_attempts}"
+    if repair_index is not None:
+        dedupe_key = f"{dedupe_key}:repair:{repair_index}"
     await OutboxService(db).enqueue(
         DomainEvent(
             event_type="ai.evaluation.queued.v1",
             aggregate_type="ai_evaluation_run",
             aggregate_id=run.id,
             producer="ai",
-            dedupe_key=f"evaluation:{run.id}:{run.execution_attempts}",
+            dedupe_key=dedupe_key,
             payload={
                 "evaluation_run_id": run.id,
                 "user_id": run.user_id,
@@ -95,8 +99,6 @@ async def publish_evaluation_event(event) -> None:
 
 
 async def recover_evaluations(db) -> None:
-    from datetime import UTC, datetime, timedelta  # noqa: PLC0415
-
     from sqlalchemy import select  # noqa: PLC0415
 
     from backend.modules.ai.models import AiEvaluationRun  # noqa: PLC0415
@@ -120,4 +122,73 @@ async def recover_evaluations(db) -> None:
         else:
             run.status = "queued"
             await enqueue_evaluation_event(db, run)
+    # Give dispatched broker jobs 15 minutes to start before repairing legacy queued runs.
+    await _repair_queued_evaluations(db, now - timedelta(minutes=15))
     await db.commit()
+
+
+async def _repair_queued_evaluations(db, cutoff: datetime) -> None:
+    """Repair only aged queued runs whose latest delivery is terminal."""
+    from sqlalchemy import and_, func, or_, select  # noqa: PLC0415
+    from sqlalchemy.orm import aliased  # noqa: PLC0415
+
+    from backend.modules.ai.models import AiEvaluationRun  # noqa: PLC0415
+    from backend.modules.events.models import OutboxEvent  # noqa: PLC0415
+    from backend.modules.events.repository import OutboxRepository  # noqa: PLC0415
+
+    candidate = aliased(OutboxEvent)
+    latest_id = (
+        select(candidate.id)
+        .where(
+            candidate.aggregate_id == AiEvaluationRun.id,
+            candidate.aggregate_type == "ai_evaluation_run",
+            candidate.event_type == "ai.evaluation.queued.v1",
+        )
+        .order_by(candidate.created_at.desc(), candidate.id.desc())
+        .limit(1)
+        .correlate(AiEvaluationRun)
+        .scalar_subquery()
+    )
+    runs = list(
+        await db.scalars(
+            select(AiEvaluationRun)
+            .join(OutboxEvent, OutboxEvent.id == latest_id)
+            .where(
+                AiEvaluationRun.status == "queued",
+                AiEvaluationRun.created_at < cutoff,
+                or_(
+                    and_(
+                        OutboxEvent.status == "published",
+                        func.coalesce(OutboxEvent.published_at, OutboxEvent.updated_at) < cutoff,
+                    ),
+                    and_(OutboxEvent.status == "dead_letter", OutboxEvent.updated_at < cutoff),
+                ),
+            )
+            .order_by(AiEvaluationRun.created_at, AiEvaluationRun.id)
+            .limit(100)
+            .with_for_update(of=AiEvaluationRun, skip_locked=True)
+        )
+    )
+    states = await OutboxRepository(db).latest_delivery_states(
+        event_type="ai.evaluation.queued.v1",
+        aggregate_type="ai_evaluation_run",
+        aggregate_ids=[run.id for run in runs],
+    )
+    for run in runs:
+        state = states.get(run.id)
+        if state is None:
+            continue
+        status, terminal_at, delivery_count = state
+        if (
+            status not in {"published", "dead_letter"}
+            or terminal_at is None
+            or terminal_at > cutoff
+        ):
+            continue
+        if (
+            run.execution_attempts >= MAX_EVALUATION_ATTEMPTS
+            or delivery_count >= MAX_EVALUATION_ATTEMPTS
+        ):
+            run.status, run.completed_at = "failed", datetime.now(UTC)
+        else:
+            await enqueue_evaluation_event(db, run, repair_index=delivery_count)

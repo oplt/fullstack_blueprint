@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from backend.core.config import settings
+from backend.modules.ai import evaluations
 from backend.modules.ai.contracts import (
     AiProviderResponse,
     AiRunCompletedEvent,
@@ -132,3 +134,53 @@ async def test_count_dataset_cases_uses_count_query() -> None:
     repo = _repo(AsyncMock())
     repo.db.scalar.return_value = 42
     assert await repo.count_dataset_cases("dataset-1") == 42
+
+
+@pytest.mark.asyncio
+async def test_low_volume_evaluation_result_flushes_before_sentinel(monkeypatch) -> None:
+    monkeypatch.setattr(evaluations, "_EVALUATION_FLUSH_INTERVAL_SECONDS", 0.02, raising=False)
+    result = evaluations._EvaluationCaseResult("case-1", "run-1", 1.0, True, "passed")
+    queue = asyncio.Queue()
+    pending = {result.case_id: result}
+    committed = asyncio.Event()
+    batches = []
+
+    async def commit(_run_id, batch, current):
+        batches.append([item.case_id for item in batch])
+        current.pop(result.case_id)
+        committed.set()
+
+    monkeypatch.setattr(evaluations, "_commit_results", commit)
+    writer = asyncio.create_task(evaluations._persist_evaluation_results(queue, "run", pending))
+    try:
+        await queue.put(result)
+        await asyncio.wait_for(committed.wait(), 1)
+        assert not writer.done()
+        await queue.put(None)
+        await writer
+    finally:
+        writer.cancel()
+    assert batches == [["case-1"]]
+    assert pending == {}
+
+
+@pytest.mark.asyncio
+async def test_empty_queue_does_not_flush_and_cancelled_commit_keeps_pending(monkeypatch) -> None:
+    monkeypatch.setattr(evaluations, "_EVALUATION_FLUSH_INTERVAL_SECONDS", 0.02, raising=False)
+    queue = asyncio.Queue()
+    result = evaluations._EvaluationCaseResult("case-1", "run-1", 1.0, True, "passed")
+    pending = {result.case_id: result}
+    calls = []
+
+    async def cancelled_commit(_run_id, _batch, _pending):
+        calls.append(1)
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(evaluations, "_commit_results", cancelled_commit)
+    writer = asyncio.create_task(evaluations._persist_evaluation_results(queue, "run", pending))
+    await asyncio.sleep(0.06)
+    assert calls == []
+    await queue.put(result)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(writer, 0.2)
+    assert pending == {"case-1": result}

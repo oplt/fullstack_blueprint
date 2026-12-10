@@ -8,12 +8,15 @@ from importlib.util import find_spec
 from typing import Literal
 from urllib.parse import urlsplit
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from backend.core.config import settings
 from backend.core.safe_http import validate_url
 
 MAX_SERVERS = 32
+MAX_CATALOG_ENTRIES = 64
+MAX_CATALOG_BYTES = 4 * 1024 * 1024
 # Active accounts per owner scope (personal user or organization) and server.
 MAX_ACCOUNTS_PER_SERVER = 4
 FINGERPRINT_FORMAT = 2
@@ -292,28 +295,16 @@ def revision_catalog(
         for item in previous
         if item["name"] not in active
     )
-    # Enforce tombstone bound: prune oldest tombstones when catalog exceeds
-    # MAX_SERVERS, but never remove a tombstone if its name re-appears in the
-    # current catalog without a fresh revision. This prevents "baseline
-    # resurrection" where a stale tombstone could be dropped and the same
-    # descriptor re-registered with an old revision.
-    if len(result) > MAX_SERVERS * 2:
-        # Keep only the most recent tombstone per name; drop older ones.
-        by_name: dict[str, dict] = {}
-        for entry in result:
-            if entry.get("removed") and entry["name"] not in by_name:
-                by_name[entry["name"]] = entry
-        # Filter to one tombstone per name, preserving order
-        deduped = []
-        seen = set()
-        for entry in result:
-            if entry.get("removed") and entry["name"] in by_name:
-                if entry["name"] not in seen:
-                    deduped.append(entry)
-                    seen.add(entry["name"])
-            elif not entry.get("removed"):
-                deduped.append(entry)
-        result = deduped
+    # Never discard revision memory: pruning can resurrect an old workflow
+    # fingerprint when the same remote name returns. Without a persisted epoch,
+    # overflow requires a new connection identity rather than a history reset.
+    if (
+        len(result) > MAX_CATALOG_ENTRIES
+        or len(json.dumps(result, ensure_ascii=True, allow_nan=False).encode()) > MAX_CATALOG_BYTES
+    ):
+        raise HTTPException(
+            409, "MCP catalog history limit reached; reduce catalog size or connect a new account"
+        )
     return result
 
 

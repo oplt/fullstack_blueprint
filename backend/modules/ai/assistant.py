@@ -143,6 +143,13 @@ async def discover_assistant_tools(  # noqa: C901, PLR0912, PLR0915
                     organization_id=scope.organization_id,
                     prompt=prompt,
                     tool_limit=settings.ASSISTANT_MAX_TOOLS,
+                    required_ids={
+                        str(item["identifier"])
+                        for item in (required_tools or [])
+                        if str(item.get("identifier", "")).startswith("mcp_")
+                    }
+                    if enforce_required
+                    else None,
                 )
             )
             identifiers += sorted(external_ids)
@@ -232,7 +239,7 @@ async def discover_assistant_tools(  # noqa: C901, PLR0912, PLR0915
             selected += sorted(remaining, key=score)[:available_slots]
     else:
         selected += remaining
-    if mcp_connection_id is not None and not selected:
+    if mcp_connection_id is not None and not any(i in external_ids for i in selected):
         raise HTTPException(409, "Selected connection has no available approved tools")
     descriptors = registry.descriptors(selected)
     return AssistantToolset(

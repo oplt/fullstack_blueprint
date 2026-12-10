@@ -29,9 +29,7 @@ class McpOwnerScope:
 
     @classmethod
     def personal(cls, user_id: str, *, actor_id: str | None = None) -> McpOwnerScope:
-        return cls(
-            kind="personal", tenant_id=user_id, actor_id=actor_id or user_id
-        )
+        return cls(kind="personal", tenant_id=user_id, actor_id=actor_id or user_id)
 
     @classmethod
     def organization(cls, organization_id: str, *, actor_id: str) -> McpOwnerScope:
@@ -78,6 +76,33 @@ class McpRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    @staticmethod
+    def _active_credential_clauses(scope: McpOwnerScope) -> list[ColumnElement[bool]]:
+        tenant, installer = _credential_tenant_clauses(scope)
+        clauses = [
+            TenantIntegration.id == McpConnection.integration_id,
+            tenant,
+            TenantIntegration.provider_account_id == McpConnection.provider_account_id,
+            TenantIntegration.status == "active",
+            TenantIntegration.encrypted_credentials.is_not(None),
+            TenantIntegration.encrypted_credentials != "",
+        ]
+        if installer is not None:
+            clauses.append(installer)
+        return clauses
+
+    async def granted_scopes(
+        self, owner: McpOwnerScope | str, connection_id: str
+    ) -> list[str] | None:
+        scope = McpOwnerScope.coerce(owner)
+        owner_id, organization_id = owner_clauses(scope)
+        return await self.db.scalar(
+            select(TenantIntegration.granted_scopes_json)
+            .select_from(McpConnection)
+            .join(TenantIntegration, and_(*self._active_credential_clauses(scope)))
+            .where(owner_id, organization_id, McpConnection.id == connection_id)
+        )
+
     async def list(
         self, owner: McpOwnerScope | str, *, preferred: Collection[str] = ()
     ) -> list[McpConnection]:
@@ -103,15 +128,11 @@ class McpRepository:
         """Return connections joined with their active integration's granted scopes.
 
         Revoked or stale connections have no active integration and receive None,
-        which means no tool with required scopes is executable on them.
+        which means none of their tools is eligible, even without required scopes.
         """
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
-        tenant, installer = _credential_tenant_clauses(scope)
-        join = [TenantIntegration.id == McpConnection.integration_id, tenant]
-        if installer is not None:
-            join.append(installer)
-        join.append(TenantIntegration.status == "active")
+        join = self._active_credential_clauses(scope)
         stmt = (
             select(McpConnection, TenantIntegration.granted_scopes_json)
             .outerjoin(
@@ -162,11 +183,7 @@ class McpRepository:
         """Paged connections joined with active integration granted scopes."""
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
-        tenant, installer = _credential_tenant_clauses(scope)
-        join = [TenantIntegration.id == McpConnection.integration_id, tenant]
-        if installer is not None:
-            join.append(installer)
-        join.append(TenantIntegration.status == "active")
+        join = self._active_credential_clauses(scope)
         base = (
             select(McpConnection, TenantIntegration.granted_scopes_json)
             .outerjoin(
@@ -180,11 +197,13 @@ class McpRepository:
             )
         )
         if cursor:
-            anchor = await self.db.scalar(
-                select(McpConnection.created_at, McpConnection.id).where(
-                    owner_id, organization_id, McpConnection.id == cursor
+            anchor = (
+                await self.db.execute(
+                    select(McpConnection.created_at, McpConnection.id).where(
+                        owner_id, organization_id, McpConnection.id == cursor
+                    )
                 )
-            )
+            ).first()
             if anchor is None:
                 return None
             base = base.where(tuple_(McpConnection.created_at, McpConnection.id) < anchor)
@@ -198,11 +217,7 @@ class McpRepository:
     ) -> list[tuple[McpConnection, list[str]]]:
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
-        tenant, installer = _credential_tenant_clauses(scope)
-        join = [TenantIntegration.id == McpConnection.integration_id, tenant]
-        if installer is not None:
-            join.append(installer)
-        join.append(TenantIntegration.status == "active")
+        join = self._active_credential_clauses(scope)
         result = await self.db.execute(
             select(McpConnection, TenantIntegration.granted_scopes_json)
             .join(TenantIntegration, and_(*join))
@@ -228,9 +243,7 @@ class McpRepository:
             or 0
         )
 
-    async def count_active_for_server(
-        self, owner: McpOwnerScope | str, server_name: str
-    ) -> int:
+    async def count_active_for_server(self, owner: McpOwnerScope | str, server_name: str) -> int:
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
         return (
@@ -252,7 +265,9 @@ class McpRepository:
     ) -> McpConnection | None:
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
-        stmt = select(McpConnection).where(owner_id, organization_id, McpConnection.id == connection_id)
+        stmt = select(McpConnection).where(
+            owner_id, organization_id, McpConnection.id == connection_id
+        )
         if lock:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
         return await self.db.scalar(stmt)
@@ -262,15 +277,21 @@ class McpRepository:
     ) -> McpConnection | None:
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
-        return await self.db.scalar(
+        result = await self.db.scalars(
             select(McpConnection)
             .where(owner_id, organization_id, McpConnection.server_name == server_name)
+            .order_by(McpConnection.id)
+            .limit(2)
             .execution_options(populate_existing=True)
         )
+        rows = list(result.all())
+        if len(rows) > 1:
+            from fastapi import HTTPException  # noqa: PLC0415
 
-    async def refresh(
-        self, owner: McpOwnerScope | str, connection_id: str
-    ) -> McpConnection | None:
+            raise HTTPException(409, "Select an explicit reconnect target")
+        return rows[0] if rows else None
+
+    async def refresh(self, owner: McpOwnerScope | str, connection_id: str) -> McpConnection | None:
         scope = McpOwnerScope.coerce(owner)
         owner_id, organization_id = owner_clauses(scope)
         stmt = (
@@ -351,7 +372,7 @@ class McpRepository:
         owner: McpOwnerScope | str,
         connection_id: str,
         generation: int,
-        attempt: int,
+        attempt: int | None,
         server_fingerprint: str,
         error_code: str,
         invalidate_tool_ids: list[str] | None = None,

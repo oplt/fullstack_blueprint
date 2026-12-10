@@ -279,12 +279,30 @@ async def discover_server_tools(
         raise HTTPException(422, "Invalid MCP discovery endpoint or credentials") from exc
     # Never hold the request transaction open during remote discovery.
     await db.rollback()
+
+    async def revalidate() -> None:
+        from backend.modules.identity.models import User  # noqa: PLC0415
+        from backend.modules.platform.service import PlatformConfigService  # noqa: PLC0415
+
+        try:
+            require_remote()
+            await PlatformConfigService(db).ensure_module_enabled("ai", fresh=True)
+            admin = await db.scalar(
+                select(User).where(User.id == principal).execution_options(populate_existing=True)
+            )
+            if admin is None or not admin.is_active or not admin.is_admin:
+                raise HTTPException(403, "Administrator access required")
+            validate_server_configuration(server)
+        finally:
+            await db.rollback()
+
     try:
         return await client.discover(
             server,
             {"Authorization": f"Bearer {token}"} if token else {},
             review=True,
             principal=principal,
+            before_session=revalidate,
         )
     except Exception as exc:
         raise remote_error(exc) from None

@@ -12,6 +12,7 @@ class ConnectRequest(BaseModel):
     bearer_token: SecretStr | None = Field(default=None, max_length=8192)
     # UX label only; never an authorization or account identity.
     label: str | None = Field(default=None, max_length=120)
+    reconnect_connection_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class CredentialUpdateRequest(BaseModel):
@@ -37,7 +38,11 @@ class ToolView(BaseModel):
     output_schema: dict | None = None
     fingerprint: str
     approved: bool
-    executable: bool = False
+    executable: bool = Field(
+        default=False,
+        description="Eligible with current connection, credentials, scopes and model schema; "
+        "execution also requires approval.",
+    )
     eligible_reason: str | None = None
     version: int = 1
     policy: ReadToolPolicy = Field(default_factory=ReadToolPolicy)
@@ -54,6 +59,7 @@ class ConnectionView(BaseModel):
     error_code: str | None = None
     label: str | None = None
     owner_scope: Literal["personal", "organization"] = "personal"
+    granted_scopes: list[str] = Field(default_factory=list)
     tools: list[ToolView]
 
 

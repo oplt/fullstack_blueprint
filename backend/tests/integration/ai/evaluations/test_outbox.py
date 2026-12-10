@@ -39,6 +39,7 @@ async def test_outbox_publish_failure_is_retained_for_retry(evaluation_db):
         )
     )
     assert event is not None and event.status == "pending"
+    event_id = event.id
 
     async def unavailable(_event):
         raise RuntimeError("broker unavailable")
@@ -47,8 +48,7 @@ async def test_outbox_publish_failure_is_retained_for_retry(evaluation_db):
         {"ai.evaluation.queued.v1": unavailable}, limit=1000
     )
     assert delivered == 0
-    await db.commit()
-    failed = await db.scalar(select(OutboxEvent).where(OutboxEvent.id == event.id))
+    failed = await db.scalar(select(OutboxEvent).where(OutboxEvent.id == event_id))
     assert failed is not None
     assert failed.status == "pending"
     assert failed.attempts == 1

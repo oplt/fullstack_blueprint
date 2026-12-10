@@ -10,6 +10,8 @@ Owner scope invariants under test:
 - credentials, consent and revocation of one account never affect another
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
 from backend.core.config import settings
 from backend.modules.capabilities.models import TenantIntegration
@@ -21,7 +23,7 @@ from backend.modules.mcp.registry import MAX_ACCOUNTS_PER_SERVER, tool_id
 from backend.modules.mcp.schemas import ConnectRequest
 from backend.modules.mcp.service import McpOwnerScope, McpService, resolve_owner_scope
 from backend.tests.factories.integrations import seed_mcp
-from backend.tests.fakes.mcp_server import CATALOG
+from backend.tests.fakes.mcp_server import CATALOG, SERVER
 from fastapi import HTTPException
 from sqlalchemy import delete, func, insert, select
 
@@ -44,11 +46,9 @@ async def seed_accounts(db) -> None:
     await seed_mcp(db)
     for user_id in (ADMIN, MEMBER, OUTSIDER):
         await db.execute(
-            insert(User).values(id=user_id, email=f"{user_id}@example.test", password_hash="x")
+            insert(User).values(id=user_id, email=f"{user_id}@example.test", password_hash="x")  # noqa: S106
         )
-    await db.execute(
-        insert(Organization).values(id=ORG, owner_id=OWNER, name="Org", slug="org-1")
-    )
+    await db.execute(insert(Organization).values(id=ORG, owner_id=OWNER, name="Org", slug="org-1"))
     await db.execute(
         insert(OrganizationMember).values(organization_id=ORG, user_id=OWNER, role="owner")
     )
@@ -67,6 +67,8 @@ def gates(monkeypatch, *, multiple: bool = True, org: bool = True) -> None:
 
 
 def mock_discover(monkeypatch) -> None:
+    monkeypatch.setattr(module, "servers", lambda: {"test": SERVER})
+
     async def discover(*_args, **_kwargs):
         return CATALOG
 
@@ -124,9 +126,7 @@ async def test_two_accounts_same_server_same_user(migrated_db, monkeypatch):
         select(TenantIntegration).where(TenantIntegration.tenant_id == OWNER)
     )
     assert len(integrations.all()) == 2
-    assert (
-        len({row.provider_account_id for row in await db.scalars(select(McpConnection))}) == 2
-    )
+    assert len({row.provider_account_id for row in await db.scalars(select(McpConnection))}) == 2
 
 
 async def test_account_cap_per_scope_and_server(migrated_db, monkeypatch):
@@ -179,101 +179,37 @@ async def test_rotation_and_revocation_hit_only_selected_account(migrated_db, mo
     assert rows[second.id].status == "revoked"
 
 
-async def test_org_connect_requires_gate(migrated_db, monkeypatch):
+@pytest.mark.parametrize("actor", [OWNER, ADMIN, MEMBER, OUTSIDER])
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_organization_lifecycle_is_explicitly_gated(migrated_db, monkeypatch, actor, enabled):
     _, db = migrated_db
     await seed_accounts(db)
-    gates(monkeypatch, org=False)
-    mock_discover(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await connect(db, McpOwnerScope.organization(ORG))
-    assert exc.value.status_code == 403
+    gates(monkeypatch, org=enabled)
+    discover = AsyncMock()
+    monkeypatch.setattr(module.client, "discover", discover)
+    scope = McpOwnerScope.organization(ORG, actor_id=actor)
+    svc = McpService(db)
+    for operation in (
+        lambda: connect(db, scope),
+        lambda: svc.list_connections(scope),
+        lambda: svc.preflight(scope, "connection"),
+        lambda: svc.disconnect(scope, "connection"),
+        lambda: svc.execute(scope, "connection", "tool", {}, "run"),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await operation()
+        assert exc.value.status_code == 403
+    discover.assert_not_awaited()
 
 
-async def test_org_connect_requires_manager_role(migrated_db, monkeypatch):
-    _, db = migrated_db
-    await seed_accounts(db)
-    gates(monkeypatch)
-    mock_discover(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await connect(db, McpOwnerScope.organization(ORG))
-    assert exc.value.status_code == 403  # outsider: no membership at all
-    with pytest.raises(HTTPException) as exc:
-        await resolve_owner_scope(db, MEMBER, ORG, manage=True)
-    assert exc.value.status_code == 403  # member cannot manage
-    result = await connect(db, McpOwnerScope.organization(ORG))
-    row = await db.get(McpConnection, result.id)
-    assert row.organization_id == ORG
-    assert row.owner_id is None
-    integration = await db.get(TenantIntegration, row.integration_id)
-    assert integration.tenant_id == ORG
-    assert integration.installed_by_user_id == OWNER
-
-
-async def test_org_connections_are_invisible_across_scopes(migrated_db, monkeypatch):
+async def test_owner_scope_resolver_checks_current_roles(migrated_db, monkeypatch):
     _, db = migrated_db
     await seed_accounts(db)
     gates(monkeypatch)
-    mock_discover(monkeypatch)
-    await fresh_connections(db)
-    org_connection = await connect(db, McpOwnerScope.organization(ORG))
-    personal_views = await McpService(db).list_connections(McpOwnerScope.personal(OWNER))
-    assert all(view.id != org_connection.id for view in personal_views)
-    with pytest.raises(HTTPException):
-        await resolve_owner_scope(db, OUTSIDER, ORG)
-    views = await McpService(db).list_connections(McpOwnerScope.organization(ORG))
-    assert any(view.id == org_connection.id for view in views)
-    with pytest.raises(HTTPException) as exc:
-        await McpService(db).disconnect(McpOwnerScope.organization(ORG), org_connection.id)
-    assert exc.value.status_code == 403
-
-
-async def test_foreign_connection_id_denied(migrated_db, monkeypatch):
-    _, db = migrated_db
-    await seed_accounts(db)
-    gates(monkeypatch)
-    mock_discover(monkeypatch)
-    await fresh_connections(db)
-    org_connection = await connect(db, McpOwnerScope.organization(ORG))
-    personal_connection = await connect(db, OWNER, label="Personal")
-    with pytest.raises(HTTPException) as exc:
-        await McpService(db).test(McpOwnerScope.organization(ORG), personal_connection.id)
-    assert exc.value.status_code == 404
-    with pytest.raises(HTTPException) as exc:
-        await McpService(db).test(McpOwnerScope.personal(OWNER), org_connection.id)
-    assert exc.value.status_code == 404
-
-
-async def test_revoked_membership_blocks_dispatch(migrated_db, monkeypatch):
-    _, db = migrated_db
-    await seed_accounts(db)
-    gates(monkeypatch)
-    mock_discover(monkeypatch)
-    await fresh_connections(db)
-    connection = await connect(db, McpOwnerScope.organization(ORG))
-    identifier = await approve(db, connection.id)
-
-    dispatched = False
-
-    async def invoke(*_args, **_kwargs):
-        nonlocal dispatched
-        dispatched = True
-        return {}
-
-    monkeypatch.setattr(module.client, "invoke", invoke)
-    scope = McpOwnerScope.organization(ORG)
-    await McpService(db).execute(scope, connection.id, identifier, {}, "run-1", actor_id=MEMBER)
-    assert dispatched
-    await db.execute(
-        delete(OrganizationMember).where(
-            OrganizationMember.organization_id == ORG, OrganizationMember.user_id == MEMBER
-        )
-    )
-    await db.commit()
-    dispatched = False
-    with pytest.raises(HTTPException) as exc:
-        await McpService(db).execute(scope, connection.id, identifier, {}, "run-2", actor_id=MEMBER)
-    assert exc.value.status_code == 403
-    assert not dispatched
+    for actor in (OUTSIDER, MEMBER):
+        with pytest.raises(HTTPException) as exc:
+            await resolve_owner_scope(db, actor, ORG, manage=True)
+        assert exc.value.status_code == 403
 
 
 async def test_cursor_pagination_covers_multiple_accounts(migrated_db, monkeypatch):
@@ -292,3 +228,103 @@ async def test_cursor_pagination_covers_multiple_accounts(migrated_db, monkeypat
         McpOwnerScope.personal(OWNER), archived=False, cursor=page.next_cursor, limit=2
     )
     assert {item.id for item in page.items + second.items} == {row.id for row in created}
+
+
+async def test_explicit_reconnect_preserves_only_selected_account(migrated_db, monkeypatch):
+    _, db = migrated_db
+    await seed_accounts(db)
+    gates(monkeypatch)
+    mock_discover(monkeypatch)
+    await fresh_connections(db)
+    first = await connect(db, OWNER, label="Same")
+    second = await connect(db, OWNER, label="Same")
+    await McpService(db).disconnect(OWNER, first.id)
+    await McpService(db).disconnect(OWNER, second.id)
+    result = await McpService(db).connect(
+        OWNER,
+        ConnectRequest(
+            server_name="test",
+            bearer_token="replacement",  # noqa: S106
+            reconnect_connection_id=first.id,
+        ),
+    )
+    assert result.id == first.id
+    other = await db.get(McpConnection, second.id)
+    assert other.status == "revoked"
+    monkeypatch.setattr(settings, "AI_MCP_MULTIPLE_ACCOUNTS", False)
+    await McpService(db).disconnect(OWNER, first.id)
+    with pytest.raises(HTTPException, match="explicit reconnect"):
+        await connect(db, OWNER)
+
+
+async def test_foreign_reconnect_denied_before_remote_io(migrated_db, monkeypatch):
+    _, db = migrated_db
+    await seed_accounts(db)
+    gates(monkeypatch)
+    mock_discover(monkeypatch)
+    discovery = AsyncMock()
+    monkeypatch.setattr(module.client, "discover", discovery)
+    with pytest.raises(HTTPException) as exc:
+        await McpService(db).connect(
+            OUTSIDER,
+            ConnectRequest(
+                server_name="test",
+                bearer_token="replacement",  # noqa: S106
+                reconnect_connection_id="connection",
+            ),
+        )
+    assert exc.value.status_code == 404
+    discovery.assert_not_awaited()
+
+
+@pytest.mark.parametrize("organization", [ORG, "foreign-org"])
+async def test_routes_never_fall_back_to_personal_scope(migrated_db, organization):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    import httpx  # noqa: PLC0415
+    from backend.core.db.dependencies import get_db  # noqa: PLC0415
+    from backend.modules.identity.dependencies import get_current_user  # noqa: PLC0415
+    from backend.modules.mcp import router  # noqa: PLC0415
+    from fastapi import FastAPI  # noqa: PLC0415
+
+    _, db = migrated_db
+    await seed_accounts(db)
+    app = FastAPI()
+    app.include_router(router.router)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=OWNER)
+    svc = McpService(db)
+    svc.list_connections = AsyncMock()
+    app.dependency_overrides[router.service] = lambda: svc
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/connections", headers={"X-Organization-Id": organization})
+    assert response.status_code == 403
+    svc.list_connections.assert_not_awaited()
+
+
+async def test_concurrent_accounts_cannot_exceed_cap(migrated_db, monkeypatch):
+    import asyncio  # noqa: PLC0415
+
+    from sqlalchemy.ext.asyncio import AsyncSession  # noqa: PLC0415
+
+    _, db = migrated_db
+    await seed_accounts(db)
+    gates(monkeypatch)
+    mock_discover(monkeypatch)
+    await fresh_connections(db)
+    for _ in range(MAX_ACCOUNTS_PER_SERVER - 1):
+        await connect(db, OWNER)
+
+    async def create():
+        async with AsyncSession(db.bind) as session:
+            return await connect(session, OWNER)
+
+    outcomes = await asyncio.gather(create(), create(), return_exceptions=True)
+    assert sum(isinstance(outcome, HTTPException) for outcome in outcomes) == 1
+    error = next(outcome for outcome in outcomes if isinstance(outcome, HTTPException))
+    assert error.status_code == 409
+    assert (
+        await McpService(db).repo.count_active_for_server(OWNER, "test") == MAX_ACCOUNTS_PER_SERVER
+    )

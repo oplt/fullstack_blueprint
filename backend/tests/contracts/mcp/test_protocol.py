@@ -55,7 +55,17 @@ def protocol(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sdk_discovery_and_versioned_execution(protocol):
+async def test_sdk_discovery_and_versioned_execution(protocol, monkeypatch):
+    from mcp import ClientSession  # noqa: PLC0415
+
+    sent = []
+    original = ClientSession.call_tool
+
+    async def call_tool(session, name, arguments=None, **kwargs):
+        sent.append(dict(arguments or {}))
+        return await original(session, name, arguments=arguments, **kwargs)
+
+    monkeypatch.setattr(ClientSession, "call_tool", call_tool)
     async with protocol() as (server, calls):
         catalog = await client.discover(server, {})
         assert [item["name"] for item in catalog] == ["search"]
@@ -67,10 +77,16 @@ async def test_sdk_discovery_and_versioned_execution(protocol):
             guarded.append(True)
 
         result = await client.invoke(
-            server, {}, approved, {"query": "issues"}, before_dispatch=before_dispatch
+            server,
+            {},
+            approved,
+            {"query": "issues"},
+            before_dispatch=before_dispatch,
+            idempotency_key="local-ledger-only",
         )
     assert guarded == [True]
     assert calls == ["issues"]
+    assert sent == [{"query": "issues"}]
     assert result["content"] == "Found issues"
     assert result["untrusted"] is True
     assert result["truncated"] is False

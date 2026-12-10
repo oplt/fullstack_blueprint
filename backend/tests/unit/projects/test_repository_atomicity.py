@@ -35,18 +35,16 @@ async def test_duplicate_enqueue_returns_matching_event_after_atomic_conflict():
         dedupe_key=domain_event.dedupe_key,
     )
     db = MagicMock()
+    db.scalars = AsyncMock(return_value=SimpleNamespace(one_or_none=lambda: None))
     db.execute = AsyncMock(
-        side_effect=[
-            SimpleNamespace(scalar_one_or_none=lambda: None),
-            SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [existing])),
-        ]
+        return_value=SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [existing]))
     )
     repository = OutboxRepository(db)
 
     result = await repository.enqueue(domain_event)
 
     unittest.TestCase().assertIs(result, existing)
-    statement = str(db.execute.await_args_list[0].args[0])
+    statement = str(db.scalars.await_args_list[0].args[0])
     unittest.TestCase().assertIn("ON CONFLICT DO NOTHING", statement)
 
 
@@ -64,11 +62,9 @@ async def test_conflicting_dedupe_identity_is_rejected():
         dedupe_key=domain_event.dedupe_key,
     )
     db = MagicMock()
+    db.scalars = AsyncMock(return_value=SimpleNamespace(one_or_none=lambda: None))
     db.execute = AsyncMock(
-        side_effect=[
-            SimpleNamespace(scalar_one_or_none=lambda: None),
-            SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [existing])),
-        ]
+        return_value=SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [existing]))
     )
     repository = OutboxRepository(db)
 
@@ -96,7 +92,7 @@ async def test_malformed_outbox_event_does_not_block_valid_batch_event():
         ).model_dump_json_payload(),
     )
     repository = MagicMock()
-    repository.claim_batch = AsyncMock(return_value=[malformed_row, failed_row, event_row])
+    repository.claim_batch = AsyncMock(side_effect=[[malformed_row], [failed_row], [event_row], []])
     repository.claim_consumer_receipt = AsyncMock(return_value=True)
     repository.mark_failed = AsyncMock()
     repository.mark_published = AsyncMock()
@@ -104,6 +100,7 @@ async def test_malformed_outbox_event_does_not_block_valid_batch_event():
     db.begin_nested.return_value.__aenter__ = AsyncMock()
     db.begin_nested.return_value.__aexit__ = AsyncMock(return_value=False)
     db.commit = AsyncMock()
+    db.rollback = AsyncMock()
     service = OutboxService(db)
     service.repository = repository
     handled = []
@@ -119,3 +116,4 @@ async def test_malformed_outbox_event_does_not_block_valid_batch_event():
     unittest.TestCase().assertEqual(handled, ["event-valid"])
     unittest.TestCase().assertEqual(repository.mark_failed.await_count, 2)
     repository.mark_published.assert_awaited_once_with(event_row)
+    unittest.TestCase().assertEqual(db.commit.await_count, 3)

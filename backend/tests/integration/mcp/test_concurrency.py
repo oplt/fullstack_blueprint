@@ -303,12 +303,13 @@ async def test_call_releases_transaction_and_audits_outcome(connection, monkeypa
     await db.execute(update(McpConnection).values(approved=[identifier]))
     await db.commit()
 
-    async def invoke(*_args, before_dispatch, **_kwargs):
+    async def invoke(*_args, before_dispatch, on_dispatch, **_kwargs):
         assert not db.in_transaction()
         if outcome == "cancel_before_dispatch":
             # Cancellation while still queued: no send may have started.
             raise asyncio.CancelledError
         await before_dispatch()
+        await on_dispatch()
         if outcome.startswith("cancel"):
             raise asyncio.CancelledError
         if outcome == "failure":
@@ -324,7 +325,7 @@ async def test_call_releases_transaction_and_audits_outcome(connection, monkeypa
     actions = [event.action for event in events]
     assert "mcp.call_attempt" in actions
     expected = {
-        "failure": "mcp.call_failed",
+        "failure": "mcp.call_dispatch_unknown",
         "cancel_after_dispatch": "mcp.call_dispatch_unknown",
         "cancel_before_dispatch": "mcp.call_cancelled",
         "success": "mcp.call_result_withheld",
@@ -420,6 +421,28 @@ async def test_workflow_binds_server_reviewed_descriptor_and_rejects_new_revisio
             expected_fingerprints=fingerprints,
         )
     assert error.value.status_code == 409
+
+
+async def test_required_mcp_tool_is_reserved_before_relevance_cap(connection, monkeypatch):
+    db = connection
+    server = SERVER.model_copy(update={"read_only_tools": frozenset({"search", "zzz"})})
+    catalog = [CATALOG[0], {**CATALOG[0], "name": "zzz"}]
+    required = module.tool_id("connection", catalog[1])
+    await db.execute(
+        update(McpConnection).values(
+            catalog=catalog,
+            endpoint_hash=server.endpoint_hash,
+            approved=[module.tool_id("connection", item) for item in catalog],
+        )
+    )
+    await db.commit()
+    monkeypatch.setattr(module, "servers", lambda: {"test": server})
+    monkeypatch.setattr(tools, "SessionLocal", lambda: AsyncSession(db.bind))
+    registry = TypedToolRegistry()
+    selected = await tools.register_mcp_tools(
+        registry, "owner", prompt="search", tool_limit=1, required_ids={required}
+    )
+    assert selected == [required]
 
 
 async def test_failing_attempt_audit_prevents_remote_dispatch(connection, monkeypatch):
@@ -539,7 +562,7 @@ async def test_health_operation_revalidates_after_admission_wait(
     db = connection
     network_calls = []
 
-    async def discover(server, headers, *, before_session=None, **_kwargs):
+    async def discover(_server, _headers, *, before_session=None, **_kwargs):
         assert not db.in_transaction()
         if interference == "revoked":
             async with AsyncSession(db.bind) as other:

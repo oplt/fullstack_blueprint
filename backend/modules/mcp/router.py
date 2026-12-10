@@ -21,7 +21,15 @@ from backend.modules.mcp.schemas import (
 from backend.modules.mcp.service import McpService
 from backend.modules.platform.service import PlatformConfigService
 
-router = APIRouter()
+
+async def require_personal_context(
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> None:
+    if organization_id is not None:
+        raise HTTPException(403, "Organization-owned MCP integrations are not available")
+
+
+router = APIRouter(dependencies=[Depends(require_personal_context)])
 
 router.include_router(configuration_router)
 

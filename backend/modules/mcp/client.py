@@ -475,7 +475,7 @@ async def invoke(  # noqa: C901, PLR0912, PLR0913, PLR0915
     on_dispatch: Callable[[], Awaitable[None]] | None = None,
     before_session: Callable[[], Awaitable[None]] | None = None,
     principal: str | None = None,
-    idempotency_key: str | None = None,
+    idempotency_key: str | None = None,  # noqa: ARG001 - local caller compatibility only
 ) -> dict:
     from mcp import ClientSession, types  # noqa: PLC0415
     from mcp.client.streamable_http import streamablehttp_client  # noqa: PLC0415
@@ -544,11 +544,8 @@ async def invoke(  # noqa: C901, PLR0912, PLR0913, PLR0915
                     raise McpFailure(McpErrorKind.INVALID_ARGUMENTS) from None
                 if on_dispatch is not None:
                     await on_dispatch()
-                call_arguments = dict(arguments)
-                if idempotency_key is not None:
-                    call_arguments["_mcp_idempotency_key"] = idempotency_key
                 with measure_stage("call"):
-                    result = await session.call_tool(expected["name"], arguments=call_arguments)
+                    result = await session.call_tool(expected["name"], arguments=arguments)
                 if catalog_changed:
                     raise McpFailure(McpErrorKind.STALE_CATALOG)
                 if result.isError:

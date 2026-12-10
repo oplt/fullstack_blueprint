@@ -58,6 +58,21 @@ approval. Every invocation verifies the descriptor in the same remote session,
 then rechecks local authorization immediately before `call_tool`. No database
 transaction can atomically cancel a request already sent to the server.
 
+Each persisted catalog is limited to 64 names (active tools plus tombstones)
+and 4 MiB of ASCII-escaped JSON, including schemas. Removed tools retain only
+their name and revision markers. Overflow returns 409 without replacing the
+catalog, resetting revisions, or changing consent. Health checks compare only
+live descriptors, so retained tombstones do not imply catalog drift.
+
+For byte overflow, reduce the active descriptor/schema size at the reviewed
+server. For exhausted name history, revoke the old connection, have an operator
+review and enable the existing `AI_MCP_MULTIPLE_ACCOUNTS` gate, then connect a
+new account without `reconnect_connection_id`. Verify that the returned
+connection ID differs, review consent, and recreate workflows against that ID.
+The operator can restore the single-account gate afterward. Reconnecting the
+old ID or rotating its credentials deliberately preserves its history and
+cannot clear this limit. Do not edit catalog JSON or prune revision markers.
+
 Tool schemas use a bounded Draft 2020-12 subset. References may point to local
 definitions via JSON Pointer. Alternate dialects, schema IDs and anchors,
 regex keywords, unique array checks and unevaluated keywords are rejected.
@@ -103,6 +118,15 @@ require verified provider scopes, or shorten its timeout. Policies apply to one
 personal destination and change the authorization fingerprint. Manually entered
 tokens do not establish verified scopes. The scope requirement fails closed
 until the integration records a verified grant.
+
+Connection responses include only verified `granted_scopes`, never credentials.
+An active, correctly bound credential with no verified scopes is distinct from
+missing or revoked credentials: the latter makes the response unhealthy and
+every tool ineligible. List and mutation responses use the same eligibility
+rules, including connection health and supported model-facing schemas.
+`executable` indicates eligibility to approve/use a tool; actual dispatch also
+requires `approved`. Credential rotation and manual reconnect clear previous
+verified scopes and consent because a new manually supplied token proves neither.
 
 ## Provider verification
 

@@ -45,7 +45,7 @@ def database_engine_kwargs(*, role: DatabaseRole = "api") -> dict[str, Any]:
 
 
 def aggregate_connection_budget() -> dict[str, Any]:
-    """Aggregate the worst-case connection demand across API and worker processes.
+    """Aggregate worst-case demand across API, Celery, and messaging processes.
 
     Celery prefork multiplies worker pools by concurrency, and deployments may
     run multiple API or worker instances. This function makes that math explicit
@@ -59,22 +59,32 @@ def aggregate_connection_budget() -> dict[str, Any]:
     worker_total = (
         settings.CELERY_WORKER_INSTANCE_COUNT * settings.CELERY_CONCURRENCY * worker_per_process
     )
-    total = api_total + worker_total
+    messaging_total = (
+        settings.MESSAGING_WORKER_INSTANCE_COUNT * api_per_process
+        if settings.MESSAGING_ENABLED
+        else 0
+    )
+    total = api_total + worker_total + messaging_total
+    reserved = settings.DB_RESERVED_CONNECTIONS
+    total_with_reserve = total + reserved
     budget = settings.DB_MAX_CONNECTIONS_BUDGET
     return {
         "api_per_process": api_per_process,
         "worker_per_process": worker_per_process,
         "api_total": api_total,
         "worker_total": worker_total,
+        "messaging_total": messaging_total,
+        "reserved": reserved,
         "total": total,
+        "total_with_reserve": total_with_reserve,
         "budget": budget,
-        "within_budget": total <= budget,
-        "headroom": budget - total,
+        "within_budget": total_with_reserve <= budget,
+        "headroom": budget - total_with_reserve,
     }
 
 
 def describe_database_pool_policy() -> dict[str, Any]:
-    """Ops snapshot: API vs worker pool math + PgBouncer guidance."""
+    """Ops snapshot: process pool math and PgBouncer guidance."""
     api = database_engine_kwargs(role="api")
     worker = database_engine_kwargs(role="worker")
     return {
@@ -121,8 +131,10 @@ def describe_database_pool_policy() -> dict[str, Any]:
             "formula": (
                 "api_replicas * api_processes * (DB_POOL_SIZE + DB_MAX_OVERFLOW) + "
                 "celery_deployments * celery_concurrency * "
-                "(DB_WORKER_POOL_SIZE + DB_WORKER_MAX_OVERFLOW) + admin "
-                "< postgres_or_pgbouncer_capacity"
+                "(DB_WORKER_POOL_SIZE + DB_WORKER_MAX_OVERFLOW) + "
+                "messaging_processes * (DB_POOL_SIZE + DB_MAX_OVERFLOW) + "
+                "DB_RESERVED_CONNECTIONS "
+                "<= postgres_or_pgbouncer_capacity"
             ),
             "do_not_blindly_increase_pools": True,
         },

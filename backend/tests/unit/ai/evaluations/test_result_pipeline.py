@@ -28,6 +28,7 @@ async def run_cases(service, count):
             await service._run_evaluation_cases(
                 prompt=SimpleNamespace(), dataset_id="dataset", evaluation_run_id="evaluation"
             )
+            await service._end_evaluation_run("evaluation", status="completed")
 
 
 def case_result(case):

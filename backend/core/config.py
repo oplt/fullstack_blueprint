@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     DB_MAX_CONNECTIONS_BUDGET: int = Field(default=100, ge=1)
     API_INSTANCE_COUNT: int = Field(default=1, ge=1)
     CELERY_WORKER_INSTANCE_COUNT: int = Field(default=1, ge=1)
+    MESSAGING_WORKER_INSTANCE_COUNT: int = Field(default=1, ge=0)
+    DB_RESERVED_CONNECTIONS: int = Field(default=5, ge=0)
     REDIS_URL: str
     CACHE_ENABLED: bool = True
     CACHE_EMBEDDING_TTL_SECONDS: int = 600

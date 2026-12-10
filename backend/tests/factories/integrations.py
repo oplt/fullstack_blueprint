@@ -30,6 +30,7 @@ async def seed_mcp(database) -> None:
             integration_definition_id="definition",
             encrypted_credentials=cipher.encrypt({"bearer_token": "token"}),
             status="active",
+            provider_account_id="manual-test-account",
         )
     )
     await database.execute(
@@ -38,6 +39,7 @@ async def seed_mcp(database) -> None:
             owner_id="owner",
             integration_id="integration",
             server_name="test",
+            provider_account_id="manual-test-account",
             endpoint_hash=SERVER.endpoint_hash,
             catalog=CATALOG,
             approved=[],

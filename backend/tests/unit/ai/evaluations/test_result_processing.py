@@ -50,6 +50,7 @@ async def test_evaluation_pending_results_stay_bounded(monkeypatch):
     await service._run_evaluation_cases(
         prompt=SimpleNamespace(), dataset_id="dataset", evaluation_run_id="run"
     )
+    await service._end_evaluation_run("run", status="completed")
 
     assert run.status == "completed"
     assert peak_pending <= (2 * batch_size) + concurrency

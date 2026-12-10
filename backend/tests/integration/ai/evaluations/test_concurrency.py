@@ -75,6 +75,7 @@ async def test_queue_saturation_runs_with_bounded_concurrency(evaluation_db, mon
             dataset_id=dataset_id,
             evaluation_run_id=run.id,
         )
+        await service._end_evaluation_run(run.id, status="completed")
     finally:
         evaluations._execution.reset(token)
 

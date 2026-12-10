@@ -431,6 +431,25 @@ def _discovery_registry(identifiers: list[str]):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_explicit_mcp_account_cannot_fall_back_to_native_tools(monkeypatch, enabled):
+    from backend.modules.mcp import tools  # noqa: PLC0415
+
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
+    monkeypatch.setattr(settings, "INTEGRATIONS_ENABLED", True)
+    monkeypatch.setattr(settings, "AI_MCP_ENABLED", enabled)
+    monkeypatch.setattr(tools, "register_mcp_tools", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        assistant, "build_default_tool_registry", lambda: _discovery_registry(["notes.search"])
+    )
+    with pytest.raises(HTTPException) as exc:
+        await assistant.discover_assistant_tools(
+            SimpleNamespace(id="user-1", is_admin=False), mcp_connection_id="chosen"
+        )
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
 async def test_discovery_omits_personal_only_tools_in_organization_scope(monkeypatch):
     monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
     monkeypatch.setattr(settings, "PROJECTS_ENABLED", True)

@@ -1,3 +1,10 @@
+x-db-budget-environment: &db-budget-environment
+  DB_MAX_CONNECTIONS_BUDGET: ${DB_MAX_CONNECTIONS_BUDGET:-100}
+  API_INSTANCE_COUNT: ${API_INSTANCE_COUNT:-1}
+  CELERY_WORKER_INSTANCE_COUNT: ${CELERY_WORKER_INSTANCE_COUNT:-1}
+  MESSAGING_WORKER_INSTANCE_COUNT: ${MESSAGING_WORKER_INSTANCE_COUNT:-1}
+  DB_RESERVED_CONNECTIONS: ${DB_RESERVED_CONNECTIONS:-5}
+
 x-messaging-environment: &messaging-environment
   AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-1024}
   AI_LOCAL_MODEL_NAME: ${AI_LOCAL_MODEL_NAME:-local-heuristic}
@@ -183,7 +190,7 @@ services:
       context: ..
       dockerfile: infra/backend.Dockerfile
     environment:
-      <<: [*messaging-environment, *memory-environment]
+      <<: [*messaging-environment, *memory-environment, *db-budget-environment]
       APP_ENV: ${APP_ENV:-dev}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
       REDIS_URL: redis://redis:6379/0
@@ -211,6 +218,7 @@ services:
       context: ..
       dockerfile: infra/backend.Dockerfile
     environment:
+      <<: *db-budget-environment
       APP_ENV: ${APP_ENV:-dev}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
       REDIS_URL: redis://redis:6379/0
@@ -253,7 +261,7 @@ services:
       context: ..
       dockerfile: infra/backend.Dockerfile
     environment:
-      <<: [*messaging-environment, *memory-environment]
+      <<: [*messaging-environment, *memory-environment, *db-budget-environment]
       APP_ENV: ${APP_ENV:-dev}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
       REDIS_URL: redis://redis:6379/0
