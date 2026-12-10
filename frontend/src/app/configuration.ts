@@ -13,7 +13,6 @@ export type CapabilityId =
     | "memory"
     | "agent"
     | "observability"
-    | "platform"
     | "profile"
     | "notifications"
     | "admin";
@@ -38,7 +37,6 @@ export type NavigationIcon =
     | "memory"
     | "agent"
     | "observability"
-    | "platform"
     | "profile"
     | "notifications"
     | "admin";
@@ -100,11 +98,8 @@ export type ApplicationConfigurationInput = Partial<
 
 export type ServerCapabilityState = {
     availableFeatures?: readonly string[];
-    enabledModules?: readonly string[];
-    moduleCatalog?: readonly { key: string; enabled: boolean }[];
     featureFlags?: Readonly<Record<string, boolean>>;
     permissions?: readonly string[];
-    entitlements?: readonly string[];
     backendEndpoints?: readonly string[];
 };
 
@@ -128,7 +123,6 @@ const DEFAULT_LAYOUT_VARIANTS: Partial<Record<CapabilityId, LayoutVariant>> = {
     rag: "split-panel-workspace",
     agent: "ai-conversation",
     profile: "settings",
-    platform: "settings",
 };
 
 export function createApplicationConfiguration(input: ApplicationConfigurationInput = {}): ApplicationConfiguration {

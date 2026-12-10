@@ -51,7 +51,6 @@ class Settings(BaseSettings):
     SLOW_EXTERNAL_CALL_MS: int = 3000
     CORE_DOMAIN_SINGULAR: str = "Project"
     CORE_DOMAIN_PLURAL: str = "Projects"
-    PLATFORM_DEFAULT_MODULE_PACK: str = "full_platform"
 
     DATABASE_URL: str
     # SQLAlchemy async connection pool (API process).
@@ -82,7 +81,6 @@ class Settings(BaseSettings):
     CACHE_EMBEDDING_FLIGHT_LOCKS_MAX: int = 1024
     CACHE_RETRIEVAL_TTL_SECONDS: int = 180
     RAG_RETRIEVAL_CACHE_ARTIFACT_VERSION: str = "v2"
-    CACHE_PLATFORM_TTL_SECONDS: int = 300
     CACHE_SETTINGS_TTL_SECONDS: int = 60
     CACHE_OBSERVABILITY_STATUS_TTL_SECONDS: int = 30
     CACHE_MEMORY_SEARCH_TTL_SECONDS: int = 60
@@ -167,7 +165,6 @@ class Settings(BaseSettings):
     OBSERVABILITY_ENABLED: bool = False
     PROJECTS_ENABLED: bool = False
     ORGANIZATIONS_ENABLED: bool = False
-    PLATFORM_API_ENABLED: bool = False
     NOTIFICATIONS_ENABLED: bool = False
     SETTINGS_API_ENABLED: bool = False
     ADMIN_API_ENABLED: bool = False

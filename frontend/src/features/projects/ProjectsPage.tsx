@@ -20,7 +20,6 @@ import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout"
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { ResponsiveDrawer } from "../../components/ui/responsive-drawer";
-import { usePlatformMetadata } from "../platform/hooks";
 import { formatDate } from "@/lib/formatters";
 
 const projectSchema = z.object({
@@ -78,7 +77,6 @@ export default function ProjectsPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
-    const { data: platformMetadata } = usePlatformMetadata();
     const {
         data: projectsPage,
         isLoading,
@@ -110,8 +108,8 @@ export default function ProjectsPage() {
         },
     });
 
-    const coreDomainSingular = platformMetadata?.core_domain_singular ?? "Project";
-    const coreDomainPlural = platformMetadata?.core_domain_plural ?? "Projects";
+    const coreDomainSingular = "Project";
+    const coreDomainPlural = "Projects";
 
     function openCreateDrawer() {
         mutation.reset();

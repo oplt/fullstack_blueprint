@@ -8,7 +8,6 @@ import { Link as RouterLink } from "react-router-dom";
 import { resetPassword } from "@/features/identity/authApi";
 import { AuthMarketingPanel } from "./AuthMarketingPanel";
 import { AuthShell } from "./AuthShell";
-import { usePlatformMetadata } from "../platform/hooks";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { useOneTimeAuthToken } from "./useOneTimeAuthToken";
 
@@ -94,8 +93,7 @@ export default function ResetPasswordPage() {
     const token = useOneTimeAuthToken() ?? "";
     const [done, setDone] = useState(false);
     const [serverError, setServerError] = useState("");
-    const { data: platformMetadata } = usePlatformMetadata();
-    const appName = platformMetadata?.app_name ?? "Fullstack Blueprint";
+    const appName = "Fullstack Blueprint";
 
     const {
         register,

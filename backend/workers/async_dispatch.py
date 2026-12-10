@@ -15,7 +15,12 @@ from uuid import uuid4
 
 from backend.core.cache import create_redis_client, redis_client_override
 from backend.core.config import settings
-from backend.core.observability.logging import get_correlation_id
+from backend.core.observability.logging import (
+    TASK_CORRELATION_HEADER,
+    get_correlation_id,
+    reset_correlation_id,
+    set_correlation_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +55,7 @@ class _WorkerAsyncRuntime:
         self._sessionmaker: Any = None
         self._redis = create_redis_client()
         self._startup_error: BaseException | None = None
-        self._jobs: Queue[tuple[Coroutine[Any, Any, Any], Future[Any]] | None] = Queue()
+        self._jobs: Queue[tuple[Coroutine[Any, Any, Any], Future[Any], str | None] | None] = Queue()
         self._thread = Thread(target=self._run, name="blueprint-worker-async", daemon=True)
         self._thread.start()
         self._ready.wait()
@@ -78,10 +83,12 @@ class _WorkerAsyncRuntime:
             return
         try:
             while (job := self._jobs.get()) is not None:
-                coro, future = job
+                coro, future, correlation_id = job
                 if future.set_running_or_notify_cancel():
                     try:
-                        future.set_result(loop.run_until_complete(self._execute(coro)))
+                        future.set_result(
+                            loop.run_until_complete(self._execute(coro, correlation_id))
+                        )
                     except BaseException as exc:
                         future.set_exception(exc)
         finally:
@@ -111,20 +118,22 @@ class _WorkerAsyncRuntime:
         self._jobs.put(None)
         self._thread.join()
 
-    async def _execute(self, coro: Coroutine[Any, Any, T]) -> T:
+    async def _execute(self, coro: Coroutine[Any, Any, T], correlation_id: str | None) -> T:
         from backend.core.db.session import _sessionmaker_override  # noqa: PLC0415 - worker fork init
 
+        correlation_token = set_correlation_id(correlation_id)
         token = _sessionmaker_override.set(self._sessionmaker)
         redis_token = redis_client_override.set(self._redis)
         try:
             return await coro
         finally:
+            reset_correlation_id(correlation_token)
             redis_client_override.reset(redis_token)
             _sessionmaker_override.reset(token)
 
     def run(self, coro: Coroutine[Any, Any, T]) -> T:
         future: Future[T] = Future()
-        self._jobs.put((coro, future))
+        self._jobs.put((coro, future, get_correlation_id()))
         return future.result()
 
 
@@ -213,7 +222,27 @@ def dispatch_background_sync_job(
             raise RuntimeError(
                 "Eager background capacity is exhausted; run Celery workers or retry shortly."
             )
-        future = executor.submit(target, **kwargs)
+        correlation_id = get_correlation_id() or str(uuid4())
+
+        def execute() -> None:
+            token = set_correlation_id(correlation_id)
+            try:
+                target(**kwargs)
+            except Exception:
+                logger.exception(
+                    "eager_job_failed",
+                    extra={
+                        "event": "eager_job_failed",
+                        "operation": job_name,
+                        "task_id": task_id,
+                        "outcome": "failure",
+                    },
+                )
+                raise
+            finally:
+                reset_correlation_id(token)
+
+        future = executor.submit(execute)
         future.add_done_callback(lambda completed: _release_eager_slot(completed, slots))
         return task_id
 
@@ -234,7 +263,7 @@ def dispatch_background_sync_job(
 def _celery_observability_headers() -> dict[str, Any]:
     """Correlation id + enqueue wall-clock for worker queue-delay metrics."""
     return {
-        "correlation_id": get_correlation_id() or str(uuid4()),
+        TASK_CORRELATION_HEADER: get_correlation_id() or str(uuid4()),
         "enqueued_at": time(),
     }
 

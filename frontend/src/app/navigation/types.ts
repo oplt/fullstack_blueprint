@@ -19,7 +19,7 @@ export type NavigationItem = {
     order: number;
     path?: string;
     capability?: CapabilityId;
-    /** Any-of feature names from platform metadata that also reveal this item. */
+    /** Any-of server feature names that also reveal this item. */
     featureAny?: readonly string[];
     adminOnly?: boolean;
     requiresProject?: boolean;

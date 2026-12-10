@@ -15,10 +15,6 @@ from backend.core.security import (
 )
 from backend.modules.identity.models import User
 from backend.modules.identity.repository import IdentityRepository
-from backend.modules.platform.platform_read_port import (
-    PlatformReadPort,
-    PlatformServiceReadPort,
-)
 
 
 def _hash_token(token: str) -> str:
@@ -42,10 +38,9 @@ class IdentityService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = IdentityRepository(db)
-        self.platform: PlatformReadPort = PlatformServiceReadPort(db)
 
-    async def _get_platform_app_name(self) -> str:
-        return await self.platform.get_app_name()
+    async def _get_app_name(self) -> str:
+        return settings.APP_NAME
 
     # ------------------------------------------------------------------ sign up / sign in
 
@@ -197,21 +192,13 @@ class IdentityService:
     async def _send_verification_email(self, user: User) -> None:
         token = await self._store_verification_token(user.id)
         verification_link = f"{settings.FRONTEND_URL}/verify-email#token={token}"
-        app_name = await self._get_platform_app_name()
-        subject, html_body, text_body = await self.platform.render_email_template(
-            key="auth.verify_email",
-            context={
-                "app_name": app_name,
-                "recipient_email": user.email,
-                "action_url": verification_link,
-            },
-            fallback_subject="Verify your email address",
-            fallback_html=(
-                "<p>Thanks for signing up. Verify your email address:</p>"
-                f'<p><a href="{verification_link}">{verification_link}</a></p>'
-            ),
-            fallback_text=f"Verify your email address: {verification_link}",
+        app_name = await self._get_app_name()
+        subject = f"Verify your {app_name} email address"
+        html_body = (
+            "<p>Thanks for signing up. Verify your email address:</p>"
+            f'<p><a href="{verification_link}">{verification_link}</a></p>'
         )
+        text_body = f"Verify your email address: {verification_link}"
         await _queue_email(
             to=user.email,
             subject=subject,
@@ -231,26 +218,17 @@ class IdentityService:
         await redis_client.setex(key, settings.PASSWORD_RESET_TOKEN_TTL, user.id)
 
         reset_link = f"{settings.FRONTEND_URL}/reset-password#token={token}"
-        app_name = await self._get_platform_app_name()
-        subject, html_body, text_body = await self.platform.render_email_template(
-            key="auth.reset_password",
-            context={
-                "app_name": app_name,
-                "recipient_email": user.email,
-                "action_url": reset_link,
-            },
-            fallback_subject="Reset your password",
-            fallback_html=(
-                "<p>We received a request to reset your password. Click the link below:</p>"
-                f'<p><a href="{reset_link}">{reset_link}</a></p>'
-                "<p>This link expires in 1 hour."
-                " If you did not request this, ignore this email.</p>"
-            ),
-            fallback_text=(
-                "We received a request to reset your password.\n"
-                f"Reset link: {reset_link}\n"
-                "This link expires in 1 hour. If you did not request this, ignore this email."
-            ),
+        app_name = await self._get_app_name()
+        subject = f"Reset your {app_name} password"
+        html_body = (
+            "<p>We received a request to reset your password. Click the link below:</p>"
+            f'<p><a href="{reset_link}">{reset_link}</a></p>'
+            "<p>This link expires in 1 hour. If you did not request this, ignore this email.</p>"
+        )
+        text_body = (
+            "We received a request to reset your password.\n"
+            f"Reset link: {reset_link}\n"
+            "This link expires in 1 hour. If you did not request this, ignore this email."
         )
         await _queue_email(
             to=user.email,
@@ -292,9 +270,7 @@ class IdentityService:
         await redis_client.setex(key, 600, secret)  # 10 min to complete setup
 
         totp = TOTP(secret)
-        uri = totp.provisioning_uri(
-            name=user.email, issuer_name=await self._get_platform_app_name()
-        )
+        uri = totp.provisioning_uri(name=user.email, issuer_name=await self._get_app_name())
         return {"secret": secret, "provisioning_uri": uri}
 
     async def mfa_verify_enable(self, user: User, code: str) -> None:

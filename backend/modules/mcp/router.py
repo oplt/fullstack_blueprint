@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
+from backend.core.features import require_capability_enabled
 from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
 from backend.modules.identity.models import User
 from backend.modules.mcp.configuration_routes import (
@@ -19,7 +20,6 @@ from backend.modules.mcp.schemas import (
     ToolConsent,
 )
 from backend.modules.mcp.service import McpService
-from backend.modules.platform.service import PlatformConfigService
 
 
 async def require_personal_context(
@@ -37,7 +37,7 @@ router.include_router(configuration_router)
 async def service(db: AsyncSession = Depends(get_db)) -> McpService:
     if not enabled():
         raise HTTPException(404, "MCP is disabled")
-    await PlatformConfigService(db).ensure_module_enabled("ai")
+    require_capability_enabled("ai")
     return McpService(db)
 
 

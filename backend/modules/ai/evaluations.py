@@ -535,7 +535,7 @@ class AiEvaluationService(AiBaseService):
         self, evaluation_run_id: str, *, status: str = "failed", notes: str | None = None
     ) -> None:
         if notes:
-            logger.error("Evaluation run %s failed: %s", evaluation_run_id, notes)
+            logger.error("Evaluation run %s ended status=%s", evaluation_run_id, status)
         await self.db.rollback()
         execution = _execution.get()
         if execution and not await self.repo.owns_evaluation_run(evaluation_run_id, execution[1]):

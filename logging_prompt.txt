@@ -1,0 +1,63 @@
+ROLE AND OBJECTIVE
+Act as a senior full-stack engineer specializing in Python application observability, asynchronous execution, security and production reliability. Inspect the checked-out repository, reproduce the reported failure (log records are not working), identify the root cause, and implement the smallest reliable fix. Improve logging at critical execution boundaries so that operators can trace a request or background operation across modules without excessive noise or overhead. This repository is a reusable application blueprint: preserve its architecture, existing features and deployment compatibility.
+
+1. DISCOVERY AND ROOT-CAUSE ANALYSIS
+Read AGENTS.md and repository instructions first. Inspect the actual branch, dependency manifests, runtime configuration, tests and deployment entrypoints. Do not assume the reported symptom is caused by missing logger calls.
+Start with these paths, observed in the main branch; verify they still exist:
+- backend/core/observability/logging.py, setup.py, redaction.py, tracing.py, service.py, timing.py, sentry.py
+- backend/core/middleware/request_logging.py, correlation_id.py, __init__.py
+- backend/core/audit/request_logging.py, repository.py, models.py
+- backend/api/main.py
+- backend/workers/celery_app.py, logging_hooks.py, run_worker.py, tasks.py, async_dispatch.py
+- backend/modules/platform/settings.py, settings_configuration.py, settings_routes.py
+- infra/docker-compose.yml, infra/backend.Dockerfile, observability/README.md
+- frontend/src/lib/api.ts, queryClient.ts, queryErrors.ts, queryTiming.ts, notify.ts
+- backend/tests/contracts/api/test_middleware.py and existing worker/observability/audit tests.
+
+Trace each existing log pipeline separately: operational Python logs, HTTP request logs, persistent audit records, worker logs, distributed traces and any existing admin log-record view/API. Determine which are broken and which are working. Follow a record from creation through filters, handlers, formatting, output/transport, persistence (if intended), retrieval and UI display (if present). Do not conflate audit records, logs, metrics and traces or create an audit database sink for ordinary debug logs.
+Check logger names, levels, propagation, disabled loggers, duplicate handlers, initialization order, framework/server logging overrides, Celery logging hooks, process startup/fork behavior, configuration parsing, environment overrides, middleware order, exception handling, transaction rollback, flush/shutdown and container stdout/stderr collection. If an existing log-record endpoint or screen is broken, check authorization, filters, pagination, time ranges, serialization and frontend response handling. Check whether failures are silently swallowed. Reproduce with safe local/test configuration and synthetic data; record evidence with exact file paths and symbols. Do not claim a root cause without evidence.
+
+2. IMPLEMENT THE MINIMAL LOGGING FIX
+Reuse backend/core/observability and existing framework integrations. Prefer Python standard-library logging and installed dependencies; do not install another logger merely for convenience. Use module-level named loggers (e.g. logging.getLogger(__name__)) consistent with repository conventions. Fix existing configuration and handlers rather than creating parallel logging systems. Configure once per process, with idempotent setup and correct API/worker behavior; prevent duplicate records and preserve useful server logs. Respect existing settings and log-level controls; add a setting only if demonstrably necessary, with safe defaults and documentation. Prefer readable local output and structured production output when compatible with the existing setup. Keep container output compatible with the existing deployment and observability stack. Preserve the existing audit durability and access-control contract.
+
+3. TRACE CRITICAL FLOWS, NOT EVERY FUNCTION
+Inspect every existing backend module, including admin, agents, ai, billing, calendar, capabilities, events, identity, integrations, mcp, meetings, memory, messaging, notes, notifications, platform, projects, rag and speech. Instrument only relevant boundaries found in the actual implementation; do not invent capabilities. Prioritize:
+- API lifecycle: startup/shutdown, request completion, status, duration, route template, unhandled failures and unexpected dependency degradation. Avoid redundant access logs and routine health-check noise.
+- Identity/security: authentication failures, authorization denials and significant security events; never credentials or tokens. Retain existing security/audit behavior.
+- AI/agents/MCP/RAG/memory/speech: operation outcome, provider/tool failures, timeouts, retries, fallback, cancellation, retrieval/indexing and long-running execution boundaries. Never log prompts, completions, documents, embeddings or tool argument payloads by default.
+- Integrations/calendar/messaging/meetings/notifications/events: external dependency outcomes, synchronization failures, webhook validation failures, dispatch, delivery and retry exhaustion. Never log message or meeting contents.
+- Billing/admin/platform/projects/notes/capabilities: meaningful state-changing operations, configuration failures, permission failures and unexpected persistence errors. Preserve existing audit semantics and avoid logging business payloads.
+- Database/cache/storage/broker: connection and transaction failures, timeout, rollback and slow operations where existing instrumentation supports it. Avoid per-query logging, raw SQL parameters and per-row logging in production.
+- Background workers: task enqueue/start/terminal outcome when useful, task ID, retry attempt, duration, cancellation, recovery and terminal failure. Distinguish expected retry from permanent failure. Avoid duplicating Celery's built-in events.
+- Frontend: inspect existing API/query error handling, error boundaries and request ID support. Fix missing diagnostic context or swallowed unexpected failures at central boundaries only. Avoid per-component logging, production console spam, sensitive data and new telemetry endpoints. Reuse an existing reporting channel if present.
+
+4. CONSISTENT STRUCTURED CONTEXT
+Use stable event names and a consistent schema compatible with the current formatter. Include timestamp (UTC), severity, logger/module, event name and safe message; include request/correlation ID, trace/span ID, task ID, operation, outcome, duration_ms, status/error category and retry count where applicable. Use existing identifiers and tracing infrastructure rather than creating competing ID systems. Propagate correlation across API, services, async work and Celery through existing supported context/task headers where appropriate; validate/bound externally supplied IDs, reset context after execution, and test concurrent isolation. Preserve existing trace context and avoid leaking internal identifiers to unauthorized clients.
+Use DEBUG for opt-in detailed diagnostics, INFO for meaningful outcomes/lifecycle, WARNING for recoverable anomalies or degradation, ERROR for unexpected/terminal failures and CRITICAL for genuine process-threatening failures. Expected user validation errors must not flood error logs. Log exceptions with stack traces once at the appropriate ownership boundary; preserve exception chaining and existing HTTP/task semantics. Never log and rethrow repeatedly at every layer.
+
+5. SECURITY, PERFORMANCE AND CODE SIZE
+Reuse existing redaction.py and audit controls. Prefer allowlisted fields; redact secrets, passwords, authorization/cookie headers, API keys, session tokens, connection strings, sensitive personal data, raw payloads and provider responses, including nested fields and exception messages. Bound field length and sanitize untrusted text against log injection. Do not enable sensitive debug logging by default. Avoid expensive serialization, eager f-string formatting on hot paths, synchronous remote I/O, unbounded queues, unnecessary database writes and per-item loops. Use lazy logging arguments and monotonic timing for durations. Use existing async/buffered handlers if warranted; add queues only with evidence, bounded capacity and safe shutdown. Logging failures must not break business operations; preserve any existing fail-closed requirements for mandatory security audits. Keep production log volume predictable; use existing suppression/sampling mechanisms for repetitive noncritical events only, never silently sample required audit events or terminal errors. Measure representative overhead if feasible and report actual measurements, not invented numbers.
+
+Do not add new product features, logging dashboards, external collectors, services, dependencies, generic wrappers, database tables or configuration layers unless essential to fixing an evidenced defect. Prefer modifying existing files and tests. Do not rewrite unrelated modules, change business logic, API contracts, auth rules or database schemas unnecessarily. Remove redundant logger calls/configuration only after verifying they are unused or duplicated. Preserve unrelated working-tree changes; do not commit, push or deploy unless explicitly authorized.
+
+6. EXECUTION AND VERIFICATION
+Work in phases: (A) reproduce and diagnose, (B) repair common initialization/output and existing record pipeline, (C) instrument the highest-value missing critical boundaries, (D) test and remove redundant instrumentation. Implement changes, not merely recommendations. Run relevant existing tests and add narrowly scoped regression tests using existing test conventions. Verify:
+- Log records actually reach intended sinks at configured levels; API and worker startup both work, repeated setup does not duplicate handlers.
+- Successful request and failed request emit useful records with correlation, duration and outcome; unexpected exception recorded once; existing response semantics preserved.
+- Concurrent requests and tasks do not leak correlation context; retry and terminal worker failures are distinguishable; API-to-worker propagation works where supported.
+- Existing persistent audit records and any existing log view/API work end to end with correct permissions and filtering, if present.
+- Sensitive values are absent even from error paths; log injection and oversized values are handled safely.
+- Production configuration avoids debug spam and high-frequency health/polling noise; logging does not introduce unnecessary blocking or database writes.
+- Run relevant backend/frontend checks, lint, type checks and build where applicable. Use mocks or local test services, never real customer data or production credentials. Report commands, actual results and any unavailable services or unverified deployment behavior. Provide a reproducible smoke-test procedure using the existing local deployment commands.
+
+7. FINAL DELIVERABLE
+In your final Codex response, provide:
+- Root cause(s), evidence, affected pipeline(s), exact paths and symbols/line references.
+- Changed files and concise reason for each change; list removed duplicate logging code.
+- Module-by-module critical events added or intentionally skipped, including severity and correlation fields.
+- Example sanitized structured records for one successful request and one failed background operation, clearly marked as examples unless captured from tests.
+- Actual test/check results and performance observations; remaining risks, blockers and assumptions.
+- Minimal configuration/operational instructions showing how to enable, find and trace records using the existing runtime.
+- Any remaining fixes ranked by priority and implementation effort, without expanding project scope.
+
+Update existing observability documentation only where needed. Do not create a separate report or roadmap file unless the repository instructions explicitly require one. Stop when the existing logging failure is fixed and essential traceability is demonstrably improved; do not pursue speculative enhancements.

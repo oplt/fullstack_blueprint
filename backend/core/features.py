@@ -10,6 +10,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
+from fastapi import HTTPException
+
+from backend.core.config import settings
+
 if TYPE_CHECKING:
     from backend.core.config import Settings
 
@@ -31,7 +35,6 @@ class CapabilityDefinition:
     optional_integrations: tuple[str, ...] = ()
     health_checks: tuple[str, ...] = ()
     default_feature_flags: tuple[str, ...] = ()
-    module_pack_managed: bool = False
     user_visible: bool = True
 
 
@@ -88,6 +91,10 @@ class CapabilityRegistry:
         return all(
             self.deployment_enabled(dependency, settings) for dependency in definition.dependencies
         )
+
+    def require_deployment_enabled(self, identifier: str, settings: Settings) -> None:
+        if not self.deployment_enabled(identifier, settings):
+            raise HTTPException(status_code=404, detail=f"Capability `{identifier}` is not enabled")
 
     def manifest(
         self,
@@ -157,23 +164,13 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             database_dependencies=("organizations", "organization_members"),
         ),
         CapabilityDefinition(
-            identifier="platform",
-            label="Platform",
-            description="Deployment metadata, plans, flags, keys, webhooks, and templates.",
-            dependencies=("identity",),
-            deployment_flag="PLATFORM_API_ENABLED",
-            router="backend.modules.platform.router:router",
-            database_dependencies=("app_settings", "feature_flags", "subscription_plans"),
-            optional_integrations=("smtp", "outbound_http"),
-        ),
-        CapabilityDefinition(
             identifier="reusable_capabilities",
             label="Reusable business capabilities",
             description=(
                 "Tenant-safe storage, notifications, integrations, search, analytics, "
                 "and lifecycle jobs."
             ),
-            dependencies=("identity", "platform"),
+            dependencies=("identity",),
             configuration_requirements=("INTEGRATIONS_ENABLED", "ANALYTICS_ENABLED"),
             background_workers=("notification-delivery", "webhook-delivery", "lifecycle-jobs"),
             database_dependencies=(
@@ -219,15 +216,15 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             identifier="settings_api",
             label="Settings API",
             description="Administrative runtime configuration endpoints.",
-            dependencies=("identity", "platform"),
+            dependencies=("identity",),
             deployment_flag="SETTINGS_API_ENABLED",
-            router="backend.modules.platform.settings_routes:router",
+            router="backend.modules.admin.settings.router:router",
         ),
         CapabilityDefinition(
             identifier="admin_api",
             label="Admin API",
             description="Administrative operations.",
-            dependencies=("identity", "platform"),
+            dependencies=("identity",),
             deployment_flag="ADMIN_API_ENABLED",
             router="backend.modules.admin.router:router",
         ),
@@ -239,7 +236,6 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             configuration_requirements=("AI_ENABLED",),
             deployment_flag="AI_ENABLED",
             router="backend.modules.ai.router:router",
-            module_pack_managed=True,
             required_permissions=("ai.run", "ai.admin"),
             background_workers=("ai-evaluation",),
             database_dependencies=(
@@ -382,20 +378,10 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             health_checks=("metrics", "traces"),
         ),
         CapabilityDefinition(
-            identifier="billing",
-            label="Billing",
-            description="Plans, subscriptions, and entitlement inputs.",
-            dependencies=("identity", "platform"),
-            module_pack_managed=True,
-            required_permissions=("billing.read", "billing.manage"),
-            database_dependencies=("subscription_plans", "user_subscriptions"),
-        ),
-        CapabilityDefinition(
             identifier="webhooks",
             label="Webhooks",
             description="Configured outbound event delivery endpoints.",
-            dependencies=("identity", "platform"),
-            module_pack_managed=True,
+            dependencies=("identity",),
             required_permissions=("webhooks.read", "webhooks.manage"),
             database_dependencies=("webhook_endpoints",),
             optional_integrations=("outbound_http",),
@@ -404,30 +390,13 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             identifier="api_keys",
             label="API Keys",
             description="User-managed credentials for integrations and automation.",
-            dependencies=("identity", "platform"),
-            module_pack_managed=True,
+            dependencies=("identity",),
             required_permissions=("api_keys.read", "api_keys.manage"),
             database_dependencies=("api_keys",),
         ),
-        CapabilityDefinition(
-            identifier="feature_flags",
-            label="Feature Flags",
-            description="Runtime rollout controls for features and experiments.",
-            dependencies=("identity", "platform"),
-            module_pack_managed=True,
-            required_permissions=("feature_flags.read", "feature_flags.manage"),
-            database_dependencies=("feature_flags",),
-        ),
-        CapabilityDefinition(
-            identifier="email_templates",
-            label="Email Templates",
-            description="Customizable transactional email content.",
-            dependencies=("identity", "platform"),
-            module_pack_managed=True,
-            required_permissions=("email_templates.read", "email_templates.manage"),
-            database_dependencies=("email_templates",),
-            optional_integrations=("smtp",),
-            user_visible=False,
-        ),
     )
 )
+
+
+def require_capability_enabled(identifier: str) -> None:
+    CAPABILITY_REGISTRY.require_deployment_enabled(identifier, settings)

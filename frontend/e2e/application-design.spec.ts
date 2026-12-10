@@ -66,7 +66,7 @@ test.describe("application responsive design", () => {
 test.describe("administration responsive design", () => {
     test.skip(!adminEmail || !adminPassword, "Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD");
 
-    for (const path of ["/admin/settings", "/admin/platform", "/admin/users"] as const) {
+    for (const path of ["/admin/settings", "/admin/integrations", "/admin/users"] as const) {
         test(`${path} stays contained at compact widths`, async ({ browser }) => {
             const { context, page } = await authenticatedAdminPage(browser);
             await page.setViewportSize(viewports[0]);

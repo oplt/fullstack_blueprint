@@ -7,9 +7,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { cn } from "@/lib/utils";
 import { useApplicationConfiguration } from "@/app/configuration";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 import { useAuth } from "@/features/identity/authContext";
-import { usePlatformMetadata } from "@/features/platform/hooks";
+import { useCapabilityAvailability } from "@/features/capabilities/hooks";
 import { useAssistantContext } from "./AiAssistantContext";
 
 const AiChatWindow = lazy(() => import("./AiChatWindow").then((module) => ({ default: module.AiChatWindow })));
@@ -30,7 +30,7 @@ export function AiAssistantHost() {
     const { t } = useTranslation();
     const { isAuthenticated, currentUser } = useAuth();
     const configuration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
+    const { data: metadata } = useCapabilityAvailability();
     const {
         pageContext,
         includePageContext,
@@ -40,7 +40,7 @@ export function AiAssistantHost() {
         requestedChatId,
         consumeRequestedChat,
     } = useAssistantContext();
-    const available = capabilityAvailability("ai", configuration, serverStateFromPlatformMetadata(metadata)).available;
+    const available = capabilityAvailability("ai", configuration, serverStateFromCapabilityAvailability(metadata)).available;
     const [activated, setActivated] = useState(false);
     const [activity, setActivity] = useState({ generating: false, speechStatus: "idle" });
 
@@ -52,7 +52,7 @@ export function AiAssistantHost() {
     const expanded = mode !== "collapsed";
     const presentation = mode === "collapsed" ? "floating" : mode;
 
-    const speechEnabled = metadata?.speech?.enabled ?? metadata?.available_features?.includes("speech") === true;
+    const speechEnabled = metadata?.available_features.includes("speech") === true;
     const speechLimits = metadata?.speech
         ? {
               maxAudioMs: Math.round(metadata.speech.max_duration_seconds * 1000),

@@ -32,6 +32,7 @@ def database_engine_kwargs(*, role: DatabaseRole = "api") -> dict[str, Any]:
             "pool_timeout": max(1, int(settings.DB_WORKER_POOL_TIMEOUT)),
             "pool_recycle": max(1, int(settings.DB_WORKER_POOL_RECYCLE)),
             "pool_pre_ping": True,
+            "hide_parameters": True,
             "future": True,
         }
     return {
@@ -40,6 +41,7 @@ def database_engine_kwargs(*, role: DatabaseRole = "api") -> dict[str, Any]:
         "pool_timeout": max(1, int(settings.DB_POOL_TIMEOUT)),
         "pool_recycle": max(1, int(settings.DB_POOL_RECYCLE)),
         "pool_pre_ping": True,
+        "hide_parameters": True,
         "future": True,
     }
 

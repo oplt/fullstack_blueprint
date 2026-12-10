@@ -323,7 +323,7 @@ class ObjectStorage:
         try:
             await asyncio.to_thread(_delete)
         except Exception as exc:
-            logger.warning("failed to delete storage object %s: %s", object_key, exc)
+            logger.warning("storage_delete_failed error_type=%s", type(exc).__name__)
 
     def public_url_for(self, object_key: str) -> str:
         if settings.STORAGE_PUBLIC_BASE_URL:

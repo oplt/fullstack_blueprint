@@ -355,7 +355,11 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
             return
         except MeetingAnalysisUnavailable as exc:
             await db.rollback()
-            logger.warning("Meeting analysis unavailable run=%s: %s", analysis_run_id, exc)
+            logger.warning(
+                "Meeting analysis unavailable run=%s error_type=%s",
+                analysis_run_id,
+                type(exc).__name__,
+            )
             await _record_failure(
                 run_id=analysis_run_id,
                 fencing_token=fencing_token,

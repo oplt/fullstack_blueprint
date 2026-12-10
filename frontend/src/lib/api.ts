@@ -199,7 +199,9 @@ async function parseApiError(response: Response, signal?: AbortSignal | null): P
         status: response.status,
         detail,
         fieldErrors,
-        correlationId: response.headers.get("X-Correlation-ID") ?? response.headers.get("X-Request-ID") ?? undefined,
+        correlationId: response.headers.get("X-Correlation-ID") ?? response.headers.get("X-Request-ID") ??
+            (typeof payload.correlation_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(payload.correlation_id)
+                ? payload.correlation_id : undefined),
     });
 }
 

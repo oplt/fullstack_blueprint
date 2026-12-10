@@ -12,8 +12,8 @@ vi.mock("../identity/useAuth", () => ({
     useAuth: vi.fn(() => ({ isAdmin: true })),
 }));
 
-vi.mock("../platform/hooks", () => ({
-    usePlatformMetadata: vi.fn(() => ({ data: { module_catalog: [] } })),
+vi.mock("../capabilities/hooks", () => ({
+    useCapabilityAvailability: vi.fn(() => ({ data: { available_features: ["observability"] } })),
 }));
 
 vi.mock("./api", () => ({

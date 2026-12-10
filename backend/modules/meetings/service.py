@@ -554,7 +554,11 @@ class MeetingsService:
             )
             analysis = await service.analyze(segments, meeting_date=meeting_date)
         except MeetingAnalysisUnavailable as exc:
-            logger.warning("Meeting analysis unavailable meeting=%s: %s", meeting.id, exc)
+            logger.warning(
+                "Meeting analysis unavailable meeting=%s error_type=%s",
+                meeting.id,
+                type(exc).__name__,
+            )
             return await self._mark_analysis_unavailable(meeting, str(exc), policy)
         except Exception:
             logger.exception("Meeting analysis failed meeting=%s", meeting.id)

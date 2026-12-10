@@ -88,18 +88,6 @@ x-memory-environment: &memory-environment
   MEM0_PROJECT_ID: ${MEM0_PROJECT_ID:-}
   MEM0_BASE_URL: ${MEM0_BASE_URL:-}
   MEM0_ALLOWED_HOSTS: ${MEM0_ALLOWED_HOSTS:-}
-  MEM0_OSS_LLM_PROVIDER: ${MEM0_OSS_LLM_PROVIDER:-ollama}
-  MEM0_OSS_LLM_MODEL: ${MEM0_OSS_LLM_MODEL:-}
-  MEM0_OSS_LLM_API_KEY: ${MEM0_OSS_LLM_API_KEY:-}
-  MEM0_OSS_LLM_BASE_URL: ${MEM0_OSS_LLM_BASE_URL:-}
-  MEM0_OSS_EMBEDDER_PROVIDER: ${MEM0_OSS_EMBEDDER_PROVIDER:-ollama}
-  MEM0_OSS_EMBEDDER_MODEL: ${MEM0_OSS_EMBEDDER_MODEL:-}
-  MEM0_OSS_EMBEDDER_API_KEY: ${MEM0_OSS_EMBEDDER_API_KEY:-}
-  MEM0_OSS_EMBEDDER_BASE_URL: ${MEM0_OSS_EMBEDDER_BASE_URL:-}
-  MEM0_OSS_VECTOR_STORE_PROVIDER: ${MEM0_OSS_VECTOR_STORE_PROVIDER:-qdrant}
-  MEM0_OSS_VECTOR_STORE_CONFIG_JSON: ${MEM0_OSS_VECTOR_STORE_CONFIG_JSON:-}
-  MEM0_OSS_COLLECTION_NAME: ${MEM0_OSS_COLLECTION_NAME:-blueprint_memory}
-  MEM0_OSS_EMBEDDING_DIMENSIONS: ${MEM0_OSS_EMBEDDING_DIMENSIONS:-0}
   RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-}
   RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-text-embedding-3-small}
   RAG_EMBEDDING_MODEL_VERSION: ${RAG_EMBEDDING_MODEL_VERSION:-}
@@ -139,18 +127,6 @@ services:
     ports:
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
       - "127.0.0.1:${MAILPIT_WEB_PORT:-8025}:8025"
-  qdrant:
-    image: qdrant/qdrant:v1.12.5
-    profiles: ["memory"]
-    ports:
-      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
-    volumes:
-      - qdrant_data:/qdrant/storage
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/6333'"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
   minio:
     build:
       context: .
@@ -180,6 +156,7 @@ services:
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
       LOG_TO_FILE: ${LOG_TO_FILE:-false}
       LOG_TO_CONSOLE: ${LOG_TO_CONSOLE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
     command: ["sh", "-c", "cd /app/backend && alembic upgrade head"]
     depends_on:
@@ -204,6 +181,7 @@ services:
       RATE_LIMIT_FAIL_OPEN: ${RATE_LIMIT_FAIL_OPEN:-true}
       LOG_TO_FILE: ${LOG_TO_FILE:-false}
       LOG_TO_CONSOLE: ${LOG_TO_CONSOLE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
@@ -229,6 +207,7 @@ services:
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
       LOG_TO_FILE: ${LOG_TO_FILE:-false}
       LOG_TO_CONSOLE: ${LOG_TO_CONSOLE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       AI_ENABLED: ${AI_ENABLED:-false}
       AI_COMPATIBLE_BASE_URL: ${AI_COMPATIBLE_BASE_URL:-}
@@ -272,6 +251,7 @@ services:
       REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
       LOG_TO_FILE: ${LOG_TO_FILE:-false}
       LOG_TO_CONSOLE: ${LOG_TO_CONSOLE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
     command: ["python", "-m", "backend.modules.messaging.worker"]
     stop_grace_period: 40s
@@ -303,4 +283,3 @@ volumes:
   postgres_data:
   redis_data:
   object_data:
-  qdrant_data:

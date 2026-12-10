@@ -29,6 +29,8 @@ from sqlalchemy.orm import aliased
 
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal, engine
+from backend.core.features import require_capability_enabled
+from backend.core.observability.logging import setup_logging
 from backend.core.processing_policy import (
     PolicyViolation,
     endpoint_is_local,
@@ -39,7 +41,6 @@ from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.runs import AiRunService
 from backend.modules.identity.models import User
 from backend.modules.integrations.service import IntegrationRegistry
-from backend.modules.platform.service import PlatformConfigService
 
 from .adapters import get_adapter
 from .admission import lock_link
@@ -947,7 +948,7 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
             resumed = await _resume_generation(db, job, user.id, token)
             if resumed is not None:
                 return resumed
-            await PlatformConfigService(db).ensure_module_enabled("ai")
+            require_capability_enabled("ai")
             # Validate the exact version this job will execute. A pinned stale
             # version fails closed instead of silently repinning to the active one.
             snapshot = await messaging_prompt_snapshot(
@@ -1673,4 +1674,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    setup_logging()
     asyncio.run(main())

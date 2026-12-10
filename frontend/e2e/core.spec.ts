@@ -48,17 +48,6 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     expect(organization).toBeOK();
     await expect(organization.json()).resolves.toMatchObject({ slug: organizationSlug });
 
-    const subscription = await context.request.put(`${apiBaseUrl}/api/v1/platform/billing/subscription`, {
-        data: { plan_code: "free" },
-        headers: csrfHeaders,
-    });
-    expect(subscription).toBeOK();
-    await expect(subscription.json()).resolves.toMatchObject({ plan: { code: "free" } });
-
-    const entitlement = await context.request.get(`${apiBaseUrl}/api/v1/platform/entitlements/core_access`);
-    expect(entitlement).toBeOK();
-    await expect(entitlement.json()).resolves.toEqual({ key: "core_access", enabled: true });
-
     await page.getByRole("button", { name: "Language" }).click();
     await page.getByRole("button", { name: "Français" }).click();
     await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe("fr");

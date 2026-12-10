@@ -42,19 +42,13 @@ async def ping_redis(client: redis.Redis | None = None) -> bool:
 
 
 CACHE_NAMESPACE = "ga"
-PLATFORM_CONFIG_CACHE_KEY = f"{CACHE_NAMESPACE}:platform:config"
-PLATFORM_FEATURE_FLAGS_CACHE_KEY = f"{CACHE_NAMESPACE}:platform:feature_flags"
 SETTINGS_DATABASE_CACHE_KEY = f"{CACHE_NAMESPACE}:settings:database:all"
 SETTINGS_CONFIG_ENTRIES_CACHE_KEY = f"{CACHE_NAMESPACE}:settings:config_entries"
-PLATFORM_EMAIL_TEMPLATES_CACHE_KEY = f"{CACHE_NAMESPACE}:platform:email_templates"
 OBSERVABILITY_STATUS_CACHE_KEY = f"{CACHE_NAMESPACE}:observability:status"
 LOCAL_CACHE_KEYS = frozenset(
     {
-        PLATFORM_CONFIG_CACHE_KEY,
-        PLATFORM_FEATURE_FLAGS_CACHE_KEY,
         SETTINGS_DATABASE_CACHE_KEY,
         SETTINGS_CONFIG_ENTRIES_CACHE_KEY,
-        PLATFORM_EMAIL_TEMPLATES_CACHE_KEY,
         OBSERVABILITY_STATUS_CACHE_KEY,
     }
 )
@@ -114,11 +108,8 @@ def _local_ttl_for_key(key: str) -> int:
     if key in {
         SETTINGS_DATABASE_CACHE_KEY,
         SETTINGS_CONFIG_ENTRIES_CACHE_KEY,
-        PLATFORM_EMAIL_TEMPLATES_CACHE_KEY,
     }:
         return settings.CACHE_SETTINGS_TTL_SECONDS
-    if key.startswith(f"{CACHE_NAMESPACE}:platform:"):
-        return settings.CACHE_PLATFORM_TTL_SECONDS
     return 60
 
 
@@ -356,14 +347,6 @@ async def cache_get_or_load_json(
     return loaded
 
 
-async def invalidate_platform_caches() -> None:
-    await cache_delete(PLATFORM_CONFIG_CACHE_KEY, PLATFORM_FEATURE_FLAGS_CACHE_KEY)
-
-
-async def invalidate_platform_email_template_cache() -> None:
-    await cache_delete(PLATFORM_EMAIL_TEMPLATES_CACHE_KEY)
-
-
 async def invalidate_settings_database_cache() -> None:
     await cache_delete(SETTINGS_DATABASE_CACHE_KEY, SETTINGS_CONFIG_ENTRIES_CACHE_KEY)
 
@@ -372,7 +355,5 @@ def invalidate_settings_config_cache() -> None:
     delete_local_cached_json(SETTINGS_CONFIG_ENTRIES_CACHE_KEY)
 
 
-async def invalidate_settings_related_caches(setting_key: str | None = None) -> None:
+async def invalidate_settings_related_caches() -> None:
     await invalidate_settings_database_cache()
-    if setting_key is None or setting_key.startswith("platform."):
-        await invalidate_platform_caches()

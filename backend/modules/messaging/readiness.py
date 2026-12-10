@@ -8,11 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.core.features import CAPABILITY_REGISTRY
 from backend.core.processing_policy import endpoint_is_local, resolve_policy, use_policy
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.prompts import template_variables
 from backend.modules.ai.runs import AiRunService, ResolvedPrompt
-from backend.modules.platform.service import PlatformConfigService
 
 from .installations import legacy_account_conflict
 from .policies import external_delivery_allowed
@@ -99,8 +99,7 @@ async def readiness(db: AsyncSession, user_id: str) -> list[str]:
             break
     if not settings.AI_ENABLED or not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
         reasons.append("trusted_local_ai_required")
-    metadata = await PlatformConfigService(db).get_platform_metadata()
-    if "ai" not in metadata.enabled_modules:
+    if not CAPABILITY_REGISTRY.deployment_enabled("ai", settings):
         reasons.append("ai_module_disabled")
     row = await _messaging_prompt_row(db, user_id)
     if row is None:

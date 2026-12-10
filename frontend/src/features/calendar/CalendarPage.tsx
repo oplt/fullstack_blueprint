@@ -6,18 +6,18 @@ import { queryKeys } from "../../lib/queryKeys";
 import { DashboardCalendar } from "../dashboard/DashboardCalendar";
 import { PageShell } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
-import { usePlatformMetadata } from "../platform/hooks";
+import { useCapabilityAvailability } from "../capabilities/hooks";
 import { useApplicationConfiguration } from "../../app/configuration";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "../../lib/capabilities";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../../lib/capabilities";
 
 export default function CalendarPage() {
     const navigate = useNavigate();
-    const { data: platformMetadata } = usePlatformMetadata();
+    const { data: serverAvailability } = useCapabilityAvailability();
     const configuration = useApplicationConfiguration();
     const projectsEnabled = capabilityAvailability(
         "projects",
         configuration,
-        serverStateFromPlatformMetadata(platformMetadata),
+        serverStateFromCapabilityAvailability(serverAvailability),
     ).available;
     const {
         data: projectsPage,
@@ -32,7 +32,7 @@ export default function CalendarPage() {
     });
     const projects = projectsPage?.items ?? [];
 
-    const coreDomainPlural = platformMetadata?.core_domain_plural ?? "Projects";
+    const coreDomainPlural = "Projects";
 
     return (
         <PageShell width="wide">

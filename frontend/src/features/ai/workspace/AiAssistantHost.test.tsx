@@ -7,11 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ available: true }));
 vi.mock("@/features/identity/authContext", () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 vi.mock("@/app/configuration", () => ({ useApplicationConfiguration: () => ({}) }));
-vi.mock("@/features/platform/hooks", () => ({ usePlatformMetadata: () => ({ data: null }) }));
+vi.mock("@/features/capabilities/hooks", () => ({ useCapabilityAvailability: () => ({ data: null }) }));
 vi.mock("@/features/integrations/mcp/api", () => ({ listConnections: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/capabilities", () => ({
     capabilityAvailability: () => ({ available: mocks.available, reasons: [] }),
-    serverStateFromPlatformMetadata: () => ({}),
+    serverStateFromCapabilityAvailability: () => ({}),
 }));
 
 import { AiAssistantProvider } from "./AiAssistantContext.tsx";

@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.core.features import require_capability_enabled
 from backend.modules.capabilities.models import IntegrationDefinition, TenantIntegration
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.credentials import mcp_credential_cipher
@@ -49,7 +50,6 @@ from backend.modules.mcp.schemas import (
     ServerView,
     ToolView,
 )
-from backend.modules.platform.service import PlatformConfigService
 
 
 def _personal_scope(owner: McpOwnerScope | str) -> McpOwnerScope:
@@ -420,7 +420,7 @@ class McpService:
         """Reject an explicit account before starting a model response."""
         scope = _personal_scope(owner)
         require_remote()
-        await PlatformConfigService(self.db).ensure_module_enabled("ai")
+        require_capability_enabled("ai")
         row = await self.repo.refresh(scope, cid)
         if row is None:
             raise HTTPException(404, "MCP connection not found")
@@ -495,7 +495,7 @@ class McpService:
                 """
                 try:
                     require_remote()
-                    await PlatformConfigService(self.db).ensure_module_enabled("ai", fresh=True)
+                    require_capability_enabled("ai")
                     current_catalog = await self.catalog()
                     current_server = current_catalog.get(server.name)
                     if (
@@ -742,14 +742,14 @@ class McpService:
         """Re-check policy and account state immediately before remote I/O.
 
         Runs after admission, which may queue: a revocation, credential
-        rotation or an administrator/platform disable that lands while the
+        rotation or an deployment capability disable that lands while the
         request was waiting must still block the network operation. The
         read-only transaction is released before the caller opens the session.
         """
         scope = _personal_scope(owner)
         try:
             require_remote()
-            await PlatformConfigService(self.db).ensure_module_enabled("ai", fresh=True)
+            require_capability_enabled("ai")
             row = await self.repo.refresh(scope, cid)
             catalog = await self.catalog()
             server = catalog.get(row.server_name) if row is not None else None
@@ -1108,7 +1108,7 @@ class McpService:
     ) -> tuple[McpConnection, Server, dict]:
         owner = _personal_scope(owner).tenant_id
         require_remote()
-        await PlatformConfigService(self.db).ensure_module_enabled("ai", fresh=True)
+        require_capability_enabled("ai")
         if lock and integration_id is not None:
             await self.db.execute(
                 text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": _CATALOG_LOCK}

@@ -8,7 +8,7 @@ import type { NavigationGroupId, NavigationItem } from "./types";
  *
  * Feature modules register their navigation metadata here instead of the
  * sidebar hardcoding a list of application features. Visibility is resolved at
- * runtime by `useNavigation` using capabilities, roles and platform metadata.
+ * runtime by `useNavigation` using capabilities, roles and server availability.
  */
 export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
     {

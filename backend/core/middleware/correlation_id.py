@@ -1,39 +1,40 @@
-import re
-import uuid
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
-
-from backend.core.observability.logging import reset_correlation_id, set_correlation_id
+from backend.core.observability.logging import (
+    normalize_correlation_id,
+    reset_correlation_id,
+    set_correlation_id,
+)
 
 CORRELATION_ID_HEADER = "X-Correlation-ID"
 REQUEST_ID_HEADER = "X-Request-ID"
 REQUEST_ID_HEADERS = (CORRELATION_ID_HEADER, REQUEST_ID_HEADER)
-_SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z", re.ASCII)
 
 
-class CorrelationIdMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
-        supplied_id = next(
-            (
-                request.headers.get(header)
-                for header in REQUEST_ID_HEADERS
-                if request.headers.get(header)
-            ),
-            None,
+class CorrelationIdMiddleware:
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        correlation_id = normalize_correlation_id(
+            headers.get(CORRELATION_ID_HEADER) or headers.get(REQUEST_ID_HEADER)
         )
-        correlation_id = (
-            supplied_id
-            if supplied_id and _SAFE_REQUEST_ID.fullmatch(supplied_id)
-            else str(uuid.uuid4())
-        )
-        request.state.correlation_id = correlation_id
-        context_token = set_correlation_id(correlation_id)
+        scope.setdefault("state", {})["correlation_id"] = correlation_id
+
+        async def attach_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                outgoing = MutableHeaders(scope=message)
+                for header in REQUEST_ID_HEADERS:
+                    outgoing[header] = correlation_id
+            await send(message)
+
+        token = set_correlation_id(correlation_id)
         try:
-            response = await call_next(request)
+            await self.app(scope, receive, attach_headers)
         finally:
-            reset_correlation_id(context_token)
-        response.headers[CORRELATION_ID_HEADER] = correlation_id
-        response.headers[REQUEST_ID_HEADER] = correlation_id
-        return response
+            reset_correlation_id(token)

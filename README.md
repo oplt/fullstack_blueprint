@@ -54,7 +54,7 @@ for supported behavior and remaining platform work.
 
 | Feature | Configuration |
 | --- | --- |
-| AI Studio and agents | Set `AI_ENABLED=true` and enable the AI platform module. The built-in heuristic provider supports local development. Configure a supported provider and its model and credentials for production generation. |
+| AI Studio and agents | Set `AI_ENABLED=true`. The built-in heuristic provider supports local development. Configure a supported provider and its model and credentials for production generation. |
 | RAG | Run `make backend-sync`, set `RAG_ENABLED=true`, configure private S3 storage, and choose an embedding provider. Keep dimensions at 1536 for the baseline unless you migrate and rebuild the index. RAG owns document ingestion for both its API and the AI document UI. |
 | Memory | Run `make backend-sync`, set `MEMORY_ENABLED=true`, and supply the intended hosted, self-hosted, or OSS configuration. |
 | Calendar | Enabled by default. Set `CALENDAR_ENABLED=false` to remove it from API and UI. |

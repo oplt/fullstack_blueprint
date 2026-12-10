@@ -132,17 +132,15 @@ async def test_readiness_test_requires_expected_response(monkeypatch, output, ex
 
 
 @pytest.mark.asyncio
-async def test_readiness_reports_disabled_platform_ai_module(monkeypatch):
+async def test_readiness_reports_disabled_ai_capability(monkeypatch):
     monkeypatch.setattr(settings, "MESSAGING_ENABLED", True)
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "AI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8000/v1")
     monkeypatch.setattr(messaging_readiness, "external_delivery_allowed", lambda: True)
     monkeypatch.setattr(
-        messaging_readiness,
-        "PlatformConfigService",
-        lambda _db: SimpleNamespace(
-            get_platform_metadata=AsyncMock(return_value=SimpleNamespace(enabled_modules=[]))
-        ),
+        messaging_readiness.CAPABILITY_REGISTRY,
+        "deployment_enabled",
+        lambda identifier, _settings: identifier != "ai",
     )
     monkeypatch.setattr(
         messaging_readiness,

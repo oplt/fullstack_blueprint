@@ -1,23 +1,22 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.capabilities import include_registered_router
+from backend.api.capabilities import router as capabilities_router
 from backend.core.config import Settings, settings
-from backend.core.db.dependencies import get_db
+from backend.core.features import CAPABILITY_REGISTRY
 from backend.modules.identity.auth_routes import router as auth_router
 from backend.modules.identity.router import profile_router, users_router
-from backend.modules.platform.config_routes import metadata_router as platform_metadata_router
-from backend.modules.platform.service import PlatformConfigService
+from backend.modules.integrations.router import router as integrations_router
 
 
-async def require_ai_module(db: AsyncSession = Depends(get_db)) -> None:
-    await PlatformConfigService(db).ensure_module_enabled("ai")
+async def require_ai_module() -> None:
+    CAPABILITY_REGISTRY.require_deployment_enabled("ai", settings)
 
 
 def build_api_router(capability_settings: Settings = settings) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
     router.include_router(auth_router, prefix="/auth", tags=["auth"])
-    router.include_router(platform_metadata_router, prefix="/platform", tags=["platform"])
+    router.include_router(capabilities_router, prefix="/capabilities", tags=["capabilities"])
     include_registered_router(
         router,
         "ai",
@@ -47,7 +46,6 @@ def build_api_router(capability_settings: Settings = settings) -> APIRouter:
         ("notifications", "/notifications", "notifications"),
         ("messaging", "/messaging", "messaging"),
         ("observability", "/observability", "observability"),
-        ("platform", "/platform", "platform"),
         ("settings_api", "/settings", "settings"),
         ("admin_api", "/admin", "admin"),
     ):
@@ -60,6 +58,7 @@ def build_api_router(capability_settings: Settings = settings) -> APIRouter:
         )
     router.include_router(users_router, prefix="/users", tags=["users"])
     router.include_router(profile_router, prefix="/profile", tags=["profile"])
+    router.include_router(integrations_router, prefix="/integrations", tags=["integrations"])
     return router
 
 

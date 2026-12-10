@@ -1,24 +1,10 @@
 import { describe, expect, it } from "vitest";
-import {
-    BACKEND_MODULE_KEYS,
-    BACKEND_MODULE_PACK_KEYS,
-    CAPABILITY_IDS,
-    capabilityAvailability,
-} from "../lib/capabilities";
+import { CAPABILITY_IDS, capabilityAvailability } from "../lib/capabilities";
 import { createApplicationConfiguration } from "./configuration";
 
 describe("blueprint application configuration", () => {
-    it("keeps capability identifiers and backend module packs stable", () => {
+    it("keeps capability identifiers stable", () => {
         expect(CAPABILITY_IDS).toContain("observability");
-        expect(BACKEND_MODULE_KEYS).toEqual([
-            "ai",
-            "billing",
-            "api_keys",
-            "webhooks",
-            "feature_flags",
-            "email_templates",
-        ]);
-        expect(BACKEND_MODULE_PACK_KEYS).toEqual(["lean_saas", "automation_suite", "client_portal", "full_platform"]);
     });
 
     it("gates optional capabilities against server availability", () => {
@@ -30,8 +16,7 @@ describe("blueprint application configuration", () => {
             capabilityAvailability("notifications", configuration, { availableFeatures: ["notifications"] }).available,
         ).toBe(true);
         expect(
-            capabilityAvailability("ai", configuration, { availableFeatures: ["ai"], enabledModules: ["ai"] })
-                .available,
+            capabilityAvailability("ai", configuration, { availableFeatures: ["ai"] }).available,
         ).toBe(true);
     });
 

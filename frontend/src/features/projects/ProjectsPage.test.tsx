@@ -11,8 +11,8 @@ function page<T>(items: T[]) {
 }
 
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn(), createProject: vi.fn() }));
-vi.mock("../platform/hooks", () => ({
-    usePlatformMetadata: () => ({ data: { core_domain_singular: "Project", core_domain_plural: "Projects" } }),
+vi.mock("../capabilities/hooks", () => ({
+    useCapabilityAvailability: () => ({ data: { available_features: ["projects"] } }),
 }));
 
 function renderPage() {

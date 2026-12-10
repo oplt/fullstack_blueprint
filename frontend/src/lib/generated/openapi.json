@@ -4488,114 +4488,6 @@
         "title": "CalendarItemResponse",
         "type": "object"
       },
-      "CapabilityManifestResponse": {
-        "description": "Deployment metadata; this is not an authorization decision.",
-        "properties": {
-          "background_workers": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Background Workers",
-            "type": "array"
-          },
-          "build_included": {
-            "title": "Build Included",
-            "type": "boolean"
-          },
-          "configuration_requirements": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Configuration Requirements",
-            "type": "array"
-          },
-          "database_dependencies": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Database Dependencies",
-            "type": "array"
-          },
-          "default_feature_flags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Default Feature Flags",
-            "type": "array"
-          },
-          "dependencies": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Dependencies",
-            "type": "array"
-          },
-          "deployment_enabled": {
-            "title": "Deployment Enabled",
-            "type": "boolean"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "health_checks": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Health Checks",
-            "type": "array"
-          },
-          "identifier": {
-            "title": "Identifier",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "optional_integrations": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Optional Integrations",
-            "type": "array"
-          },
-          "required_permissions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Required Permissions",
-            "type": "array"
-          },
-          "runtime_enabled": {
-            "title": "Runtime Enabled",
-            "type": "boolean"
-          },
-          "user_visible": {
-            "title": "User Visible",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "identifier",
-          "label",
-          "description",
-          "dependencies",
-          "configuration_requirements",
-          "required_permissions",
-          "background_workers",
-          "database_dependencies",
-          "optional_integrations",
-          "health_checks",
-          "default_feature_flags",
-          "build_included",
-          "deployment_enabled",
-          "runtime_enabled",
-          "user_visible"
-        ],
-        "title": "CapabilityManifestResponse",
-        "type": "object"
-      },
       "Channel": {
         "properties": {
           "address_hint": {
@@ -5293,266 +5185,6 @@
         "title": "DiscoveredTool",
         "type": "object"
       },
-      "EffectiveFeatureFlagResponse": {
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "effective_enabled": {
-            "title": "Effective Enabled",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "is_enabled": {
-            "title": "Is Enabled",
-            "type": "boolean"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "module_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module Key"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "rollout_percentage": {
-            "title": "Rollout Percentage",
-            "type": "integer"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "name",
-          "description",
-          "module_key",
-          "is_enabled",
-          "rollout_percentage",
-          "updated_at",
-          "effective_enabled"
-        ],
-        "title": "EffectiveFeatureFlagResponse",
-        "type": "object"
-      },
-      "EmailTemplateCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "html_template": {
-            "minLength": 1,
-            "title": "Html Template",
-            "type": "string"
-          },
-          "is_active": {
-            "default": true,
-            "title": "Is Active",
-            "type": "boolean"
-          },
-          "key": {
-            "maxLength": 128,
-            "minLength": 2,
-            "title": "Key",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 255,
-            "minLength": 2,
-            "title": "Name",
-            "type": "string"
-          },
-          "subject_template": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Subject Template",
-            "type": "string"
-          },
-          "text_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text Template"
-          }
-        },
-        "required": [
-          "key",
-          "name",
-          "subject_template",
-          "html_template"
-        ],
-        "title": "EmailTemplateCreate",
-        "type": "object"
-      },
-      "EmailTemplateResponse": {
-        "properties": {
-          "html_template": {
-            "title": "Html Template",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "is_active": {
-            "title": "Is Active",
-            "type": "boolean"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "subject_template": {
-            "title": "Subject Template",
-            "type": "string"
-          },
-          "text_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text Template"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "name",
-          "subject_template",
-          "html_template",
-          "text_template",
-          "is_active",
-          "updated_at"
-        ],
-        "title": "EmailTemplateResponse",
-        "type": "object"
-      },
-      "EmailTemplateUpdate": {
-        "additionalProperties": false,
-        "properties": {
-          "html_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Html Template"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "subject_template": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subject Template"
-          },
-          "text_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text Template"
-          }
-        },
-        "title": "EmailTemplateUpdate",
-        "type": "object"
-      },
-      "EntitlementResponse": {
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "enabled"
-        ],
-        "title": "EntitlementResponse",
-        "type": "object"
-      },
       "ExecuteActionsRequest": {
         "properties": {
           "action_ids": {
@@ -5673,195 +5305,6 @@
           "count"
         ],
         "title": "FailureCount",
-        "type": "object"
-      },
-      "FeatureFlagCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "is_enabled": {
-            "default": false,
-            "title": "Is Enabled",
-            "type": "boolean"
-          },
-          "key": {
-            "maxLength": 128,
-            "minLength": 2,
-            "pattern": "^[a-z0-9_]+$",
-            "title": "Key",
-            "type": "string"
-          },
-          "module_key": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z0-9_]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module Key"
-          },
-          "name": {
-            "maxLength": 255,
-            "minLength": 2,
-            "title": "Name",
-            "type": "string"
-          },
-          "rollout_percentage": {
-            "default": 100,
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Rollout Percentage",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "key",
-          "name"
-        ],
-        "title": "FeatureFlagCreate",
-        "type": "object"
-      },
-      "FeatureFlagResponse": {
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "is_enabled": {
-            "title": "Is Enabled",
-            "type": "boolean"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "module_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module Key"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "rollout_percentage": {
-            "title": "Rollout Percentage",
-            "type": "integer"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "name",
-          "description",
-          "module_key",
-          "is_enabled",
-          "rollout_percentage",
-          "updated_at"
-        ],
-        "title": "FeatureFlagResponse",
-        "type": "object"
-      },
-      "FeatureFlagUpdate": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "is_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Enabled"
-          },
-          "module_key": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z0-9_]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module Key"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "rollout_percentage": {
-            "anyOf": [
-              {
-                "maximum": 100.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rollout Percentage"
-          }
-        },
-        "title": "FeatureFlagUpdate",
         "type": "object"
       },
       "FinalizeResponse": {
@@ -8298,70 +7741,6 @@
         "title": "MfaVerifyRequest",
         "type": "object"
       },
-      "ModuleCatalogItem": {
-        "properties": {
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "user_visible": {
-            "title": "User Visible",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "key",
-          "label",
-          "description",
-          "user_visible",
-          "enabled"
-        ],
-        "title": "ModuleCatalogItem",
-        "type": "object"
-      },
-      "ModulePackResponse": {
-        "properties": {
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "modules": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Modules",
-            "type": "array"
-          }
-        },
-        "required": [
-          "key",
-          "label",
-          "description",
-          "modules"
-        ],
-        "title": "ModulePackResponse",
-        "type": "object"
-      },
       "NoteActionsResponse": {
         "properties": {
           "actions": {
@@ -10389,258 +9768,6 @@
           "new_password"
         ],
         "title": "PasswordChangeRequest",
-        "type": "object"
-      },
-      "PlatformConfigResponse": {
-        "properties": {
-          "app_name": {
-            "title": "App Name",
-            "type": "string"
-          },
-          "available_features": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Available Features",
-            "type": "array"
-          },
-          "available_module_packs": {
-            "items": {
-              "$ref": "#/components/schemas/ModulePackResponse"
-            },
-            "title": "Available Module Packs",
-            "type": "array"
-          },
-          "capabilities": {
-            "items": {
-              "$ref": "#/components/schemas/CapabilityManifestResponse"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
-          "core_domain_plural": {
-            "title": "Core Domain Plural",
-            "type": "string"
-          },
-          "core_domain_singular": {
-            "title": "Core Domain Singular",
-            "type": "string"
-          },
-          "enabled_modules": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Enabled Modules",
-            "type": "array"
-          },
-          "mfa_enabled": {
-            "default": false,
-            "title": "Mfa Enabled",
-            "type": "boolean"
-          },
-          "module_catalog": {
-            "items": {
-              "$ref": "#/components/schemas/ModuleCatalogItem"
-            },
-            "title": "Module Catalog",
-            "type": "array"
-          },
-          "module_overrides": {
-            "additionalProperties": {
-              "type": "boolean"
-            },
-            "title": "Module Overrides",
-            "type": "object"
-          },
-          "module_pack": {
-            "title": "Module Pack",
-            "type": "string"
-          },
-          "speech": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SpeechMetadataResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "app_name",
-          "core_domain_singular",
-          "core_domain_plural",
-          "module_pack",
-          "enabled_modules",
-          "module_catalog",
-          "available_module_packs",
-          "module_overrides"
-        ],
-        "title": "PlatformConfigResponse",
-        "type": "object"
-      },
-      "PlatformConfigUpdateRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "app_name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "App Name"
-          },
-          "core_domain_plural": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Core Domain Plural"
-          },
-          "core_domain_singular": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Core Domain Singular"
-          },
-          "mfa_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mfa Enabled"
-          },
-          "module_overrides": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "boolean"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module Overrides"
-          },
-          "module_pack": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module Pack"
-          }
-        },
-        "title": "PlatformConfigUpdateRequest",
-        "type": "object"
-      },
-      "PlatformMetadataResponse": {
-        "properties": {
-          "app_name": {
-            "title": "App Name",
-            "type": "string"
-          },
-          "available_features": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Available Features",
-            "type": "array"
-          },
-          "available_module_packs": {
-            "items": {
-              "$ref": "#/components/schemas/ModulePackResponse"
-            },
-            "title": "Available Module Packs",
-            "type": "array"
-          },
-          "capabilities": {
-            "items": {
-              "$ref": "#/components/schemas/CapabilityManifestResponse"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
-          "core_domain_plural": {
-            "title": "Core Domain Plural",
-            "type": "string"
-          },
-          "core_domain_singular": {
-            "title": "Core Domain Singular",
-            "type": "string"
-          },
-          "enabled_modules": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Enabled Modules",
-            "type": "array"
-          },
-          "mfa_enabled": {
-            "default": false,
-            "title": "Mfa Enabled",
-            "type": "boolean"
-          },
-          "module_catalog": {
-            "items": {
-              "$ref": "#/components/schemas/ModuleCatalogItem"
-            },
-            "title": "Module Catalog",
-            "type": "array"
-          },
-          "module_pack": {
-            "title": "Module Pack",
-            "type": "string"
-          },
-          "speech": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SpeechMetadataResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "app_name",
-          "core_domain_singular",
-          "core_domain_plural",
-          "module_pack",
-          "enabled_modules",
-          "module_catalog",
-          "available_module_packs"
-        ],
-        "title": "PlatformMetadataResponse",
         "type": "object"
       },
       "ProblemDetails": {
@@ -14287,273 +13414,6 @@
         "title": "SignUpRequest",
         "type": "object"
       },
-      "SpeechMetadataResponse": {
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "max_audio_bytes": {
-            "title": "Max Audio Bytes",
-            "type": "integer"
-          },
-          "max_duration_seconds": {
-            "title": "Max Duration Seconds",
-            "type": "number"
-          }
-        },
-        "required": [
-          "enabled",
-          "max_duration_seconds",
-          "max_audio_bytes"
-        ],
-        "title": "SpeechMetadataResponse",
-        "type": "object"
-      },
-      "SubscriptionPlanCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "maxLength": 64,
-            "minLength": 2,
-            "pattern": "^[a-z0-9_]+$",
-            "title": "Code",
-            "type": "string"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "features": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Features",
-            "type": "array"
-          },
-          "interval": {
-            "maxLength": 32,
-            "minLength": 3,
-            "title": "Interval",
-            "type": "string"
-          },
-          "is_default": {
-            "default": false,
-            "title": "Is Default",
-            "type": "boolean"
-          },
-          "name": {
-            "maxLength": 255,
-            "minLength": 2,
-            "title": "Name",
-            "type": "string"
-          },
-          "price_cents": {
-            "minimum": 0.0,
-            "title": "Price Cents",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "code",
-          "name",
-          "price_cents",
-          "interval"
-        ],
-        "title": "SubscriptionPlanCreate",
-        "type": "object"
-      },
-      "SubscriptionPlanResponse": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "features": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Features",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "interval": {
-            "title": "Interval",
-            "type": "string"
-          },
-          "is_active": {
-            "title": "Is Active",
-            "type": "boolean"
-          },
-          "is_default": {
-            "title": "Is Default",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "price_cents": {
-            "title": "Price Cents",
-            "type": "integer"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "code",
-          "name",
-          "description",
-          "price_cents",
-          "interval",
-          "is_active",
-          "is_default",
-          "features",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "SubscriptionPlanResponse",
-        "type": "object"
-      },
-      "SubscriptionPlanUpdate": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "features": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Features"
-          },
-          "interval": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "minLength": 3,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interval"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active"
-          },
-          "is_default": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Default"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "price_cents": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Price Cents"
-          }
-        },
-        "title": "SubscriptionPlanUpdate",
-        "type": "object"
-      },
-      "SubscriptionSelectionRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "plan_code": {
-            "maxLength": 64,
-            "minLength": 2,
-            "pattern": "^[a-z0-9_]+$",
-            "title": "Plan Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "plan_code"
-        ],
-        "title": "SubscriptionSelectionRequest",
-        "type": "object"
-      },
       "ToolConsent": {
         "additionalProperties": false,
         "properties": {
@@ -15243,64 +14103,6 @@
           }
         },
         "title": "UserProfileUpdate",
-        "type": "object"
-      },
-      "UserSubscriptionResponse": {
-        "properties": {
-          "cancel_at_period_end": {
-            "title": "Cancel At Period End",
-            "type": "boolean"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "current_period_end": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Period End"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/SubscriptionPlanResponse"
-          },
-          "started_at": {
-            "format": "date-time",
-            "title": "Started At",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "cancel_at_period_end",
-          "started_at",
-          "current_period_end",
-          "created_at",
-          "updated_at",
-          "plan"
-        ],
-        "title": "UserSubscriptionResponse",
         "type": "object"
       },
       "ValidationError": {
@@ -20058,6 +18860,584 @@
         "summary": "Create Calendar Item",
         "tags": [
           "calendar"
+        ]
+      }
+    },
+    "/api/v1/capabilities": {
+      "get": {
+        "operationId": "list_available_capabilities_api_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Available Capabilities",
+        "tags": [
+          "capabilities"
+        ]
+      }
+    },
+    "/api/v1/integrations/api-keys": {
+      "get": {
+        "operationId": "list_api_keys_api_v1_integrations_api_keys_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_ApiKeyResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Api Keys",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "post": {
+        "operationId": "create_api_key_api_v1_integrations_api_keys_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Api Key",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/api-keys/{api_key_id}": {
+      "delete": {
+        "operationId": "revoke_api_key_api_v1_integrations_api_keys__api_key_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "api_key_id",
+            "required": true,
+            "schema": {
+              "title": "Api Key Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Api Key",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/api-keys/{api_key_id}/rotate": {
+      "post": {
+        "operationId": "rotate_api_key_api_v1_integrations_api_keys__api_key_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "api_key_id",
+            "required": true,
+            "schema": {
+              "title": "Api Key Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyRotateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Api Key",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/webhooks": {
+      "get": {
+        "operationId": "list_webhooks_api_v1_integrations_webhooks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse_WebhookEndpointResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Webhooks",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "post": {
+        "operationId": "create_webhook_api_v1_integrations_webhooks_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointCreateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Webhook",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/webhooks/{webhook_id}": {
+      "delete": {
+        "operationId": "delete_webhook_api_v1_integrations_webhooks__webhook_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Webhook",
+        "tags": [
+          "integrations"
+        ]
+      },
+      "patch": {
+        "operationId": "update_webhook_api_v1_integrations_webhooks__webhook_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEndpointResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Webhook",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/webhooks/{webhook_id}/test": {
+      "post": {
+        "operationId": "test_webhook_api_v1_integrations_webhooks__webhook_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "webhook_id",
+            "required": true,
+            "schema": {
+              "title": "Webhook Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Webhook",
+        "tags": [
+          "integrations"
         ]
       }
     },
@@ -27714,1504 +27094,6 @@
         "summary": "Update Processing Policy",
         "tags": [
           "organizations"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/config": {
-      "get": {
-        "operationId": "get_platform_config_api_v1_platform_admin_config_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformConfigResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Platform Config",
-        "tags": [
-          "platform"
-        ]
-      },
-      "put": {
-        "operationId": "update_platform_config_api_v1_platform_admin_config_put",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformConfigUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformConfigResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Platform Config",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/email-templates": {
-      "get": {
-        "operationId": "list_email_templates_api_v1_platform_admin_email_templates_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EmailTemplateResponse"
-                  },
-                  "title": "Response List Email Templates Api V1 Platform Admin Email Templates Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Email Templates",
-        "tags": [
-          "platform"
-        ]
-      },
-      "post": {
-        "operationId": "create_email_template_api_v1_platform_admin_email_templates_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmailTemplateCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmailTemplateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Email Template",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/email-templates/{template_id}": {
-      "patch": {
-        "operationId": "update_email_template_api_v1_platform_admin_email_templates__template_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "template_id",
-            "required": true,
-            "schema": {
-              "title": "Template Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EmailTemplateUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmailTemplateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Email Template",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/feature-flags": {
-      "get": {
-        "operationId": "list_feature_flags_api_v1_platform_admin_feature_flags_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FeatureFlagResponse"
-                  },
-                  "title": "Response List Feature Flags Api V1 Platform Admin Feature Flags Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Feature Flags",
-        "tags": [
-          "platform"
-        ]
-      },
-      "post": {
-        "operationId": "create_feature_flag_api_v1_platform_admin_feature_flags_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeatureFlagCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureFlagResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Feature Flag",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/feature-flags/{feature_flag_id}": {
-      "patch": {
-        "operationId": "update_feature_flag_api_v1_platform_admin_feature_flags__feature_flag_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "feature_flag_id",
-            "required": true,
-            "schema": {
-              "title": "Feature Flag Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeatureFlagUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeatureFlagResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Feature Flag",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/plans": {
-      "get": {
-        "operationId": "list_admin_plans_api_v1_platform_admin_plans_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SubscriptionPlanResponse"
-                  },
-                  "title": "Response List Admin Plans Api V1 Platform Admin Plans Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Admin Plans",
-        "tags": [
-          "platform"
-        ]
-      },
-      "post": {
-        "operationId": "create_plan_api_v1_platform_admin_plans_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SubscriptionPlanCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubscriptionPlanResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Plan",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/admin/plans/{plan_id}": {
-      "patch": {
-        "operationId": "update_plan_api_v1_platform_admin_plans__plan_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "plan_id",
-            "required": true,
-            "schema": {
-              "title": "Plan Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SubscriptionPlanUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SubscriptionPlanResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Plan",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/api-keys": {
-      "get": {
-        "operationId": "list_api_keys_api_v1_platform_api_keys_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_ApiKeyResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Api Keys",
-        "tags": [
-          "platform"
-        ]
-      },
-      "post": {
-        "operationId": "create_api_key_api_v1_platform_api_keys_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApiKeyCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Api Key",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/api-keys/{api_key_id}": {
-      "delete": {
-        "operationId": "revoke_api_key_api_v1_platform_api_keys__api_key_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "api_key_id",
-            "required": true,
-            "schema": {
-              "title": "Api Key Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiKeyResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Revoke Api Key",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/api-keys/{api_key_id}/rotate": {
-      "post": {
-        "operationId": "rotate_api_key_api_v1_platform_api_keys__api_key_id__rotate_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "api_key_id",
-            "required": true,
-            "schema": {
-              "title": "Api Key Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApiKeyRotateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Rotate Api Key",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/billing/plans": {
-      "get": {
-        "operationId": "list_subscription_plans_api_v1_platform_billing_plans_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SubscriptionPlanResponse"
-                  },
-                  "title": "Response List Subscription Plans Api V1 Platform Billing Plans Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Subscription Plans",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/billing/subscription": {
-      "get": {
-        "operationId": "get_subscription_api_v1_platform_billing_subscription_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/UserSubscriptionResponse"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "title": "Response Get Subscription Api V1 Platform Billing Subscription Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Subscription",
-        "tags": [
-          "platform"
-        ]
-      },
-      "put": {
-        "operationId": "select_subscription_plan_api_v1_platform_billing_subscription_put",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SubscriptionSelectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserSubscriptionResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Select Subscription Plan",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/entitlements/{entitlement_key}": {
-      "get": {
-        "operationId": "get_entitlement_api_v1_platform_entitlements__entitlement_key__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "entitlement_key",
-            "required": true,
-            "schema": {
-              "title": "Entitlement Key",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EntitlementResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Entitlement",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/feature-flags": {
-      "get": {
-        "operationId": "list_effective_feature_flags_api_v1_platform_feature_flags_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EffectiveFeatureFlagResponse"
-                  },
-                  "title": "Response List Effective Feature Flags Api V1 Platform Feature Flags Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Effective Feature Flags",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/metadata": {
-      "get": {
-        "operationId": "get_platform_metadata_api_v1_platform_metadata_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformMetadataResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Get Platform Metadata",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/webhooks": {
-      "get": {
-        "operationId": "list_webhooks_api_v1_platform_webhooks_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PaginatedResponse_WebhookEndpointResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Webhooks",
-        "tags": [
-          "platform"
-        ]
-      },
-      "post": {
-        "operationId": "create_webhook_api_v1_platform_webhooks_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebhookEndpointCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookEndpointCreateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Webhook",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/webhooks/{webhook_id}": {
-      "delete": {
-        "operationId": "delete_webhook_api_v1_platform_webhooks__webhook_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "webhook_id",
-            "required": true,
-            "schema": {
-              "title": "Webhook Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Delete Webhook",
-        "tags": [
-          "platform"
-        ]
-      },
-      "patch": {
-        "operationId": "update_webhook_api_v1_platform_webhooks__webhook_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "webhook_id",
-            "required": true,
-            "schema": {
-              "title": "Webhook Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebhookEndpointUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookEndpointResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Webhook",
-        "tags": [
-          "platform"
-        ]
-      }
-    },
-    "/api/v1/platform/webhooks/{webhook_id}/test": {
-      "post": {
-        "operationId": "test_webhook_api_v1_platform_webhooks__webhook_id__test_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "webhook_id",
-            "required": true,
-            "schema": {
-              "title": "Webhook Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookTestResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Test Webhook",
-        "tags": [
-          "platform"
         ]
       }
     },

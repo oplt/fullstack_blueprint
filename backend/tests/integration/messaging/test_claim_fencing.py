@@ -125,7 +125,7 @@ async def test_failed_ai_run_reset_cannot_clear_reclaimed_run(messaging_db, monk
     assert fresh.ai_run_id == "new-run" and fresh.claim_token == "new-claim"  # noqa: S105
 
 
-def configure_ai_generation(monkeypatch, *, pause_platform=None, pause_inference=None):
+def configure_ai_generation(monkeypatch, *, pause_inference=None):
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(worker, "endpoint_is_local", lambda _url: True)
     monkeypatch.setattr(worker, "ensure_text_allowed", lambda *_args, **_kwargs: None)
@@ -137,18 +137,13 @@ def configure_ai_generation(monkeypatch, *, pause_platform=None, pause_inference
         ),
     )
 
-    class Platform:
-        async def ensure_module_enabled(self, _module):
-            if pause_platform:
-                await pause_platform()
-
     async def run_prompt(*_args, **_kwargs):
         if pause_inference:
             await pause_inference()
         return SimpleNamespace(id="run-1", output_text="answer")
 
     inference = AsyncMock(side_effect=run_prompt)
-    monkeypatch.setattr(worker, "PlatformConfigService", lambda _db: Platform())
+    monkeypatch.setattr(worker, "require_capability_enabled", lambda _identifier: None)
     monkeypatch.setattr(
         worker, "AiRunService", lambda _db: SimpleNamespace(run_resolved_prompt=inference)
     )
@@ -167,7 +162,7 @@ async def test_cancelled_claim_cannot_reserve_ai_run(messaging_db, monkeypatch):
         reached.set()
         await resume.wait()
 
-    inference = configure_ai_generation(monkeypatch, pause_platform=pause)
+    inference = configure_ai_generation(monkeypatch, pause_inference=pause)
     task = asyncio.create_task(worker.generate("claimed-job", "old-claim"))
     await asyncio.wait_for(reached.wait(), 3)
     try:

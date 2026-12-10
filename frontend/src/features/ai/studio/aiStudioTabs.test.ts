@@ -1,20 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createApplicationConfiguration } from "@/app/configuration";
-import type { PlatformMetadata } from "@/features/platform/api";
+import type { CapabilityAvailability } from "@/features/capabilities/api";
 import { ROUTES } from "@/app/routes";
 import { AI_STUDIO_TABS, getVisibleAiStudioTabs, isAiStudioTabActive } from "./aiStudioTabs";
 
-function metadata(features: string[]): PlatformMetadata {
+function metadata(features: string[]): CapabilityAvailability {
     return {
         available_features: features,
-        app_name: "Test",
-        core_domain_singular: "project",
-        core_domain_plural: "projects",
-        module_pack: "full_platform",
-        enabled_modules: ["ai"],
-        module_catalog: [{ key: "ai", label: "AI", description: "", user_visible: true, enabled: true }],
-        available_module_packs: [],
-        mfa_enabled: false,
+        speech: { enabled: features.includes("speech"), max_duration_seconds: 60, max_audio_bytes: 5_242_880 },
     };
 }
 

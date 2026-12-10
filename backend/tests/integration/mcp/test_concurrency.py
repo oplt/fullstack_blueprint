@@ -19,7 +19,6 @@ from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.schemas import ConnectRequest, CredentialUpdateRequest
 from backend.modules.mcp.service import McpService
-from backend.modules.platform.models import AppSetting
 from backend.tests.fakes.mcp_server import CATALOG, SERVER
 from backend.tests.fixtures.mcp import seed_mcp
 from fastapi import HTTPException
@@ -214,9 +213,7 @@ async def test_final_guard_blocks_changed_authorization_before_remote_call(
                 )
                 await other.commit()
         elif change == "module_disabled":
-            async with AsyncSession(db.bind) as other:
-                other.add(AppSetting(key="platform.module_override.ai", value="false"))
-                await other.commit()
+            monkeypatch.setattr(module.settings, "AI_ENABLED", False)
         else:
             async with AsyncSession(db.bind) as other:
                 if change == "revoke":
@@ -398,10 +395,7 @@ async def test_workflow_binds_server_reviewed_descriptor_and_rejects_new_revisio
     await db.rollback()
     monkeypatch.setattr(tools, "SessionLocal", lambda: AsyncSession(db.bind))
 
-    async def enabled(*_args):
-        return None
-
-    monkeypatch.setattr(tools.PlatformConfigService, "ensure_module_enabled", enabled)
+    monkeypatch.setattr(tools, "require_capability_enabled", lambda _identifier: None)
     registry = TypedToolRegistry()
     await tools.register_mcp_tools(
         registry, "owner", allowed_ids={identifier}, expected_fingerprints=fingerprints
@@ -580,9 +574,7 @@ async def test_health_operation_revalidates_after_admission_wait(
                     CredentialUpdateRequest(bearer_token="replacement-token"),  # noqa: S106
                 )
         else:
-            async with AsyncSession(db.bind) as other:
-                other.add(AppSetting(key="platform.module_override.ai", value="false"))
-                await other.commit()
+            monkeypatch.setattr(module.settings, "AI_ENABLED", False)
         await before_session()
         network_calls.append(True)
         return CATALOG

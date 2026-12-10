@@ -28,7 +28,6 @@ app = FastAPI(
 )
 
 app.add_middleware(RequestBodyLimitMiddleware)
-app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(PublicRateLimitMiddleware)
 app.add_middleware(CSRFMiddleware)
 app.add_middleware(
@@ -47,11 +46,13 @@ app.add_middleware(
     expose_headers=["Retry-After", "X-Correlation-ID", "X-Request-ID", "X-Memory-Search-Status"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
-app.add_middleware(CorrelationIdMiddleware)
 if settings.ALLOWED_HOSTS:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.ALLOWED_HOSTS)
 if settings.TRUSTED_PROXY_IPS:
     app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.TRUSTED_PROXY_IPS)
+
+app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(CorrelationIdMiddleware)
 
 register_exception_handlers(app)
 app.include_router(api_router)

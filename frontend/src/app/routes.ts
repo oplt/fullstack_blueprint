@@ -31,7 +31,6 @@ export const ROUTES = {
     resetPassword: "/reset-password",
     verifyEmail: "/verify-email",
     adminUsers: "/admin/users",
-    adminPlatform: "/admin/platform",
     adminSettings: "/admin/settings",
     adminIntegrations: "/admin/integrations",
     appRedirect: "/app",
@@ -69,7 +68,6 @@ export const AI_LEGACY_REDIRECTS = [
 
 export const ADMIN_ROUTES = [
     ROUTES.adminUsers,
-    ROUTES.adminPlatform,
     ROUTES.adminSettings,
     ROUTES.adminIntegrations,
     ROUTES.observability,

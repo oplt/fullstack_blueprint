@@ -21,7 +21,6 @@ class OptionalCapabilityRouteTests(TestCase):
                 "CALENDAR_ENABLED": False,
                 "PROJECTS_ENABLED": False,
                 "ORGANIZATIONS_ENABLED": False,
-                "PLATFORM_API_ENABLED": False,
                 "NOTIFICATIONS_ENABLED": False,
                 "MESSAGING_ENABLED": False,
                 "OBSERVABILITY_ENABLED": False,
@@ -36,8 +35,8 @@ class OptionalCapabilityRouteTests(TestCase):
         with patch("backend.api.capabilities.import_module", side_effect=AssertionError):
             paths = _paths(config)
 
-        self.assertIn("/api/v1/platform/metadata", paths)
-        paths.remove("/api/v1/platform/metadata")
+        self.assertIn("/api/v1/capabilities", paths)
+        paths.remove("/api/v1/capabilities")
         self.assertTrue(any(path.startswith("/api/v1/auth") for path in paths))
         self.assertTrue(any(path.startswith("/api/v1/users") for path in paths))
         self.assertTrue(any(path.startswith("/api/v1/profile") for path in paths))
@@ -52,7 +51,6 @@ class OptionalCapabilityRouteTests(TestCase):
                         "/api/v1/calendar",
                         "/api/v1/projects",
                         "/api/v1/organizations",
-                        "/api/v1/platform",
                         "/api/v1/notifications",
                         "/api/v1/messaging",
                         "/api/v1/observability",
@@ -63,16 +61,6 @@ class OptionalCapabilityRouteTests(TestCase):
                 for path in paths
             )
         )
-
-    def test_metadata_is_registered_exactly_once(self) -> None:
-        for enabled in (False, True):
-            with self.subTest(platform_enabled=enabled):
-                config = settings.model_copy(update={"PLATFORM_API_ENABLED": enabled})
-                router = build_api_router(config)
-                metadata_routes = [
-                    route for route in router.routes if route.path == "/api/v1/platform/metadata"
-                ]
-                self.assertEqual(len(metadata_routes), 1)
 
     def test_agents_require_ai_and_agent_flag_independently(self) -> None:
         config = settings.model_copy(update={"AI_ENABLED": True, "AI_MCP_ENABLED": False})

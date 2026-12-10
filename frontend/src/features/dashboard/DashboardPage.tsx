@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { listProjects } from "@/features/projects/api";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "../../lib/capabilities";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../../lib/capabilities";
 import { useApplicationConfiguration } from "../../app/configuration";
 import { ROUTES } from "../../app/routes";
 import { queryKeys } from "../../lib/queryKeys";
@@ -10,7 +10,7 @@ import { DashboardMetrics } from "./DashboardMetrics";
 import { ProjectSnapshot } from "./ProjectSnapshot";
 import { useAuth } from "../identity/useAuth";
 import { useNotifications } from "../notifications/useNotifications";
-import { usePlatformMetadata } from "../platform/hooks";
+import { useCapabilityAvailability } from "../capabilities/hooks";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { ResponsiveCardGrid } from "../../components/Section";
 import type { Notification } from "../notifications/api";
@@ -22,9 +22,9 @@ function unreadCountOf(notifications: Notification[] | undefined): number {
 export default function DashboardPage() {
     const navigate = useNavigate();
     const { currentUser } = useAuth();
-    const { data: platformMetadata } = usePlatformMetadata();
+    const { data: availability } = useCapabilityAvailability();
     const configuration = useApplicationConfiguration();
-    const serverState = serverStateFromPlatformMetadata(platformMetadata);
+    const serverState = serverStateFromCapabilityAvailability(availability);
     const projectsEnabled = capabilityAvailability("projects", configuration, serverState).available;
     const notificationsEnabled = capabilityAvailability("notifications", configuration, serverState).available;
     const calendarEnabled = capabilityAvailability("calendar", configuration, serverState).available;
@@ -36,8 +36,8 @@ export default function DashboardPage() {
     });
     const projects = projectsQuery.data?.items ?? [];
     const notificationsQuery = useNotifications({ enabled: notificationsEnabled });
-    const coreDomainPlural = platformMetadata?.core_domain_plural ?? "Projects";
-    const coreDomainSingular = platformMetadata?.core_domain_singular ?? "Project";
+    const coreDomainPlural = "Projects";
+    const coreDomainSingular = "Project";
     const unreadCount = unreadCountOf(notificationsQuery.data);
 
     return (

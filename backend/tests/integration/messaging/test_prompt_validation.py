@@ -71,11 +71,7 @@ def configure_generation(monkeypatch):
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(worker, "endpoint_is_local", lambda _url: True)
     monkeypatch.setattr(worker, "ensure_text_allowed", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(
-        worker,
-        "PlatformConfigService",
-        lambda _db: SimpleNamespace(ensure_module_enabled=AsyncMock()),
-    )
+    monkeypatch.setattr(worker, "require_capability_enabled", lambda _identifier: None)
 
 
 async def test_pinned_version_must_still_be_active(messaging_db):
@@ -195,13 +191,7 @@ async def test_readiness_and_worker_reject_the_same_invalid_placeholder(messagin
     monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "AI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8000/v1")
     monkeypatch.setattr(readiness, "external_delivery_allowed", lambda: True)
-    monkeypatch.setattr(
-        readiness,
-        "PlatformConfigService",
-        lambda _db: SimpleNamespace(
-            get_platform_metadata=AsyncMock(return_value=SimpleNamespace(enabled_modules=["ai"]))
-        ),
-    )
+    monkeypatch.setattr(readiness.CAPABILITY_REGISTRY, "deployment_enabled", lambda *_args: True)
     assert "user_message_placeholder_required_in_user_role_only" in await readiness.readiness(
         db, link.user_id
     )

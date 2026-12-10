@@ -3,7 +3,7 @@ import { SettingsTabs } from "../../app/SettingsTabs";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { Skeleton } from "../../components/ui/skeleton";
-import { usePlatformMetadata } from "../platform/hooks";
+import { useCapabilityAvailability } from "../capabilities/hooks";
 import { NotificationsContent } from "../notifications/NotificationsPage";
 import { ProfileSummary, SessionsSection } from "./ProfileSections";
 import { useProfileView } from "./useProfileView";
@@ -12,7 +12,7 @@ import { useProfileView } from "./useProfileView";
 export default function ProfilePage() {
     const m = useProfileView();
     const [searchParams] = useSearchParams();
-    const { data: metadata } = usePlatformMetadata();
+    const { data: metadata } = useCapabilityAvailability();
     const notificationsEnabled = metadata?.available_features?.includes("notifications") ?? false;
     const showNotifications = searchParams.get("tab") === "notifications" && notificationsEnabled;
     if (m.userQuery.isLoading || m.profileQuery.isLoading)

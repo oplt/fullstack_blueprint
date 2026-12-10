@@ -178,6 +178,30 @@ export type ApiPaths = {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
   };
+  "/api/v1/capabilities": {
+    get: {"operationId":"list_available_capabilities_api_v1_capabilities_get","tags":["capabilities"]};
+  };
+  "/api/v1/integrations/api-keys": {
+    get: {"operationId":"list_api_keys_api_v1_integrations_api_keys_get","tags":["integrations"]};
+    post: {"operationId":"create_api_key_api_v1_integrations_api_keys_post","tags":["integrations"]};
+  };
+  "/api/v1/integrations/api-keys/{api_key_id}": {
+    delete: {"operationId":"revoke_api_key_api_v1_integrations_api_keys__api_key_id__delete","tags":["integrations"]};
+  };
+  "/api/v1/integrations/api-keys/{api_key_id}/rotate": {
+    post: {"operationId":"rotate_api_key_api_v1_integrations_api_keys__api_key_id__rotate_post","tags":["integrations"]};
+  };
+  "/api/v1/integrations/webhooks": {
+    get: {"operationId":"list_webhooks_api_v1_integrations_webhooks_get","tags":["integrations"]};
+    post: {"operationId":"create_webhook_api_v1_integrations_webhooks_post","tags":["integrations"]};
+  };
+  "/api/v1/integrations/webhooks/{webhook_id}": {
+    delete: {"operationId":"delete_webhook_api_v1_integrations_webhooks__webhook_id__delete","tags":["integrations"]};
+    patch: {"operationId":"update_webhook_api_v1_integrations_webhooks__webhook_id__patch","tags":["integrations"]};
+  };
+  "/api/v1/integrations/webhooks/{webhook_id}/test": {
+    post: {"operationId":"test_webhook_api_v1_integrations_webhooks__webhook_id__test_post","tags":["integrations"]};
+  };
   "/api/v1/mcp/admin/servers": {
     get: {"operationId":"get_configurations_api_v1_mcp_admin_servers_get","tags":["mcp"]};
   };
@@ -464,68 +488,6 @@ export type ApiPaths = {
   };
   "/api/v1/organizations/{organization_id}/processing-policy": {
     patch: {"operationId":"update_processing_policy_api_v1_organizations__organization_id__processing_policy_patch","tags":["organizations"]};
-  };
-  "/api/v1/platform/admin/config": {
-    get: {"operationId":"get_platform_config_api_v1_platform_admin_config_get","tags":["platform"]};
-    put: {"operationId":"update_platform_config_api_v1_platform_admin_config_put","tags":["platform"]};
-  };
-  "/api/v1/platform/admin/email-templates": {
-    get: {"operationId":"list_email_templates_api_v1_platform_admin_email_templates_get","tags":["platform"]};
-    post: {"operationId":"create_email_template_api_v1_platform_admin_email_templates_post","tags":["platform"]};
-  };
-  "/api/v1/platform/admin/email-templates/{template_id}": {
-    patch: {"operationId":"update_email_template_api_v1_platform_admin_email_templates__template_id__patch","tags":["platform"]};
-  };
-  "/api/v1/platform/admin/feature-flags": {
-    get: {"operationId":"list_feature_flags_api_v1_platform_admin_feature_flags_get","tags":["platform"]};
-    post: {"operationId":"create_feature_flag_api_v1_platform_admin_feature_flags_post","tags":["platform"]};
-  };
-  "/api/v1/platform/admin/feature-flags/{feature_flag_id}": {
-    patch: {"operationId":"update_feature_flag_api_v1_platform_admin_feature_flags__feature_flag_id__patch","tags":["platform"]};
-  };
-  "/api/v1/platform/admin/plans": {
-    get: {"operationId":"list_admin_plans_api_v1_platform_admin_plans_get","tags":["platform"]};
-    post: {"operationId":"create_plan_api_v1_platform_admin_plans_post","tags":["platform"]};
-  };
-  "/api/v1/platform/admin/plans/{plan_id}": {
-    patch: {"operationId":"update_plan_api_v1_platform_admin_plans__plan_id__patch","tags":["platform"]};
-  };
-  "/api/v1/platform/api-keys": {
-    get: {"operationId":"list_api_keys_api_v1_platform_api_keys_get","tags":["platform"]};
-    post: {"operationId":"create_api_key_api_v1_platform_api_keys_post","tags":["platform"]};
-  };
-  "/api/v1/platform/api-keys/{api_key_id}": {
-    delete: {"operationId":"revoke_api_key_api_v1_platform_api_keys__api_key_id__delete","tags":["platform"]};
-  };
-  "/api/v1/platform/api-keys/{api_key_id}/rotate": {
-    post: {"operationId":"rotate_api_key_api_v1_platform_api_keys__api_key_id__rotate_post","tags":["platform"]};
-  };
-  "/api/v1/platform/billing/plans": {
-    get: {"operationId":"list_subscription_plans_api_v1_platform_billing_plans_get","tags":["platform"]};
-  };
-  "/api/v1/platform/billing/subscription": {
-    get: {"operationId":"get_subscription_api_v1_platform_billing_subscription_get","tags":["platform"]};
-    put: {"operationId":"select_subscription_plan_api_v1_platform_billing_subscription_put","tags":["platform"]};
-  };
-  "/api/v1/platform/entitlements/{entitlement_key}": {
-    get: {"operationId":"get_entitlement_api_v1_platform_entitlements__entitlement_key__get","tags":["platform"]};
-  };
-  "/api/v1/platform/feature-flags": {
-    get: {"operationId":"list_effective_feature_flags_api_v1_platform_feature_flags_get","tags":["platform"]};
-  };
-  "/api/v1/platform/metadata": {
-    get: {"operationId":"get_platform_metadata_api_v1_platform_metadata_get","tags":["platform"]};
-  };
-  "/api/v1/platform/webhooks": {
-    get: {"operationId":"list_webhooks_api_v1_platform_webhooks_get","tags":["platform"]};
-    post: {"operationId":"create_webhook_api_v1_platform_webhooks_post","tags":["platform"]};
-  };
-  "/api/v1/platform/webhooks/{webhook_id}": {
-    delete: {"operationId":"delete_webhook_api_v1_platform_webhooks__webhook_id__delete","tags":["platform"]};
-    patch: {"operationId":"update_webhook_api_v1_platform_webhooks__webhook_id__patch","tags":["platform"]};
-  };
-  "/api/v1/platform/webhooks/{webhook_id}/test": {
-    post: {"operationId":"test_webhook_api_v1_platform_webhooks__webhook_id__test_post","tags":["platform"]};
   };
   "/api/v1/profile": {
     get: {"operationId":"get_profile_api_v1_profile_get","tags":["profile"]};
@@ -1415,24 +1377,6 @@ export type CalendarItemResponse = {
     "type": "event" | "appointment" | "task";
   };
 
-export type CapabilityManifestResponse = {
-    "background_workers": Array<string>;
-    "build_included": boolean;
-    "configuration_requirements": Array<string>;
-    "database_dependencies": Array<string>;
-    "default_feature_flags": Array<string>;
-    "dependencies": Array<string>;
-    "deployment_enabled": boolean;
-    "description": string;
-    "health_checks": Array<string>;
-    "identifier": string;
-    "label": string;
-    "optional_integrations": Array<string>;
-    "required_permissions": Array<string>;
-    "runtime_enabled": boolean;
-    "user_visible": boolean;
-  };
-
 export type Channel = {
     "address_hint"?: string | null;
     "binding_id"?: string | null;
@@ -1547,51 +1491,6 @@ export type DiscoveredTool = {
     "output_schema"?: Record<string, unknown> | null;
   };
 
-export type EffectiveFeatureFlagResponse = {
-    "description": string | null;
-    "effective_enabled": boolean;
-    "id": string;
-    "is_enabled": boolean;
-    "key": string;
-    "module_key": string | null;
-    "name": string;
-    "rollout_percentage": number;
-    "updated_at": string;
-  };
-
-export type EmailTemplateCreate = {
-    "html_template": string;
-    "is_active"?: boolean;
-    "key": string;
-    "name": string;
-    "subject_template": string;
-    "text_template"?: string | null;
-  };
-
-export type EmailTemplateResponse = {
-    "html_template": string;
-    "id": string;
-    "is_active": boolean;
-    "key": string;
-    "name": string;
-    "subject_template": string;
-    "text_template": string | null;
-    "updated_at": string;
-  };
-
-export type EmailTemplateUpdate = {
-    "html_template"?: string | null;
-    "is_active"?: boolean | null;
-    "name"?: string | null;
-    "subject_template"?: string | null;
-    "text_template"?: string | null;
-  };
-
-export type EntitlementResponse = {
-    "enabled": boolean;
-    "key": string;
-  };
-
 export type ExecuteActionsRequest = {
     "action_ids"?: Array<string>;
     "expected_revisions"?: Record<string, number> | null;
@@ -1608,34 +1507,6 @@ export type ExecuteActionsResponse = {
 export type FailureCount = {
     "code": "delivery_unconfirmed" | "delivery_timeout" | "invalid_provider_config" | "invalid_provider_response" | "invalid_recipient" | "provider_auth_failed" | "provider_disabled" | "provider_rate_limited" | "provider_rejected" | "provider_timeout" | "provider_unavailable" | "channel_unavailable" | "processing_policy_blocked" | "local_ai_unavailable" | "local_prompt_missing" | "ai_timeout" | "ai_execution_failed" | "empty_message" | "empty_ai_response" | "queue_age_exceeded" | "link_revoked" | "credentials_rotated" | "installation_revoked" | "provider_delivery_failed" | "retry_after_exceeds_queue_age" | "other";
     "count": number;
-  };
-
-export type FeatureFlagCreate = {
-    "description"?: string | null;
-    "is_enabled"?: boolean;
-    "key": string;
-    "module_key"?: string | null;
-    "name": string;
-    "rollout_percentage"?: number;
-  };
-
-export type FeatureFlagResponse = {
-    "description": string | null;
-    "id": string;
-    "is_enabled": boolean;
-    "key": string;
-    "module_key": string | null;
-    "name": string;
-    "rollout_percentage": number;
-    "updated_at": string;
-  };
-
-export type FeatureFlagUpdate = {
-    "description"?: string | null;
-    "is_enabled"?: boolean | null;
-    "module_key"?: string | null;
-    "name"?: string | null;
-    "rollout_percentage"?: number | null;
   };
 
 export type FinalizeResponse = {
@@ -2008,21 +1879,6 @@ export type MfaEnableResponse = {
 
 export type MfaVerifyRequest = {
     "code": string;
-  };
-
-export type ModuleCatalogItem = {
-    "description": string;
-    "enabled": boolean;
-    "key": string;
-    "label": string;
-    "user_visible": boolean;
-  };
-
-export type ModulePackResponse = {
-    "description": string;
-    "key": string;
-    "label": string;
-    "modules": Array<string>;
   };
 
 export type NoteActionsResponse = {
@@ -2416,44 +2272,6 @@ export type ParticipantResponse = {
 export type PasswordChangeRequest = {
     "current_password": string;
     "new_password": string;
-  };
-
-export type PlatformConfigResponse = {
-    "app_name": string;
-    "available_features"?: Array<string>;
-    "available_module_packs": Array<ModulePackResponse>;
-    "capabilities"?: Array<CapabilityManifestResponse>;
-    "core_domain_plural": string;
-    "core_domain_singular": string;
-    "enabled_modules": Array<string>;
-    "mfa_enabled"?: boolean;
-    "module_catalog": Array<ModuleCatalogItem>;
-    "module_overrides": Record<string, boolean>;
-    "module_pack": string;
-    "speech"?: SpeechMetadataResponse | null;
-  };
-
-export type PlatformConfigUpdateRequest = {
-    "app_name"?: string | null;
-    "core_domain_plural"?: string | null;
-    "core_domain_singular"?: string | null;
-    "mfa_enabled"?: boolean | null;
-    "module_overrides"?: Record<string, boolean> | null;
-    "module_pack"?: string | null;
-  };
-
-export type PlatformMetadataResponse = {
-    "app_name": string;
-    "available_features"?: Array<string>;
-    "available_module_packs": Array<ModulePackResponse>;
-    "capabilities"?: Array<CapabilityManifestResponse>;
-    "core_domain_plural": string;
-    "core_domain_singular": string;
-    "enabled_modules": Array<string>;
-    "mfa_enabled"?: boolean;
-    "module_catalog": Array<ModuleCatalogItem>;
-    "module_pack": string;
-    "speech"?: SpeechMetadataResponse | null;
   };
 
 export type ProblemDetails = {
@@ -3013,50 +2831,6 @@ export type SignUpRequest = {
     "password": string;
   };
 
-export type SpeechMetadataResponse = {
-    "enabled": boolean;
-    "max_audio_bytes": number;
-    "max_duration_seconds": number;
-  };
-
-export type SubscriptionPlanCreate = {
-    "code": string;
-    "description"?: string | null;
-    "features"?: Array<string>;
-    "interval": string;
-    "is_default"?: boolean;
-    "name": string;
-    "price_cents": number;
-  };
-
-export type SubscriptionPlanResponse = {
-    "code": string;
-    "created_at": string;
-    "description": string | null;
-    "features": Array<string>;
-    "id": string;
-    "interval": string;
-    "is_active": boolean;
-    "is_default": boolean;
-    "name": string;
-    "price_cents": number;
-    "updated_at": string;
-  };
-
-export type SubscriptionPlanUpdate = {
-    "description"?: string | null;
-    "features"?: Array<string> | null;
-    "interval"?: string | null;
-    "is_active"?: boolean | null;
-    "is_default"?: boolean | null;
-    "name"?: string | null;
-    "price_cents"?: number | null;
-  };
-
-export type SubscriptionSelectionRequest = {
-    "plan_code": string;
-  };
-
 export type ToolConsent = {
     "tool_ids": Array<string>;
     "version": number;
@@ -3161,17 +2935,6 @@ export type UserProfileResponse = {
 
 export type UserProfileUpdate = {
     "full_name"?: string | null;
-  };
-
-export type UserSubscriptionResponse = {
-    "cancel_at_period_end": boolean;
-    "created_at": string;
-    "current_period_end": string | null;
-    "id": string;
-    "plan": SubscriptionPlanResponse;
-    "started_at": string;
-    "status": string;
-    "updated_at": string;
   };
 
 export type ValidationError = {

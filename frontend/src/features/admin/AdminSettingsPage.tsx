@@ -29,7 +29,7 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <PageHeader title="Configuration" description="Review environment and runtime settings for the platform." />
+            <PageHeader title="Configuration" description="Review environment and runtime application settings." />
             {props.hasConfigError && (
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {props.configErrorMessage}

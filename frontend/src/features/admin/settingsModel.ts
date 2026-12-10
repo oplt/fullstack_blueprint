@@ -47,7 +47,7 @@ const GROUP_RULES: ReadonlyArray<{
     {
         id: "application",
         prefixes: ["APP_", "CORE_DOMAIN_"],
-        keys: ["LOG_LEVEL", "PLATFORM_DEFAULT_MODULE_PACK", "FRONTEND_URL"],
+        keys: ["LOG_LEVEL", "FRONTEND_URL"],
     },
     { id: "infrastructure", prefixes: ["CELERY_"], keys: ["DATABASE_URL", "REDIS_URL"] },
     {

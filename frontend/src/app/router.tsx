@@ -4,10 +4,10 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "re
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useAuth } from "../features/identity/useAuth";
-import { usePlatformMetadata } from "../features/platform/hooks";
+import { useCapabilityAvailability } from "../features/capabilities/hooks";
 import AuthHomePage from "../features/identity/AuthHomePage";
 import { AI_LEGACY_REDIRECTS, ROUTES } from "./routes";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "../lib/capabilities";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../lib/capabilities";
 import { useApplicationConfiguration } from "./configuration";
 import type { CapabilityId } from "@/app/configuration";
 
@@ -25,7 +25,6 @@ const ObservabilityPage = lazy(() => import("../features/observability/Observabi
 const ResetPasswordPage = lazy(() => import("../features/identity/ResetPasswordPage"));
 const VerifyEmailPage = lazy(() => import("../features/identity/VerifyEmailPage"));
 const AdminUsersPage = lazy(() => import("../features/admin/AdminUsersPage"));
-const AdminPlatformPage = lazy(() => import("../features/admin/AdminPlatformPage"));
 const AdminSettingsPage = lazy(() => import("../features/admin/AdminSettingsPage"));
 const AiStudioLayout = lazy(() =>
     import("../features/ai/studio/AiStudioLayout").then((m) => ({ default: m.AiStudioLayout })),
@@ -74,7 +73,6 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
     { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
-    { path: ROUTES.adminPlatform, capability: "admin", adminOnly: true, Component: AdminPlatformPage },
     { path: ROUTES.adminSettings, capability: "admin", adminOnly: true, Component: AdminSettingsPage },
     { path: ROUTES.adminIntegrations, capability: "admin", adminOnly: true, Component: IntegrationsPage },
 ];
@@ -131,7 +129,7 @@ function CapabilityPage({
     capability: CapabilityId;
     children: React.ReactNode;
 }) {
-    const { data, isPending, isError, refetch } = usePlatformMetadata();
+    const { data, isPending, isError, refetch } = useCapabilityAvailability();
     const configuration = useApplicationConfiguration();
     if (isPending) return <PageLoader />;
     if (isError) {
@@ -144,12 +142,12 @@ function CapabilityPage({
             </div>
         );
     }
-    const availability = capabilityAvailability(capability, configuration, serverStateFromPlatformMetadata(data));
+    const availability = capabilityAvailability(capability, configuration, serverStateFromCapabilityAvailability(data));
     if (!availability.available) {
         return <UnavailablePage message={availability.reasons[0] ?? "This feature is disabled for this deployment."} />;
     }
     if (feature && data?.available_features?.includes(feature) !== true) {
-        return <UnavailablePage message="This feature is not available in your current module pack." />;
+        return <UnavailablePage message="This feature is not enabled for this deployment." />;
     }
     return <SuspensePage>{children}</SuspensePage>;
 }

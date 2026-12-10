@@ -40,6 +40,13 @@ describe("apiFetchItems", () => {
         } satisfies Partial<ApiError>);
     });
 
+    it("keeps the problem response correlation ID when headers are unavailable", async () => {
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+            Response.json({ detail: "Internal server error", correlation_id: "request-42" }, { status: 500 }),
+        ));
+        await expect(apiFetch("/projects")).rejects.toMatchObject({ correlationId: "request-42" });
+    });
+
     it("returns undefined for a 204 response", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
 

@@ -158,9 +158,12 @@ async def sign_in(
             for key in failure_keys:
                 await increment_rate_limit(key, settings.AUTH_FAILURE_WINDOW_SECONDS)
             logger.warning(
-                "authentication_failed ip=%s status=%s",
-                request.client.host if request.client else "unknown",
-                exc.status_code,
+                "authentication_failed",
+                extra={
+                    "event": "authentication_failed",
+                    "outcome": "rejected",
+                    "status": exc.status_code,
+                },
             )
         raise
 

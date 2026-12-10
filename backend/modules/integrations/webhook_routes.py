@@ -10,14 +10,14 @@ from backend.core.pagination import (
 )
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
-from backend.modules.integrations.webhooks import WebhookService
-from backend.modules.platform.schemas import (
+from backend.modules.integrations.schemas import (
     WebhookEndpointCreate,
     WebhookEndpointCreateResponse,
     WebhookEndpointResponse,
     WebhookEndpointUpdate,
     WebhookTestResponse,
 )
+from backend.modules.integrations.webhooks import WebhookService
 
 router = APIRouter()
 

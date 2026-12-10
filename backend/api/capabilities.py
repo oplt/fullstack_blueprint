@@ -2,8 +2,27 @@ from importlib import import_module
 
 from fastapi import APIRouter
 
-from backend.core.config import Settings
+from backend.core.config import Settings, settings
 from backend.modules.capabilities import CAPABILITY_REGISTRY
+
+router = APIRouter()
+
+
+@router.get("")
+async def list_available_capabilities():
+    speech_enabled = CAPABILITY_REGISTRY.deployment_enabled("speech", settings)
+    return {
+        "available_features": [
+            item.identifier
+            for item in CAPABILITY_REGISTRY.all()
+            if CAPABILITY_REGISTRY.deployment_enabled(item.identifier, settings)
+        ],
+        "speech": {
+            "enabled": speech_enabled,
+            "max_duration_seconds": settings.STT_MAX_DURATION_SECONDS,
+            "max_audio_bytes": settings.STT_MAX_AUDIO_BYTES,
+        },
+    }
 
 
 def include_registered_router(

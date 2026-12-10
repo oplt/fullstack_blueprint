@@ -5,8 +5,8 @@ import ProfilePage from "./ProfilePage";
 import { useProfileView } from "./useProfileView";
 
 vi.mock("../../app/SettingsTabs", () => ({ SettingsTabs: () => null }));
-vi.mock("../platform/hooks", () => ({
-    usePlatformMetadata: vi.fn(() => ({ data: { available_features: ["messaging", "notifications"] } })),
+vi.mock("../capabilities/hooks", () => ({
+    useCapabilityAvailability: vi.fn(() => ({ data: { available_features: ["messaging", "notifications"] } })),
 }));
 vi.mock("../notifications/NotificationsPage", () => ({
     NotificationsContent: () => <div>Notifications settings</div>,

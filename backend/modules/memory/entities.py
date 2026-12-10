@@ -32,7 +32,6 @@ TECHNOLOGY_ALIASES: Final[dict[str, str]] = {
     "mongodb": "MongoDB",
     "mongo": "MongoDB",
     "redis": "Redis",
-    "qdrant": "Qdrant",
     "pgvector": "pgvector",
     "fastapi": "FastAPI",
     "django": "Django",

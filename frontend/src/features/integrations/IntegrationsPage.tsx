@@ -1,28 +1,19 @@
 import { useLocation } from "react-router-dom";
 import { AdministrationTabs } from "@/app/AdministrationTabs";
 import { PageHeader, PageShell } from "@/components/PageLayout";
-import { Button } from "@/components/ui/button";
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-} from "@/components/ui/dialog";
 import { QueryErrorAlert } from "@/components/ui/QueryBoundary";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import { MessagingSettings } from "@/features/messaging";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
-import { ApiKeysSection, BillingSection, FlagsSection, WebhooksSection } from "./PlatformSections";
-import { usePlatformView, type PlatformModel } from "./usePlatformView";
+import { ApiKeysSection, WebhooksSection } from "./IntegrationsSections";
+import { useIntegrationsView, type IntegrationsViewModel } from "./useIntegrationsView";
 
 function IntegrationTabs({
     m,
     mcpEnabled,
     messagingEnabled,
 }: {
-    m: PlatformModel;
+    m: IntegrationsViewModel;
     mcpEnabled: boolean;
     messagingEnabled: boolean;
 }) {
@@ -72,43 +63,24 @@ function IntegrationTabs({
     );
 }
 
-function PlatformSettings({ m }: { m: PlatformModel }) {
-    if (!m.enabled.billing && !m.enabled.flags) return null;
-    return (
-        <Dialog open={m.settingsOpen} onOpenChange={m.setSettingsOpen}>
-            <DialogTrigger render={<Button type="button" variant="outline" />}>Platform settings</DialogTrigger>
-            <DialogContent className="max-w-3xl">
-                <DialogHeader>
-                    <DialogTitle>Platform settings</DialogTitle>
-                    <DialogDescription>Review billing and feature availability for this workspace.</DialogDescription>
-                </DialogHeader>
-                <div className="grid min-w-0 gap-4">
-                    {m.enabled.billing && <BillingSection m={m} />}
-                    {m.enabled.flags && <FlagsSection m={m} />}
-                </div>
-            </DialogContent>
-        </Dialog>
-    );
-}
-
 export default function IntegrationsPage() {
-    const m = usePlatformView();
-    const metadata = m.metadataQuery.data;
+    const m = useIntegrationsView();
+    const availability = m.capabilitiesQuery.data;
     const { pathname } = useLocation();
     const adminView = pathname.startsWith("/admin/integrations");
-    if (m.metadataQuery.isLoading)
+    if (m.capabilitiesQuery.isLoading)
         return (
             <PageShell width="wide">
                 <p role="status">Loading integrations…</p>
             </PageShell>
         );
-    if (!metadata) {
+    if (!availability) {
         return (
             <PageShell width="wide">
                 <QueryErrorAlert
-                    error={m.metadataQuery.error ?? new Error("Failed to load platform metadata.")}
-                    fallback="Failed to load platform metadata."
-                    onRetry={() => void m.metadataQuery.refetch()}
+                    error={m.capabilitiesQuery.error ?? new Error("Failed to load capability availability.")}
+                    fallback="Failed to load capability availability."
+                    onRetry={() => void m.capabilitiesQuery.refetch()}
                 />
             </PageShell>
         );
@@ -125,12 +97,11 @@ export default function IntegrationsPage() {
                     className="flex-row items-start"
                     title="Integrations"
                     description="Connect external services to your AI workspace."
-                    actions={<PlatformSettings m={m} />}
                 />
                 <IntegrationTabs
                     m={m}
-                    mcpEnabled={metadata.available_features.includes("mcp")}
-                    messagingEnabled={metadata.available_features.includes("messaging")}
+                    mcpEnabled={availability.available_features.includes("mcp")}
+                    messagingEnabled={availability.available_features.includes("messaging")}
                 />
             </section>
         </PageShell>

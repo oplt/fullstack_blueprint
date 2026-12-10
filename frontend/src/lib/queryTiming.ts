@@ -9,7 +9,6 @@ export const QUERY_STALE_TIMES = {
     userProfile: 90_000,
     userSessions: 60_000,
     userDirectory: 60_000,
-    platformMetadata: 5 * 60_000,
     /** Projects list/detail — moderate freshness */
     projects: 30_000,
     calendar: 60_000,

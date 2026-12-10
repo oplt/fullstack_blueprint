@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, Plug, Settings2, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Activity, Plug, Settings2, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { useAuth } from "@/features/identity/useAuth";
-import { usePlatformMetadata } from "@/features/platform/hooks";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
+import { useCapabilityAvailability } from "@/features/capabilities/hooks";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 
 import { useApplicationConfiguration } from "../configuration";
 import type { ApplicationConfiguration, CapabilityId, ServerCapabilityState } from "../configuration";
@@ -59,22 +59,13 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             order: 10,
         },
         {
-            id: "platform-admin",
-            labelKey: "sidebar.platformAdmin",
-            path: ROUTES.adminPlatform,
-            icon: ShieldCheck,
-            capability: "admin",
-            adminOnly: true,
-            order: 20,
-        },
-        {
             id: "configuration",
             labelKey: "sidebar.configuration",
             path: ROUTES.adminSettings,
             icon: Settings2,
             capability: "admin",
             adminOnly: true,
-            order: 30,
+            order: 20,
         },
         {
             id: "integrations",
@@ -83,7 +74,7 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             icon: Plug,
             capability: "admin",
             adminOnly: true,
-            order: 40,
+            order: 30,
         },
         {
             id: "observability",
@@ -92,7 +83,7 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             icon: Activity,
             capability: "observability",
             adminOnly: true,
-            order: 50,
+            order: 40,
         },
     ],
 };
@@ -115,14 +106,14 @@ export function useSectionTabs(section: SectionId): SectionTab[] {
     const { isAdmin } = useAuth();
     const { t } = useTranslation();
     const configuration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
+    const { data: metadata } = useCapabilityAvailability();
 
     return useMemo(
         () =>
             getVisibleSectionTabs(section, {
                 isAdmin,
                 configuration,
-                server: serverStateFromPlatformMetadata(metadata),
+                server: serverStateFromCapabilityAvailability(metadata),
             }).map((tab) => ({
                 id: tab.id,
                 path: tab.path,

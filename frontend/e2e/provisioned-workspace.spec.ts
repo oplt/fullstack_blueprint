@@ -38,7 +38,6 @@ test.describe("provisioned admin workspace", () => {
 
     for (const [name, path] of [
         ["settings", "/admin/settings"],
-        ["platform", "/admin/platform"],
         ["integrations", "/admin/integrations"],
         ["users", "/admin/users"],
     ] as const) {

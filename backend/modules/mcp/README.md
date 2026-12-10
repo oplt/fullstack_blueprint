@@ -23,7 +23,7 @@ The endpoint above is illustrative; replace it with an actual reviewed server.
 Supply `INTEGRATION_CREDENTIAL_KEY` through the deployment's secret manager (at
 least 32 characters). `AI_MCP_CREDENTIAL_KEY` remains a supported fallback for
 existing installations. Enabled deployments validate keys, server configuration,
-and SDK availability at startup. Also enable the AI module in platform settings.
+and SDK availability at startup. Enable AI with `AI_ENABLED=true`.
 `AI_MCP_ENABLED` defaults to false. There are no supported write/OAuth/server
 enablement flags; setting invented environment variables does not enable them.
 

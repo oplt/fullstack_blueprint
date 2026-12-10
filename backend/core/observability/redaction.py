@@ -8,14 +8,17 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 def redact_message(message: str) -> str:
-    message = re.sub(r"(?i)(api\.telegram\.org/bot)[^/\s\"?]+", r"\1[REDACTED]", message)
-    message = re.sub(r"(?i)(hub\.verify_token=)[^&\s\"]+", r"\1[REDACTED]", message)
-    redacted = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [REDACTED]", message)
-    return re.sub(
-        r"(?i)(password|secret|token|api[_-]?key|authorization)\s*[:=]\s*\S+",
-        r"\1=[REDACTED]",
-        redacted,
+    # Drop the remainder of credential-bearing fields, including nested/quoted values.
+    message = message[:4096]
+    message = re.sub(r"(?i)(api\.telegram\.org/bot)[^/\s\"]+", r"\1[REDACTED]", message)
+    message = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@", r"\1[REDACTED]@", message)
+    message = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [REDACTED]", message)
+    message = re.sub(
+        r"""(?is)(?<![\w.-])([\w.-]*(?:password|secret|token|api[_-]?key|authorization|cookie)[\w.-]*["']?\s*[:=]).*""",
+        r"\1[REDACTED]",
+        message,
     )
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", message)
 
 
 def redact_url(url: str) -> str:
@@ -33,10 +36,38 @@ def redact_url(url: str) -> str:
 
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
+        if (
+            record.name == "uvicorn.error"
+            and record.exc_info
+            and getattr(record.exc_info[1], "_request_failure_logged", False)
+        ):
+            return False
+        # Celery trace templates can interpolate entire task results, args and exceptions.
+        if record.name == "celery.app.trace" and isinstance(record.args, dict):
+            context = record.args
+            # Signal handlers report routine outcomes with allowlisted fields.
+            if (
+                ("return_value" in context or "exc" in context)
+                and not context.get("internal")
+                and context.get("description") != "rejected"
+            ):
+                return False
+            record.msg = "celery_task_event"
+            record.args = ()
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                type(arg).__name__
+                if isinstance(arg, BaseException)
+                else "[REDACTED]"
+                if isinstance(arg, (dict, list, bytes))
+                else arg
+                for arg in record.args
+            )
+        record.exc_text = None
         try:
             message = record.getMessage()
         except Exception:
-            return True
+            message = "[unformattable log record]"
         record.msg = redact_message(message)
         record.args = ()
         return True

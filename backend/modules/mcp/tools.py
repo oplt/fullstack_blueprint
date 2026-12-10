@@ -12,6 +12,7 @@ from pydantic import RootModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.session import SessionLocal
+from backend.core.features import require_capability_enabled
 from backend.core.processing_policy import allows_external_tools, current_policy
 from backend.modules.agents.contracts import (
     ToolDefinition,
@@ -36,7 +37,6 @@ from backend.modules.mcp.registry import (
     tool_timeout,
 )
 from backend.modules.mcp.service import McpService
-from backend.modules.platform.service import PlatformConfigService
 
 MAX_MCP_TOOLS = 32
 MAX_MODEL_SCHEMA_BYTES = 128 * 1024
@@ -72,7 +72,7 @@ def handler(owner: str, cid: str, identifier: str, fingerprint: str):
             raise ToolExecutionDenied("MCP personal connection access denied")
         try:
             async with SessionLocal() as db:
-                await PlatformConfigService(db).ensure_module_enabled("ai")
+                require_capability_enabled("ai")
                 result = await McpService(db).execute(
                     owner,
                     cid,
@@ -232,7 +232,7 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913, PLR0915
             raise HTTPException(403, "MCP tools are disabled by capability or processing policy")
         return []
     async with SessionLocal() as db:
-        await PlatformConfigService(db).ensure_module_enabled("ai")
+        require_capability_enabled("ai")
         svc = McpService(db)
         servers = await svc.catalog()
         rows = (

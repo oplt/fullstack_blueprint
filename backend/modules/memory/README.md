@@ -1,8 +1,8 @@
 # Memory module
 
 Optional, owner-scoped memory for AI agent runs. PostgreSQL owns authorization,
-status, consent, provenance and retention. Content lives in the selected native
-PostgreSQL provider or an optional Mem0 provider. Memory is disabled by default.
+status, consent, provenance, retention and content. Native vector search uses
+the configured RAG embedding provider. Memory is disabled by default.
 
 ## Scope and vocabulary
 
@@ -144,13 +144,12 @@ thresholds.
 
 ## Effective configuration
 
-`MEMORY_PROVIDER` is authoritative when set (`mem0_hosted`, `mem0_oss`,
-`postgres`, `disabled`). An empty value preserves the legacy `MEM0_MODE` choice;
-there is no new alias or automatic provider migration. Memory is off by default:
+`MEMORY_PROVIDER=postgres` selects the native PostgreSQL provider. Existing
+Mem0 records require the explicit importer below before native memory can use
+them. Memory is off by default:
 `MEMORY_ENABLED=false`, while writes, audit, extraction, hybrid search,
 consolidation and entity extraction are enabled but remain gated by the master
-flag. `backend/.env.example` records the validated defaults in `backend/core/config.py`;
-the OSS vector-store entry is the local Qdrant example, not a core fallback.
+flag. `backend/.env.example` records the validated defaults in `backend/core/config.py`.
 
 Key defaults:
 
@@ -174,8 +173,8 @@ Key defaults:
 The lifecycle task runs every ten minutes and the native reindex pass hourly via
 `backend/workers/celery_app.py`. `infra/.env.example` contains local Compose
 settings only and does not duplicate memory configuration; use `backend/.env` as
-the memory configuration source. The Compose `memory` profile only supplies
-Qdrant for the optional Mem0 OSS path.
+the memory configuration source. Native memory and RAG use the existing
+PostgreSQL/pgvector service.
 
 ## Local setup and rollout
 
@@ -212,11 +211,11 @@ revision. Exclude historical deliveries with unverifiable deletion history
 from manual replays. A downgrade drops the receipts, so stop workers first
 and preserve the receipt table before rolling back.
 
-An empty `MEMORY_PROVIDER` preserves the legacy `MEM0_MODE` selection. Explicit
-alternatives are `mem0_hosted`, `mem0_oss`, `postgres` and `disabled`. Hosted or
-OSS modes require their own credentials, trusted endpoints and provider setup;
-they do not automatically receive native content. The locked optional Mem0 SDK
-is `mem0ai 2.2.1`. Provider switching does not move or delete data.
+Native PostgreSQL is the runtime provider. Existing Mem0 records remain in
+their source until explicitly imported; provider selection does not move or
+delete data. The optional Mem0 SDK remains for the operator-run migration and
+pending remote deletion workflow. Remove it only after all records are imported
+and remote purge targets are empty.
 
 ## History, deletion and provider changes
 

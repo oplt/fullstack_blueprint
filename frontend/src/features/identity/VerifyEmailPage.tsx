@@ -6,7 +6,6 @@ import { resendVerification, verifyEmail } from "@/features/identity/authApi";
 import { AuthMarketingPanel } from "./AuthMarketingPanel";
 import { AuthShell } from "./AuthShell";
 import { emailSchema } from "./authSchemas";
-import { usePlatformMetadata } from "../platform/hooks";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { useOneTimeAuthToken } from "./useOneTimeAuthToken";
 
@@ -121,8 +120,7 @@ export default function VerifyEmailPage() {
     const [resending, setResending] = useState(false);
     const [resendError, setResendError] = useState("");
     const verificationToken = useRef<string | null>(null);
-    const { data: platformMetadata } = usePlatformMetadata();
-    const appName = platformMetadata?.app_name ?? "Fullstack Blueprint";
+    const appName = "Fullstack Blueprint";
 
     useEffect(() => {
         if (!token) {

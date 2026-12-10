@@ -7,9 +7,7 @@ from fastapi import FastAPI
 from backend.core.cache import ping_redis, redis_client
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal, engine
-from backend.core.observability.redaction import redact_url
 from backend.core.storage import object_storage
-from backend.modules.platform.service import PlatformConfigService
 from backend.workers.async_dispatch import (
     log_eager_mode_startup_warning,
     shutdown_background_runtime,
@@ -101,10 +99,9 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
         await _verify_storage_at_startup()
         async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
             await ping_redis()
-        logger.info("Redis connection established url=%s", redact_url(settings.REDIS_URL))
+        logger.info("Redis connection established")
         async with asyncio.timeout(_STARTUP_CHECK_TIMEOUT_SECONDS):
             async with SessionLocal() as db:
-                await PlatformConfigService(db).ensure_defaults()
                 if settings.RAG_ENABLED:
                     from backend.modules.rag.config import (  # noqa: PLC0415 - rag-gated
                         validate_rag_index_health,

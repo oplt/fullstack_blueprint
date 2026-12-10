@@ -2,8 +2,8 @@ import unittest
 
 import pytest
 from backend.core.config import settings
-from backend.modules.platform import settings_configuration as config_service
-from backend.modules.platform.settings_schemas import ConfigEntryUpdate
+from backend.modules.admin.settings import configuration as config_service
+from backend.modules.admin.settings.schemas import ConfigEntryUpdate
 from fastapi import HTTPException
 
 

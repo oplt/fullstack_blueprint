@@ -5,7 +5,6 @@ import { Link, matchPath, Outlet, useLocation, useNavigate } from "react-router-
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Menu } from "lucide-react";
 import { useAuth } from "../features/identity/useAuth";
-import { usePlatformMetadata } from "../features/platform/hooks";
 import { useIsMobile } from "../lib/use-mobile";
 import { PageSearch } from "./PageSearch";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -38,7 +37,6 @@ function ShellPageTitle({ pathname, title }: { pathname: string; title: string }
         matchPath({ path: ROUTES.profile, end: true }, pathname) ||
         matchPath({ path: ROUTES.observability, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminUsers, end: true }, pathname) ||
-        matchPath({ path: ROUTES.adminPlatform, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminSettings, end: true }, pathname) ||
         matchPath({ path: ROUTES.adminIntegrations, end: true }, pathname) ||
         matchPath({ path: ROUTES.ai, end: false }, pathname) ||
@@ -92,7 +90,6 @@ export function AppLayout() {
     const { t } = useTranslation();
     const isMobile = useIsMobile();
     const applicationConfiguration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
     const { navigation, commands, title } = useShellChrome(location.pathname, location.search);
     const projectsEnabled = navigation.visiblePaths.has(ROUTES.projects);
     const calendarEnabled = useCapabilityEnabled("calendar");
@@ -119,7 +116,7 @@ export function AppLayout() {
         }
     }
     const sidebarProps = {
-        name: metadata?.app_name ?? applicationConfiguration.appName,
+        name: applicationConfiguration.appName,
         workspace: navigation.workspace,
         management: navigation.management,
         signOut,

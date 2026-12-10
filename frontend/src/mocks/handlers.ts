@@ -2,12 +2,9 @@ import { http, HttpResponse } from "msw";
 
 /** Deterministic Storybook-only API fixtures. These handlers are never imported by production entrypoints. */
 export const handlers = [
-    http.get("*/api/v1/platform/metadata", () =>
+    http.get("*/api/v1/capabilities", () =>
         HttpResponse.json({
-            app_name: "Blueprint Stories",
-            core_domain_plural: "Projects",
             available_features: ["calendar", "ai", "rag", "memory", "observability"],
-            module_catalog: [],
         }),
     ),
     http.get("*/api/v1/auth/me", () =>

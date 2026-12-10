@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 
 import { useAuth } from "@/features/identity/useAuth";
-import { usePlatformMetadata } from "@/features/platform/hooks";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
+import { useCapabilityAvailability } from "@/features/capabilities/hooks";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 
 import { useApplicationConfiguration } from "../configuration";
 import type { ApplicationConfiguration, CapabilityId, ServerCapabilityState } from "../configuration";
@@ -92,13 +92,13 @@ export function useNavigation(): ResolvedNavigation {
     const { t } = useTranslation();
     const { pathname } = useLocation();
     const configuration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
+    const { data: metadata } = useCapabilityAvailability();
 
     return useMemo(() => {
         const context: AvailabilityContext = {
             isAdmin,
             configuration,
-            server: serverStateFromPlatformMetadata(metadata),
+            server: serverStateFromCapabilityAvailability(metadata),
             features: metadata?.available_features ?? [],
         };
         const workspace = navigationByGroup("workspace")
@@ -125,9 +125,9 @@ export function useNavigation(): ResolvedNavigation {
 /** Whether a capability is enabled for the current user and deployment. */
 export function useCapabilityEnabled(capability: CapabilityId): boolean {
     const configuration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
+    const { data: metadata } = useCapabilityAvailability();
     return useMemo(
-        () => capabilityAvailability(capability, configuration, serverStateFromPlatformMetadata(metadata)).available,
+        () => capabilityAvailability(capability, configuration, serverStateFromCapabilityAvailability(metadata)).available,
         [capability, configuration, metadata],
     );
 }

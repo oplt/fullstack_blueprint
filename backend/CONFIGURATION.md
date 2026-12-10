@@ -13,9 +13,7 @@ implementation.
 - AI, RAG, and memory settings remain owned by their respective modules and
   are projected from the validated deployment settings.
 - Capability availability is authoritative in `core/features.py`. The public
-  platform metadata endpoint exposes its manifest to clients.
-- Rollout feature flags are account-facing runtime data owned by the admin
-  module. They never replace server-side authorization or capability checks.
+  capabilities endpoint exposes deployment availability to clients.
 - User preferences remain identity-owned.
 
 ## Deterministic precedence
@@ -25,11 +23,7 @@ implementation.
 2. Database-backed runtime settings override the corresponding runtime
    defaults, but cannot change deployment-disabled capability flags or secrets.
 3. The capability registry evaluates deployment flags and dependencies.
-4. Platform module-pack settings and explicit database overrides select the
-   enabled subset from capabilities already available in the deployment.
-5. Feature flags may narrow rollout behavior for an authorized user; they can
-   never grant access to an unavailable capability or unauthorized resource.
-6. Frontends consume the public platform metadata response and do not infer
+4. Frontends consume the public capabilities response and do not infer
    authoritative availability independently.
 
 The configuration editor only writes validated `.env` values in development.
@@ -62,23 +56,9 @@ RAG_EXPECTED_VECTOR_DIMENSIONS=1024
 RAG_EMBEDDING_BATCH_SIZE=16
 RAG_EMBEDDING_BATCH_CONCURRENCY=1
 
-MEM0_MODE=oss
-MEM0_OSS_LLM_PROVIDER=ollama
-MEM0_OSS_LLM_MODEL=qwen3.5:4b
-MEM0_OSS_EMBEDDER_PROVIDER=ollama
-MEM0_OSS_EMBEDDER_MODEL=qwen3-embedding:0.6b
-MEM0_OSS_EMBEDDING_DIMENSIONS=1024
-MEM0_OSS_COLLECTION_NAME=blueprint_memory
-MEM0_OSS_VECTOR_STORE_PROVIDER=qdrant
-MEM0_OSS_VECTOR_STORE_CONFIG_JSON={"host":"localhost","port":6333}
+MEMORY_PROVIDER=postgres
 
 PROCESSING_POLICY=local_only
-```
-
-Run the optional Qdrant profile when OSS memory is enabled:
-
-```bash
-docker compose -f infra/docker-compose.yml --profile memory up -d qdrant
 ```
 
 Loopback inference endpoints are trusted. Private LAN and container endpoints

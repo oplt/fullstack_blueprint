@@ -9,8 +9,8 @@ import DashboardPage from "./DashboardPage";
 
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn() }));
 vi.mock("@/features/notifications/api", () => ({ getNotifications: vi.fn() }));
-vi.mock("../platform/hooks", () => ({
-    usePlatformMetadata: () => ({ data: { available_features: ["projects"] } }),
+vi.mock("../capabilities/hooks", () => ({
+    useCapabilityAvailability: () => ({ data: { available_features: ["projects"] } }),
 }));
 
 describe("minimal dashboard capability gates", () => {

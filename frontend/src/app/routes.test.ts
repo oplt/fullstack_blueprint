@@ -52,7 +52,6 @@ describe("route contract", () => {
         ]);
         expect(ADMIN_ROUTES).toEqual([
             ROUTES.adminUsers,
-            ROUTES.adminPlatform,
             ROUTES.adminSettings,
             ROUTES.adminIntegrations,
             ROUTES.observability,
@@ -73,16 +72,11 @@ describe("capability gating", () => {
         expect(capabilityAvailability("rag", deploymentExcluded, {}).reasons).toContain("unavailable in deployment");
     });
 
-    it("gates on server feature and backend module state", () => {
+    it("gates optional capabilities on server availability", () => {
         expect(capabilityAvailability("calendar", configuration(), { availableFeatures: [] }).reasons).toContain(
             "server feature calendar is disabled",
         );
-        expect(
-            capabilityAvailability("ai", configuration(), {
-                availableFeatures: ["ai"],
-                moduleCatalog: [{ key: "ai", enabled: false }],
-            }).reasons,
-        ).toContain("backend module ai is disabled");
+        expect(capabilityAvailability("ai", configuration(), { availableFeatures: ["ai"] }).available).toBe(true);
     });
 
     it("matches required backend endpoints with prefix support", () => {

@@ -28,7 +28,8 @@ from backend.modules.memory import models as memory_models  # noqa: F401
 from backend.modules.messaging import models as messaging_models  # noqa: F401
 from backend.modules.notes import models as note_models  # noqa: F401
 from backend.modules.notifications import models as notification_models  # noqa: F401
-from backend.modules.platform import models as platform_models  # noqa: F401
+from backend.modules.admin.settings import models as settings_models  # noqa: F401
+from backend.modules.integrations import models as integration_models  # noqa: F401
 from backend.modules.projects import models as project_models  # noqa: F401
 from backend.modules.rag import models as rag_models  # noqa: F401
 from backend.modules.speech import models as speech_models  # noqa: F401

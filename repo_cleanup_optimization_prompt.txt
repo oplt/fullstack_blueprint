@@ -1,0 +1,237 @@
+CODEX IMPLEMENTATION PROMPT
+FULLSTACK BLUEPRINT — BUG FIXING, DEAD CODE REMOVAL AND CONSOLIDATION
+Repository: https://github.com/oplt/fullstack_blueprint
+
+ROLE AND OBJECTIVE
+Act as a senior full-stack engineer, software architect and performance engineer.
+Analyze the current working tree of fullstack_blueprint and implement verified
+fixes that make it more reliable, maintainable, compact and efficient as a
+reusable production-ready application blueprint.
+
+This is an implementation task, not an analysis-only task. Discover, validate,
+prioritize, fix and test issues. Do not stop at recommendations where a safe,
+verified implementation is possible. Do not introduce new product features.
+
+1. ESTABLISH THE BASELINE
+- Read AGENTS.md and applicable repository instructions, README files, architecture
+  documentation, dependency manifests, configuration and CI workflows.
+- Inspect git status and preserve all pre-existing user changes. Do not reset,
+  revert or overwrite unrelated work. Do not commit or push unless instructed.
+- Map actual modules, entry points, dependency relationships and end-to-end flows.
+  Verify the current structure rather than assuming old paths remain valid.
+- Cover the Python/FastAPI backend, frontend, database and migrations, Celery
+  workers, integrations, infrastructure and observability, where present.
+- Inspect each backend module, including admin, agents, AI, billing, calendar,
+  capabilities, events, identity, integrations, MCP, meetings, memory, messaging,
+  notes, notifications, platform, projects, RAG and speech, if still present.
+- Use existing test, lint, type-check, build and dependency analysis commands.
+  Record baseline failures, test counts and relevant performance measurements.
+  Avoid installing new tools or dependencies unless demonstrably necessary.
+- Establish the intended behavior from tests, contracts, callers and documentation.
+  Distinguish intentional behavior from defects and unimplemented optional features.
+
+2. FIND AND FIX BUGS AND ERRORS
+Trace each important flow from entry point through validation, authorization,
+service/domain logic, persistence, asynchronous work and response handling.
+Investigate and fix verified issues such as:
+- Incorrect algorithms, control flow, edge cases, invalid assumptions, off-by-one
+  errors, broken imports, invalid types, null handling and inconsistent states.
+- Unhandled or silently swallowed exceptions, incorrect error propagation,
+  misleading success responses and incomplete cleanup on failures.
+- Broken API contracts, serialization, validation, frontend/backend mismatches,
+  error states, stale client state and incorrect cache invalidation.
+- Race conditions, transaction boundary errors, duplicate processing, retry loops,
+  missing idempotency, cancellation problems and resource leaks.
+- Authentication/authorization bypasses, tenant isolation errors, unsafe input
+  handling, secret exposure and incorrect access checks.
+- Misconfigured environment variables, startup/shutdown behavior, health checks,
+  dependency wiring and background worker configuration.
+- Missing or ineffective logging at critical failure boundaries; reuse existing
+  observability mechanisms and avoid noisy or sensitive log records.
+
+For every issue, locate the actual root cause rather than masking symptoms.
+Preserve established business behavior unless correcting a confirmed defect.
+Add focused regression tests for meaningful bug fixes.
+
+3. FIND AND REMOVE UNNECESSARY OR UNUSED CODE AND FILES
+Identify candidates throughout production code, tests, configuration, scripts,
+documentation and infrastructure, including:
+- Dead, unreachable and orphaned functions, methods, classes, variables, imports,
+  constants, types, components, hooks, routes and service/repository methods.
+- Unused folders, files, modules, scripts, assets and configuration entries.
+- Obsolete compatibility wrappers, redundant adapters, abandoned implementations,
+  unnecessary indirection and genuinely redundant abstractions.
+- Duplicate implementations, superseded helpers and stale feature branches in code.
+- Unused direct dependencies and redundant development/build tooling.
+- Stale comments and documentation that contradict the actual implementation.
+
+MANDATORY DELETION SAFETY CHECK
+Do not treat lack of a static reference as proof that something is unused.
+Before deleting a candidate, verify all relevant references and runtime entry
+points using repository search, import/dependency analysis, registrations, tests,
+configuration and documentation. Check especially:
+- FastAPI routers, dependency injection, decorators and lifecycle hooks.
+- Celery task names, worker discovery, schedules and queued/in-flight task contracts.
+- Dynamic imports, plugin discovery, callbacks, registries, reflection and hooks.
+- SQLAlchemy mappings, Alembic revisions and database upgrade paths.
+- Frontend lazy loading, routes, generated clients, CSS/assets and build entry points.
+- Docker, CI/CD, shell scripts, environment configuration and external consumers.
+- Public extension points and optional modules that are deliberately available
+  for applications built from this blueprint, even if not active by default.
+
+Delete only when there is convincing evidence that removal is safe. If usage or
+compatibility cannot be established, retain the candidate and report uncertainty.
+Do not remove migration history, public contracts, security controls, useful tests,
+required configuration or intentional blueprint capabilities to reduce code size.
+Do not change generated files manually when they must be regenerated from a source.
+When deleting a file or symbol, remove stale references and update applicable
+configuration, tests and documentation within the same change.
+
+4. CONSOLIDATE DUPLICATED AND OVERPOPULATED CODE
+Inspect repeated implementations across functions, classes, services, repositories,
+routers, frontend components/hooks and configuration. Reduce duplication and
+unnecessary complexity only where consolidation improves the design.
+- Merge functions or methods with equivalent responsibilities, input/output
+  semantics, error behavior, side effects and security requirements.
+- Select an existing canonical implementation whenever possible; migrate callers
+  and remove redundant implementations after compatibility checks.
+- Consolidate repeated validation, serialization, mapping, error handling,
+  pagination, query construction, retries and lifecycle logic where appropriate.
+- Simplify chains of pass-through functions, wrappers and adapters that provide
+  no meaningful boundary, policy, compatibility or testability benefit.
+- Combine redundant classes or files only if they belong to the same responsibility
+  and their separation has no architectural purpose.
+- Simplify unnecessarily complex branching, nesting, state handling and data flow.
+- Prefer existing shared utilities over new helpers, and direct readable code over
+  abstraction for its own sake.
+- Keep module boundaries, separation of concerns and dependency direction intact.
+
+DO NOT merge code merely because it looks similar. Distinct authorization rules,
+transaction semantics, domain invariants, lifecycle requirements and contracts
+must remain distinct. Avoid giant functions, god classes, generic utility dumping
+grounds, overly configurable helpers, cyclic dependencies and premature DRY.
+Prefer a small amount of intentional duplication over a brittle shared abstraction.
+Do not use shorter variable names, minification or compressed syntax to artificially
+reduce line counts. Compactness must improve readability and maintainability.
+
+5. IDENTIFY AND FIX PERFORMANCE BOTTLENECKS
+Analyze actual hot paths and resource consumption. Measure before and after where
+possible; do not claim a speedup without supporting evidence.
+- Find inefficient algorithms, repeated computation, unnecessary loops and scans,
+  expensive conversions and avoidable memory allocations.
+- Detect N+1 queries, redundant database calls, unnecessary full-table reads,
+  over-fetching, unbounded pagination, inefficient joins and transaction contention.
+- Evaluate indexes using actual access patterns and query plans where available;
+  introduce a narrowly scoped migration only if required and justified.
+- Find blocking I/O inside async code, excessive thread/task creation, unbounded
+  concurrency, connection leaks and inefficient background task execution.
+- Check repeated external API calls, retry storms, excessive serialization and
+  redundant network transfers; preserve timeout, retry and consistency semantics.
+- Inspect frontend unnecessary renders, repeated requests, large payloads, duplicate
+  query keys, avoidable bundle cost and inefficient state updates.
+- Review logging overhead, excessive metrics cardinality and expensive diagnostics.
+- Apply caching, batching, concurrency or query optimizations only when justified
+  by evidence and compatible with correctness, authorization and data freshness.
+- Do not introduce new infrastructure, queues, caching systems or dependencies
+  merely for speculative performance improvements.
+
+6. IMPLEMENT IN CONTROLLED PHASES
+Prioritize confirmed defects by severity, risk and dependency order. Work from
+small, easy-to-verify changes toward harder cross-module changes. Critical security
+or data-integrity defects take precedence over cosmetic cleanup.
+
+Phase 1 — Baseline and low-risk fixes
+  Repair straightforward defects, broken imports/configuration and confirmed
+  dead local code. Add or update focused regression tests.
+Phase 2 — Dead code and repository cleanup
+  Remove verified unused symbols, files, folders and dependencies. Validate all
+  entry points and build configurations affected by deletion.
+Phase 3 — Consolidation and simplification
+  Merge equivalent implementations and remove unnecessary indirection. Keep
+  changes cohesive and verify callers and contracts before proceeding.
+Phase 4 — Performance and complex defects
+  Address verified bottlenecks, concurrency issues, persistence inefficiencies
+  and cross-module bugs using targeted changes and meaningful measurements.
+Phase 5 — Integration validation and final cleanup
+  Run broader tests, build/lint/type checks and relevant smoke tests. Review the
+  entire diff for regressions, redundant code, scope creep and accidental changes.
+
+Re-evaluate candidates after each phase because earlier changes can eliminate
+later duplication or change usage. Prefer small reversible edits. Run relevant
+checks after each cohesive batch; isolate and correct regressions before moving on.
+Do not perform destructive production operations or irreversible data changes.
+Use disposable test environments and synthetic data for verification.
+
+7. VALIDATION AND ACCEPTANCE CRITERIA
+- Run the repository's existing backend and frontend test suites, lint, type
+  checks, builds and relevant integration/contract tests when available.
+- Verify startup, shutdown, route registration, worker discovery, configuration
+  and optional capability loading for affected flows.
+- Check database migration compatibility and upgrade paths if affected.
+- Test success, failure, edge cases and concurrency where relevant.
+- Verify no broken imports, missing runtime registrations or stale references
+  remain after removal or consolidation.
+- Preserve public API contracts, tenant isolation, access controls, data integrity
+  and the blueprint's intentional extensibility.
+- Do not disable tests, weaken assertions, suppress errors, broaden permissions,
+  skip security checks or add unjustified ignores to obtain passing results.
+- Record pre-existing failures separately from regressions caused by changes.
+- If a check cannot run due to missing services, credentials or tools, report
+  the exact command, blocker and unverified risk; never claim it passed.
+- Measure actual net code changes using git diff statistics and list added and
+  deleted files. Report performance measurements with method and limitations.
+  No arbitrary line-reduction target: correctness and clarity take priority.
+
+8. STRICT SCOPE AND ARCHITECTURAL CONSTRAINTS
+- No new product features or unrelated redesigns.
+- No broad rewrites where a targeted fix is sufficient.
+- No gratuitous dependencies, frameworks, layers, classes, helpers or files.
+- No duplication of existing infrastructure or parallel implementations.
+- No removal of deliberately supported modules solely because a default
+  installation does not use them.
+- Preserve the existing technology stack, module structure and deployment model
+  unless a narrowly scoped correction is essential to fix a verified problem.
+- Maintain backward compatibility unless a confirmed defect makes a specific
+  behavior change necessary; document any unavoidable incompatibility.
+- New tests and minimal migration/configuration changes are allowed when necessary
+  to validate or implement a real fix; reuse existing files where practical.
+- Do not create analysis artifacts, temporary scripts, cache files or extra
+  documentation inside the repository except the single report requested below.
+
+9. REQUIRED FINAL REPORT
+Create or update one file in the repository root:
+  cleanup_report.txt
+Do not create a separate report per module. Preserve relevant existing report
+content if it already contains user work; clearly distinguish the current run.
+
+Include:
+A. Executive summary: what changed, why, and overall validation status.
+B. Scope: modules reviewed, commit/working-tree baseline and uncovered areas.
+C. Issue register for every confirmed issue:
+   - ID, module, severity (critical/high/medium/low) and category.
+   - Exact file path(s), function/class/symbol and line number where available.
+   - Evidence, root cause, original impact and implemented fix.
+   - Tests or measurements validating the fix; status (fixed/deferred/blocked).
+D. Deletion register: exact removed paths/symbols, evidence of non-use, relevant
+   dynamic-reference checks and verification performed.
+E. Consolidation register: previous implementations, retained canonical location,
+   migrated callers, removed code and compatibility rationale.
+F. Performance register: bottleneck, measurement method, before/after results,
+   trade-offs and any unmeasured expected improvement (explicitly labeled).
+G. Code footprint: added/deleted lines, net change, files added/removed and
+   dependencies added/removed. Separate generated/report changes where practical.
+H. Validation: commands executed, pass/fail results, baseline failures, blockers
+   and tests not executed. Identify any residual regression or deployment risk.
+I. Remaining roadmap: only unresolved, deferred or blocked issues, grouped by
+   module and ordered by severity/dependency and easy-to-hard implementation
+   phases. Include exact paths, proposed fixes, risk and required verification.
+   If none remain within scope, say so without claiming the app is bug-free.
+
+FINAL RESPONSE TO THE USER
+Summarize implemented fixes, deletions, consolidations, performance findings,
+actual test results, net code change and remaining risks. Reference the report
+and important changed paths. Clearly distinguish verified results from hypotheses.
+
+Begin by examining the current repository and establishing the baseline, then
+implement the phases. Continue through all safe, evidence-supported changes;
+report unresolved issues rather than guessing or making unsafe deletions.

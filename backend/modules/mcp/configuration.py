@@ -281,12 +281,12 @@ async def discover_server_tools(
     await db.rollback()
 
     async def revalidate() -> None:
+        from backend.core.features import require_capability_enabled  # noqa: PLC0415
         from backend.modules.identity.models import User  # noqa: PLC0415
-        from backend.modules.platform.service import PlatformConfigService  # noqa: PLC0415
 
         try:
             require_remote()
-            await PlatformConfigService(db).ensure_module_enabled("ai", fresh=True)
+            require_capability_enabled("ai")
             admin = await db.scalar(
                 select(User).where(User.id == principal).execution_options(populate_existing=True)
             )

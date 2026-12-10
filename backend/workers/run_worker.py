@@ -16,7 +16,7 @@ def main() -> None:
     celery_app.worker_main(
         [
             "worker",
-            "--loglevel=INFO",
+            f"--loglevel={settings.LOG_LEVEL}",
             "--queues",
             queues,
             "--concurrency",

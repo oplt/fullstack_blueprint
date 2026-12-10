@@ -37,24 +37,24 @@ export type WebhookTestResult = {
 };
 
 export async function listApiKeys(options?: ApiRequestOptions): Promise<ApiKey[]> {
-    return apiFetchItems<ApiKey>("/platform/api-keys", options);
+    return apiFetchItems<ApiKey>("/integrations/api-keys", options);
 }
 
 export async function createApiKey(name: string): Promise<CreatedApiKey> {
-    return apiFetch("/platform/api-keys", {
+    return apiFetch("/integrations/api-keys", {
         method: "POST",
         body: JSON.stringify({ name }),
     });
 }
 
 export async function revokeApiKey(apiKeyId: string): Promise<ApiKey> {
-    return apiFetch(`/platform/api-keys/${apiKeyId}`, {
+    return apiFetch(`/integrations/api-keys/${apiKeyId}`, {
         method: "DELETE",
     });
 }
 
 export async function listWebhooks(options?: ApiRequestOptions): Promise<WebhookEndpoint[]> {
-    return apiFetchItems<WebhookEndpoint>("/platform/webhooks", options);
+    return apiFetchItems<WebhookEndpoint>("/integrations/webhooks", options);
 }
 
 export async function createWebhook(payload: {
@@ -62,7 +62,7 @@ export async function createWebhook(payload: {
     description?: string;
     events: string[];
 }): Promise<CreatedWebhookEndpoint> {
-    return apiFetch("/platform/webhooks", {
+    return apiFetch("/integrations/webhooks", {
         method: "POST",
         body: JSON.stringify(payload),
     });
@@ -77,20 +77,20 @@ export async function updateWebhook(
         is_active: boolean;
     }>,
 ): Promise<WebhookEndpoint> {
-    return apiFetch(`/platform/webhooks/${webhookId}`, {
+    return apiFetch(`/integrations/webhooks/${webhookId}`, {
         method: "PATCH",
         body: JSON.stringify(payload),
     });
 }
 
 export async function deleteWebhook(webhookId: string): Promise<void> {
-    return apiFetch(`/platform/webhooks/${webhookId}`, {
+    return apiFetch(`/integrations/webhooks/${webhookId}`, {
         method: "DELETE",
     });
 }
 
 export async function testWebhook(webhookId: string): Promise<WebhookTestResult> {
-    return apiFetch(`/platform/webhooks/${webhookId}/test`, {
+    return apiFetch(`/integrations/webhooks/${webhookId}/test`, {
         method: "POST",
     });
 }

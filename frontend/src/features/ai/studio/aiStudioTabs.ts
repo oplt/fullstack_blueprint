@@ -1,17 +1,17 @@
 import { useMemo } from "react";
-import { usePlatformMetadata } from "@/features/platform/hooks";
+import { useCapabilityAvailability } from "@/features/capabilities/hooks";
 import { useApplicationConfiguration } from "@/app/configuration";
 import type { ApplicationConfiguration, CapabilityId } from "@/app/configuration";
 import { ROUTES } from "@/app/routes";
-import type { PlatformMetadata } from "@/features/platform/api";
-import { capabilityAvailability, serverStateFromPlatformMetadata } from "@/lib/capabilities";
+import type { CapabilityAvailability } from "@/features/capabilities/api";
+import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 
 export type AiStudioTabDefinition = {
     id: string;
     label: string;
     path: string;
     capability: CapabilityId;
-    /** Optional platform feature that must also be enabled. */
+    /** Optional server capability that must also be enabled. */
     feature?: string;
 };
 
@@ -39,9 +39,9 @@ export function isAiStudioTabActive(pathname: string, tab: AiStudioTabDefinition
 
 export function getVisibleAiStudioTabs(
     configuration: ApplicationConfiguration,
-    metadata?: PlatformMetadata | null,
+    metadata?: CapabilityAvailability | null,
 ): AiStudioTabDefinition[] {
-    const server = serverStateFromPlatformMetadata(metadata);
+    const server = serverStateFromCapabilityAvailability(metadata);
     const features = metadata?.available_features ?? [];
     return AI_STUDIO_TABS.filter((tab) => {
         if (!capabilityAvailability(tab.capability, configuration, server).available) return false;
@@ -52,6 +52,6 @@ export function getVisibleAiStudioTabs(
 
 export function useAiStudioTabs(): AiStudioTabDefinition[] {
     const configuration = useApplicationConfiguration();
-    const { data: metadata } = usePlatformMetadata();
+    const { data: metadata } = useCapabilityAvailability();
     return useMemo(() => getVisibleAiStudioTabs(configuration, metadata), [configuration, metadata]);
 }

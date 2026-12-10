@@ -19,6 +19,7 @@ export type RagQueryListParams = {
 };
 
 export const queryKeys = {
+    capabilities: ["capabilities"] as const,
     assistant: {
         approval: (runId: string, approvalId: string) => ["assistant", "approval", runId, approvalId] as const,
         pendingApproval: (conversationId: string) => ["assistant", "pending-approval", conversationId] as const,
@@ -60,20 +61,10 @@ export const queryKeys = {
         all: ["admin"] as const,
         users: (page: number, search: string) => ["admin", "users", page, search] as const,
     },
-    platform: {
-        all: ["platform"] as const,
-        metadata: ["platform", "metadata"] as const,
-        plans: ["platform", "plans"] as const,
-        subscription: ["platform", "subscription"] as const,
-        apiKeys: ["platform", "api-keys"] as const,
-        webhooks: ["platform", "webhooks"] as const,
-        featureFlags: ["platform", "feature-flags"] as const,
-        admin: {
-            config: ["platform", "admin", "config"] as const,
-            plans: ["platform", "admin", "plans"] as const,
-            featureFlags: ["platform", "admin", "feature-flags"] as const,
-            emailTemplates: ["platform", "admin", "email-templates"] as const,
-        },
+    integrations: {
+        all: ["integrations"] as const,
+        apiKeys: ["integrations", "api-keys"] as const,
+        webhooks: ["integrations", "webhooks"] as const,
     },
     mcp: {
         all: ["mcp"] as const,
@@ -150,9 +141,9 @@ export async function invalidateAiOverview(queryClient: QueryClient) {
 
 const identityScopedQueries: QueryFilters = {
     predicate: ({ queryKey }) => {
-        // Only deployment metadata is shared across identities.
-        const metadataKey = queryKeys.platform.metadata;
-        return queryKey.length !== metadataKey.length || !metadataKey.every((part, index) => part === queryKey[index]);
+        // Capability availability is deployment-wide and contains no user data.
+        const capabilitiesKey = queryKeys.capabilities;
+        return queryKey.length !== capabilitiesKey.length || !capabilitiesKey.every((part, index) => part === queryKey[index]);
     },
 };
 

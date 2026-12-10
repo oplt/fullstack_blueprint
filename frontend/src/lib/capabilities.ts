@@ -6,7 +6,6 @@ import type {
     NavigationEntry,
     ServerCapabilityState,
 } from "../app/configuration";
-import type { PlatformMetadata } from "../features/platform/api";
 
 export type CapabilityManifest = {
     id: CapabilityId;
@@ -18,9 +17,7 @@ export type CapabilityManifest = {
     navigation: readonly NavigationEntry[];
     featureFlags: readonly string[];
     requiredPermissions: readonly string[];
-    requiredEntitlements: readonly string[];
     requiredBackendEndpoints: readonly string[];
-    backendModule?: string;
     serverFeature?: string;
 };
 
@@ -44,7 +41,6 @@ function core({ id, label, path, icon, order, translationKey }: CoreCapabilityOp
         navigation: [{ id, capability: id, path, label, translationKey, icon, placement: "primary", order }],
         featureFlags: [],
         requiredPermissions: [],
-        requiredEntitlements: [],
         requiredBackendEndpoints: [],
     };
 }
@@ -150,7 +146,6 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             order: 40,
             translationKey: "sidebar.aiStudio",
         }),
-        backendModule: "ai",
         serverFeature: "ai",
         optionalDependencies: ["recharts"],
         routes: [{ path: "/ai" }, { path: "/ai/models" }, { path: "/ai/conversations" }, { path: "/ai/usage" }],
@@ -165,7 +160,6 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             order: 50,
             translationKey: "sidebar.knowledge",
         }),
-        backendModule: "ai",
         serverFeature: "rag",
         routes: [{ path: "/rag" }, { path: "/ai/rag" }],
         requiredBackendEndpoints: ["/api/v1/rag"],
@@ -192,7 +186,6 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
             order: 70,
             translationKey: "sidebar.agents",
         }),
-        backendModule: "ai",
         serverFeature: "agents",
         routes: [{ path: "/agent" }, { path: "/ai/agents" }],
         requiredBackendEndpoints: ["/api/v1/agent"],
@@ -209,19 +202,6 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         serverFeature: "observability",
         requiredBackendEndpoints: ["/api/v1/observability"],
     },
-    platform: {
-        ...core({
-            id: "platform",
-            label: "Platform",
-            path: "/admin/integrations",
-            icon: "platform",
-            order: 90,
-            translationKey: "sidebar.integrations",
-        }),
-        navigation: [],
-        routes: [{ path: "/admin/integrations" }],
-        requiredBackendEndpoints: ["/api/v1/platform/metadata"],
-    },
     admin: {
         ...core({
             id: "admin",
@@ -233,34 +213,20 @@ export const CAPABILITY_MANIFESTS: Readonly<Record<CapabilityId, CapabilityManif
         }),
         navigation: [],
         requiredPermissions: ["platform:admin"],
-        requiredBackendEndpoints: ["/api/v1/platform/admin"],
     },
 };
 
 export const CAPABILITY_IDS = Object.keys(CAPABILITY_MANIFESTS) as CapabilityId[];
 
-export const BACKEND_MODULE_KEYS = [
-    "ai",
-    "billing",
-    "api_keys",
-    "webhooks",
-    "feature_flags",
-    "email_templates",
-] as const;
-
-export const BACKEND_MODULE_PACK_KEYS = ["lean_saas", "automation_suite", "client_portal", "full_platform"] as const;
-
 function getCapabilityManifest(capability: CapabilityId): CapabilityManifest {
     return CAPABILITY_MANIFESTS[capability];
 }
 
-export function serverStateFromPlatformMetadata(metadata?: PlatformMetadata | null): ServerCapabilityState {
+export function serverStateFromCapabilityAvailability(
+    metadata?: { available_features: string[] } | null,
+): ServerCapabilityState {
     if (!metadata) return { availableFeatures: [] };
-    return {
-        availableFeatures: metadata.available_features,
-        enabledModules: metadata.enabled_modules,
-        moduleCatalog: metadata.module_catalog,
-    };
+    return { availableFeatures: metadata.available_features };
 }
 
 type CapabilityConfiguration = Pick<ApplicationConfiguration, "build" | "deployment">;
@@ -283,28 +249,10 @@ function serverFeatureReasons(manifest: CapabilityManifest, server: ServerCapabi
     return [];
 }
 
-function backendModuleReasons(manifest: CapabilityManifest, server: ServerCapabilityState): string[] {
-    if (!manifest.backendModule) return [];
-    if (
-        server.moduleCatalog?.length &&
-        !server.moduleCatalog.some((item) => item.key === manifest.backendModule && item.enabled)
-    ) {
-        return [`backend module ${manifest.backendModule} is disabled`];
-    }
-    if (
-        server.moduleCatalog?.length === 0 &&
-        server.enabledModules &&
-        !server.enabledModules.includes(manifest.backendModule)
-    ) {
-        return [`backend module ${manifest.backendModule} is not enabled`];
-    }
-    return [];
-}
-
 function listRequirementReasons(
     values: readonly string[],
     available: readonly string[] | undefined,
-    label: "runtime feature flag" | "permission" | "entitlement",
+    label: "runtime feature flag" | "permission",
 ): string[] {
     if (!available) return [];
     return values
@@ -333,7 +281,6 @@ export function capabilityAvailability(
     const reasons = [
         ...configurationReasons(capability, configuration),
         ...serverFeatureReasons(manifest, server),
-        ...backendModuleReasons(manifest, server),
         ...listRequirementReasons(
             manifest.featureFlags,
             server.featureFlags
@@ -342,7 +289,6 @@ export function capabilityAvailability(
             "runtime feature flag",
         ),
         ...listRequirementReasons(manifest.requiredPermissions, server.permissions, "permission"),
-        ...listRequirementReasons(manifest.requiredEntitlements, server.entitlements, "entitlement"),
         ...endpointReasons(manifest, server),
     ];
     return { capability, available: reasons.length === 0, reasons };

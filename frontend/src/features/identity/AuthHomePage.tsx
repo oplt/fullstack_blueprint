@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 
 import { AuthMarketingPanel } from "./AuthMarketingPanel";
 import { AuthShell } from "./AuthShell";
-import { usePlatformMetadata } from "../platform/hooks";
 import { SignInForm, SignUpForm } from "./AuthForms";
 
 type Mode = "signIn" | "signUp";
@@ -40,14 +39,12 @@ function AuthModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode)
 }
 
 export default function AuthHomePage() {
-    const { data: platformMetadata } = usePlatformMetadata();
 
     const [mode, setMode] = useState<Mode>("signIn");
     const [successMsg, setSuccessMsg] = useState("");
 
-    const appName = platformMetadata?.app_name ?? "Fullstack Blueprint";
-
-    const coreDomainPlural = platformMetadata?.core_domain_plural ?? "projects";
+    const appName = "Fullstack Blueprint";
+    const coreDomainPlural = "projects";
 
     const domainName = coreDomainPlural.toLowerCase();
 

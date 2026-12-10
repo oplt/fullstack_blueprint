@@ -138,7 +138,7 @@ async def test_personal_connection_rejects_organization_scope_before_database_ac
 
 
 @pytest.mark.asyncio
-async def test_platform_outage_is_a_transient_mcp_error(monkeypatch):
+async def test_mcp_service_outage_is_a_transient_mcp_error(monkeypatch):
     class Session:
         async def __aenter__(self):
             return self
@@ -147,11 +147,7 @@ async def test_platform_outage_is_a_transient_mcp_error(monkeypatch):
             return None
 
     monkeypatch.setattr(mcp_tools, "SessionLocal", Session)
-    monkeypatch.setattr(
-        mcp_tools,
-        "PlatformConfigService",
-        lambda _db: SimpleNamespace(ensure_module_enabled=AsyncMock()),
-    )
+    monkeypatch.setattr(mcp_tools, "require_capability_enabled", lambda _identifier: None)
     monkeypatch.setattr(
         mcp_tools,
         "McpService",
@@ -781,7 +777,7 @@ async def test_connect_passes_before_session_to_discover(monkeypatch):
 async def test_connect_revalidate_rejects_config_change(monkeypatch):
     """Connect's before_session must reject when server config changes before remote I/O."""
     captured = {}
-    monkeypatch.setattr(mcp_service.PlatformConfigService, "ensure_module_enabled", AsyncMock())
+    monkeypatch.setattr(mcp_service, "require_capability_enabled", lambda _identifier: None)
     catalog_calls = []
 
     async def fake_catalog():

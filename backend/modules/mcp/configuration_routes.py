@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
+from backend.core.features import require_capability_enabled
 from backend.modules.admin.dependencies import get_admin_user
 from backend.modules.identity.models import User
 from backend.modules.mcp.configuration import (
@@ -21,15 +22,14 @@ from backend.modules.mcp.schemas import (
     ServerDiscoveryRequest,
     ServerRevisionRequest,
 )
-from backend.modules.platform.service import PlatformConfigService
 
 router = APIRouter(prefix="/admin/servers")
 
 
-async def _baseline(db: AsyncSession):
+async def _baseline(_db: AsyncSession):
     if not enabled():
         raise HTTPException(404, "MCP is disabled")
-    await PlatformConfigService(db).ensure_module_enabled("ai")
+    require_capability_enabled("ai")
     try:
         return servers(for_review=True)
     except ValueError as exc:

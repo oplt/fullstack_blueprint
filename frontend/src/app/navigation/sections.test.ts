@@ -22,7 +22,6 @@ describe("section navigation", () => {
         expect(paths("administration", false, ["observability"])).toEqual([]);
         expect(paths("administration", true, ["observability"])).toEqual([
             ROUTES.adminUsers,
-            ROUTES.adminPlatform,
             ROUTES.adminSettings,
             ROUTES.adminIntegrations,
             ROUTES.observability,

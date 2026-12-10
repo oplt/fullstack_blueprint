@@ -4,10 +4,10 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AiStudioPage from "./AiStudioPage";
 import { useAiStudioView } from "./useAiStudioView";
-import { usePlatformMetadata } from "../platform/hooks";
+import { useCapabilityAvailability } from "../capabilities/hooks";
 
 vi.mock("./useAiStudioView", () => ({ useAiStudioView: vi.fn() }));
-vi.mock("../platform/hooks", () => ({ usePlatformMetadata: vi.fn() }));
+vi.mock("../capabilities/hooks", () => ({ useCapabilityAvailability: vi.fn() }));
 vi.mock("./PromptLibraryPanel", () => ({ PromptLibraryPanel: () => <div>Prompt library panel</div> }));
 vi.mock("./RetrievalDocumentsPanel", () => ({ RetrievalDocumentsPanel: () => <div>Retrieval documents panel</div> }));
 vi.mock("./VersionBuilderPanel", () => ({ VersionBuilderPanel: () => <div>Version builder panel</div> }));
@@ -30,9 +30,9 @@ const model = {
 
 function renderPage(features: string[] = ["ai", "rag"]) {
     vi.mocked(useAiStudioView).mockReturnValue(model as unknown as ReturnType<typeof useAiStudioView>);
-    vi.mocked(usePlatformMetadata).mockReturnValue({
+    vi.mocked(useCapabilityAvailability).mockReturnValue({
         data: { available_features: features },
-    } as unknown as ReturnType<typeof usePlatformMetadata>);
+    } as unknown as ReturnType<typeof useCapabilityAvailability>);
     return render(
         <MemoryRouter initialEntries={["/ai"]}>
             <AiStudioPage />

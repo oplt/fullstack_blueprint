@@ -8,6 +8,7 @@ import httpx
 from fastapi import HTTPException
 
 from backend.core.config import settings
+from backend.core.features import CAPABILITY_REGISTRY
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.safe_http import (
     OutboundResolutionError,
@@ -16,14 +17,18 @@ from backend.core.safe_http import (
     validate_target,
 )
 from backend.modules.identity.models import User
+from backend.modules.integrations.models import WebhookEndpoint
+from backend.modules.integrations.repository import IntegrationRepository
 from backend.modules.integrations.webhook_jobs import sign_webhook_payload
-from backend.modules.platform.models import WebhookEndpoint
-from backend.modules.platform.service import PlatformConfigService
 
 logger = logging.getLogger(__name__)
 
 
-class WebhookService(PlatformConfigService):
+class WebhookService:
+    def __init__(self, db):
+        self.db = db
+        self.repo = IntegrationRepository(db)
+
     async def list_webhooks_for_user(
         self,
         user: User,
@@ -31,7 +36,7 @@ class WebhookService(PlatformConfigService):
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> tuple[list[WebhookEndpoint], int]:
-        await self.ensure_module_enabled("webhooks")
+        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         return await self.repo.list_webhooks_for_user(user.id, limit=limit, offset=offset)
 
     async def create_webhook_for_user(
@@ -42,7 +47,7 @@ class WebhookService(PlatformConfigService):
         description: str | None,
         events: list[str],
     ) -> WebhookEndpoint:
-        await self.ensure_module_enabled("webhooks")
+        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         await self._validate_webhook_target(target_url)
         webhook = await self.repo.create_webhook(
             user_id=user.id,
@@ -60,7 +65,7 @@ class WebhookService(PlatformConfigService):
     async def update_webhook_for_user(
         self, user: User, webhook_id: str, payload: dict
     ) -> WebhookEndpoint:
-        await self.ensure_module_enabled("webhooks")
+        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         webhook = await self.repo.get_webhook_for_user(user.id, webhook_id)
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")
@@ -82,7 +87,7 @@ class WebhookService(PlatformConfigService):
         return webhook
 
     async def delete_webhook_for_user(self, user: User, webhook_id: str) -> None:
-        await self.ensure_module_enabled("webhooks")
+        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         webhook = await self.repo.get_webhook_for_user(user.id, webhook_id)
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")
@@ -91,17 +96,16 @@ class WebhookService(PlatformConfigService):
         logger.info("Webhook deleted user=%s webhook=%s", user.id, webhook_id)
 
     async def test_webhook_for_user(self, user: User, webhook_id: str) -> dict:
-        await self.ensure_module_enabled("webhooks")
+        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         webhook = await self.repo.get_webhook_for_user(user.id, webhook_id)
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")
 
-        metadata = await self.get_platform_metadata()
         payload = {
             "event": "platform.test",
             "sent_at": datetime.now(UTC).isoformat(),
-            "app_name": metadata.app_name,
-            "core_domain_plural": metadata.core_domain_plural,
+            "app_name": settings.APP_NAME,
+            "core_domain_plural": settings.CORE_DOMAIN_PLURAL,
             "target_user_id": user.id,
         }
         raw_body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
