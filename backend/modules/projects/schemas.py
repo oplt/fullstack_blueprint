@@ -72,6 +72,14 @@ class ProjectTaskResponse(BaseModel):
     updated_at: datetime
 
 
+class ProjectTaskSummaryResponse(BaseModel):
+    total: int
+    by_status: dict[str, int]
+    overdue: int
+    upcoming_7_days: int
+    high_priority_open: int
+
+
 class ProjectTaskMoveRequest(RequestModel):
     """Move a single task to a target status, anchored by a neighbor task.
 

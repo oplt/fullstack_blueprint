@@ -8,16 +8,16 @@ import {
     createProjectTask,
     deleteProjectTask,
     getProject,
+    listProjectMembers,
     listProjectTasks,
+    getProjectTaskSummary,
     moveProjectTask,
     updateProjectTask,
     type ProjectTask,
     type ProjectTaskStatus,
 } from "@/features/projects/api";
 import type { Paginated } from "@/lib/api";
-import { listUserDirectory } from "@/features/identity/usersApi";
 import { queryKeys } from "../../lib/queryKeys";
-import { QUERY_STALE_TIMES } from "../../lib/queryTiming";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import {
     EMPTY_TASK_DRAFT,
@@ -51,15 +51,6 @@ function updatePayload(draft: TaskDraft) {
     };
 }
 
-function tasksPage(items: ProjectTask[], current?: Paginated<ProjectTask>): Paginated<ProjectTask> {
-    return {
-        items: sortTasks(items),
-        total: current?.total ?? items.length,
-        limit: current?.limit ?? items.length,
-        offset: current?.offset ?? 0,
-    };
-}
-
 export function useProjectDetail() {
     const { projectId = "" } = useParams();
     const navigate = useNavigate();
@@ -84,10 +75,15 @@ export function useProjectDetail() {
         queryFn: ({ signal }) => listProjectTasks(projectId, { signal }),
         enabled: Boolean(projectId),
     });
+    const summaryQuery = useQuery({
+        queryKey: queryKeys.projects.summary(projectId),
+        queryFn: ({ signal }) => getProjectTaskSummary(projectId, { signal }),
+        enabled: Boolean(projectId),
+    });
     const usersQuery = useQuery({
-        queryKey: queryKeys.users.directory,
-        queryFn: ({ signal }) => listUserDirectory({ signal }),
-        staleTime: QUERY_STALE_TIMES.userDirectory,
+        queryKey: queryKeys.projects.members(projectId),
+        queryFn: ({ signal }) => listProjectMembers(projectId, { signal }),
+        enabled: Boolean(projectId) && taskDrawerOpen,
     });
     const orderedTasks = useMemo(() => sortTasks(tasksQuery.data?.items ?? []), [tasksQuery.data]);
     const selectedTask = orderedTasks.find((task) => task.id === selectedTaskId) ?? null;
@@ -101,24 +97,18 @@ export function useProjectDetail() {
         taskForm.reset(taskToDraft(task));
         setTaskError("");
     };
-    const saveTask = (task: ProjectTask) =>
-        client.setQueryData<Paginated<ProjectTask>>(queryKeys.projects.tasks(projectId), (current) =>
-            tasksPage((current?.items ?? []).filter((item) => item.id !== task.id).concat(task), current),
-        );
-    const removeTask = (taskId: string) =>
-        client.setQueryData<Paginated<ProjectTask>>(queryKeys.projects.tasks(projectId), (current) => ({
-            items: (current?.items ?? []).filter((item) => item.id !== taskId),
-            total: Math.max(0, (current?.total ?? 0) - 1),
-            limit: current?.limit ?? 0,
-            offset: current?.offset ?? 0,
-        }));
+    const invalidateTaskData = async () => {
+        await Promise.all([
+            client.invalidateQueries({ queryKey: queryKeys.projects.tasks(projectId) }),
+            client.invalidateQueries({ queryKey: queryKeys.projects.summary(projectId) }),
+        ]);
+    };
     const createMutation = useMutation({
         mutationFn: (draft: TaskDraft) => createProjectTask(projectId, createPayload(draft)),
-        onSuccess: (task) => {
-            saveTask(task);
+        onSuccess: async () => {
             reset();
             setTaskDrawerOpen(false);
-            void client.invalidateQueries({ queryKey: queryKeys.projects.all });
+            await invalidateTaskData();
             notify({ message: "Task created.", severity: "success" });
         },
         onError: (error) => setTaskError(getQueryErrorMessage(error, "Failed to create task.")),
@@ -126,19 +116,19 @@ export function useProjectDetail() {
     const updateMutation = useMutation({
         mutationFn: (vars: { taskId: string; draft: TaskDraft }) =>
             updateProjectTask(projectId, vars.taskId, updatePayload(vars.draft)),
-        onSuccess: (task) => {
-            saveTask(task);
+        onSuccess: async (task) => {
             select(task);
+            await invalidateTaskData();
             notify({ message: "Task updated.", severity: "success" });
         },
         onError: (error) => setTaskError(getQueryErrorMessage(error, "Failed to update task.")),
     });
     const deleteMutation = useMutation({
         mutationFn: (vars: { taskId: string }) => deleteProjectTask(projectId, vars.taskId),
-        onSuccess: (_result, vars) => {
-            removeTask(vars.taskId);
+        onSuccess: async () => {
             reset();
             setTaskDrawerOpen(false);
+            await invalidateTaskData();
             notify({ message: "Task deleted.", severity: "success" });
         },
         onError: (error) => setTaskError(getQueryErrorMessage(error, "Failed to delete task.")),
@@ -150,14 +140,25 @@ export function useProjectDetail() {
                 status: vars.status,
                 before_task_id: vars.beforeTaskId,
             }),
-        onSuccess: (tasks) =>
-            client.setQueryData<Paginated<ProjectTask>>(queryKeys.projects.tasks(projectId), (current) =>
-                tasksPage(tasks, current),
-            ),
-        onError: () => {
-            void client.invalidateQueries({ queryKey: queryKeys.projects.tasks(projectId) });
+        onMutate: async (vars) => {
+            const taskKey = queryKeys.projects.tasks(projectId);
+            await client.cancelQueries({ queryKey: taskKey });
+            const previous = client.getQueryData<Paginated<ProjectTask>>(taskKey);
+            if (previous) {
+                client.setQueryData(taskKey, {
+                    ...previous,
+                    items: moveTaskInList(previous.items, vars.taskId, vars.status, vars.beforeTaskId),
+                });
+            }
+            return { previous };
+        },
+        onError: (_error, _vars, context) => {
+            if (context?.previous) {
+                client.setQueryData(queryKeys.projects.tasks(projectId), context.previous);
+            }
             notify({ message: "Failed to move task.", severity: "error" });
         },
+        onSettled: () => invalidateTaskData(),
     });
     const submit = taskForm.handleSubmit((draft) => {
         if (selectedTaskId) updateMutation.mutate({ taskId: selectedTaskId, draft });
@@ -185,10 +186,6 @@ export function useProjectDetail() {
         const tasks = tasksQuery.data?.items ?? [];
         const active = tasks.find((task) => task.id === activeId);
         if (!active) return;
-        const next = moveTaskInList(tasks, activeId, status, beforeId ?? null);
-        client.setQueryData<Paginated<ProjectTask>>(queryKeys.projects.tasks(projectId), (current) =>
-            tasksPage(next, current),
-        );
         setDraggingTaskId(null);
         moveMutation.mutate({ taskId: activeId, status, beforeTaskId: beforeId ?? null });
     };
@@ -197,6 +194,7 @@ export function useProjectDetail() {
         navigate,
         projectQuery,
         tasksQuery,
+        summaryQuery,
         usersQuery,
         orderedTasks,
         selectedTask,

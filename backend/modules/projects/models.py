@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from uuid import uuid4
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
@@ -23,6 +23,7 @@ class ProjectMember(Base):
     __tablename__ = "project_members"
     __table_args__ = (
         UniqueConstraint("project_id", "user_id", name="uq_project_members_project_user"),
+        Index("ix_project_members_user_project", "user_id", "project_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
@@ -38,6 +39,10 @@ class ProjectMember(Base):
 
 class ProjectTask(Base):
     __tablename__ = "project_tasks"
+    __table_args__ = (
+        Index("ix_project_tasks_project_status_position", "project_id", "status", "position"),
+        Index("ix_project_tasks_project_due_date", "project_id", "due_date"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid4()))
     project_id: Mapped[str] = mapped_column(

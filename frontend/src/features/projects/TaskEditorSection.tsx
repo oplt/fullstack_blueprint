@@ -2,6 +2,16 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { FormGrid } from "@/components/ui/FormGrid";
 import { Trash2 } from "lucide-react";
+import { useState } from "react";
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
 import { ActionBar } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
@@ -21,24 +31,14 @@ function submitLabel(m: ProjectDetailModel): string {
     return m.updateMutation.isPending ? "Saving..." : "Save task";
 }
 
-function TaskFormActions({ m }: { m: ProjectDetailModel }) {
+function TaskFormActions({ m, onDelete }: { m: ProjectDetailModel; onDelete: () => void }) {
     return (
         <ActionBar align="start">
-            <Button
-                variant="default"
-                onClick={m.submit}
-                disabled={m.createMutation.isPending || m.updateMutation.isPending}
-                type="button"
-            >
+            <Button variant="default" disabled={m.createMutation.isPending || m.updateMutation.isPending} type="submit">
                 {submitLabel(m)}
             </Button>
             {m.selectedTask && (
-                <Button
-                    variant="destructive"
-                    onClick={() => m.deleteMutation.mutate({ taskId: m.selectedTask!.id })}
-                    disabled={m.deleteMutation.isPending}
-                    type="button"
-                >
+                <Button variant="destructive" onClick={onDelete} disabled={m.deleteMutation.isPending} type="button">
                     <Trash2 />
                     {m.deleteMutation.isPending ? "Deleting..." : "Delete"}
                 </Button>
@@ -63,7 +63,7 @@ function AssigneeField({ m }: { m: ProjectDetailModel }) {
             >
                 <option value="">Unassigned</option>
                 {(m.usersQuery.data ?? []).map((u) => (
-                    <option key={u.id} value={u.id}>
+                    <option key={u.user_id} value={u.user_id}>
                         {u.full_name || u.email}
                     </option>
                 ))}
@@ -80,8 +80,13 @@ function AssigneeField({ m }: { m: ProjectDetailModel }) {
 }
 
 export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSectionProps) {
+    const [deleteOpen, setDeleteOpen] = useState(false);
     const form = (
-        <div className="flex flex-col gap-4">
+        <form
+            onSubmit={m.submit}
+            className="flex flex-col gap-4"
+            aria-busy={m.createMutation.isPending || m.updateMutation.isPending}
+        >
             <FormField
                 label="Title"
                 {...m.taskForm.register("title")}
@@ -115,21 +120,32 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
             </FormGrid>
             <AssigneeField m={m} />
             {m.selectedTask && (
-                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                    Created {formatDateTime(m.selectedTask.created_at)}. Last updated{" "}
-                    {formatDateTime(m.selectedTask.updated_at)}.
-                </div>
+                <p className="text-xs text-muted-foreground">Updated {formatDateTime(m.selectedTask.updated_at)}</p>
             )}
             {m.taskError && (
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {m.taskError}
                 </div>
             )}
-            <TaskFormActions m={m} />
-        </div>
+            <TaskFormActions m={m} onDelete={() => setDeleteOpen(true)} />
+        </form>
     );
 
-    if (embedded) return form;
+    if (embedded) {
+        return (
+            <>
+                {form}
+                <DeleteTaskDialog
+                    open={deleteOpen}
+                    onOpenChange={setDeleteOpen}
+                    onConfirm={() => {
+                        if (m.selectedTask) m.deleteMutation.mutate({ taskId: m.selectedTask.id });
+                        setDeleteOpen(false);
+                    }}
+                />
+            </>
+        );
+    }
 
     return (
         <SectionCard
@@ -141,6 +157,41 @@ export function TaskEditorSection({ model: m, embedded = false }: TaskEditorSect
             }
         >
             {form}
+            <DeleteTaskDialog
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                onConfirm={() => {
+                    if (m.selectedTask) m.deleteMutation.mutate({ taskId: m.selectedTask.id });
+                    setDeleteOpen(false);
+                }}
+            />
         </SectionCard>
+    );
+}
+
+function DeleteTaskDialog({
+    open,
+    onOpenChange,
+    onConfirm,
+}: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onConfirm: () => void;
+}) {
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Delete this task?</DialogTitle>
+                    <DialogDescription>This action cannot be undone.</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                    <DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
+                    <Button variant="destructive" type="button" onClick={onConfirm}>
+                        Delete
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }

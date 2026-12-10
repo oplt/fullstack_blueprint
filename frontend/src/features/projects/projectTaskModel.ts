@@ -21,7 +21,7 @@ export const EMPTY_TASK_DRAFT: TaskDraft = {
     assignee_id: "",
 };
 export const TASK_STATUS_OPTIONS: Array<{ value: ProjectTaskStatus; label: string }> = [
-    { value: "backlog", label: "Backlog" },
+    { value: "backlog", label: "Queued" },
     { value: "todo", label: "Todo" },
     { value: "in_progress", label: "In progress" },
     { value: "review", label: "Review" },
@@ -35,7 +35,10 @@ export function sortTasks(tasks: ProjectTask[]) {
     const order: Record<ProjectTaskStatus, number> = { backlog: 0, todo: 1, in_progress: 2, review: 3, done: 4 };
     return [...tasks].sort(
         (a, b) =>
-            order[a.status] - order[b.status] || a.position - b.position || a.created_at.localeCompare(b.created_at),
+            order[a.status] - order[b.status] ||
+            a.position - b.position ||
+            a.created_at.localeCompare(b.created_at) ||
+            a.id.localeCompare(b.id),
     );
 }
 export function taskToDraft(task: ProjectTask): TaskDraft {
@@ -63,5 +66,12 @@ export function moveTaskInList(
     const anchorIndex = beforeTaskId ? rest.findIndex((task) => task.id === beforeTaskId) : -1;
     const next = [...rest];
     next.splice(anchorIndex < 0 ? next.length : anchorIndex, 0, moved);
-    return sortTasks(next.map((task, index) => ({ ...task, position: index })));
+    const positions = new Map<ProjectTaskStatus, number>();
+    return sortTasks(
+        next.map((task) => {
+            const position = positions.get(task.status) ?? 0;
+            positions.set(task.status, position + 1);
+            return { ...task, position };
+        }),
+    );
 }

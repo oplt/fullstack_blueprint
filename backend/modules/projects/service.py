@@ -49,9 +49,9 @@ class ProjectsService:
         if commit:
             await self.db.commit()
             await self.db.refresh(project)
+            await invalidate_project_list_cache(owner_id)
         else:
             await self.db.flush()
-        await invalidate_project_list_cache(owner_id)
         return project
 
     async def list_projects(
@@ -174,6 +174,7 @@ class ProjectsService:
         commit: bool = True,
     ) -> tuple[ProjectTask, User | None]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
+        await self.repo.lock_task_ordering(project.id)
         assignee = await self._get_assignee_or_404(project.id, payload.assignee_id)
         position = await self.repo.get_next_task_position(project.id, payload.status)
         task = await self.repo.create_task(
@@ -197,10 +198,11 @@ class ProjectsService:
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise HTTPException(status_code=500, detail="Failed to load created task")
-        await self._invalidate_project_view_caches(project.id)
+        if commit:
+            await self._invalidate_project_view_caches(project.id)
         return task_row
 
-    async def update_task(  # noqa: C901
+    async def update_task(  # noqa: C901, PLR0912
         self,
         user_id: str,
         actor: User,
@@ -211,6 +213,7 @@ class ProjectsService:
         commit: bool = True,
     ) -> tuple[ProjectTask, User | None]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
+        await self.repo.lock_task_ordering(project.id)
         task = await self.repo.get_task_by_id(project.id, task_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
@@ -240,7 +243,9 @@ class ProjectsService:
             task.status = payload.status
             task.position = await self.repo.get_next_task_position(project.id, payload.status)
 
-        await self._normalize_positions(project.id)
+        if previous_status != task.status:
+            await self._normalize_positions(project.id, previous_status)
+            await self._normalize_positions(project.id, task.status)
         await self._notify_assignment(project, task, actor, previous_assignee_id, assignee)
         await self._notify_due_date_change(project, task, actor, previous_due_date, assignee)
         await self._notify_status_change(project, task, actor, previous_status)
@@ -252,17 +257,19 @@ class ProjectsService:
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise HTTPException(status_code=500, detail="Failed to load updated task")
-        await self._invalidate_project_view_caches(project.id)
+        if commit:
+            await self._invalidate_project_view_caches(project.id)
         return task_row
 
     async def delete_task(self, user_id: str, project_id: str, task_id: str) -> None:
         project = await self._get_project_for_write_or_404(user_id, project_id)
+        await self.repo.lock_task_ordering(project.id)
         task = await self.repo.get_task_by_id(project.id, task_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
 
         await self.repo.delete_task(task)
-        await self._normalize_positions(project.id)
+        await self._normalize_positions(project.id, task.status)
         await self.db.commit()
         await self._invalidate_project_view_caches(project.id)
 
@@ -274,26 +281,22 @@ class ProjectsService:
         payload: ProjectTaskMoveRequest,
         *,
         commit: bool = True,
-    ) -> list[tuple[ProjectTask, User | None]]:
+    ) -> tuple[ProjectTask, User | None]:
         project = await self._get_project_for_write_or_404(user_id, project_id)
+        await self.repo.lock_task_ordering(project.id)
         task = await self.repo.get_task_by_id(project.id, payload.task_id)
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
 
         previous_status = task.status
 
-        # Load every task for the project so the server owns the full column
-        # ordering without depending on the client having a complete page.
-        task_rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=None)
-        grouped: dict[str, list[ProjectTask]] = {}
-        for row, _ in task_rows:
-            grouped.setdefault(row.status, []).append(row)
-
-        source = grouped.get(previous_status, [])
-        if task in source:
-            source.remove(task)
-
-        target = grouped.setdefault(payload.status, [])
+        source = await self.repo.list_tasks_for_ordering(project.id, previous_status)
+        source.remove(task)
+        target = (
+            source
+            if payload.status == previous_status
+            else await self.repo.list_tasks_for_ordering(project.id, payload.status)
+        )
         if payload.before_task_id:
             if payload.before_task_id == task.id:
                 raise HTTPException(status_code=400, detail="A task cannot be moved before itself")
@@ -309,10 +312,11 @@ class ProjectsService:
         else:
             target.append(task)
 
-        for column in grouped.values():
-            for position, row in enumerate(column):
-                row.position = position
+        for position, row in enumerate(source):
+            row.position = position
         task.status = payload.status
+        for position, row in enumerate(target):
+            row.position = position
 
         await self.db.flush()
         if previous_status != payload.status:
@@ -322,9 +326,12 @@ class ProjectsService:
             await self.db.commit()
         else:
             await self.db.flush()
-        rows, _ = await self.repo.list_tasks_with_assignees(project.id, limit=None)
-        await self._invalidate_project_view_caches(project.id)
-        return rows
+        task_row = await self.repo.get_task_with_assignee(project.id, task.id)
+        if not task_row:
+            raise HTTPException(status_code=500, detail="Failed to load moved task")
+        if commit:
+            await self._invalidate_project_view_caches(project.id)
+        return task_row
 
     async def _get_project_or_404(self, user_id: str, project_id: str) -> Project:
         project = await self.repo.get_by_id_for_user(project_id, user_id)
@@ -356,21 +363,15 @@ class ProjectsService:
             raise HTTPException(status_code=422, detail="Assignee must be a project member")
         return assignee
 
-    async def _normalize_positions(self, project_id: str) -> None:
-        rows, _ = await self.repo.list_tasks_with_assignees(project_id, limit=None)
-        grouped: dict[str, list[ProjectTask]] = {}
-        for task, _ in rows:
-            grouped.setdefault(task.status, []).append(task)
-
-        for tasks in grouped.values():
-            for index, task in enumerate(tasks):
-                task.position = index
+    async def _normalize_positions(self, project_id: str, status: str) -> None:
+        tasks = await self.repo.list_tasks_for_ordering(project_id, status)
+        for index, task in enumerate(tasks):
+            task.position = index
 
         await self.db.flush()
 
     async def _invalidate_project_view_caches(self, project_id: str) -> None:
-        member_rows = await self.repo.list_members_with_users(project_id)
-        user_ids = [member.user_id for member, _ in member_rows]
+        user_ids = await self.repo.list_member_ids(project_id)
         await self._invalidate_task_view_caches(*user_ids)
 
     @staticmethod

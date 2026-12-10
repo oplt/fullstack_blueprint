@@ -86,15 +86,7 @@ class AiModelGateway:
         *,
         policy: RoutingPolicy | None = None,
     ) -> AiProviderResponse:
-        task = (
-            AiTaskType.TOOL_USE
-            if request.tools
-            else (
-                AiTaskType.STRUCTURED
-                if request.response_format == "json"
-                else AiTaskType.GENERATION
-            )
-        )
+        task = self._task_type(request)
         provider, spec, model = self.select(
             task,
             policy=policy,
@@ -124,7 +116,7 @@ class AiModelGateway:
     ) -> AsyncIterator[AiStreamEvent]:
         async def _stream() -> AsyncIterator[AiStreamEvent]:
             provider, _spec, model = self.select(
-                AiTaskType.TOOL_USE if request.tools else AiTaskType.GENERATION,
+                self._task_type(request),
                 policy=policy,
                 provider_key=request.metadata.get("provider_key"),
                 model=request.model,
@@ -176,6 +168,12 @@ class AiModelGateway:
                 else None
             )
         vectors = await provider.embed_texts(texts, model=selected_model)
+        if len(vectors) != len(texts):
+            raise AiProviderError(
+                "Embedding provider returned an unexpected item count",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=provider.key,
+            )
         if expected_dimensions is not None and any(
             len(vector) != expected_dimensions for vector in vectors
         ):
@@ -185,6 +183,14 @@ class AiModelGateway:
                 provider_key=provider.key,
             )
         return vectors
+
+    @staticmethod
+    def _task_type(request: AiProviderRequest) -> AiTaskType:
+        if request.tools:
+            return AiTaskType.TOOL_USE
+        if request.response_format == "json":
+            return AiTaskType.STRUCTURED
+        return AiTaskType.GENERATION
 
     @staticmethod
     def _require_capability(spec: ModelSpec, task: AiTaskType) -> None:

@@ -11134,6 +11134,42 @@
         "title": "ProjectTaskResponse",
         "type": "object"
       },
+      "ProjectTaskSummaryResponse": {
+        "properties": {
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Status",
+            "type": "object"
+          },
+          "high_priority_open": {
+            "title": "High Priority Open",
+            "type": "integer"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "upcoming_7_days": {
+            "title": "Upcoming 7 Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "by_status",
+          "overdue",
+          "upcoming_7_days",
+          "high_priority_open"
+        ],
+        "title": "ProjectTaskSummaryResponse",
+        "type": "object"
+      },
       "ProjectTaskUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -29539,6 +29575,64 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/task-summary": {
+      "get": {
+        "operationId": "get_project_task_summary_api_v1_projects__project_id__task_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTaskSummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Task Summary",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/tasks": {
       "get": {
         "operationId": "list_project_tasks_api_v1_projects__project_id__tasks_get",
@@ -29731,11 +29825,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ProjectTaskResponse"
-                  },
-                  "title": "Response Move Project Task Api V1 Projects  Project Id  Tasks Move Put",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ProjectTaskResponse"
                 }
               }
             },

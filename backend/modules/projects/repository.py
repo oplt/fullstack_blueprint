@@ -28,19 +28,19 @@ class ProjectsRepository:
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> tuple[list[Project], int]:
-        id_stmt = (
-            select(Project.id)
-            .join(ProjectMember, ProjectMember.project_id == Project.id)
-            .where(ProjectMember.user_id == user_id)
-            .distinct()
+        total = int(
+            await self.db.scalar(
+                select(func.count())
+                .select_from(ProjectMember)
+                .where(ProjectMember.user_id == user_id)
+            )
+            or 0
         )
-        total = int(await self.db.scalar(select(func.count()).select_from(id_stmt.subquery())) or 0)
         result = await self.db.execute(
             select(Project)
             .join(ProjectMember, ProjectMember.project_id == Project.id)
             .where(ProjectMember.user_id == user_id)
-            .distinct()
-            .order_by(Project.created_at.desc())
+            .order_by(Project.created_at.desc(), Project.id.desc())
             .offset(offset)
             .limit(limit)
         )
@@ -54,7 +54,6 @@ class ProjectsRepository:
                 Project.id == project_id,
                 ProjectMember.user_id == user_id,
             )
-            .distinct()
         )
         return result.scalar_one_or_none()
 
@@ -72,7 +71,6 @@ class ProjectsRepository:
                 Project.id.in_(project_ids),
                 ProjectMember.user_id == user_id,
             )
-            .distinct()
         )
         return set(result.scalars().all())
 
@@ -93,6 +91,15 @@ class ProjectsRepository:
             .order_by(ProjectMember.created_at.asc())
         )
         return list(result.tuples().all())
+
+    async def list_member_ids(self, project_id: str) -> list[str]:
+        result = await self.db.scalars(
+            select(ProjectMember.user_id).where(ProjectMember.project_id == project_id)
+        )
+        return list(result.all())
+
+    async def lock_task_ordering(self, project_id: str) -> None:
+        await self.db.execute(select(Project.id).where(Project.id == project_id).with_for_update())
 
     async def add_member(self, project_id: str, user_id: str, role: str) -> ProjectMember:
         member = ProjectMember(project_id=project_id, user_id=user_id, role=role)
@@ -173,68 +180,42 @@ class ProjectsRepository:
         )
         return 0 if max_position is None else int(max_position) + 1
 
+    async def list_tasks_for_ordering(self, project_id: str, status: str) -> list[ProjectTask]:
+        result = await self.db.scalars(
+            select(ProjectTask)
+            .where(ProjectTask.project_id == project_id, ProjectTask.status == status)
+            .order_by(
+                ProjectTask.position.asc(), ProjectTask.created_at.asc(), ProjectTask.id.asc()
+            )
+        )
+        return list(result.all())
+
     async def task_summary(self, project_id: str) -> dict:
         today = date.today()
         week = today + timedelta(days=7)
-        total = int(
-            await self.db.scalar(
-                select(func.count())
-                .select_from(ProjectTask)
-                .where(ProjectTask.project_id == project_id)
+        is_open = ProjectTask.status != "done"
+        result = await self.db.execute(
+            select(
+                ProjectTask.status,
+                func.count().label("total"),
+                func.count().filter(is_open, ProjectTask.due_date < today).label("overdue"),
+                func.count()
+                .filter(is_open, ProjectTask.due_date >= today, ProjectTask.due_date <= week)
+                .label("upcoming"),
+                func.count()
+                .filter(is_open, ProjectTask.priority.in_(("high", "urgent")))
+                .label("high_priority"),
             )
-            or 0
-        )
-        status_rows = await self.db.execute(
-            select(ProjectTask.status, func.count())
             .where(ProjectTask.project_id == project_id)
             .group_by(ProjectTask.status)
         )
-        by_status = {str(status): int(count) for status, count in status_rows.all()}
-        overdue = int(
-            await self.db.scalar(
-                select(func.count())
-                .select_from(ProjectTask)
-                .where(
-                    ProjectTask.project_id == project_id,
-                    ProjectTask.due_date.is_not(None),
-                    ProjectTask.due_date < today,
-                    ProjectTask.status != "done",
-                )
-            )
-            or 0
-        )
-        upcoming = int(
-            await self.db.scalar(
-                select(func.count())
-                .select_from(ProjectTask)
-                .where(
-                    ProjectTask.project_id == project_id,
-                    ProjectTask.due_date.is_not(None),
-                    ProjectTask.due_date >= today,
-                    ProjectTask.due_date <= week,
-                    ProjectTask.status != "done",
-                )
-            )
-            or 0
-        )
-        high_priority = int(
-            await self.db.scalar(
-                select(func.count())
-                .select_from(ProjectTask)
-                .where(
-                    ProjectTask.project_id == project_id,
-                    ProjectTask.priority.in_(("high", "urgent")),
-                    ProjectTask.status != "done",
-                )
-            )
-            or 0
-        )
+        rows = result.all()
         return {
-            "total": total,
-            "by_status": by_status,
-            "overdue": overdue,
-            "upcoming_7_days": upcoming,
-            "high_priority_open": high_priority,
+            "total": sum(row.total for row in rows),
+            "by_status": {str(row.status): int(row.total) for row in rows},
+            "overdue": sum(row.overdue for row in rows),
+            "upcoming_7_days": sum(row.upcoming for row in rows),
+            "high_priority_open": sum(row.high_priority for row in rows),
         }
 
     async def create_task(

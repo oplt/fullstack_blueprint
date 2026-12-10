@@ -40,11 +40,12 @@ export default function ProjectDetailPage() {
         );
     }
 
-    const done = m.orderedTasks.filter((task) => task.status === "done").length;
-    const flight = m.orderedTasks.filter((task) => ["todo", "in_progress", "review"].includes(task.status)).length;
-    const overdue = m.orderedTasks.filter(
-        (task) => task.status !== "done" && task.due_date && new Date(`${task.due_date}T23:59:59`) < new Date(),
-    ).length;
+    const summary = m.summaryQuery.data;
+    const flight =
+        (summary?.by_status.todo ?? 0) + (summary?.by_status.in_progress ?? 0) + (summary?.by_status.review ?? 0);
+    const summaryLoading = m.summaryQuery.isLoading;
+    const done = summary?.by_status.done ?? 0;
+    const overdue = summary?.overdue ?? 0;
 
     return (
         <PageShell width="wide">
@@ -61,28 +62,22 @@ export default function ProjectDetailPage() {
             <MetricGrid>
                 <StatCard
                     label="Total tasks"
-                    value={m.orderedTasks.length}
-                    description="All tracked work items inside this project"
+                    value={summary?.total ?? 0}
+                    loading={summaryLoading}
                     icon={<ListChecks />}
                 />
-                <StatCard
-                    label="In flight"
-                    value={flight}
-                    description="Tasks currently being worked, reviewed, or queued next"
-                    icon={<Kanban />}
-                    color="warning"
-                />
+                <StatCard label="In flight" value={flight} loading={summaryLoading} icon={<Kanban />} color="warning" />
                 <StatCard
                     label="Completed"
                     value={done}
-                    description="Tasks already moved to done"
+                    loading={summaryLoading}
                     icon={<ClipboardCheck />}
                     color="success"
                 />
                 <StatCard
                     label="Overdue"
                     value={overdue}
-                    description="Open tasks with a due date already behind today"
+                    loading={summaryLoading}
                     icon={<Calendar />}
                     color={overdue > 0 ? "error" : "secondary"}
                 />

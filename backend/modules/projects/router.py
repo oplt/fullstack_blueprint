@@ -22,6 +22,7 @@ from backend.modules.projects.schemas import (
     ProjectTaskCreate,
     ProjectTaskMoveRequest,
     ProjectTaskResponse,
+    ProjectTaskSummaryResponse,
     ProjectTaskUpdate,
     TaskPriority,
     TaskStatus,
@@ -158,6 +159,15 @@ async def list_project_tasks(
     )
 
 
+@router.get("/{project_id}/task-summary", response_model=ProjectTaskSummaryResponse)
+async def get_project_task_summary(
+    project_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await ProjectsService(db).task_summary(current_user.id, project_id)
+
+
 @router.post("/{project_id}/tasks", response_model=ProjectTaskResponse, status_code=201)
 async def create_project_task(
     project_id: str,
@@ -200,7 +210,7 @@ async def delete_project_task(
     await service.delete_task(current_user.id, project_id, task_id)
 
 
-@router.put("/{project_id}/tasks/move", response_model=list[ProjectTaskResponse])
+@router.put("/{project_id}/tasks/move", response_model=ProjectTaskResponse)
 async def move_project_task(
     project_id: str,
     payload: ProjectTaskMoveRequest,
@@ -208,5 +218,5 @@ async def move_project_task(
     current_user: User = Depends(get_current_user),
 ):
     service = ProjectsService(db)
-    tasks = await service.move_task(current_user.id, current_user, project_id, payload)
-    return [_task_to_response(task, assignee) for task, assignee in tasks]
+    task, assignee = await service.move_task(current_user.id, current_user, project_id, payload)
+    return _task_to_response(task, assignee)

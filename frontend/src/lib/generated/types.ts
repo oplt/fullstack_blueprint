@@ -549,6 +549,9 @@ export type ApiPaths = {
     delete: {"operationId":"remove_project_member_api_v1_projects__project_id__members__member_user_id__delete","tags":["projects"]};
     put: {"operationId":"add_or_update_project_member_api_v1_projects__project_id__members__member_user_id__put","tags":["projects"]};
   };
+  "/api/v1/projects/{project_id}/task-summary": {
+    get: {"operationId":"get_project_task_summary_api_v1_projects__project_id__task_summary_get","tags":["projects"]};
+  };
   "/api/v1/projects/{project_id}/tasks": {
     get: {"operationId":"list_project_tasks_api_v1_projects__project_id__tasks_get","tags":["projects"]};
     post: {"operationId":"create_project_task_api_v1_projects__project_id__tasks_post","tags":["projects"]};
@@ -2532,6 +2535,14 @@ export type ProjectTaskResponse = {
     "status": "backlog" | "todo" | "in_progress" | "review" | "done";
     "title": string;
     "updated_at": string;
+  };
+
+export type ProjectTaskSummaryResponse = {
+    "by_status": Record<string, number>;
+    "high_priority_open": number;
+    "overdue": number;
+    "total": number;
+    "upcoming_7_days": number;
   };
 
 export type ProjectTaskUpdate = {

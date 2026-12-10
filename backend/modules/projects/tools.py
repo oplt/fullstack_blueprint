@@ -258,7 +258,7 @@ async def move_task(payload: MoveTaskInput, _context):
         raise ToolExecutionDenied("Projects are disabled")
     db, actor, owns_session = await _actor(_context)
     try:
-        rows = await ProjectsService(db).move_task(
+        task, assignee = await ProjectsService(db).move_task(
             _context.user_id,
             actor,
             payload.project_id,
@@ -269,10 +269,7 @@ async def move_task(payload: MoveTaskInput, _context):
             ),
             commit=_context.db is None,
         )
-        for task, assignee in rows:
-            if task.id == payload.task_id:
-                return TaskOutput(task=_task_dict(task, assignee))
-        raise ToolExecutionDenied("Moved task was not found")
+        return TaskOutput(task=_task_dict(task, assignee))
     finally:
         await _close_if_owned(db, owns_session)
 
