@@ -943,11 +943,9 @@ class MemoryService:
                         existing_content = item.content if item else None
                     except Exception:
                         existing_content = None
-                if (
-                    existing_content is None
-                    or canonical_memory_content(existing_content)
-                    != canonical_memory_content(content)
-                ):
+                if existing_content is None or canonical_memory_content(
+                    existing_content
+                ) != canonical_memory_content(content):
                     continue
             if existing.expires_at is not None and existing.expires_at <= now:
                 continue

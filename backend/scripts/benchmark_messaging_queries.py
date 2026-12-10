@@ -168,6 +168,8 @@ async def seed(conn: asyncpg.Connection, owners: int, terminal: int, active: int
 
 
 async def explain(conn: asyncpg.Connection, sql: str, params: tuple = ()) -> float:
+    # EXPLAIN is applied to an internal benchmark query, never user input.
+    # nosemgrep: python.lang.security.audit.sqli.asyncpg-sqli.asyncpg-sqli
     rows = await conn.fetch("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, *params)
     plan = json.loads(rows[0]["QUERY PLAN"])
     return float(plan[0]["Execution Time"])
@@ -206,11 +208,17 @@ async def main() -> None:
         await conn.execute("ANALYZE")
         before = await run_queries(conn, args.repeats)
         for name, definition in CANDIDATE_INDEXES.items():
-            await conn.execute(f"CREATE INDEX {name} {definition}")
+            # Names and definitions are fixed benchmark constants; asyncpg cannot bind identifiers.
+            await conn.execute(  # nosemgrep
+                f"CREATE INDEX {name} {definition}"  # nosemgrep
+            )
         await conn.execute("ANALYZE messaging_jobs")
         after = await run_queries(conn, args.repeats)
         for name in CANDIDATE_INDEXES:
-            await conn.execute(f"DROP INDEX IF EXISTS {name}")
+            # Names are fixed benchmark constants; asyncpg cannot bind identifiers.
+            await conn.execute(  # nosemgrep
+                f"DROP INDEX IF EXISTS {name}"  # nosemgrep
+            )
         sys.stdout.write(
             json.dumps(
                 {

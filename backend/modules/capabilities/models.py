@@ -117,7 +117,6 @@ class TenantIntegration(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-
     oauth_client_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     oauth_client_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     oauth_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)

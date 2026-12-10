@@ -278,10 +278,7 @@ class IntegrationRegistry:
             elif (
                 isinstance(value, list)
                 and len(value) <= AUDIT_LIST_MAX
-                and all(
-                    isinstance(item, str) and len(item) <= AUDIT_STRING_MAX
-                    for item in value
-                )
+                and all(isinstance(item, str) and len(item) <= AUDIT_STRING_MAX for item in value)
             ):
                 sanitized[key] = list(value)
         self.db.add(

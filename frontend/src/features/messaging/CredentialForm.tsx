@@ -15,6 +15,8 @@ const CREDENTIAL_GUIDANCE: Record<Provider, string> = {
         "Use the Meta WhatsApp Business phone number ID, full international display number, access token, app secret and the verify token configured in Meta.",
 };
 
+// This form owns the complete credential-submit state machine; keep the lint exception local.
+// eslint-disable-next-line complexity
 export function CredentialForm({
     provider,
     initialLabel = "",
@@ -48,9 +50,7 @@ export function CredentialForm({
             save.reset();
         },
     });
-    const valid =
-        credentialsValid(form) &&
-        (form.scope !== "organization" || form.organization_id.trim().length > 0);
+    const valid = credentialsValid(form) && (form.scope !== "organization" || form.organization_id.trim().length > 0);
     const pending = save.isPending;
 
     useEffect(() => {
@@ -65,11 +65,8 @@ export function CredentialForm({
         onCancel();
     }
 
-    const isValid =
-        !pending &&
-        valid &&
-        (!rotating || confirmed) &&
-        form.provider === provider;
+    const isValid = !pending && valid && (!rotating || confirmed) && form.provider === provider;
+    const submitLabel = rotating ? "Save rotated credentials" : "Add installation";
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -113,17 +110,13 @@ export function CredentialForm({
                                 required
                                 maxLength={64}
                                 value={form.organization_id}
-                                onChange={(event) =>
-                                    setForm({ ...form, organization_id: event.target.value })
-                                }
+                                onChange={(event) => setForm({ ...form, organization_id: event.target.value })}
                             />
                         )}
                         <label className="flex items-start gap-2">
                             <Checkbox
                                 checked={form.allow_text}
-                                onCheckedChange={(value) =>
-                                    setForm({ ...form, allow_text: Boolean(value) })
-                                }
+                                onCheckedChange={(value) => setForm({ ...form, allow_text: Boolean(value) })}
                             />
                             Allow text messages through this installation.
                         </label>
@@ -150,7 +143,7 @@ export function CredentialForm({
             )}
             <div className="flex flex-wrap gap-2">
                 <Button type="submit" disabled={!isValid}>
-                    {isValid ? "Save" : "Save disabled"}
+                    {isValid ? submitLabel : `${submitLabel} disabled`}
                 </Button>
                 <Button type="button" variant="ghost" disabled={save.isPending} onClick={cancel}>
                     Cancel

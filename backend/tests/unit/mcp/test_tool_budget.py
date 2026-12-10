@@ -68,9 +68,11 @@ def test_trusted_provider_name_and_description_are_ranking_metadata():
 
 
 def test_worst_catalog_payload_report_is_bounded():
-    candidates = [candidate(str(account), f"tool_{number}", size=4096)
-                  for account in range(32)
-                  for number in range(32)]
+    candidates = [
+        candidate(str(account), f"tool_{number}", size=4096)
+        for account in range(32)
+        for number in range(32)
+    ]
     selected = _select_tools(
         candidates,
         "tool",

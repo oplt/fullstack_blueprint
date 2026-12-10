@@ -2,7 +2,7 @@
 
 This file records reviewed, narrow license exceptions for the release license gate.
 The gate runs Trivy's license scanner with `--severity UNKNOWN,HIGH,CRITICAL` and
-`--ignored-licenses OFL-1.1,MIT-0,PSF-2.0`.
+the reviewed SPDX exceptions listed below.
 
 ## Review rules
 
@@ -20,3 +20,4 @@ The gate runs Trivy's license scanner with `--severity UNKNOWN,HIGH,CRITICAL` an
 | MIT-0 | cffi 2.1.1 | wheel `License-Expression: MIT-0` | Permissive MIT No Attribution. |
 | MIT AND PSF-2.0 | greenlet 3.5.6 | wheel `License-Expression: MIT AND PSF-2.0` (`LICENSE`, `LICENSE.PSF`) | MIT plus Python Software Foundation License 2.0. |
 | PSF-2.0 | typing-extensions 4.16.0 | wheel `License-Expression: PSF-2.0` | Python Software Foundation License 2.0. |
+| BlueOak-1.0.0 | graceful-fs 4.2.12 | `frontend/node_modules/graceful-fs/LICENSE.md` (lock metadata) | Permissive Blue Oak Model License; required by the frontend toolchain. |

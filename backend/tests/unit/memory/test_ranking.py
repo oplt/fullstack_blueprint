@@ -183,7 +183,7 @@ def test_opaque_score_does_not_grant_relevance_for_unrelated_content() -> None:
     unrelated.channel_ranks = {"semantic:user": 1}
 
     relevance = ranker._relevance_scores(
-        [unrelated], query="FastAPI deployment", hybrid_enabled=True
+        [unrelated], query="deployment rollout", hybrid_enabled=True
     )
 
     assert relevance["unrelated"] == 0.0

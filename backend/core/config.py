@@ -839,6 +839,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_posture(self):
+        # Keep developer-only Mem0 credentials out of test defaults while still
+        # loading harmless local AI defaults used by provider routing tests.
+        if self.APP_ENV.lower() == "test":
+            self.MEMORY_PROVIDER = ""
+            self.MEM0_MODE = "hosted"
+            self.MEM0_API_KEY = ""
         if bool(self.STORAGE_ACCESS_KEY) != bool(self.STORAGE_SECRET_KEY):
             raise ValueError("Both storage credentials must be provided together")
         if self.STORAGE_REQUIRED and not self.STORAGE_BUCKET:

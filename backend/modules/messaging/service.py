@@ -169,7 +169,9 @@ class IngestSummary:
         }
 
 
-async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
+async def list_channels(  # noqa: C901, PLR0912 - provider state matrix
+    db: AsyncSession, user_id: str
+) -> list[Channel]:
     links = (await db.scalars(select(MessagingLink).where(MessagingLink.user_id == user_id))).all()
     by_provider = {link.provider: link for link in links}
     providers = registered_providers()
@@ -191,6 +193,11 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
             except MessagingAccessDenied:
                 authorization_denied = True
 
+        legacy = (
+            None
+            if link and link.installation_id
+            else await legacy_credentials_eligible(db, provider)
+        )
         if link and link.installation_id:
             # Explicit links are usable only through their selected installation.
             # Another accessible installation or the environment singleton must
@@ -204,7 +211,6 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
                 provider_enabled and selected and selected.encrypted_credentials and binding_current
             )
         elif link:
-            legacy = await legacy_credentials_eligible(db, provider)
             binding_current = bool(
                 provider_enabled
                 and legacy
@@ -213,7 +219,6 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
             )
             configured_now = binding_current
         else:
-            legacy = await legacy_credentials_eligible(db, provider)
             binding_current = True
             configured_now = provider_enabled and (bool(installations) or bool(legacy))
 
@@ -222,15 +227,14 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
         elif link and link.installation_id and not authorization_denied:
             # No authorization exception but no explicit auth either; fall back to credential check.
             delivery_allowed = provider_enabled and external_delivery_allowed()
-            configured_now = bool(selected and selected.encrypted_credentials) if selected else False
         elif link and link.installation_id and authorization_denied:
-            # Missing explicit installation treated as legacy; policy blocked.
+            # An inaccessible explicit installation cannot be used as a fallback.
             delivery_allowed = False
             configured_now = False
         else:
             # Unlinked or no installation: delivery allowed by provider feature flag only.
             delivery_allowed = provider_enabled and external_delivery_allowed()
-            configured_now = provider_enabled and (bool(credentials_eligible) or (bool(selected) and bool(selected.encrypted_credentials) if selected else False) or (bool(installations)))
+            configured_now = provider_enabled and (bool(installations) or bool(legacy))
 
         # Link status: distinguish "no longer authorized/re-link required", "policy blocked",
         # "provider disabled". Default to the raw link status, then override.
@@ -239,21 +243,11 @@ async def list_channels(db: AsyncSession, user_id: str) -> list[Channel]:
         elif (
             link
             and link.status == ACTIVE_LINK_STATUS
-            and (not link_usable or authorization_denied)
-        ):
-            # No longer authorized or re-link required because the installation scope
-            # or generation has drifted from what the link was originally paired with.
-            link_status = "requires_repair"
-        else:
-            link_status = link.status if link else "unlinked"
-        if link and link.status == ACTIVE_LINK_STATUS and not provider_enabled:
-            link_status = "provider_disabled"
-        elif (
-            link
-            and link.status == ACTIVE_LINK_STATUS
             and (not binding_current or authorization_denied)
         ):
             link_status = "requires_repair"
+        else:
+            link_status = link.status if link else "unlinked"
 
         observed_generation = selected.webhook_observed_generation if selected else None
         webhook_stale = bool(

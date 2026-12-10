@@ -66,6 +66,7 @@ x-messaging-environment: &messaging-environment
   AI_REQUEST_TIMEOUT_SECONDS: ${AI_REQUEST_TIMEOUT_SECONDS:-60.0}
 
 x-memory-environment: &memory-environment
+  <<: [*db-budget-environment]
   MEMORY_PROVIDER: ${MEMORY_PROVIDER:-}
   MEMORY_ENABLED: ${MEMORY_ENABLED:-false}
   MEMORY_WRITE_ENABLED: ${MEMORY_WRITE_ENABLED:-true}
@@ -190,7 +191,7 @@ services:
       context: ..
       dockerfile: infra/backend.Dockerfile
     environment:
-      <<: [*messaging-environment, *memory-environment, *db-budget-environment]
+      <<: [*messaging-environment, *memory-environment]
       APP_ENV: ${APP_ENV:-dev}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
       REDIS_URL: redis://redis:6379/0
@@ -261,7 +262,7 @@ services:
       context: ..
       dockerfile: infra/backend.Dockerfile
     environment:
-      <<: [*messaging-environment, *memory-environment, *db-budget-environment]
+      <<: [*messaging-environment, *memory-environment]
       APP_ENV: ${APP_ENV:-dev}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
       REDIS_URL: redis://redis:6379/0

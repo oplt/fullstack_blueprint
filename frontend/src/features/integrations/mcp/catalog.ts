@@ -152,11 +152,8 @@ export function buildCatalog(
     return [...known, ...[...names].flatMap((name) => configured(name))];
 }
 
-function toolHasApprovedExecutable(tool: {
-    approved: boolean;
-    executable: boolean;
-}): boolean {
-    return tool.approved && tool.executable;
+function toolHasApprovedExecutable(tool: McpConnection["tools"][number]): boolean {
+    return tool.approved && tool.executable === true;
 }
 
 export function connectionStatus(entry: CatalogEntry): { label: string; tone: "success" | "warning" | "neutral" } {

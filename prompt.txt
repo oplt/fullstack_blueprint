@@ -1,697 +1,87 @@
-1. EXECUTIVE SUMMARY
---------------------
-The most actionable regression is a producer/consumer signature mismatch introduced in the memory changes: the producer passes organization_id while the Celery wrapper does not accept or forward it. Correct this before enabling asynchronous extraction. The existing modular monolith, async SQLAlchemy, Celery and Redis are suitable and should be retained. Fix configuration parity and periodic execution before optimizing throughput. Reduce long transactions rather than introducing extra concurrency. Existing bounded broker publication, evaluation queue backpressure, idempotent evaluation-item insertion and worker-specific engine support should be preserved.
+FULLSTACK BLUEPRINT — PRODUCTION READINESS AND SIMPLIFICATION AUDIT
+Repository: https://github.com/oplt/fullstack_blueprint
+Reference: main, inspected tree SHA 5d9a09caa664a99758a793061092bfa36ac0dada
 
-2. CURRENT BACKEND METRICS
---------------------------
-Static configuration, not measured performance:
-- API pool size 5, max overflow 10: maximum 15 connections/process (core/config.py:60-63).
-- Celery pool size 2, overflow 2: maximum 4 connections/child (65-69).
-- Celery concurrency 2 (102); configured one API instance and one Celery instance (73-74). Existing calculator returns 23 maximum; one messaging worker using the API engine adds 15 = 38 potential application connections, excluding admin/migration/other processes. These are configured upper bounds, not active connections.
-- Evaluation worker concurrency default 3 (282), case queue capacity 6, result queue capacity 200, keyset page size 200, persistence batch size 200 (evaluations.py:24-25,402-408).
-- Evaluation lease duration 300 seconds (repository.py:736,757).
-- Celery hard/soft task limits 1800/1740 seconds; Redis broker visibility timeout 3600 seconds; outbox interval 10 seconds (core/config.py:107-110).
-- Late ACKs, worker-loss redelivery and prefetch=1 are already configured (celery_app.py:94-103).
-- Source file/LOC counts, dependency counts, p50/p95/p99, throughput, CPU, RSS, pool waits, job queue depth, query latency, embedding throughput, TTFT and token usage: NOT MEASURED.
+ROLE AND OBJECTIVE
+Act as a senior full-stack architect, performance engineer, security reviewer and pragmatic code auditor. Audit the entire current checkout as a reusable production-ready modular monolith, not as a product-specific application. Identify actual bugs, errors, bottlenecks, unnecessary complexity, dead code, redundant files, inefficient algorithms and broken or wasteful end-to-end flows. Recommend the smallest safe fixes with the highest measurable benefit. Deliver one actionable root-level roadmap.txt. This is an analysis-only task, not an implementation task.
 
-3. CRITICAL ISSUES
-------------------
-BE-001 is a confirmed contract defect for the enabled memory/Celery path. BE-002/003 are deployment-profile gaps: their operational impact depends on the selected deployment and external scheduler. BE-004/005/006/007/008/009/010 are source-confirmed mechanisms or explicitly conditional risks as specified below. No general claim of an exploitable security vulnerability or production data loss has been established.
+NON-NEGOTIABLE SCOPE
+- Read root AGENTS.md and applicable nested AGENTS.md; obey architecture, design and validation rules. Inspect actual HEAD, branch, git status and existing roadmap/prompt before proceeding. Treat the reference SHA and inventory below as a starting point, not the current truth. Never overwrite unrelated user work.
+- Do not implement fixes, add features, modify application code, delete files, commit, push, change dependencies, rewrite architecture or create new audit scripts, frameworks, services, abstractions, folders or report files. Only create/update roadmap.txt. If existing roadmap contains unresolved items, reconcile them with evidence instead of silently discarding them. Temporary analysis outputs outside tracked source are acceptable; remove only artifacts you created, and never existing user artifacts.
+- Prefer deleting proven redundant code, simplifying existing logic, using existing utilities and standard library or installed stack over creating new abstractions. Propose a new file, dependency, index or migration only if necessary for a verified issue; explain why an in-place alternative cannot safely work. Do not equate fewer lines/files with better design. Preserve module boundaries, clear responsibilities, public contracts, behavior, security, accessibility, data integrity, migration history and optional capabilities. No speculative future-proofing, feature expansion, blanket upgrades or cosmetic churn.
+- Do not remove optional, dynamically registered, plugin, worker, migration, test, generated, configuration, CI, packaging or deployment code merely because static tools report it unused. Preserve supported configuration combinations. No destructive DB commands, volume deletion, production writes, credential exposure or live external side effects. Use disposable test services and synthetic data; respect provider costs and network constraints. Never weaken a quality/security gate to make a check pass.
 
-4. PHASED IMPLEMENTATION ROADMAP
---------------------------------
-PHASE 0 — Correctness and security
+A. DISCOVERY AND BASELINE
+1. Record branch/HEAD, dirty status, tracked files and actual module inventory using git ls-files and existing local tools. Count tracked production files/LOC separately from tests, generated code, lockfiles, migrations, docs and reports; identify largest files, complex functions, import cycles, duplication and dependency weight. Do not use counts as automatic deletion criteria. Discover hidden/config files, all nested modules and all runtime entry points. Read relevant manifests, locks, Makefile, CI workflows, architecture/design docs, capability flags and existing reports. Check documentation claims against source. Record any gaps, unavailable services or tool limitations.
+2. Map each module's entry points, callers, public interfaces, dependencies, owned tables, caches, task queues, feature flags, external providers, frontend counterparts, tests and failure/recovery paths. Include modules without a direct UI and frontend features without a dedicated backend. Trace synchronous and asynchronous paths with actual symbol names. Map dependency direction and composition roots. Use projects/task CRUD as reference only where appropriate. Preserve core -> no business imports; routers -> services/public ports -> repositories; workers -> public service/task entry; avoid cross-module private repository access.
+3. Establish baseline using existing checks and the existing environment. Inspect Makefile, CI and package scripts before running commands; select non-mutating targets. Do not run automatic format/fix, regenerate tracked OpenAPI, install or upgrade packages unnecessarily. If safe checks cannot run, document exact blocker and command to reproduce. Existing tools include Ruff (including PERF/ASYNC), Pyright, pytest, import-linter, architecture checker, Vulture, deptry, Pylint, Knip, dependency-cruiser, jscpd, ESLint, TypeScript, Vitest, Playwright, Memray, Lighthouse, k6 and existing SQL/RAG/messaging benchmarks. Verify availability and configuration. Use locked uv/npm environments. Review existing semantic duplication reports for staleness and false positives. Do not claim test execution or measurements that did not happen.
 
-ISSUE ID: BE-001
-TITLE: Memory extraction Celery payload rejects organization_id
-PRIORITY: P0 (for enabled memory feature)
-CATEGORY: Worker contract / tenant policy
-STATUS: Confirmed (static)
-AFFECTED FILES:
-- backend/modules/memory/jobs.py
-- backend/workers/tasks.py
-- backend/workers/async_dispatch.py
-- backend/modules/ai/streaming.py
-- backend/modules/messaging/worker.py
-- backend/tests/integration/memory/test_jobs.py
-AFFECTED LOCATIONS: jobs.py:174-188,250-279,301-338; tasks.py:118-152 extract_turn_memories_task; async_dispatch.py:308-316; streaming.py:761-792; messaging/worker.py:782-806.
-CURRENT PROBLEM: queue_turn_memory_extraction always includes organization_id in kwargs, even when None. The Celery wrapper omits it. The direct/eager target accepts it, so testing only eager dispatch misses the mismatch. Celery argument validation may fail before publication, or invocation fails on the worker. Streaming/messaging hooks catch and degrade the error, hiding the broken memory path from users.
-EVIDENCE: jobs.py:327 includes organization_id; tasks.py:126-152 neither declares nor forwards it. Worker implementation resolves organization policy at jobs.py:257.
-ROOT CAUSE: producer, task wrapper and implementation were updated inconsistently.
-BEST SOLUTION: extend the existing wrapper with one optional keyword; preserve old queued messages and the existing retry policy.
-IMPLEMENTATION STEPS:
-1. Replace only extract_turn_memories_task's function body/signature in backend/workers/tasks.py, keeping the existing decorator unchanged:
+B. MODULE-BY-MODULE AUDIT (MANDATORY)
+Audit every actual backend/modules directory; reconcile this inventory against HEAD. For each, follow the full lifecycle, happy path, invalid input, unauthorized access, empty and large datasets, concurrent operations, timeout, cancellation, retry, partial failure, restart, cleanup and disabled-feature behavior as applicable. Inspect the corresponding frontend, tests, DB, workers and shared infrastructure, not just individual functions. Report confirmed issues, hypotheses and no-issue-reviewed areas distinctly.
+- admin: analytics aggregation, pagination, N+1, authorization, settings update races, expensive dashboard queries.
+- agents: runtime, workflow definitions, context, tool authorization, execution ledger, checkpoint/retry semantics, repeated context assembly, unbounded graph/loop execution; verify documented router persistence exception.
+- ai: assistant, gateway, providers, routing, runs, streaming, approvals, evaluations, prompts, reviews, documents, checkpoints; token budgets, duplicate provider calls, cancellation/disconnect, SSE backpressure, retries, cost accounting/idempotency, fallback behavior, tool approval and tenant context; compare provider adapters without removing intentional differences.
+- billing: entitlements, default-deny, quota/accounting consistency, concurrency, boundary checks; preserve plans and contracts.
+- calendar: recurrence only if supported, time zones/DST, interval overlaps, event/task integration, range queries and date formatting consistency.
+- capabilities: discovery/search, registration, feature availability, lazy imports, optional dependency handling and disabled route/UI/job behavior.
+- events: domain dispatch, handlers, persistence, task registration, ordering, retries, transactional consistency and deduplication.
+- identity (including organizations): auth/session/token lifecycle, refresh/revocation, MFA, email verification, password reset, membership, tenant scoping, CSRF/CORS, rate limits and authorization; preserve security semantics.
+- integrations: credentials, API keys, storage and webhooks, signature checks, rotation, SSRF, timeout/retry, secrets redaction and idempotent deliveries.
+- mcp: admission, configuration, client, policy, registry, tools, connections, owner scopes, health and account binding; schema validation, SSRF, untrusted tool output, authorization, execution receipts, cancellation and repeated discovery.
+- meetings: analysis, chunking, reduction, evidence, reconciliation, jobs/checkpoints/leases, action resolution and execution, transcript versioning and indexing; avoid repeated LLM work and quadratic aggregation; preserve evidence and human approval.
+- memory: extraction, consolidation, candidates/entities, ranking/search, retrieval, caching, providers/native import/reindex, review, governance, lifecycle and deletion; bound candidate sets, check embedding identity, deduplication, temporal/version semantics, purge races, tenant isolation, provenance and quality.
+- messaging: admission, adapters/providers, pairing, installations, webhooks, supervisor/worker, send limits, envelopes and commands; replay, receipt identity, authorization, delivery fencing, fairness, retry budgets, queue contention and external provider calls.
+- notes: CRUD, ownership, validation, transactions, unnecessary round trips, list pagination and related tool access.
+- notifications: preferences, templates, jobs, delivery, list/read status, batching, retries and duplicate sends; prevent secret leakage.
+- platform: defaults, settings/config, flags, feature routes, read ports, env-file store, authorization, cache invalidation, config precedence, repeated lookups and safe clone defaults.
+- projects: membership and tenancy, permissions, task CRUD, filters, pagination, query indexes, concurrent writes and frontend invalidation; preserve reference module usability.
+- rag: ingestion, parsers (PDF/OCR etc.), chunking, storage, indexing/jobs, embeddings/registry/cache, lexical/vector retrieval, planner, filters, ranking/reranking, answers/generation/citations, provenance and safety; measure quality/cost/latency tradeoffs, bounded memory, tenant filters before ranking, dimension/model compatibility, cleanup and reindex recovery.
+- speech: admission, media, engine, provider, streaming, diarization, jobs, repository and deletion; blocking CPU/IO, subprocess lifecycle, upload bounds, GPU/CPU memory, chunking, cancellation, job fencing, retention and tenant boundaries.
+For additional modules discovered, provide equally specific flow coverage. Do not invent missing modules or assume named files are still present.
 
-```python
-def extract_turn_memories_task(
-    *,
-    user_id: str,
-    agent_id: str,
-    run_id: str | None,
-    project_id: str | None,
-    source_message_id: str,
-    source_revision: str | None = None,
-    source_kind: str | None = None,
-    source_item_id: str | None = None,
-    organization_id: str | None = None,
-    processing_policy: str | None = None,
-    user_message: str | None = None,
-    assistant_message: str | None = None,
-) -> None:
-    extract_turn_memories_sync(
-        user_id=user_id,
-        agent_id=agent_id,
-        run_id=run_id,
-        project_id=project_id,
-        source_message_id=source_message_id,
-        source_revision=source_revision,
-        source_kind=source_kind,
-        source_item_id=source_item_id,
-        organization_id=organization_id,
-        processing_policy=processing_policy,
-        user_message=user_message,
-        assistant_message=assistant_message,
-    )
-```
-2. Add a real task-signature regression in the existing test module. The following test requires only Python introspection, not a broker; also run a non-eager broker integration test against disposable Redis.
+C. SHARED AND CROSS-STACK AUDIT
+- backend/api: app lifecycle, dependency composition, router registration, middleware order, OpenAPI and readiness; startup/shutdown resource handling, exception mapping and request limits.
+- backend/core: configuration, security, DB/session/transaction/pools, cache, idempotency, rate limits, safe HTTP, storage, observability, audit, tokenization and vector utilities. Verify reuse without turning core into a business logic dumping ground. Detect blocking async calls, leaked sessions/clients, excessive transactions, serialization overhead and cache key isolation.
+- backend/workers: discover Celery/optional Temporal entry points, task routing, queue configuration, eager vs real execution, ack/retry behavior, fencing, durable recovery, backpressure, time limits, cleanup and graceful shutdown. Avoid claiming exactly-once delivery without evidence.
+- backend/alembic and persistence: verify clean install and upgrade on disposable PostgreSQL/pgvector; inspect constraints, transaction isolation, query plans, N+1, overfetching, indexes, locks, pagination and pool sizing. Use representative EXPLAIN (ANALYZE, BUFFERS) only for safe queries in disposable environments. Recommend index additions/removals only with query/write/storage evidence; never edit applied migrations or reset data.
+- frontend/src: discover app routing/layout, components/ui, features, lib, shared/speech, i18n, mocks and generated contracts. Audit every feature including dashboard and observability, and MCP under integrations, speech shared hooks and AI workspace/generative UI. Check lazy loading, feature gating, unnecessary rerenders, unstable dependencies, effects, duplicate fetches, TanStack Query key scope/invalidation/stale times, request cancellation, race conditions, stream parsing, auth transitions, forms/Zod, large lists, accessibility, locale/time zone handling, bundle chunks, PWA caching and memory cleanup. Use React profiling and existing performance scripts where safe. No unnecessary memoization, global state framework or component splitting. Preserve design tokens and existing UI primitives.
+- Cross-stack: UI -> API client -> auth/middleware -> router -> service -> repository -> DB/cache/provider -> event/worker -> UI status. Trace errors, contract drift, status codes, generated OpenAPI types, duplicate mutations, loading/empty/error states, tenant switching, disabled flags, stale data and recoverability. Never hand-edit generated files; recommend existing generation/check workflow if contract repair is necessary.
+- Cross-module interactions: projects/identity/platform/billing permissions and entitlements; AI/agents/MCP/tools; AI/RAG/memory; speech/meetings/notes/calendar; events/notifications/integrations/messaging. Verify actual links first; identify shared ownership, duplicated validation, redundant data transformations, cascading failures and inconsistent policy decisions.
+- infra, observability, .github/workflows, Makefile, scripts, docs, tests, k6, reports and manifests: audit startup/deploy profiles, reproducible locked builds, image size, health checks, safe production defaults, secret management, network policy, backups/restore, migration rollout, telemetry overhead/cardinality, log redaction, CI duplication, test reliability and template clone usability. Preserve optional profiles and useful test coverage. Review tracked generated reports for purpose and reproducibility before suggesting removal. Check manifests vs exports/locks and README/config/architecture docs against current paths and versions.
 
-```python
-def test_memory_celery_task_accepts_organization_id(monkeypatch):
-    from backend.workers import tasks
+D. ALGORITHMS, PERFORMANCE AND SIMPLIFICATION
+For each hot path, establish workload and input sizes (small/typical/large, concurrency, cold/warm, enabled/disabled). Identify real complexity and resource bounds: repeated scans, nested loops, repeated sorts, unnecessary conversions/copies, repeated embedding/tokenization, sequential independent I/O, redundant DB/HTTP requests, full materialization, unbounded queues, cache churn and lock contention. Consider dictionaries/sets, bounded top-k, bulk queries, pagination, batching, streaming, early filtering and reuse of existing computations only when semantics and workload justify them. State current/proposed Big-O where meaningful, including memory tradeoffs. Prefer measurement over theoretical claims. Compare quality as well as throughput in AI/RAG/memory/speech/meetings; never sacrifice retrieval recall, citation integrity, approval/security checks or correctness for speed. For concurrency preserve order, bounds, cancellation, transactions, provider quotas and retry safety.
+Measure or propose reproducible measurements: p50/p95/p99 latency, throughput, error rate, DB query count/time, CPU, peak RSS, event-loop lag, queue wait, provider calls/tokens/cost, cache hit rate, bundle transfer/parse, LCP/INP, and retrieval/answer quality where applicable. Record dataset, hardware/environment, command, repetitions, warmup and baseline; use existing tooling. Do not fabricate numeric savings. When no baseline exists, give a testable hypothesis and measurement plan instead of invented targets.
+For cleanup, triangulate static findings against imports, runtime registration, string references, plugin/entry points, task names, route lazy loading, migrations, tests, docs, config/env, build packaging and deployment. Categorize keep/delete/merge/simplify/defer. For each deletion or consolidation give exact path/symbol, evidence of non-use or duplicate semantics, dependencies, safe removal sequence, validation and estimated net tracked file/LOC/dependency delta (label estimates). Preserve compatibility shims unless all supported callers are proven migrated. Do not remove meaningful tests or docs to meet size targets. Do not consolidate unrelated responsibilities or create generic helper layers for superficial duplication. Review architecture thresholds (roughly 600-line files, 50–70-line functions, 5–15 module files) as investigation signals only. Inspect existing lint exemptions, stale paths and known exceptions; recommend removal only with verified justification.
 
-    received = {}
-    monkeypatch.setattr(tasks, "extract_turn_memories_sync", lambda **kw: received.update(kw))
-    payload = dict(user_id="u", agent_id="default", run_id=None,
-                   project_id=None, source_message_id="m", source_revision="r",
-                   source_kind="chat", source_item_id=None,
-                   organization_id="org", processing_policy="local_only")
-    tasks.extract_turn_memories_task.run(**payload)
-    assert received["organization_id"] == "org"
-    payload.pop("organization_id")
-    tasks.extract_turn_memories_task.run(**payload)
-    assert received["organization_id"] is None
-```
-3. Deploy consumer before producer during rolling updates; inspect degraded memory metrics and broker failures; replay only canonical source IDs through existing deduplication rules, never raw conversation content.
-4. Policy hardening: jobs.py:257 uses supplied organization_id while service.py:1734-1742 prioritizes supplied value over canonical evidence. A caller mismatch could select the wrong organization policy; exploitability not established. Verify all source adapters, especially meeting evidence, carry authoritative scope. Where canonical scope is authoritative, reject a non-null conflicting payload and use canonical scope for policy selection; never use caller input as the authority. Preserve the existing strictest(snapshot, current policy, organization policy) and legacy LOCAL_ONLY fallback. Test org-local-only versus cloud-allowed mismatch and revoked membership. Do not introduce a new policy service.
-FILES TO MODIFY: backend/workers/tasks.py; backend/tests/integration/memory/test_jobs.py; conditional scope hardening in backend/modules/memory/jobs.py and service.py after source adapter verification.
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: restores memory extraction delivery; correct policy propagation; negligible CPU/RAM change. Unmeasured.
-IMPLEMENTATION COMPLEXITY: Low for signature; Medium for scope tests.
-REGRESSION RISKS: old workers reject new payload; retain optional default and deploy consumer first. Do not accept conflicting tenant identifiers silently.
-PREREQUISITES: none.
-ACCEPTANCE CRITERIA: producer payload binds and forwards every field; legacy payload works; non-eager Celery execution succeeds; no raw messages enter new queue payloads; stricter source policy remains enforced.
-VERIFICATION COMMANDS (repository root):
-  backend/.venv/bin/python -m pytest backend/tests/integration/memory/test_jobs.py -q
-  backend/.venv/bin/ruff check backend/workers/tasks.py backend/tests/integration/memory/test_jobs.py
+E. VALIDATION AND EVIDENCE
+Use existing safe targets and scripts, confirmed against HEAD: make check/test/coverage/security-audit as feasible; backend scripts/check_architecture.py, import-linter, pytest targeted markers, Ruff/Pyright, Vulture/deptry; frontend npm run lint/typecheck/test/build/api:check/perf:check/pwa:check/knip:production and targeted e2e; existing RAG evaluation, messaging query benchmarks and k6 tests. Run build/tests only where they do not overwrite user changes or affect live services. Use disposable infrastructure for migrations, worker and integration tests. Record exact commands, working directories, exit codes, summarized results, skipped checks and reasons. Baseline failures are not automatically new bugs. For every confirmed issue provide source evidence or a safe reproducible failing case; distinguish static proof from measured failure. For hypotheses specify how to verify before implementing. Check failure paths, concurrency, optional feature combinations and tenant isolation. Never claim full coverage if access or runtime prevents it.
 
-PHASE 1 — Database optimization
+F. REQUIRED OUTPUT — ROOT roadmap.txt ONLY
+Write readable plain UTF-8 text with stable issue IDs and actionable details. No other tracked changes. Use this exact overall structure:
+1. Executive summary: HEAD, architecture, key risks, highest ROI opportunities, production blockers, evidence limits and counts by severity/confidence/module. Do not certify production readiness without sufficient evidence.
+2. Architecture and flow map: actual module list, responsibilities, paths and dependencies, shared/cross-stack flows, optional capability matrix. Record baseline inventory and performance/test results with commands. Explain mismatches versus seed inventory/docs.
+3. Coverage ledger: one row per actual module/feature/shared layer with paths reviewed, flow(s) traced, tests/checks, confirmed issue IDs, hypotheses, status (reviewed/partial/blocked), and reason. A reviewed module with no supported findings must explicitly say so; never manufacture an issue for coverage.
+4. Phased issue register (single source of truth; each issue appears once):
+   PHASE 1 — easiest: verified small cleanup, obvious local corrections, stale docs/config, unused code proven safe; low-risk isolated changes.
+   PHASE 2 — easy to moderate: local bug fixes, bounded simplifications, unnecessary queries/calls, validation and targeted regressions.
+   PHASE 3 — moderate: module-level algorithm/query optimization, cache and async flow repairs, frontend state/data flow and dependency cleanup.
+   PHASE 4 — hard: cross-module reliability, transactional consistency, security boundary repairs, retry/lease recovery, migrations/index changes with rollout planning.
+   PHASE 5 — hardest: evidence-backed multi-module hot-path redesign within current architecture, complex concurrency and data lifecycle changes; include only if necessary.
+   PHASE 6 — final regression and release verification: integrated gates, benchmarks, configuration matrix, migration/backup restore and clone smoke tests. Not a new-feature phase.
+   Sort primarily by difficulty while respecting prerequisites. Flag critical security/data loss/release blockers as immediate P0 actions even when technically hard; do not defer them behind cosmetic cleanup. Provide an urgent execution order and explain exceptions. Empty phases are acceptable. Avoid duplicated entries for cross-module defects; cross-reference IDs in module ledger.
+   Each issue entry MUST include:
+     ID / title / module(s) / category / severity (P0 critical, P1 high, P2 medium, P3 low) / confidence (confirmed, probable, hypothesis) / difficulty (XS/S/M/L/XL) / phase / prerequisite IDs.
+     LOCATION: exact repository-relative path(s), current line range(s), symbol(s), callers and affected tests/config. Never invent locations; unresolved locations explicitly marked unknown.
+     FLOW: actual trigger -> execution -> observed failure/waste; root cause and affected data/configuration.
+     EVIDENCE: source reasoning, reproduction, observed output or benchmark; expected vs actual; limitations.
+     IMPACT: correctness, security, latency, throughput, resources, maintainability, cost; quantified only if measured.
+     BEST FIX: concrete minimal in-place change steps at named paths/symbols; compare viable alternatives only when needed; why this option is preferable. No full implementation patches. State files to modify/remove/add (prefer none added), approximate net size effect and behavior/contracts to preserve.
+     VALIDATION: existing test path/command, minimal regression scenario, before/after metric or acceptance criteria, negative cases; migration/rollback/compatibility risks and safe sequencing.
+     DONE WHEN: objective testable completion criterion. Mark hypotheses as VERIFY FIRST, not ready-to-implement.
+5. Removal/consolidation register: reference issue IDs, exact file/symbol/dependency, proof, false-positive risks, net reduction estimate, tests required; separate safe candidates from candidates requiring further investigation. Include retain decisions for tempting but necessary components.
+6. Implementation sequence: per-phase module grouping and ordered IDs, prerequisites, independent work, effort/risk and phase exit gates. Summarize expected net code/file reduction separately from unmeasured performance hypotheses. Include urgent blockers and safe rollback strategy. No arbitrary cleanup quotas.
+7. Final release checklist: architecture boundaries; locked builds; contract sync; auth/tenant isolation; migration upgrade and backup/restore; optional features on/off; worker recovery; frontend accessibility/performance; AI/RAG quality/cost; no new dependencies/features or unnecessary files; tests and security checks. Clearly mark verified vs not run. End with unresolved questions/blockers and specific next verification steps.
 
-ISSUE ID: BE-004
-TITLE: Outbox holds batch locks and a connection across external publication
-PRIORITY: P1
-CATEGORY: Transactions / worker reliability
-STATUS: Confirmed (static); impact unmeasured
-AFFECTED FILES: backend/modules/events/service.py; backend/modules/events/repository.py; backend/modules/events/handlers.py; backend/modules/events/jobs.py; backend/modules/ai/jobs.py; backend/workers/async_dispatch.py; backend/modules/events/models.py.
-AFFECTED LOCATIONS: service.py:28-60,62-85; repository.py:71-119; handlers.py:19-35; events/jobs.py:13-24; ai/jobs.py:39-61,91-94; async_dispatch.py:242-276,308-316.
-CURRENT PROBLEM: claim_batch SELECT FOR UPDATE SKIP LOCKED followed by flush but no commit; publish_pending then calls each async handler and commits once after entire batch. Celery broker publication is network-bound and can retry. Consequently all claimed rows, receipt writes and the connection remain locked throughout sequential delivery. A crash before final commit can roll back all delivery receipts even if broker messages were delivered. The existing receipt prevents repeats only after commit; external delivery is at least once, not exactly once.
-EVIDENCE: repository.py:87 locks rows; service.py:44-48 awaits external handler within nested transaction; line 59 commits the batch. events/jobs.py constructs handlers including AI/RAG publication.
-ROOT CAUSE: DB transaction couples event claim, external side effect, and acknowledgement.
-BEST SOLUTION: initially reduce publication transaction blast radius to one event at a time; subsequently split claim and external publish with a fenced lease if metrics show lock retention is significant. Do not remove consumer receipts, or claim a batch then commit without implementing ownership fencing.
-IMPLEMENTATION STEPS:
-1. Immediate minimal fix (replace publish_pending in events/service.py). Each event uses its own transaction and therefore commits earlier successes. It still retains a connection during that event; explicitly not the full network-outside-transaction solution. Add no new concurrency. If caller currently relies on a single transaction across events, update the caller/test contract; the inspected jobs.py owns this session exclusively.
-
-```python
-async def publish_pending(
-    self, handlers: dict[str, EventHandler], *, limit: int = 100
-) -> int:
-    delivered = 0
-    for _ in range(limit):
-        rows = await self.repository.claim_batch(limit=1)
-        if not rows:
-            await self.db.rollback()
-            break
-        row = rows[0]
-        try:
-            handler = handlers.get(row.event_type)
-            if handler is None:
-                raise LookupError(f"No handler registered for {row.event_type}")
-            event = DomainEvent.model_validate(row.payload_json)
-            await self.consume_once(
-                event, consumer_name=f"event:{row.event_type}", handler=handler
-            )
-        except Exception as exc:
-            await self.repository.mark_failed(row, error=type(exc).__name__)
-            logger.warning("Outbox delivery failed event=%s error=%s", row.event_id,
-                           type(exc).__name__)
-        else:
-            await self.repository.mark_published(row)
-            delivered += 1
-        await self.db.commit()
-    return delivered
-```
-2. Measure one-event transaction overhead (up to 100 commits instead of one) versus lock duration. Do not retain this intermediate approach if it is slower than necessary and not needed for correctness; prefer the fenced design below for broker handlers.
-3. Full solution design: add nullable claim_token to OutboxEvent and a forward Alembic revision after verified single head, never rewrite applied revisions. A short transaction claims eligible rows with FOR UPDATE SKIP LOCKED, increments attempts, sets token and locked_at, and returns detached event envelope snapshots; commit before publication. Use a short claim batch (start 1-10, sized to delivery deadline); do not allow claim expiration while queued behind slow publishes. External dispatch must use the existing bounded executor. A second short transaction marks published or failed using WHERE id=:id AND status='processing' AND claim_token=:token; check RETURNING. Clear token/locked_at only when the owner matches. Retain receipt in the same acknowledgement transaction for broker-only handlers. DB-mutating consumers must atomically record receipt with their domain mutation, not move their mutation outside its transaction. Review meetings handlers separately before applying this architecture to them. External handlers must be idempotent at the business-operation level; setting Celery task_id alone does not deduplicate delivery. Never promise exactly-once delivery across PostgreSQL and Redis.
-4. Proposed repository finalization core for broker-only handler after schema migration (requires existing imports plus sqlalchemy.update; use per-event lease owner, not a global process token):
-
-```python
-async def mark_published_owned(self, event_id: str, token: str) -> bool:
-    result = await self.db.execute(
-        update(OutboxEvent)
-        .where(OutboxEvent.id == event_id,
-               OutboxEvent.status == "processing",
-               OutboxEvent.claim_token == token)
-        .values(status="published", published_at=datetime.now(UTC),
-                locked_at=None, claim_token=None, last_error=None)
-        .returning(OutboxEvent.id)
-    )
-    return result.scalar_one_or_none() is not None
-```
-5. Apply analogous owner predicate to failure and renewal, use stable event identity for downstream idempotency, explicitly test crash after broker success before DB acknowledgement. Retain bounded retry, dead-letter behavior and receipt semantics.
-FILES TO MODIFY: affected files above as needed; existing outbox integration tests (exact paths not retrieved; locate with git ls-files 'backend/tests/*outbox*' before editing).
-FILES TO CREATE: one forward migration only if implementing fenced lease; exact filename not asserted because full Alembic graph unavailable.
-FILES TO MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: shorter lock/connection holding, reduced duplicate work after crash; extra commits in intermediate fix may raise database load. Unmeasured.
-IMPLEMENTATION COMPLEXITY: Medium for intermediate; High for full split.
-REGRESSION RISKS: duplicate broker delivery; premature recovery of live claim; broken atomicity for database consumers. Fencing and per-handler idempotency are mandatory before full split.
-PREREQUISITES: BE-003 scheduler, verify existing consumer contracts.
-ACCEPTANCE CRITERIA: successful prior event remains published after subsequent failure; stale owner cannot finalize; no checked-out SQL connection while blocked external broker call in full solution; duplicate events do not duplicate logical jobs; unknown events still dead-letter.
-VERIFICATION COMMANDS:
-  git ls-files '*outbox*' 'backend/tests/*event*'
-  backend/.venv/bin/python -m pytest backend/tests -k 'outbox or consumer_receipt' -q
-  cd backend && uv run alembic heads && uv run alembic check
-  (Alembic check on disposable migrated PostgreSQL only.)
-
-ISSUE ID: BE-007
-TITLE: Database pool budget excludes standalone messaging worker
-PRIORITY: P1
-CATEGORY: Capacity accounting
-STATUS: Confirmed (static accounting omission); actual pool exhaustion not measured
-AFFECTED FILES: backend/core/db/session.py; backend/core/config.py; backend/modules/messaging/worker.py; infra/docker-compose.yml; infra/.env.example.
-AFFECTED LOCATIONS: session.py:47-73,120-126,132-150,161-169; config.py:60-74,102; messaging/worker.py:31,527-528,1642-1676; compose:250-267.
-CURRENT PROBLEM: aggregate_connection_budget only counts API and Celery pools. Messaging imports and uses the default API engine/SessionLocal, runs in another process, and closes that engine on shutdown. With one messaging process the default capacity increases from 23 to 38, but reported capacity remains 23. Migration/admin connections and external processes also need reserved headroom.
-ROOT CAUSE: budget calculator predates standalone worker deployment; service count can differ from actual process count.
-BEST SOLUTION: retain current pool implementation; add explicit messaging process count and reserved connection count. Do not blindly swap messaging to the smaller Celery pool, since multiple async jobs and heartbeat/recovery share its capacity.
-IMPLEMENTATION STEPS:
-1. In Settings near API_INSTANCE_COUNT and CELERY_WORKER_INSTANCE_COUNT, add:
-
-```python
-MESSAGING_WORKER_INSTANCE_COUNT: int = Field(default=1, ge=0)
-DB_RESERVED_CONNECTIONS: int = Field(default=5, ge=0)
-```
-Default one is conservative only when MESSAGING_ENABLED. Operators must set actual process counts; zero is appropriate only with no standalone process. Five is an illustrative starting reserve, not a measured requirement; set based on migrations, DBA, monitoring and other DB users.
-2. In aggregate_connection_budget, replace `total = api_total + worker_total` and extend returned dictionary:
-
-```python
-messaging_total = (
-    settings.MESSAGING_WORKER_INSTANCE_COUNT * api_per_process
-    if settings.MESSAGING_ENABLED else 0
-)
-reserved = settings.DB_RESERVED_CONNECTIONS
-total = api_total + worker_total + messaging_total + reserved
-```
-Add `"messaging_total": messaging_total, "reserved": reserved` alongside existing keys. Update formula in describe_database_pool_policy at lines 121-126; clarify API_INSTANCE_COUNT means all Uvicorn processes across replicas, not only containers. If other consumers expect `total` to mean app-only connections, preserve that field and expose `total_with_reserve` for budget comparison instead; verify callers first.
-3. Pass explicit settings through deployment configuration, document matching values in infra/.env.example. Enforce budget in existing production configuration validation only after all deploy counts and existing callers are verified. Test feature off/on, multi-replica and over-budget boundaries.
-FILES TO MODIFY: above and existing pool policy tests (locate exact test paths locally).
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: avoids false capacity assurances and reduces risk of pool exhaustion; no direct measured performance gain.
-IMPLEMENTATION COMPLEXITY: Low.
-REGRESSION RISKS: inaccurate process counts or overly strict production validation; account for reserved/admin connections once, not twice.
-PREREQUISITES: BE-002 configuration parity.
-ACCEPTANCE CRITERIA: default example with enabled single messaging process reports 38 app connections and 43 including illustrative reserve; disabled messaging reports 23 app connections; deployment counts match actual topology; no connection errors under target load.
-VERIFICATION COMMANDS:
-  backend/.venv/bin/python -m pytest backend/tests -k 'connection_budget or pool_policy' -q
-  psql "$PGURL" -c 'SHOW max_connections;'
-  psql "$PGURL" -c 'SELECT application_name, state, count(*) FROM pg_stat_activity GROUP BY 1,2;'
-Use PGURL with a PostgreSQL-compatible DSN in an authorized test environment; do not expose credentials in logs.
-
-ISSUE ID: BE-009
-TITLE: Redundant SELECT after inserting outbox event
-PRIORITY: P2
-CATEGORY: SQL round trips
-STATUS: Confirmed (static)
-AFFECTED FILES: backend/modules/events/repository.py
-AFFECTED LOCATIONS: enqueue, lines 24-53.
-CURRENT PROBLEM: INSERT RETURNING only id, then db.get() to materialize the new row. The insert can return the ORM row directly, as the AI repository already does.
-ROOT CAUSE: unnecessary scalar ID round trip.
-BEST SOLUTION: replace lines 35-43 only, preserving conflict verification and public return type.
-
-```python
-statement = (
-    insert(OutboxEvent).values(**values).on_conflict_do_nothing().returning(OutboxEvent)
-)
-inserted_event = (await self.db.scalars(statement)).one_or_none()
-if inserted_event is not None:
-    return inserted_event
-```
-IMPLEMENTATION STEPS: use block above, retain lines 45-53 unchanged, test successful INSERT and conflicting event/dedupe key behavior. Note that independent fresh DomainEvent identities with same dedupe_key currently conflict by design (_same_event includes event_id and payload timestamp); review producer retry semantics before altering that protection. Do not loosen payload equivalence silently.
-FILES TO MODIFY: backend/modules/events/repository.py and existing outbox tests.
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: one SQL round trip removed per newly inserted event if current db.get performs SELECT; no latency percentage measured.
-IMPLEMENTATION COMPLEXITY: Low.
-REGRESSION RISKS: ORM default/RETURNING behavior; verify actual PostgreSQL dialect integration.
-PREREQUISITES: none.
-ACCEPTANCE CRITERIA: normal insert emits one statement; conflicting identity handling unchanged; no schema changes.
-VERIFICATION COMMANDS:
-  backend/.venv/bin/python -m pytest backend/tests -k 'outbox' -q
-
-PHASE 2 — Concurrency and resource optimization
-
-ISSUE ID: BE-005
-TITLE: Evaluation lease is activity-renewed rather than independently heartbeated
-PRIORITY: P1
-CATEGORY: Job recovery / fencing
-STATUS: Requires verification (lease expiry path confirmed, production timing not measured)
-AFFECTED FILES: backend/modules/ai/evaluations.py; backend/modules/ai/repository.py; backend/modules/ai/jobs.py; backend/tests/unit/ai/evaluations/test_execution.py.
-AFFECTED LOCATIONS: evaluations.py:90-115,241-283,344-394,395-498; repository.py:717-758; jobs.py:97-123.
-CURRENT PROBLEM: ownership checks extend lease to five minutes at case start or persistence; a long provider/RAG operation, queue stall or infrastructure delay may exceed the lease. Recovery can requeue the run while old work is still in flight. Deterministic case IDs and receipt accounting already limit duplicates; preserve those. The default AI request timeout alone does not bound total multi-stage execution.
-ROOT CAUSE: no independent heartbeat over the full evaluation lifecycle in execute_evaluation_run.
-BEST SOLUTION: add a single heartbeat using fresh SessionLocal, and distinguish lost ownership from a normal case failure. Do not add a queue or separate worker.
-IMPLEMENTATION STEPS:
-1. Add private exception and helper in evaluations.py near _execution. Existing owns_evaluation_run already locks and renews, so reuse it and commit in that same fresh session.
-
-```python
-class EvaluationLeaseLost(RuntimeError):
-    pass
-
-
-async def _renew_evaluation_lease(run_id: str, owner: str) -> None:
-    from backend.core.db.session import SessionLocal  # noqa: PLC0415
-
-    while True:
-        await asyncio.sleep(60)
-        async with SessionLocal() as db:
-            if not await AiRepository(db).owns_evaluation_run(run_id, owner):
-                raise EvaluationLeaseLost("Evaluation execution lease lost")
-            await db.commit()
-```
-2. Replace the `_run_evaluation_cases` call at lines 377-381 with the following structured lifetime, using the existing asyncio import:
-
-```python
-async with asyncio.TaskGroup() as group:
-    heartbeat = group.create_task(_renew_evaluation_lease(evaluation_run_id, owner))
-    try:
-        await self._run_evaluation_cases(
-            prompt=prompt, dataset_id=dataset_id, evaluation_run_id=evaluation_run_id
-        )
-    finally:
-        heartbeat.cancel()
-```
-3. Replace generic RuntimeError for lost lease at lines 111 and 257 with EvaluationLeaseLost. In _worker, add `except EvaluationLeaseLost: raise` before broad `except Exception`. On TaskGroup failure, before flushing pending, check owner through a fresh session; skip stale-owner writes, preserve original error and let replacement worker recover. Ensure status finalization remains fenced (lines 485-498). Do not swallow cancellation. Race: heartbeat can observe completed state if finalization commits immediately before heartbeat check. Move _end_evaluation_run(status="completed") from _run_evaluation_cases into execute_evaluation_run after TaskGroup has stopped heartbeat; verify all other callers/tests before moving. On heartbeat loss, do not mark old run failed unless ownership still valid. Test ExceptionGroup paths, cancellation and pending persistence.
-4. Starting heartbeat 60s, lease 300s, case concurrency unchanged 3. Benchmark checkout duration and test worker kill, live lease longer than 300s, stalled heartbeat, duplicate delivery, old-owner writes rejected and deterministic case ID behavior. Heartbeat adds one short DB transaction/minute per active run.
-FILES TO MODIFY: above.
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: fewer false recoveries and duplicate attempts; minimal periodic DB overhead. Unmeasured.
-IMPLEMENTATION COMPLEXITY: Medium.
-REGRESSION RISKS: cancelling a provider request does not guarantee remote cancellation; race with completion; heartbeat blocked by database; preserve fencing and uncertain-outcome handling.
-PREREQUISITES: BE-003 recovery scheduler and BE-006 initialization state handling.
-ACCEPTANCE CRITERIA: run with long case remains owned while heartbeat healthy; recovery only claims expired lease; heartbeat cancels promptly after run; failed renewal prevents stale persistence; no shared sessions across tasks.
-VERIFICATION COMMANDS:
-  backend/.venv/bin/python -m pytest backend/tests/unit/ai/evaluations/test_execution.py -q
-
-ISSUE ID: BE-006
-TITLE: Evaluation prompt resolution occurs before atomic claim
-PRIORITY: P1
-CATEGORY: Permanently queued jobs
-STATUS: Confirmed (static failure path)
-AFFECTED FILES: backend/modules/ai/evaluations.py; backend/modules/ai/jobs.py; backend/modules/ai/repository.py; backend/workers/tasks.py; backend/tests/unit/ai/evaluations/test_execution.py.
-AFFECTED LOCATIONS: evaluations.py:327-342,344-394; jobs.py:108-123; tasks.py:102-115.
-CURRENT PROBLEM: _execution_prompt may raise if user/dataset/version/template is missing or access revoked, before claimed becomes True. Exception branch only finalizes when claimed. The outbox can already mark dispatch published. Recovery scans running rows only. A matching queued run can therefore stay queued after initialization fails.
-ROOT CAUSE: error handling is gated by a state transition performed after potentially failing validation.
-BEST SOLUTION: keep payload identity validation first; atomically claim and commit before initialization; then resolve prompt and commit read transaction before launching workers. A transient initialization error may fail the run under current semantics; if retry required, explicitly classify and requeue with bounded attempt count/outbox rather than broad retry.
-IMPLEMENTATION STEPS:
-1. In execute_evaluation_run replace lines 363-381 as follows (before BE-005 heartbeat integration):
-
-```python
-token = _execution.set((evaluation_run_id, owner, execution_run.created_at))
-claimed = await self.repo.claim_evaluation_run(evaluation_run_id, owner=owner)
-if not claimed:
-    await self.db.rollback()
-    logger.info("Evaluation run %s already claimed/executed; skipping", evaluation_run_id)
-    return
-await self.db.commit()
-prompt = await self._execution_prompt(user_id, dataset_id, prompt_version_id)
-await self.db.commit()
-await self._run_evaluation_cases(
-    prompt=prompt, dataset_id=dataset_id, evaluation_run_id=evaluation_run_id
-)
-```
-2. Keep the payload identity guard at 356-362. Existing _end_evaluation_run handles claimed failures with owner fencing. Use separate recovery reconciliation for historical queued runs: find queued rows whose matching outbox event was published/dead-lettered and whose age exceeds a documented threshold, lock and create a fresh dedupe identity with bounded attempt count or mark terminal. Do not requeue every queued run; broker messages may still be pending. Review exact schema and existing event dedupe semantics before implementing historical repair.
-3. Test missing prompt version, revoked template ownership, duplicate task and mismatched payload. No provider should execute for invalid ownership.
-FILES TO MODIFY: above as needed.
-FILES TO CREATE/MERGE/DELETE: none for primary fix.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: failure state observable and avoids indefinitely queued evaluations for this path; unmeasured.
-IMPLEMENTATION COMPLEXITY: Low for primary fix; Medium for repair.
-REGRESSION RISKS: invalid requests consume one claim attempt; transient database errors need explicit retry policy; retain identity guard.
-PREREQUISITES: none.
-ACCEPTANCE CRITERIA: valid matching run becomes failed when prompt resolution fails; unrelated user payload never claims run; successful runs and duplicate deliveries remain correct.
-VERIFICATION COMMANDS:
-  backend/.venv/bin/python -m pytest backend/tests/unit/ai/evaluations/test_execution.py -q
-
-PHASE 3 — API/network performance
-No standalone API/cache defect established by the inspected subset. BE-004 and BE-008 target external I/O inside DB transactions. Do not add caching or new HTTP client abstractions without tracing existing providers/cache lifecycle. Review core/cache.py and application lifespan next.
-
-PHASE 4 — AI, RAG and memory optimization
-
-ISSUE ID: BE-008
-TITLE: Memory extraction keeps database transaction open across LLM execution
-PRIORITY: P1
-CATEGORY: Database-bound plus network-bound AI workflow
-STATUS: Confirmed (static transaction boundary); measured impact unavailable
-AFFECTED FILES: backend/modules/memory/jobs.py; backend/modules/memory/service.py; backend/modules/memory/sources.py; backend/modules/memory/repository.py; backend/tests/integration/memory/test_jobs.py.
-AFFECTED LOCATIONS: jobs.py:228-279,280-291; service.py:1688-1795; sources.py:91-139.
-CURRENT PROBLEM: worker resolves canonical source, claims a durable extraction receipt, resolves policy and calls process_turn_memories(commit=False). The service re-resolves evidence and awaits extractor.extract_with_metadata; db.commit only after processing all candidates. Thus the transaction spans model latency and candidate processing. Do not simply commit before provider execution: durable extraction claim currently shares the transaction and may represent completion/deduplication. Doing so could permanently suppress retries after a crash.
-ROOT CAUSE: source read, extraction deduplication, external generation and write transaction share one session/transaction lifetime.
-BEST SOLUTION: split snapshot, extraction, and revalidated persistence while keeping existing Redis lease and DB receipt semantics. No new framework. Exact replacement of whole methods is unsafe without inspecting receipt model and _persist_candidate internals; use the following precise staged design, then adapt existing code.
-IMPLEMENTATION STEPS:
-1. Inspect claim_extraction and migration 0046_memory_extraction_receipts.py before changing atomicity. Capture immutable canonical source, source revision, policy and permission snapshot in short read-only session; release it before provider call. Do not mark durable completion yet.
-2. Extract the existing service.py:1743-1779 LLM candidate generation portion into a small private pure orchestration helper that accepts the validated snapshot and has no AsyncSession calls. Preserve secret checks, meeting allowed types, error taxonomy and staged-review requirements. Keep provider timeout and current policy context active.
-3. In a new short persistence transaction, re-resolve source and compare revision, organization, policy and current access. If policy became more restrictive, discard candidates; never persist results from now-disallowed processing. Atomically claim durable receipt and persist only the approved staged proposals. On failure roll back both receipt and proposals. If _persist_candidate performs LLM/embedding/network calls, prepare that portion outside the transaction and revalidate again before writes, or retain it pending safe separation. Do not perform external side effects in the transaction without idempotency/reconciliation.
-4. Intended control-flow template for jobs.py; helper names below are proposed private extractions, not existing methods and not a paste-ready whole-file patch:
-
-```python
-async with SessionLocal() as read_db:
-    snapshot = await load_authorized_source_snapshot(read_db, ...)  # extract existing reads
-# Redis lease heartbeat remains active across all stages.
-candidates = await extract_validated_candidates(snapshot)  # no database session
-async with SessionLocal() as write_db:
-    await revalidate_source_and_policy(write_db, snapshot)
-    if await claim_existing_extraction_receipt(write_db, snapshot):
-        await persist_staged_candidates(write_db, snapshot, candidates)
-        await write_db.commit()
-# Mark Redis completion only after durable commit.
-```
-5. Test duplicate extraction, lease loss, crash before/after commit, source deletion/revision change, organization policy change, revoked membership, disabled memory, no candidate output and provider failure. Preserve Redis completion fencing and canonical source identity. The Redis lease is not a substitute for DB idempotency.
-FILES TO MODIFY: above after reviewing current receipt/persistence implementation.
-FILES TO CREATE/MERGE/DELETE: none anticipated; if receipt state must change, create a forward migration only after checking head and existing constraints.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: reduce DB checkout duration from model-duration-plus-SQL to SQL windows; potentially lower pool contention. Actual gain unmeasured.
-IMPLEMENTATION COMPLEXITY: High.
-REGRESSION RISKS: stale snapshot, duplicate provider calls, privacy violation, lost receipt, incorrect staging. Prefer correctness over speed.
-PREREQUISITES: BE-001, BE-002, verify durable receipt schema.
-ACCEPTANCE CRITERIA: mocked slow extractor holds no DB connection; receipt+proposal persistence atomic; same source revision deduplicates; deleted/revoked/changed source cannot be persisted; no raw content in Celery payload.
-VERIFICATION COMMANDS:
-  backend/.venv/bin/python -m pytest backend/tests/integration/memory/test_jobs.py backend/tests/unit/memory/test_extraction.py backend/tests/security/tenant_isolation/test_memory.py -q
-
-ISSUE ID: BE-010
-TITLE: Low-volume evaluation results wait for full batch or end-of-run
-PRIORITY: P2
-CATEGORY: Incremental persistence / progress latency
-STATUS: Confirmed (static); impact unmeasured
-AFFECTED FILES: backend/modules/ai/evaluations.py; backend/tests/unit/ai/evaluations/test_execution.py.
-AFFECTED LOCATIONS: _persist_evaluation_results, lines 118-132; _commit_results,90-115; queue capacity,402-408.
-CURRENT PROBLEM: existing bounded result queue and batch persistence are good, but a batch only flushes at 200 items or sentinel. A slow evaluation of fewer cases can show zero progress until all finish and keep many completed results in volatile memory. Deterministic AI run IDs support partial crash recovery, but committed result latency remains high.
-ROOT CAUSE: batch size threshold without a time threshold.
-BEST SOLUTION: add monotonic flush deadline using asyncio.wait_for; keep existing queue bound, pending map and idempotent upsert.
-IMPLEMENTATION STEPS:
-1. Add `_EVALUATION_FLUSH_INTERVAL_SECONDS = 5.0` near line 25; replace _persist_evaluation_results:
-
-```python
-async def _persist_evaluation_results(
-    results: asyncio.Queue[_EvaluationCaseResult | None],
-    evaluation_run_id: str,
-    pending: dict[str, _EvaluationCaseResult],
-) -> None:
-    batch: list[_EvaluationCaseResult] = []
-    loop = asyncio.get_running_loop()
-    deadline = 0.0
-    while True:
-        try:
-            if batch:
-                result = await asyncio.wait_for(results.get(), max(0.0, deadline - loop.time()))
-            else:
-                result = await results.get()
-        except TimeoutError:
-            await _commit_results(evaluation_run_id, batch, pending)
-            batch.clear()
-            continue
-        if result is None:
-            if batch:
-                await _commit_results(evaluation_run_id, batch, pending)
-            return
-        if not batch:
-            deadline = loop.time() + _EVALUATION_FLUSH_INTERVAL_SECONDS
-        batch.append(result)
-        if len(batch) >= _EVALUATION_PERSIST_BATCH or loop.time() >= deadline:
-            await _commit_results(evaluation_run_id, batch, pending)
-            batch.clear()
-```
-2. Existing cancellation flush in lines 470-476 remains, subject to BE-005 owner check. Preserve pending removal only after commit. Add low-volume test with one result, no sentinel, short monkeypatched interval; assert persistence occurs before end-of-run. Test rapid producer, final sentinel, cancellation during commit, timeout on empty queue.
-FILES TO MODIFY: above.
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: progress visible approximately every configured interval when results exist (plus DB time), reduced uncommitted window; possible additional small commits. Unmeasured.
-IMPLEMENTATION COMPLEXITY: Low.
-REGRESSION RISKS: excessive commits if interval too short; timeout/cancellation edge cases. Keep interval tunable only if measured need.
-PREREQUISITES: BE-005 for lease-loss behavior; can implement timer independently.
-ACCEPTANCE CRITERIA: low-volume result persists before sentinel, queue remains bounded, final accounting identical, no duplicate counters.
-VERIFICATION COMMANDS:
-  backend/.venv/bin/python -m pytest backend/tests/unit/ai/evaluations/test_execution.py -q
-
-PHASE 5 — Code reduction and dependency simplification
-Only BE-009 has a justified immediate source reduction. Do not remove stable libraries based only on manifest. See section 8 for conditional image/dependency investigation.
-
-PHASE 6 — Infrastructure and production readiness
-
-ISSUE ID: BE-002
-TITLE: Compose Celery worker does not receive API memory/provider configuration
-PRIORITY: P1
-CATEGORY: Deployment configuration drift
-STATUS: Confirmed (static); conditional on containerized optional features
-AFFECTED FILES: infra/docker-compose.yml; infra/.env.example; infra/backend.Dockerfile; backend/core/config.py; backend/modules/memory/config.py; backend/modules/memory/jobs.py; backend/pyproject.toml.
-AFFECTED LOCATIONS: compose:1-99 (anchors),180-207 (api),208-249 (worker),250-267 (messaging); Dockerfile:6-9; config.py:276,459,486; memory/config.py:57-95.
-CURRENT PROBLEM: API and messaging-worker merge messaging and memory anchors, but Celery worker gets only AI_ENABLED and AI_COMPATIBLE_BASE_URL plus basic settings. MEMORY_ENABLED/provider, model config, API key, AI timeout, processing policy and embedding settings are missing from the worker environment. Dockerfile supports UV_EXTRAS but Compose passes no build args; enabling SDK-dependent optional capabilities may not install their dependencies. Build extra failure is a conditional risk, not a verified runtime error.
-ROOT CAUSE: duplicated partial environment definitions and no explicit optional dependency selection for Compose builds.
-BEST SOLUTION: separate shared inference/policy configuration from messaging credentials; share memory configuration with API and Celery only as required. Keep secrets least-privilege. Do not simply give every worker every messaging credential.
-IMPLEMENTATION STEPS:
-1. Extract AI-related entries from x-messaging-environment into new shared anchor x-ai-environment; keep exactly the existing defaults. For example, move AI_MAX_OUTPUT_TOKENS, AI_LOCAL_MODEL_NAME, AI_COMPATIBLE_DEFAULT_MODEL, AI_COMPATIBLE_API_MODE, AI_COMPATIBLE_REASONING_MODE, AI_MODEL_REGISTRY_JSON, AI_ALLOW_UNREGISTERED_MODELS, AI_MAX_CONCURRENT_REQUESTS, PROCESSING_POLICY, AI_TRUSTED_INFERENCE_ENDPOINTS, AI_COMPATIBLE_BASE_URL, AI_COMPATIBLE_API_KEY, AI_ENABLED and AI_REQUEST_TIMEOUT_SECONDS. Preserve existing memory anchor, avoid duplicate keys.
-2. Apply merges at each existing environment block. Exact edit snippets (only replace merge/duplicate AI entries; retain DATABASE_URL, JWT, etc.):
-
-```yaml
-# api.environment and messaging-worker.environment
-<<: [*ai-environment, *messaging-environment, *memory-environment]
-# worker.environment
-<<: [*ai-environment, *memory-environment]
-```
-Remove duplicate worker AI_ENABLED and AI_COMPATIBLE_BASE_URL at lines 224-225. Add only required RAG/AI/MCP feature flags/provider config after inspecting current settings; do not enable optional features by default. Confirm no secrets unnecessarily enter migrate or scheduler service.
-3. For API and worker and messaging-worker build definitions, add:
-
-```yaml
-      args:
-        UV_EXTRAS: ${BACKEND_UV_EXTRAS:-}
-```
-Document in infra/.env.example (example only):
-
-```dotenv
-# Default lightweight image; opt in only to extras required by deployment.
-BACKEND_UV_EXTRAS=
-# Example for enabled hosted memory and AI adapter: --extra memory --extra ai
-```
-Check actual provider imports and installed packages before selecting extras (memory=mem0ai, ai=pydantic-ai-slim, agentic=mcp/jsonschema). Native PostgreSQL memory may require RAG dependencies rather than mem0ai. No blanket --all-extras in production. Dockerfile currently shell-expands the argument into uv flags; use only operator-controlled build config.
-4. Use resolved Compose config to compare required keys between API and Celery without printing secret values. Verify disabled and enabled profiles separately; verify worker's memory provider and canonical embedding settings match API. Production APP_ENV validation and explicit secrets remain mandatory; dev example defaults are not treated as production vulnerabilities. Confirm actual worker can import optional providers and handle one real test job.
-FILES TO MODIFY: infra/docker-compose.yml; infra/.env.example; optionally existing Compose smoke tests (not retrieved).
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none; select existing extras only.
-EXPECTED IMPACT: restores consistent configuration and avoids unnecessary dependency installs in base images; actual image size not measured.
-IMPLEMENTATION COMPLEXITY: Medium.
-REGRESSION RISKS: changing default provider behavior, sharing excessive credentials, YAML merge ordering. Keep optional features disabled by default and test resolved config.
-PREREQUISITES: BE-001.
-ACCEPTANCE CRITERIA: API/Celery have same applicable provider/policy/memory config; workers do not receive unrelated messaging credentials; base profile remains functional; enabled extras available in image.
-VERIFICATION COMMANDS:
-  docker compose -f infra/docker-compose.yml --profile app --profile worker config --quiet
-  docker compose -f infra/docker-compose.yml --profile app --profile worker config --services
-  docker compose -f infra/docker-compose.yml --profile worker build worker
-  docker compose -f infra/docker-compose.yml --profile worker run --rm --no-deps worker python -c 'from backend.core.config import settings; print(settings.AI_ENABLED, settings.MEMORY_ENABLED)'
-Run enabled-profile tests with non-production credentials and disposable dependencies; never print rendered secret-bearing config.
-
-ISSUE ID: BE-003
-TITLE: Compose worker profile omits Celery Beat scheduler
-PRIORITY: P1
-CATEGORY: Job recovery / periodic publication
-STATUS: Confirmed for inspected Compose profile; external Beat deployment requires verification
-AFFECTED FILES: infra/docker-compose.yml; backend/workers/run_worker.py; backend/workers/celery_app.py; backend/modules/events/jobs.py; backend/modules/ai/evaluations.py; backend/modules/ai/jobs.py.
-AFFECTED LOCATIONS: compose:208-249; run_worker.py:5-25; celery_app.py:32-78; evaluations.py:321-325; ai/jobs.py:70-94; events/jobs.py:8-24.
-CURRENT PROBLEM: worker_main starts only Celery worker, no --beat; Compose has no beat service. Existing beat_schedule contains outbox publication and recovery tasks. Under this Compose-only topology and absent an external scheduler, queued evaluation/outbox events may never publish and periodic recovery/retention tasks do not run. Do not report this as globally broken without checking other deployment scripts or a separately running scheduler.
-ROOT CAUSE: periodic task definitions do not themselves run a scheduler.
-BEST SOLUTION: run exactly one Beat scheduler for the deployment. Reuse Celery; no new dependency. Prefer explicit separate scheduler rather than --beat on every replicated worker. One scheduler is justified by existing functionality.
-IMPLEMENTATION STEPS:
-1. Verify local deployment entrypoints before adding anything: `git grep -n -E 'celery.*beat|run_beat|--beat' -- infra backend README.md Makefile` and inspect actual process list. If an external scheduler is already required, document and test instead of starting another.
-2. For self-contained Compose profile, add under services in infra/docker-compose.yml (reuse shared infrastructure environment where available; do not copy provider secrets):
-
-```yaml
-  beat:
-    profiles: ["worker"]
-    build:
-      context: ..
-      dockerfile: infra/backend.Dockerfile
-      args:
-        UV_EXTRAS: ${BACKEND_UV_EXTRAS:-}
-    environment:
-      APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
-      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      RATE_LIMIT_FAIL_OPEN: ${RATE_LIMIT_FAIL_OPEN:-true}
-      LOG_TO_FILE: "false"
-      LOG_TO_CONSOLE: "true"
-      LOG_FORMAT: json
-    command: ["celery", "-A", "backend.workers.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
-    healthcheck:
-      disable: true
-    depends_on:
-      redis:
-        condition: service_healthy
-```
-This is a dev Compose snippet, not a complete production environment. The existing backend settings enforce additional production requirements; reuse validated shared config as needed, and pass actual broker/queue settings consistently. Use writable schedule directory, avoid inheriting API HTTP health check. If durable Beat schedule across restarts is required, use a small writable named volume; verify ownership under uid 10001. Observe scheduler heartbeat/task publication through existing worker metrics rather than fake HTTP health checks. Do not scale beat replicas.
-3. Migration gating: inspected API/worker depend only on DB/Redis health, while messaging-worker waits for migrate success. For fresh standalone Compose deployments ensure `migrate` profile includes app and worker (or deploy explicitly first), then add `migrate: {condition: service_completed_successfully}` under API and worker depends_on. Beat should start after worker/migrations readiness where needed. Verify this against existing deployment scripts; do not run migrations independently on multiple API replicas. No database reset.
-FILES TO MODIFY: infra/docker-compose.yml; infra/.env.example (document scheduler only if required); existing deployment documentation if needed.
-FILES TO CREATE/MERGE/DELETE: none.
-DEPENDENCIES TO ADD/REMOVE: none.
-EXPECTED IMPACT: restores periodic publication/recovery in self-contained Compose, modest scheduler process overhead; unmeasured.
-IMPLEMENTATION COMPLEXITY: Medium.
-REGRESSION RISKS: duplicate schedulers, settings mismatch, stale schedule file, profile dependency conflicts. Ensure one scheduler and test migration ordering.
-PREREQUISITES: BE-002.
-ACCEPTANCE CRITERIA: worker profile includes one scheduler or documented external equivalent; queued outbox event reaches worker; stale-job recovery and retention tasks execute; fresh DB migration succeeds before consuming jobs; no duplicate periodic publication due to multiple schedulers.
-VERIFICATION COMMANDS:
-  docker compose -f infra/docker-compose.yml --profile app --profile worker config --quiet
-  docker compose -f infra/docker-compose.yml --profile worker config --services
-  docker compose -f infra/docker-compose.yml logs --tail=100 beat worker
-Run only against disposable services or existing authorized environment; verify outbox event transitions and scheduled tasks.
-
-PHASE 7 — Testing and performance verification
-See sections 9-11. No test runs performed in this audit environment.
-
-5. CONCURRENCY AND RESOURCE OPTIMIZATION PLAN
--------------------------------------------
-Keep existing Celery prefork concurrency 2 as a baseline, not a throughput guarantee. API concurrency, DB pool and LLM provider limits multiply across replicas. Evaluation workers default 3 per run; case queue 2x concurrency and result queue 200 are already bounded. No new process pool or thread pool is recommended. Broker executor is already bounded (async_dispatch.py:255-276); avoid replacing it with unbounded to_thread submissions. Outbox dispatch is network/DB bound: start serial, release transaction around external publication after fencing. Memory extraction is network/DB bound: split phases, not parallel writes on a shared session. Messaging uses separate async process; start existing configured concurrency 4 and account for heartbeat/cleanup DB operations. For transcription, embedding and OCR (not reviewed), classify CPU/GPU/memory use via profiling; do not assume GIL-free Python because Docker uses python:3.14-slim. Check runtime with `python -c 'import sys; print(sys.version, getattr(sys,"_is_gil_enabled",lambda: "unknown")())'`. Avoid nested CPU thread oversubscription. No numerical improvement estimate without measurement.
-
-6. DATABASE OPTIMIZATION PLAN
------------------------------
-Immediate changes: BE-004 transaction lifetime, BE-007 aggregate capacity, BE-009 redundant insert query, BE-008 extraction transactions, BE-005/006 evaluation fencing.
-Index observations: outbox_events has (status, available_at), separate indexed fields, unique event_id definition plus unique=True/index=True (models.py:14-43). Potential redundant unique structures require actual migration/catalog verification; do NOT drop based solely on ORM flags. Outbox query includes OR of pending/processing and ORDER BY created_at. Assess with representative pending/processing fractions before adding partial/composite indexes. No pgvector index change recommended without actual query plans, index definitions and recall measurements.
-Safe read-only diagnostic SQL (test database with representative data):
-  SELECT relname, indexrelname, idx_scan, pg_size_pretty(pg_relation_size(indexrelid)) FROM pg_stat_user_indexes ORDER BY relname, indexrelname;
-  SELECT pid, application_name, state, wait_event_type, wait_event, now()-xact_start AS transaction_age FROM pg_stat_activity WHERE xact_start IS NOT NULL ORDER BY xact_start;
-  SELECT indexname,indexdef FROM pg_indexes WHERE tablename IN ('outbox_events','outbox_consumer_receipts');
-  EXPLAIN (BUFFERS) SELECT * FROM outbox_events WHERE available_at<=now() AND (status='pending' OR (status='processing' AND locked_at<now()-interval '300 seconds')) ORDER BY created_at LIMIT 100;
-Use EXPLAIN ANALYZE only on representative disposable datasets. For lock/claim queries beware that ANALYZE executes the statement. Enable pg_stat_statements only if already supported or after DBA approval. Inspect SHOW max_connections, shared_buffers, work_mem, maintenance_work_mem, effective_cache_size, idle_in_transaction_session_timeout, statement_timeout; size after measurement, not guessed RAM. No destructive changes. Verify migration graph with `cd backend && uv run alembic heads && uv run alembic current && uv run alembic check` on disposable migrated DB, including upgrade from previous deployed revision. Recent commit includes revisions 0044-0054 but graph and applied state not inspected; do not claim head=0054 solely from filenames.
-
-7. CODE REDUCTION AND ARCHITECTURE PLAN
--------------------------------------
-Keep router -> service -> repository responsibilities, existing worker entrypoints and optional feature gates. BE-009 eliminates one query and several lines; BE-002 removes duplicated environment definitions. The memory service is large (fetched source reports 2361 lines), but file length alone is not evidence that splitting it improves maintainability. BE-008 should extract only the LLM stage where it makes transaction ownership explicit. No evidence-backed file deletions, merges, dependency replacements or architecture migrations. Verify callers with git grep and configured import-linter before removing any compatibility layer. Follow root AGENTS.md and backend/AGENTS.md. Do not remove tests or validation.
-
-8. DEPENDENCY OPTIMIZATION PLAN
--------------------------------
-Manifest inspection: backend/pyproject.toml:9-54 has faster-whisper and numpy as base dependencies, optional mem0ai, boto3/botocore, langchain-community, pypdf, python-docx, tiktoken, pydantic-ai-slim, mcp, temporalio and PDF/OCR extras. Dockerfile installs ffmpeg unconditionally. These may be justified by speech or ingestion startup contracts; usage/import graph and lockfile were not inspected, so moving them to optional extras is NOT a confirmed safe fix. Profile base vs feature-enabled images, verify speech defaults and lazy imports before considering this. Retain installed dependencies and security settings until verified. Do not recommend unsupported versions or dependency replacements without current documentation. BE-002 uses existing UV_EXTRAS; no new dependency required. Existing dev tooling includes Ruff, pyright, pip-audit, vulture, memray, deptry, pylint and import-linter; prefer those before adding tools.
-
-9. PERFORMANCE BENCHMARKING PLAN
---------------------------------
-Run from a clean checkout pinned to audited SHA, then repeat at the fixed SHA using same dataset, machine, environment and provider configuration. Use disposable PostgreSQL/Redis; no production load tests. Record exact commit, Python version, GIL config, CPU count, RAM, DB settings, provider/model, feature flags, pool sizes and worker topology.
-Baseline commands (existing project instructions):
-  git rev-parse HEAD
-  git ls-files backend | wc -l
-  git ls-files 'backend/*.py' 'backend/**/*.py' | sort -u | xargs -r wc -l
-  cd backend && uv sync --locked --all-extras
-  uv run ruff check .
-  uv run ruff format --check .
-  uv run pytest -q
-  uv export --locked --all-extras --no-emit-project -o /tmp/blueprint-requirements.txt
-  uv run pip-audit --strict -r /tmp/blueprint-requirements.txt
-  cd .. && trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
-Use an existing virtual environment when already provisioned; uv sync modifies only local environment and is for the implementing agent, not executed here. Security scans need current databases and connectivity. Existing benchmark paths confirmed from commit list: backend/tests/benchmarks/ai/test_assistant_runtime_performance.py, existing RAG benchmark commands in pyproject.toml. Run targeted benchmark module with `backend/.venv/bin/python -m pytest backend/tests/benchmarks/ai/test_assistant_runtime_performance.py -q` after inspecting marks/fixtures; do not invoke live paid LLM unintentionally. Compare latency distribution, RPS, CPU/RSS and startup; DB pool wait and checkout duration; outbox queue age and throughput; evaluation progress latency; RAG recall/citation accuracy, retrieval p95, embedding throughput and TTFT. Use existing load tools if installed; choose fixed offered load and dataset; repeat warm and cold tests separately. For BE-004 inject broker delay and observe pool checkout/locks. For BE-008 inject slow fake LLM. For BE-005 inject long-duration case and clock-controlled lease expiry. For BE-001 test eager and real non-eager Celery paths. For BE-003 verify scheduler publishes once per interval, not merely running process. Record failures and uncertainty, not arbitrary gain percentages.
-
-10. PRODUCTION READINESS CHECKLIST
----------------------------------
-[ ] Source contract BE-001 fixed and verified with actual broker.
-[ ] Configuration parity and optional extras verified; production secrets not defaulted.
-[ ] Exactly one scheduler or explicit external scheduling contract; migration job succeeds before API/workers.
-[ ] All queued jobs have terminal/recovery paths; leases and owner fencing regression-tested.
-[ ] Aggregate DB budget includes API process counts, Celery children, messaging processes and reserves.
-[ ] External I/O not inside unnecessarily long transactions; outbox semantics remain at least once and idempotent.
-[ ] All migrations tested on fresh and representative upgrade database; no destructive reset.
-[ ] Verify API authorization, CSRF, SSRF, webhooks, RAG and memory tenant isolation, MCP tool approval, rate limiting; full security review not completed here.
-[ ] Validate production health/readiness, shutdown, backup restore, image size and resource limits; no production certification here.
-[ ] Full static/test/security checks and representative benchmarks complete with before/after data.
-[ ] Preserve OpenAPI contracts; if changed, run `cd frontend && npm run api:generate:all && npm run api:check`.
-
-11. FINAL ACCEPTANCE CRITERIA
------------------------------
-All source-confirmed findings resolved or explicitly accepted with rationale; conditional risks verified; every patch reviewed against current source; all affected tests pass; no API/tenant/security regression; no duplicate logical jobs; durable state transitions and migrations tested; baseline and post-fix measurements recorded. Complete source inventory, recent regression review and full runtime audit still required before describing this as a comprehensive backend audit.
-
-SUMMARY TABLES
-A. ALL FINDINGS
-ID | Priority | Phase | Issue | Complexity | Expected impact
-BE-001 | P0* | 0 | Memory task signature | Low | restores queue delivery
-BE-004 | P1 | 1 | Outbox long transactions | High | shorter locks, recoverable delivery
-BE-007 | P1 | 1 | Missing messaging in pool budget | Low | correct capacity model
-BE-009 | P2 | 1 | Redundant outbox SELECT | Low | one round trip avoided
-BE-005 | P1 | 2 | Lease activity-only renewal | Medium | fewer false recoveries (verify)
-BE-006 | P1 | 2 | Failure before claim | Low | terminal error visibility
-BE-008 | P1 | 4 | Memory LLM inside transaction | High | shorter checkout
-BE-010 | P2 | 4 | No timed flush | Low | earlier progress
-BE-002 | P1 | 6 | Compose environment parity | Medium | feature consistency
-BE-003 | P1 | 6 | No Compose Beat | Medium | periodic jobs (if no external scheduler)
-*Enabled memory path. Priorities not a claim about disabled feature impact.
-
-B. DATABASE IMPROVEMENTS
-ID | Table/query | Problem | Recommended optimization
-BE-004 | outbox_events + receipts | long batch locks | short fenced transactions
-BE-007 | engine capacity | omitted process | include messaging and reserved budget
-BE-009 | outbox_events INSERT | extra SELECT | RETURNING ORM row
-BE-005/006 | evaluation run | lease/claim ordering | heartbeat and claim-before-resolution
-BE-008 | extraction receipt + memory writes | LLM during transaction | staged revalidation
-
-C. CONCURRENCY RECOMMENDATIONS
-Operation | Current execution | Recommended execution | Starting limit | Justification
-Outbox | serial batch transaction | serial short fenced claim/publish | 1-10 claimed, 1 active publish | avoid lock retention and lease expiry
-Evaluation | bounded worker tasks | preserve + one heartbeat per run | 3 workers, 60s heartbeat | existing backpressure
-Broker | bounded executor | retain | existing configured bounds | avoid queue growth
-Messaging | standalone async | preserve | existing 4 | account for DB capacity
-Memory | async session across extraction | sequential split stages | existing limits, no increase | no shared sessions
-
-D. CODE REDUCTION
-File/module | Current problem | Recommended action | Estimated removable lines
-events/repository.py | extra SELECT branch | RETURNING model | about 3-4 net lines (unmeasured)
-infra/docker-compose.yml | duplicated partial AI config | share anchor | verify diff; no forced LOC target
-
-E. DEPENDENCY CHANGES
-Current dependency | Recommended action | Alternative | Justification
-Existing stack | retain | none | no verified replacement need
-Optional extras | explicit build selection | existing UV_EXTRAS | avoid all-extras default
-faster-whisper/numpy/ffmpeg | measure before optionalization | none selected | import/feature compatibility unverified
-
-F. FILE CONSOLIDATION
-Current files | Recommended destination | Reason
-None | none | no confirmed safe merge/delete; preserve domain boundaries
-
-G. PERFORMANCE TARGETS
-Metric | Current measured value | Target | Verification method
-API p50/p95/p99 and RPS | not measured | no regression; set SLO from baseline | representative load
-Pool checkout time | not measured | no checkout during simulated external I/O after BE-004/008 | pool instrumentation
-Outbox job recovery | not measured | no lost logical jobs; at least once | fault injection
-Evaluation progress | not measured | flush within 5s plus DB processing when results available | timed unit/integration test
-CPU/RSS/startup | not measured | no material regression at fixed workload | process metrics
-RAG quality/TTFT | not measured | preserve recall/citations, no cross-tenant leakage | existing evaluation harness
-LOC/dependencies | not measured | no unnecessary growth | git and manifest comparison
-
-H. IMPLEMENTATION ORDER
-Order | Issue ID | Prerequisites | Acceptance criteria
-1 | BE-001 | none | Celery signature and tenant propagation tests
-2 | BE-002 | BE-001 | resolved environment parity
-3 | BE-003 | BE-002 | exactly one scheduler and migration gating
-4 | BE-006 | none | prompt-resolution failure terminalizes owned run
-5 | BE-005 | BE-003,006 | long run stays leased; stale owner fenced
-6 | BE-007 | BE-002 | correct capacity total
-7 | BE-010 | BE-005 | timely durable progress
-8 | BE-009 | none | one round trip removed
-9 | BE-004 | BE-003, consumer semantics | short transactions, crash-safe idempotency
-10 | BE-008 | BE-001,002, receipt semantics | no LLM-held DB connection, atomic receipt/proposals
-
-NEXT AUDIT COVERAGE REQUIRED (not findings)
-Complete recursive file inventory and all nested AGENTS instructions; inspect every backend module and all relevant infra/CI, lockfiles, migration revisions, middleware, auth/RBAC, Redis cache, RAG/pgvector, MCP, agents, speech/meetings, storage, notifications, OAuth, monitoring and backup/restore. Review commit bd1a26668511cd9d2386be1f2afb5450e1f2b43c (memory changes) and 800ad89a4d1abe40cece1396590ac4e2061b489a (meeting improvements) against prior fixes; file lists inspected but full diffs not audited. The attached prompt's full scope remains incomplete because of repository traversal/runtime limitations. Do not invent missing filenames, findings or measurements.
+COMPLETION RULES
+Do not stop after the first few modules or a superficial grep. Maintain the coverage ledger throughout analysis. If context/time/runtime limitations prevent full depth, prioritize release blockers and shared high-risk flows, explicitly mark remaining coverage partial, and put concrete continuation checks in roadmap.txt rather than pretending the review is complete. Confirm final git diff/status shows only your intended roadmap.txt change (including untracked status if newly created); preserve pre-existing changes. Do not implement or delete anything else. In your final response give roadmap path, coverage and finding counts, top blockers, checks run/skipped and any limitations. Stop after the audit; wait for separate authorization to implement phases.

@@ -828,7 +828,7 @@ async def _whatsapp_app_partitions(  # noqa: C901, PLR0912 - explicit/legacy par
     return partitions, len(phone_ids - known)
 
 
-async def _whatsapp_ingest(  # noqa: C901 - branch preserves bounded webhook validation
+async def _whatsapp_ingest(  # noqa: C901, PLR0912 - bounded webhook validation branches
     request: Request, db: AsyncSession, installation_id: str | None
 ) -> IngestionResult:
     if not settings.MESSAGING_ENABLED or not settings.MESSAGING_WHATSAPP_ENABLED:

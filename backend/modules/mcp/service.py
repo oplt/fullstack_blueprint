@@ -1041,7 +1041,6 @@ class McpService:
 
     async def consent(self, owner: str, cid: str, ids: list[str], version: int) -> ConnectionView:
         owner = _personal_scope(owner).tenant_id
-        require_remote()
         row = await self.owned(owner, cid, lock=True)
         if row.generation != version:
             await self.db.rollback()

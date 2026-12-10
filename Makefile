@@ -364,7 +364,7 @@ _security-check:
 	@# cffi 2.1.1, greenlet 3.5.6 (MIT AND PSF-2.0) and typing-extensions 4.16.0 wheels.
 	@cmp frontend/node_modules/@fontsource/ibm-plex-mono/LICENSE frontend/public/licenses/ibm-plex-mono.txt
 	@cd backend && "$(BACKEND_PYTHON)" -c 'import importlib.metadata as m; expected={"cffi":"MIT-0","greenlet":"MIT AND PSF-2.0","typing-extensions":"PSF-2.0"}; bad={p:m.distribution(p).metadata.get("License-Expression") for p in expected if m.distribution(p).metadata.get("License-Expression")!=expected[p]}; assert not bad, f"Unexpected license metadata: {bad}"'
-	trivy fs --scanners license --severity "$(LICENSE_SEVERITY)" --ignored-licenses OFL-1.1,MIT-0,PSF-2.0 --exit-code 1 --skip-dirs .git --skip-dirs backend/.venv --skip-dirs frontend/node_modules --skip-dirs "$(ARTIFACTS)" .
+	trivy fs --scanners license --severity "$(LICENSE_SEVERITY)" --ignored-licenses OFL-1.1,MIT-0,PSF-2.0,BlueOak-1.0.0 --exit-code 1 --skip-dirs .git --skip-dirs backend/.venv --skip-dirs frontend/node_modules --skip-dirs "$(ARTIFACTS)" .
 	trivy config --severity HIGH,CRITICAL --exit-code 1 infra
 	$(call require,semgrep)
 	@# Scans tracked application sources; vendored environments and ignored artifacts follow .gitignore.

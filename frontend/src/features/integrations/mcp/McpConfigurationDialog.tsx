@@ -59,7 +59,7 @@ function message(cause: unknown) {
 }
 
 // This dialog keeps a revision-bound draft and its submission lifecycle together.
- // eslint-disable-next-line complexity
+// eslint-disable-next-line complexity
 export function McpConfigurationDialog({ title, providerId, existing, enabled, onClose, onSaved }: Props) {
     const preset = providerPresets[providerId ?? "custom"] ?? providerPresets.custom;
     const [name, setName] = useState(existing?.name ?? preset.name);
@@ -116,17 +116,17 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
         setError(null);
         setManagementAction(action);
         try {
-            let result;
-            // eslint-disable-next-line no-unused-vars
-            const revision = managementRev ?? existing?.revision ?? "";
+            const revision = existing?.revision ?? null;
+            let resultName = name.trim();
             if (action === "disable") {
-                result = await disableConfiguration(name.trim(), revision);
+                const result = await disableConfiguration(name.trim(), revision);
+                resultName = result.name;
             } else if (action === "delete") {
-                result = await deleteConfiguration(name.trim(), revision);
+                await deleteConfiguration(name.trim(), revision);
             } else {
-                result = await resetConfiguration(name.trim(), revision);
+                await resetConfiguration(name.trim(), revision);
             }
-            await onSaved(result.name);
+            await onSaved(resultName);
             setShowManagement(false);
             setManagementAction(null);
         } catch (cause) {
@@ -249,14 +249,24 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
                             <summary className="cursor-pointer text-sm font-medium">Read tool policy</summary>
                             <div className="mt-3 grid gap-2">
                                 <Label htmlFor="mcp-policy-tool">Tool to configure</Label>
-                                <NativeSelect id="mcp-policy-tool" value={policyTool}
-                                    onChange={(event) => setPolicyTool(event.target.value)}>
+                                <NativeSelect
+                                    id="mcp-policy-tool"
+                                    value={policyTool}
+                                    onChange={(event) => setPolicyTool(event.target.value)}
+                                >
                                     <option value="">Select a tool</option>
-                                    {splitList(tools).map((tool) => <option key={tool}>{tool}</option>)}
+                                    {splitList(tools).map((tool) => (
+                                        <option key={tool}>{tool}</option>
+                                    ))}
                                 </NativeSelect>
                                 {policyTool && splitList(tools).includes(policyTool) && (
-                                    <ToolPolicyFields key={policyTool} policy={policies[policyTool] ?? {}}
-                                        onChange={(policy) => setPolicies((current) => ({ ...current, [policyTool]: policy }))} />
+                                    <ToolPolicyFields
+                                        key={policyTool}
+                                        policy={policies[policyTool] ?? {}}
+                                        onChange={(policy) =>
+                                            setPolicies((current) => ({ ...current, [policyTool]: policy }))
+                                        }
+                                    />
                                 )}
                             </div>
                         </details>
@@ -325,12 +335,33 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
                     )}
                     {showManagement && (
                         <div className="rounded-md border border-border p-4 text-xs text-muted-foreground">
-                            <p>{managementAction === "disable" ? "Disabling this server will invalidate existing connections." : managementAction === "delete" ? "Deleting this server will remove all configuration and audit records." : "Resetting this server will restore the environment configuration and invalidate existing connections."}</p>
-                            <p>Expected revision: {managementRev ?? "latest"}</p>
+                            <p>
+                                {managementAction === "disable"
+                                    ? "Disabling this server will invalidate existing connections."
+                                    : managementAction === "delete"
+                                      ? "Deleting this server will remove all configuration and audit records."
+                                      : "Resetting this server will restore the environment configuration and invalidate existing connections."}
+                            </p>
+                            <p>Expected revision: {existing?.revision ?? "latest"}</p>
                             <div className="flex gap-2 mt-3">
-                                <Button type="button" variant="outline" onClick={() => setShowManagement(false)}>Cancel</Button>
-                                <Button type="button" variant="destructive" onClick={() => handleManagementAction(managementAction)} disabled={pending}>
-                                    {pending ? "Processing…" : managementAction === "disable" ? "Disable" : managementAction === "delete" ? "Delete" : "Reset"}
+                                <Button type="button" variant="outline" onClick={() => setShowManagement(false)}>
+                                    Cancel
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="destructive"
+                                    onClick={() => {
+                                        if (managementAction) void handleManagementAction(managementAction);
+                                    }}
+                                    disabled={pending || !managementAction}
+                                >
+                                    {pending
+                                        ? "Processing…"
+                                        : managementAction === "disable"
+                                          ? "Disable"
+                                          : managementAction === "delete"
+                                            ? "Delete"
+                                            : "Reset"}
                                 </Button>
                             </div>
                         </div>
@@ -352,27 +383,43 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
 /* eslint-disable no-unused-vars */
 function ToolPolicyFields({ policy, onChange }: { policy: ReadToolPolicy; onChange: (value: ReadToolPolicy) => void }) {
     const [scopes, setScopes] = useState(policy.required_scopes?.join(", ") ?? "");
-/* eslint-enable no-unused-vars */
+    /* eslint-enable no-unused-vars */
     return (
         <div className="grid gap-2">
             <label className="flex items-center gap-2">
-                <Checkbox checked={policy.enabled ?? true}
-                    onCheckedChange={(checked) => onChange({ ...policy, enabled: checked === true })} />
+                <Checkbox
+                    checked={policy.enabled ?? true}
+                    onCheckedChange={(checked) => onChange({ ...policy, enabled: checked === true })}
+                />
                 Allow this read tool
             </label>
             <Label htmlFor="mcp-policy-scopes">Required provider scopes</Label>
-            <Input id="mcp-policy-scopes" value={scopes} onChange={(event) => {
-                setScopes(event.target.value);
-                onChange({ ...policy, required_scopes: splitList(event.target.value) });
-            }} />
+            <Input
+                id="mcp-policy-scopes"
+                value={scopes}
+                onChange={(event) => {
+                    setScopes(event.target.value);
+                    onChange({ ...policy, required_scopes: splitList(event.target.value) });
+                }}
+            />
             <Label htmlFor="mcp-policy-timeout">Timeout in seconds</Label>
-            <Input id="mcp-policy-timeout" type="number" min={0.1} max={300} step={0.1}
+            <Input
+                id="mcp-policy-timeout"
+                type="number"
+                min={0.1}
+                max={300}
+                step={0.1}
                 value={policy.timeout_seconds ?? ""}
-                onChange={(event) => onChange({
-                    ...policy,
-                    timeout_seconds: event.target.valueAsNumber ? event.target.valueAsNumber : null,
-                })} />
-            <p className="text-xs text-muted-foreground">Personal accounts only. Scopes require a verified account grant.</p>
+                onChange={(event) =>
+                    onChange({
+                        ...policy,
+                        timeout_seconds: event.target.valueAsNumber ? event.target.valueAsNumber : null,
+                    })
+                }
+            />
+            <p className="text-xs text-muted-foreground">
+                Personal accounts only. Scopes require a verified account grant.
+            </p>
         </div>
     );
 }

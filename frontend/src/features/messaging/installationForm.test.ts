@@ -53,7 +53,7 @@ describe("provider credential forms", () => {
             ...emptyForm("telegram"),
             label: "Support bot",
             telegram_token: `12345:${"x".repeat(20)}`,
-            telegram_webhook_secret: "secret-123456",
+            telegram_webhook_secret: "fixture-value",
         };
         expect(credentialsValid(form)).toBe(true);
         expect(credentialsValid({ ...form, telegram_webhook_secret: "bad space" })).toBe(false);

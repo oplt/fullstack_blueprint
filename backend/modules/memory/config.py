@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 
 from backend.core.config import settings
@@ -140,6 +141,9 @@ def validate_memory_config(  # noqa: C901, PLR0915 - explicit startup validation
     resolved = config or MemoryConfig.from_settings()
     if not resolved.enabled:
         return
+    for timeout in (resolved.provider_timeout_seconds, resolved.provider_init_timeout_seconds):
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise RuntimeError("Memory provider timeouts must be finite and positive")
     if resolved.provider_kind not in {"mem0_hosted", "mem0_oss", "postgres", "disabled"}:
         raise RuntimeError("Unsupported MEMORY_PROVIDER")
     if resolved.provider_kind in {"mem0_hosted", "mem0_oss"} and resolved.mem0_mode not in {
