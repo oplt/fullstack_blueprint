@@ -274,16 +274,15 @@ class MemoryRegistryRepository:
         supersedes_external_id: str | None,
         content_hash: str | None,
     ) -> None:
-        if (
-            (registry_id is not None and existing.id != registry_id)
-            or existing.user_id != user_id
-            or existing.agent_id != agent_id
-            or existing.run_id != run_id
-            or existing.project_id != project_id
-            or existing.memory_level != memory_level
-            or existing.memory_type != memory_type
-            or existing.scope != scope
-        ):
+        if (registry_id is not None and existing.id != registry_id) or (
+            existing.user_id,
+            existing.agent_id,
+            existing.run_id,
+            existing.project_id,
+            existing.memory_level,
+            existing.memory_type,
+            existing.scope,
+        ) != (user_id, agent_id, run_id, project_id, memory_level, memory_type, scope):
             raise ValueError("External memory ID conflicts with existing registry entry")
         tombstoned = registry_id is not None and existing.status in _TOMBSTONE_STATUSES
         if existing.content_hash != content_hash and not (
@@ -394,7 +393,7 @@ class MemoryRegistryRepository:
         await self.db.flush()
         await MemoryCandidateIndex(self.db).replace(
             row.id,
-            user_id=row.user_id,
+            user_id=user_id,
             content=content,
             identity=(provenance or {}).get("canonical_identity"),
         )

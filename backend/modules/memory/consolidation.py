@@ -96,11 +96,12 @@ def exact_memory_key(item: MemoryItem) -> tuple[str, ...]:
     scope = canonical_scope_key(meta)
     if meta.memory_type in _IMMUTABLE_HISTORY_TYPES:
         return (*scope, item.id)
+    expiry = requested_expiry(meta)
     return (
         *scope,
         memory_content_hash(item.content),
         meta.valid_from.isoformat() if meta.valid_from else "",
-        requested_expiry(meta).isoformat() if requested_expiry(meta) else "",
+        expiry.isoformat() if expiry else "",
     )
 
 

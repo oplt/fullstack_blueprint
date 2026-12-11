@@ -1,6 +1,5 @@
 """Controlled identifier-recall benchmark: real PostgreSQL, deterministic provider."""
 
-import importlib
 import json
 import os
 import platform
@@ -9,8 +8,6 @@ from time import perf_counter
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
 from backend.modules.memory.domain import (
     MemoryItem,
@@ -19,6 +16,7 @@ from backend.modules.memory.domain import (
     MemorySearchRequest,
     MemoryType,
 )
+from backend.modules.memory.models import MemoryCandidateKey
 from backend.modules.memory.ranking import MemoryRanker
 from backend.modules.memory.retrieval import MemoryContextBuilder
 from backend.modules.memory.search import retrieve_channels
@@ -28,14 +26,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 
 @pytest.mark.asyncio
-async def test_identifier_recall_and_channel_latency_on_postgres(  # noqa: C901, PLR0915
-    monkeypatch,
-):
+async def test_identifier_recall_and_channel_latency_on_postgres():  # noqa: PLR0915
     url = os.environ.get("MEMORY_INDEX_TEST_URL")
     if not url:
         pytest.skip("Set MEMORY_INDEX_TEST_URL to a disposable empty PostgreSQL database")
     engine = create_async_engine(url)
-    migration = importlib.import_module("backend.alembic.versions.0028_memory_candidate_keys")
     records = {
         str(number): MemoryItem(
             id=str(number),
@@ -81,13 +76,7 @@ async def test_identifier_recall_and_channel_latency_on_postgres(  # noqa: C901,
                 valid_from TIMESTAMPTZ, consent_status VARCHAR, provider_instance_id VARCHAR)""")
             )
 
-            def upgrade(sync_connection):
-                monkeypatch.setattr(
-                    migration, "op", Operations(MigrationContext.configure(sync_connection))
-                )
-                migration.upgrade()
-
-            await connection.run_sync(upgrade)
+            await connection.run_sync(MemoryCandidateKey.__table__.create)
             await connection.execute(
                 sa.text("""INSERT INTO memory_registry
                 VALUES (:id, :id, :user_id, 'user', 'fact', 'a', NULL, NULL, 'active', NULL,
@@ -174,13 +163,7 @@ async def test_identifier_recall_and_channel_latency_on_postgres(  # noqa: C901,
                     )
                 )
 
-            def downgrade(sync_connection):
-                monkeypatch.setattr(
-                    migration, "op", Operations(MigrationContext.configure(sync_connection))
-                )
-                migration.downgrade()
-
-            await connection.run_sync(downgrade)
+            await connection.run_sync(MemoryCandidateKey.__table__.drop)
             await connection.execute(sa.text("DROP TABLE memory_registry"))
     finally:
         await engine.dispose()

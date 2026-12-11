@@ -27,7 +27,6 @@ import { providerPresets } from "./providerCatalog";
 import { McpConfigurationDiscovery } from "./McpConfigurationDiscovery";
 import type { ReadToolPolicy } from "@/lib/generated/types";
 
-/* eslint-disable no-unused-vars */
 type Props = {
     title: string;
     providerId?: string;
@@ -36,7 +35,6 @@ type Props = {
     onClose: () => void;
     onSaved: (name: string) => Promise<void>;
 };
-/* eslint-enable no-unused-vars */
 
 function splitList(value: string) {
     return [
@@ -380,10 +378,8 @@ export function McpConfigurationDialog({ title, providerId, existing, enabled, o
     );
 }
 
-/* eslint-disable no-unused-vars */
 function ToolPolicyFields({ policy, onChange }: { policy: ReadToolPolicy; onChange: (value: ReadToolPolicy) => void }) {
     const [scopes, setScopes] = useState(policy.required_scopes?.join(", ") ?? "");
-    /* eslint-enable no-unused-vars */
     return (
         <div className="grid gap-2">
             <label className="flex items-center gap-2">

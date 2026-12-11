@@ -63,14 +63,23 @@ export function MeetingActionReview({
         () => actions.filter((action) => action.status === "proposed" || action.status === "approved"),
         [actions],
     );
-    const selectionKey = (action: MeetingAction) => `${meetingId}:${action.analysis_version}:${action.revision ?? 1}:${action.parameters_hash ?? ""}`;
-    const selectedIds = selectable.filter((action) => selected.get(action.id) === selectionKey(action)).map((action) => action.id);
-    const proposedActions = selectable.filter((action) => action.status === "proposed" && action.resolution_status === "resolved" && selectedIds.includes(action.id));
+    const selectionKey = (action: MeetingAction) =>
+        `${meetingId}:${action.analysis_version}:${action.revision ?? 1}:${action.parameters_hash ?? ""}`;
+    const selectedIds = selectable
+        .filter((action) => selected.get(action.id) === selectionKey(action))
+        .map((action) => action.id);
+    const proposedActions = selectable.filter(
+        (action) =>
+            action.status === "proposed" && action.resolution_status === "resolved" && selectedIds.includes(action.id),
+    );
     const declinableSelected = selectedIds.filter(
-        (id) => actions.find((action) => action.id === id)?.status !== "executed" && actions.find((action) => action.id === id)?.status !== "executing",
+        (id) =>
+            actions.find((action) => action.id === id)?.status !== "executed" &&
+            actions.find((action) => action.id === id)?.status !== "executing",
     );
     const busy = approve.isPending || decline.isPending || update.isPending || execute.isPending;
-    const currentEditing = editing && actions.find((action) => action.id === editing.id && selectionKey(action) === selectionKey(editing));
+    const currentEditing =
+        editing && actions.find((action) => action.id === editing.id && selectionKey(action) === selectionKey(editing));
     const approvedSelected = selectedIds.filter(
         (id) => actions.find((action) => action.id === id)?.status === "approved",
     );
@@ -89,10 +98,17 @@ export function MeetingActionReview({
         if (!proposedActions.length || busy) return;
         setMessage("");
         try {
-            await approve.mutateAsync({ actionIds: proposedActions.map((action) => action.id), revisions: Object.fromEntries(proposedActions.map((action) => [action.id, action.revision ?? 1])) });
+            await approve.mutateAsync({
+                actionIds: proposedActions.map((action) => action.id),
+                revisions: Object.fromEntries(proposedActions.map((action) => [action.id, action.revision ?? 1])),
+            });
             setMessage("Selected proposals approved. Review the current details before execution.");
         } catch (error) {
-            setMessage(error instanceof ApiError && error.status === 409 ? "A proposal changed. Reload and review its current revision." : "The selected proposals could not be approved.");
+            setMessage(
+                error instanceof ApiError && error.status === 409
+                    ? "A proposal changed. Reload and review its current revision."
+                    : "The selected proposals could not be approved.",
+            );
         }
     }
 
@@ -109,15 +125,21 @@ export function MeetingActionReview({
             setSelected(new Map());
             setMessage("Selected proposals were declined.");
         } catch (error) {
-            setMessage(error instanceof ApiError && error.status === 409
-                ? "A proposal changed. Reload and review its current revision."
-                : "The selected proposals could not be declined.");
+            setMessage(
+                error instanceof ApiError && error.status === 409
+                    ? "A proposal changed. Reload and review its current revision."
+                    : "The selected proposals could not be declined.",
+            );
         }
     }
 
     async function executeSelected() {
         if (!approvedSelected.length || busy) return;
-        const revisions = Object.fromEntries(actions.filter((action) => approvedSelected.includes(action.id)).map((action) => [action.id, action.revision ?? 1]));
+        const revisions = Object.fromEntries(
+            actions
+                .filter((action) => approvedSelected.includes(action.id))
+                .map((action) => [action.id, action.revision ?? 1]),
+        );
         const signature = JSON.stringify([meetingId, [...approvedSelected].sort(), revisions]);
         if (executionAttempt.current?.signature !== signature) {
             const key = readExecutionKey(meetingId, signature) ?? crypto.randomUUID();
@@ -126,7 +148,11 @@ export function MeetingActionReview({
         }
         setMessage("");
         try {
-            const result = await execute.mutateAsync({ actionIds: approvedSelected, revisions, idempotencyKey: executionAttempt.current.key });
+            const result = await execute.mutateAsync({
+                actionIds: approvedSelected,
+                revisions,
+                idempotencyKey: executionAttempt.current.key,
+            });
             executionAttempt.current = null;
             clearExecutionKey(meetingId, signature);
             setSelected(new Map());
@@ -139,9 +165,11 @@ export function MeetingActionReview({
         } catch (error) {
             // Keep the same request key after an ambiguous 409/network failure so
             // the server can return the durable outcome instead of a duplicate.
-            setMessage(error instanceof ApiError && error.status === 409
-                ? "The request or proposal changed. Reload and review before execution; the saved request can be safely retried."
-                : "Execution status could not be confirmed. Retry to safely check the same request.");
+            setMessage(
+                error instanceof ApiError && error.status === 409
+                    ? "The request or proposal changed. Reload and review before execution; the saved request can be safely retried."
+                    : "Execution status could not be confirmed. Retry to safely check the same request.",
+            );
         }
     }
 
@@ -152,7 +180,10 @@ export function MeetingActionReview({
     return (
         <div className="flex flex-col gap-3">
             {unresolvedCommitments.length ? (
-                <section className="rounded-lg border border-warning/40 bg-warning-soft p-3" aria-label="Unresolved meeting commitments">
+                <section
+                    className="rounded-lg border border-warning/40 bg-warning-soft p-3"
+                    aria-label="Unresolved meeting commitments"
+                >
                     <h3 className="font-semibold">Needs review</h3>
                     <ul className="mt-1 flex flex-col gap-1 text-sm/5">
                         {unresolvedCommitments.map((item, index) => (

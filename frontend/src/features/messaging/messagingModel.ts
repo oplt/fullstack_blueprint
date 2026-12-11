@@ -24,12 +24,6 @@ export const DELIVERY_LABELS: Record<string, string> = {
     uncertain: "Delivery uncertain — never auto-retried",
 };
 
-const PENDING_STATUSES: JobStatus[] = ["pending", "generating", "ready_to_send", "sending"];
-
-export function isPending(status: JobStatus): boolean {
-    return PENDING_STATUSES.includes(status);
-}
-
 export function errorText(error: unknown): string {
     return error instanceof Error ? error.message : "Request failed";
 }

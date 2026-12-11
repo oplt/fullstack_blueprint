@@ -111,7 +111,13 @@ async def _hydrate_lexical(
                     *[provider_read(lambda key=key: provider.get(key), config) for key in batch],
                     return_exceptions=True,
                 )
-                hydrated.update({key: result for key, result in zip(batch, results, strict=False)})
+                hydrated.update(
+                    {
+                        key: result
+                        for key, result in zip(batch, results, strict=False)
+                        if result is not None
+                    }
+                )
     except TimeoutError:
         pass
     return hydrated
@@ -197,6 +203,15 @@ async def retrieve_channels(  # noqa: C901 - native and remote channels have dis
     return SearchChannels(list(combined.values()), partial)
 
 
+def _merge_semantic_results(
+    combined: dict[str, MemoryItem], semantic: list[MemoryItem], level: MemoryLevel
+) -> None:
+    for rank, record in enumerate(semantic, 1):
+        combined.setdefault(record.id, replace(record, channel_ranks={}))
+        if has_semantic_signal(record):
+            _merge_channel(combined, record, f"semantic:{level.value}", rank)
+
+
 async def _native_channels(  # noqa: C901 - native channel isolation
     provider: NativeMemoryProvider,
     config: MemoryConfig,
@@ -246,12 +261,7 @@ async def _native_channels(  # noqa: C901 - native channel isolation
                 # entire channel.
                 if stale and not semantic:
                     partial = True
-                for rank, record in enumerate(semantic, 1):
-                    combined.setdefault(record.id, replace(record, channel_ranks={}))
-                    if has_semantic_signal(record):
-                        # Channel rank is scoped per level so ranks from different
-                        # scopes are not conflated; fusion treats each separately.
-                        _merge_channel(combined, record, f"semantic:{level.value}", rank)
+                _merge_semantic_results(combined, semantic, level)
             except Exception:
                 partial = True
         if config.hybrid_search_enabled:

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from http import HTTPStatus
 from time import perf_counter
@@ -19,7 +20,7 @@ class RequestLoggingMiddleware:
             await self.app(scope, receive, send)
             return
         started = perf_counter()
-        status = 500
+        status: int | None = None
 
         async def capture_status(message: Message) -> None:
             nonlocal status
@@ -29,17 +30,24 @@ class RequestLoggingMiddleware:
 
         try:
             await self.app(scope, receive, capture_status)
-        except Exception as exc:
+        except asyncio.CancelledError as exc:
             self._record(scope, started, status, exc)
+            raise
+        except Exception as exc:
+            self._record(scope, started, status or 500, exc)
             raise
         else:
             self._record(scope, started, status, None)
 
     @staticmethod
-    def _record(scope: Scope, started: float, status: int, exc: Exception | None) -> None:
+    def _record(
+        scope: Scope, started: float, status: int | None, exc: BaseException | None
+    ) -> None:
         duration = round((perf_counter() - started) * 1000, 2)
         route = getattr(scope.get("route"), "path", "<unmatched>")
-        if exc or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+        if isinstance(exc, asyncio.CancelledError):
+            level, outcome = logging.INFO, "cancelled"
+        elif exc or status is None or status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             level, outcome = logging.ERROR, "failed"
         elif status >= HTTPStatus.BAD_REQUEST:
             level, outcome = logging.WARNING, "rejected"
@@ -60,7 +68,7 @@ class RequestLoggingMiddleware:
                 "duration_ms": duration,
                 "outcome": outcome,
             },
-            exc_info=exc,
+            exc_info=exc if isinstance(exc, Exception) else None,
         )
-        if exc is not None and logger.isEnabledFor(level):
-            exc._request_failure_logged = True
+        if isinstance(exc, Exception) and logger.isEnabledFor(level):
+            exc.__dict__["_request_failure_logged"] = True

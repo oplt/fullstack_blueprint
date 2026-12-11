@@ -30,16 +30,11 @@ function statusLabel(connection: McpConnection): {
 } {
     if (!connection.available || connection.error_code === "auth_required")
         return { label: "Reconnect required", variant: "warning" };
-    if (connection.error_code === "stale_catalog")
-        return { label: "Catalog review required", variant: "warning" };
-    if (connection.error_code === "forbidden")
-        return { label: "Access denied", variant: "destructive" };
-    if (connection.error_code === "rate_limited")
-        return { label: "Temporarily busy", variant: "warning" };
-    if (connection.error_code === "timeout")
-        return { label: "Check timed out", variant: "warning" };
-    if (connection.error_code === "protocol_error")
-        return { label: "Protocol incompatible", variant: "destructive" };
+    if (connection.error_code === "stale_catalog") return { label: "Catalog review required", variant: "warning" };
+    if (connection.error_code === "forbidden") return { label: "Access denied", variant: "destructive" };
+    if (connection.error_code === "rate_limited") return { label: "Temporarily busy", variant: "warning" };
+    if (connection.error_code === "timeout") return { label: "Check timed out", variant: "warning" };
+    if (connection.error_code === "protocol_error") return { label: "Protocol incompatible", variant: "destructive" };
     if (connection.status === "connected") return { label: "Healthy", variant: "success" };
     if (connection.status === "unhealthy") return { label: "Needs attention", variant: "destructive" };
     return { label: connection.status, variant: "outline" };
@@ -48,12 +43,9 @@ function statusLabel(connection: McpConnection): {
 function safeError(error: unknown): string {
     if (error instanceof ApiError && error.status === 409)
         return "This connection changed in another tab. Refresh and review the tools again.";
-    if (error instanceof ApiError && error.status === 429)
-        return "The provider is busy. Retry shortly.";
-    if (error instanceof ApiError && error.status === 503)
-        return "MCP transport is temporarily unavailable.";
-    if (error instanceof ApiError && error.status === 403)
-        return "The provider denied this account or resource.";
+    if (error instanceof ApiError && error.status === 429) return "The provider is busy. Retry shortly.";
+    if (error instanceof ApiError && error.status === 503) return "MCP transport is temporarily unavailable.";
+    if (error instanceof ApiError && error.status === 403) return "The provider denied this account or resource.";
     return "The action could not be completed. Review the connection and try again.";
 }
 
@@ -67,9 +59,7 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
     const [error, setError] = useState<string | null>(null);
     const state = statusLabel(connection);
     const approvedIds = connection.tools.filter((tool) => tool.approved).map((tool) => tool.id);
-    const executableIds = connection.tools
-        .filter((tool) => tool.approved && tool.executable)
-        .map((tool) => tool.id);
+    const executableIds = connection.tools.filter((tool) => tool.approved && tool.executable).map((tool) => tool.id);
     const draft = draftState?.ids ?? approvedIds;
     const dirty = !sameIds(draft, approvedIds);
     const conflict = dirty && draftState !== null && draftState.generation !== connection.generation;
@@ -231,30 +221,31 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                 ) : (
                     connection.tools.map((tool) => (
                         <div key={tool.id} className="rounded-md border border-border/70 p-3">
-                                <label className="flex items-start gap-3">
-                                    <Checkbox
-                                        checked={draft.includes(tool.id)}
-                                        disabled={toolDisabled(tool)}
-                                        aria-label={`Approve ${tool.name}`}
-                                        onCheckedChange={(checked) => toggleTool(tool.id, checked === true)}
-                                    />
-                                    <span className="min-w-0">
-                                        <span className="block font-medium">{tool.name}</span>
-                                        <span className="block break-words text-xs/4 text-muted-foreground">
-                                            {tool.description || "No description provided."}
-                                        </span>
-                                        {!tool.executable && tool.eligible_reason && (
-                                            <span className="block text-xs text-destructive mt-1">
-                                                {tool.eligible_reason}
-                                            </span>
-                                        )}
+                            <label className="flex items-start gap-3">
+                                <Checkbox
+                                    checked={draft.includes(tool.id)}
+                                    disabled={toolDisabled(tool)}
+                                    aria-label={`Approve ${tool.name}`}
+                                    onCheckedChange={(checked) => toggleTool(tool.id, checked === true)}
+                                />
+                                <span className="min-w-0">
+                                    <span className="block font-medium">{tool.name}</span>
+                                    <span className="block break-words text-xs/4 text-muted-foreground">
+                                        {tool.description || "No description provided."}
                                     </span>
+                                    {!tool.executable && tool.eligible_reason && (
+                                        <span className="block text-xs text-destructive mt-1">
+                                            {tool.eligible_reason}
+                                        </span>
+                                    )}
+                                </span>
                             </label>
                             <details className="mt-2 text-xs/4">
                                 <summary className="cursor-pointer">Review arguments and revision</summary>
                                 <p className="mt-2 text-muted-foreground">
-                                    External read only tool. Arguments are sent to {server?.display_name ?? connection.server_name}.
-                                    Revision {tool.version}. Fingerprint {tool.fingerprint}.
+                                    External read only tool. Arguments are sent to{" "}
+                                    {server?.display_name ?? connection.server_name}. Revision {tool.version}.
+                                    Fingerprint {tool.fingerprint}.
                                 </p>
                                 {!!tool.policy?.required_scopes?.length && (
                                     <p className="text-muted-foreground">

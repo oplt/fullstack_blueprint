@@ -83,10 +83,6 @@ function matches(service: Service, name: string) {
     return service.aliases.includes(normalize(name));
 }
 
-export function providerIdForServer(name: string) {
-    return services.find((service) => matches(service, name))?.id ?? "custom";
-}
-
 // Compose provider labels with authoritative server and connection metadata.
 // eslint-disable-next-line complexity
 function entryFor(

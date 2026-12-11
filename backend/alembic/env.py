@@ -13,23 +13,25 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from backend.alembic import legacy_tables  # noqa: F401
+from backend.alembic.safety import guard_baseline_downgrade
 from backend.core.audit import models as audit_models  # noqa: F401
 from backend.core.config import settings
 from backend.core.db.base import Base
+from backend.modules.admin.settings import models as settings_models  # noqa: F401
 from backend.modules.ai import models as ai_models  # noqa: F401
 from backend.modules.calendar import models as calendar_models  # noqa: F401
 from backend.modules.capabilities import models as capability_models  # noqa: F401
 from backend.modules.events import models as event_models  # noqa: F401
 from backend.modules.identity import models as identity_models  # noqa: F401
 from backend.modules.identity.organizations import models as organization_models  # noqa: F401
+from backend.modules.integrations import models as integration_models  # noqa: F401
 from backend.modules.mcp import models as mcp_models  # noqa: F401
 from backend.modules.meetings import models as meeting_models  # noqa: F401
 from backend.modules.memory import models as memory_models  # noqa: F401
 from backend.modules.messaging import models as messaging_models  # noqa: F401
 from backend.modules.notes import models as note_models  # noqa: F401
 from backend.modules.notifications import models as notification_models  # noqa: F401
-from backend.modules.admin.settings import models as settings_models  # noqa: F401
-from backend.modules.integrations import models as integration_models  # noqa: F401
 from backend.modules.projects import models as project_models  # noqa: F401
 from backend.modules.rag import models as rag_models  # noqa: F401
 from backend.modules.speech import models as speech_models  # noqa: F401
@@ -90,6 +92,14 @@ def do_run_migrations(connection: Connection) -> None:
     )
 
     with context.begin_transaction():
+        migration_context = context.get_context()
+        if "destination_rev" in migration_context.opts:
+            guard_baseline_downgrade(
+                connection,
+                context.script,
+                migration_context.get_current_heads(),
+                context.get_revision_argument(),
+            )
         context.run_migrations()
 
 

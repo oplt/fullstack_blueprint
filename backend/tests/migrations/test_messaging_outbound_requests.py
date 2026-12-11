@@ -1,4 +1,4 @@
-"""The outbound retry ledger upgrades existing messaging databases in place."""
+"""The squashed baseline includes the outbound retry ledger."""
 
 import asyncio
 
@@ -11,12 +11,8 @@ from alembic import command
 @pytest.mark.asyncio
 @pytest.mark.migration
 @pytest.mark.integration
-@pytest.mark.parametrize("migrated_db", ["0036"], indirect=True)
-async def test_outbound_request_ledger_upgrade_and_downgrade(migrated_db):
+async def test_baseline_has_outbound_request_ledger(migrated_db):
     config, db = migrated_db
-    await asyncio.to_thread(command.upgrade, config, "0037")
+    await asyncio.to_thread(command.check, config)
     assert await db.scalar(text("SELECT to_regclass('messaging_outbound_requests')"))
     await db.rollback()
-
-    await asyncio.to_thread(command.downgrade, config, "0036")
-    assert await db.scalar(text("SELECT to_regclass('messaging_outbound_requests')")) is None

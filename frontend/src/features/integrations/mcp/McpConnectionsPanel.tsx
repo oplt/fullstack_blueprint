@@ -344,7 +344,8 @@ function ConnectedCatalog({ owner, view, isAdmin }: { owner: string; view: View;
             </div>
         );
     }
-    if (view === "activity") return <McpAccountActivity owner={owner} connections={connections.data} servers={servers.data} />;
+    if (view === "activity")
+        return <McpAccountActivity owner={owner} connections={connections.data} servers={servers.data} />;
     return (
         <Catalog
             owner={owner}

@@ -97,7 +97,7 @@ async def test_register_reloads_existing_row_after_concurrent_insert() -> None:
         async def __aenter__(self):
             return None
 
-        async def __aexit__(self, exception_type, *_args):
+        async def __aexit__(self, _exception_type, *_args):
             return False
 
     db = SimpleNamespace(
@@ -146,7 +146,7 @@ async def test_register_rejects_concurrent_identity_mismatch(mismatch) -> None:
         async def __aenter__(self):
             return None
 
-        async def __aexit__(self, exception_type, *_args):
+        async def __aexit__(self, _exception_type, *_args):
             return False
 
     db = SimpleNamespace(

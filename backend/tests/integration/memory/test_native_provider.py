@@ -1,7 +1,6 @@
 """Opt-in native memory migration and scoped retrieval on disposable PostgreSQL."""
 
 import asyncio
-import importlib
 import os
 from dataclasses import replace
 from types import SimpleNamespace
@@ -9,8 +8,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from backend.core.processing_policy import PolicyViolation, ProcessingPolicy
 from backend.modules.memory import vector_store as native_module
 from backend.modules.memory.config import MemoryConfig
@@ -24,6 +21,8 @@ from backend.modules.memory.models import (
     MemoryRegistry,
     NativeMemoryContent,
     NativeMemoryEmbedding,
+    NativeMemoryEntity,
+    NativeMemoryImport,
 )
 from backend.modules.memory.native_import import NativeMemoryImporter
 from backend.modules.memory.native_reindex import NativeMemoryReindexer
@@ -66,33 +65,23 @@ def _row(registry_id: str, user_id: str, content: str) -> MemoryRegistry:
 
 
 @pytest.mark.asyncio
-async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa: PLR0915 - full migration lifecycle
+async def test_native_scope_version_and_rollback(monkeypatch):  # noqa: PLR0915 - full migration lifecycle
     url = os.environ.get("MEMORY_INDEX_TEST_URL")
     if not url:
         pytest.skip("Set MEMORY_INDEX_TEST_URL to a disposable empty PostgreSQL database")
-    migration = importlib.import_module("backend.alembic.versions.0031_native_memory")
     engine = create_async_engine(url)
     try:
         async with engine.begin() as connection:
             await connection.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector"))
             await connection.execute(sa.text("CREATE TABLE users (id VARCHAR PRIMARY KEY)"))
             await connection.run_sync(MemoryRegistry.__table__.create)
-            await connection.execute(sa.text("DROP INDEX ix_memory_registry_native_scope"))
-            await connection.execute(sa.text("DROP INDEX ix_memory_registry_legacy_visible"))
-
-            def upgrade(sync_connection):
-                monkeypatch.setattr(
-                    migration, "op", Operations(MigrationContext.configure(sync_connection))
-                )
-                migration.upgrade()
-
-            await connection.run_sync(upgrade)
-            await connection.execute(
-                sa.text(
-                    "ALTER TABLE native_memory_imports "
-                    "ADD COLUMN purge_on_delete boolean NOT NULL DEFAULT true"
-                )
-            )
+            for table in (
+                NativeMemoryContent.__table__,
+                NativeMemoryEmbedding.__table__,
+                NativeMemoryEntity.__table__,
+                NativeMemoryImport.__table__,
+            ):
+                await connection.run_sync(table.create)
             await connection.run_sync(MemoryCandidateKey.__table__.create)
             for table in (
                 MemoryEntity.__table__,
@@ -425,15 +414,14 @@ async def test_native_migration_scope_version_and_rollback(monkeypatch):  # noqa
             await session.rollback()
 
         async with engine.begin() as connection:
+            for table in (
+                NativeMemoryImport.__table__,
+                NativeMemoryEntity.__table__,
+                NativeMemoryEmbedding.__table__,
+                NativeMemoryContent.__table__,
+            ):
+                await connection.run_sync(table.drop)
 
-            def downgrade(sync_connection):
-                monkeypatch.setattr(
-                    migration, "op", Operations(MigrationContext.configure(sync_connection))
-                )
-                migration.downgrade()
-                assert "native_memory_content" not in sa.inspect(sync_connection).get_table_names()
-
-            await connection.run_sync(downgrade)
             for table in (
                 MemoryEntityLink.__table__,
                 MemoryEntityAlias.__table__,

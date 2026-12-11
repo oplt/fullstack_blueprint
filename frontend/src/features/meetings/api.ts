@@ -48,10 +48,7 @@ export async function abortMeeting(meetingId: string, deleteAudio = false): Prom
     });
 }
 
-export async function getMeetingTranscript(
-    meetingId: string,
-    options?: ApiRequestOptions,
-): Promise<MeetingTranscript> {
+export async function getMeetingTranscript(meetingId: string, options?: ApiRequestOptions): Promise<MeetingTranscript> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/transcript`, options);
 }
 
@@ -75,10 +72,7 @@ export async function reviseMeetingTranscript(
     });
 }
 
-export async function askMeeting(
-    meetingId: string,
-    question: string,
-): Promise<AskMeetingResponse> {
+export async function askMeeting(meetingId: string, question: string): Promise<AskMeetingResponse> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/ask`, {
         method: "POST",
         body: JSON.stringify({ question }),
@@ -107,14 +101,10 @@ export async function getLatestMeetingAnalysis(
     }
 }
 
-export async function cancelMeetingAnalysis(
-    meetingId: string,
-    runId: string,
-): Promise<MeetingAnalysisRunResponse> {
-    return apiFetch(
-        `/meetings/${encodeURIComponent(meetingId)}/analysis/${encodeURIComponent(runId)}/cancel`,
-        { method: "POST" },
-    );
+export async function cancelMeetingAnalysis(meetingId: string, runId: string): Promise<MeetingAnalysisRunResponse> {
+    return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/analysis/${encodeURIComponent(runId)}/cancel`, {
+        method: "POST",
+    });
 }
 
 export async function approveMeetingActions(
@@ -152,10 +142,10 @@ export async function updateMeetingAction(
         priority?: "low" | "medium" | "high";
     },
 ): Promise<ActionProposalResponse> {
-    return apiFetch(
-        `/meetings/${encodeURIComponent(meetingId)}/actions/${encodeURIComponent(actionId)}`,
-        { method: "PATCH", body: JSON.stringify(payload) },
-    );
+    return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/actions/${encodeURIComponent(actionId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+    });
 }
 
 export async function executeMeetingActions(
@@ -177,7 +167,11 @@ export async function executeMeetingActions(
 }> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/actions/execute`, {
         method: "POST",
-        body: JSON.stringify({ action_ids: actionIds, idempotency_key: idempotencyKey, expected_revisions: expectedRevisions }),
+        body: JSON.stringify({
+            action_ids: actionIds,
+            idempotency_key: idempotencyKey,
+            expected_revisions: expectedRevisions,
+        }),
     });
 }
 

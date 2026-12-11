@@ -61,7 +61,11 @@ export default function ObservabilityPage() {
                     <ObservabilityHealthGrid healthItems={model.healthItems} statusQuery={model.statusQuery} />
                 </TabsPanel>
                 <TabsPanel value="shortcuts">
-                    <ObservabilityShortcuts context={model.context} isAdmin={model.isAdmin} linksQuery={model.linksQuery} />
+                    <ObservabilityShortcuts
+                        context={model.context}
+                        isAdmin={model.isAdmin}
+                        linksQuery={model.linksQuery}
+                    />
                 </TabsPanel>
             </PageTabs>
         </PageShell>

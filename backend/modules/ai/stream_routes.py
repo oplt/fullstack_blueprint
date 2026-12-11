@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import replace
 from uuid import uuid4
@@ -545,7 +545,9 @@ async def stream_ai_run(
             scope_metadata=scope_metadata,
             commit=False,
         )
-        list_messages = getattr(service, "list_messages", None)
+        list_messages: Callable[..., Awaitable[list]] | None = getattr(
+            service, "list_messages", None
+        )
         stored_history = (
             await list_messages(
                 user_id=current_user.id,

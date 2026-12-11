@@ -2,7 +2,7 @@ import type { InstallationCredentials, Provider } from "@/api/messaging";
 
 export type FormState = TelegramFormState | WhatsAppFormState;
 
-export type InstallationScope = "deployment" | "personal" | "organization";
+type InstallationScope = "deployment" | "personal" | "organization";
 
 export type TelegramFormState = {
     provider: "telegram";
@@ -27,13 +27,6 @@ export type WhatsAppFormState = {
     whatsapp_graph_version: string;
     whatsapp_display_number: string;
 };
-
-/** Only the secret-bearing fields, used to clear inputs after a failure. */
-export type TelegramSecrets = Pick<TelegramFormState, "telegram_token" | "telegram_webhook_secret">;
-export type WhatsAppSecrets = Pick<
-    WhatsAppFormState,
-    "whatsapp_token" | "whatsapp_app_secret" | "whatsapp_verify_token"
->;
 
 const LABEL_MAX = 120;
 const TELEGRAM_TOKEN_PATTERN = /^\d+:[A-Za-z0-9_-]+$/;

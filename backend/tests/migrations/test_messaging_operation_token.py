@@ -11,10 +11,8 @@ from alembic import command
 @pytest.mark.asyncio
 @pytest.mark.migration
 @pytest.mark.integration
-@pytest.mark.parametrize("migrated_db", ["0047"], indirect=True)
-async def test_0048_adds_nullable_operation_token(migrated_db):
+async def test_baseline_has_nullable_operation_token(migrated_db):
     config, db = migrated_db
-    await asyncio.to_thread(command.upgrade, config, "0048")
     assert (
         await db.scalar(
             text(
@@ -28,15 +26,3 @@ async def test_0048_adds_nullable_operation_token(migrated_db):
     await db.rollback()
     await asyncio.to_thread(command.upgrade, config, "head")
     await asyncio.to_thread(command.check, config)
-
-    await asyncio.to_thread(command.downgrade, config, "0047")
-    assert (
-        await db.scalar(
-            text(
-                "SELECT count(*) FROM information_schema.columns "
-                "WHERE table_name='messaging_installations' "
-                "AND column_name='operation_token'"
-            )
-        )
-        == 0
-    )

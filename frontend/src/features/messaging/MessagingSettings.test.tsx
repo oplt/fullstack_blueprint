@@ -265,7 +265,6 @@ describe("MessagingSettings", () => {
         expect(screen.queryByRole("button", { name: "Test credentials" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /Provision Telegram webhook/ })).not.toBeInTheDocument();
     });
-
 });
 
 it("renders late receipt status even when no jobs are pending", async () => {

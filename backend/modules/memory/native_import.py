@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.processing_policy import provider_is_remote
 from backend.modules.memory.config import MemoryConfig
@@ -90,7 +91,7 @@ def _canonical_identity(value: str | None) -> dict | None:
 class NativeMemoryImporter:
     def __init__(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        sessions: Callable[[], AsyncSession],
         config: MemoryConfig,
     ) -> None:
         if config.provider_kind != "postgres":
@@ -269,21 +270,23 @@ class NativeMemoryImporter:
                 raise RuntimeError("Memory changed during import; checkpoint halted")
             for preview in previews:
                 row = by_id[preview.id]
-                if (
-                    row.external_memory_id != preview.original_external_id
-                    or row.version != preview.version
-                    or row.content_hash != preview.content_hash
-                    or row.status != preview.status
-                    or row.provider_instance_id != preview.provider_instance_id
-                    or row.user_id != preview.user_id
-                    or row.agent_id != preview.agent_id
-                    or row.run_id != preview.run_id
-                    or row.project_id != preview.project_id
-                    or row.memory_level != preview.memory_level
-                    or row.scope != preview.scope
-                    or row.consent_status != preview.consent_status
-                    or row.supersedes_external_id != preview.supersedes_external_id
-                    or row.corrected_by_external_id != preview.corrected_by_external_id
+                if any(
+                    (
+                        row.external_memory_id != preview.original_external_id,
+                        row.version != preview.version,
+                        row.content_hash != preview.content_hash,
+                        row.status != preview.status,
+                        row.provider_instance_id != preview.provider_instance_id,
+                        row.user_id != preview.user_id,
+                        row.agent_id != preview.agent_id,
+                        row.run_id != preview.run_id,
+                        row.project_id != preview.project_id,
+                        row.memory_level != preview.memory_level,
+                        row.scope != preview.scope,
+                        row.consent_status != preview.consent_status,
+                        row.supersedes_external_id != preview.supersedes_external_id,
+                        row.corrected_by_external_id != preview.corrected_by_external_id,
+                    )
                 ):
                     raise RuntimeError("Memory changed during import; checkpoint halted")
                 if (

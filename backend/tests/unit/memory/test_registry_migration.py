@@ -1,51 +1,50 @@
-"""Migration 0027 preserves known validity without inventing legacy provenance."""
+"""The squashed baseline preserves temporal fields and conservative SQL defaults."""
 
 import importlib
-import json
+from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
+import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 
 
-def test_memory_registry_temporal_backfill(monkeypatch) -> None:
-    migration = importlib.import_module("backend.alembic.versions.0027_memory_temporal_registry")
+def test_memory_registry_temporal_schema(monkeypatch) -> None:
+    migration = importlib.import_module("backend.alembic.versions.0001_initial_schema")
+    operations = MagicMock()
+    monkeypatch.setattr(migration, "op", operations)
+    migration.upgrade()
+    definition = next(
+        call.args
+        for call in operations.create_table.call_args_list
+        if call.args[0] == "memory_registry"
+    )
+    metadata = sa.MetaData()
+    sa.Table("users", metadata, sa.Column("id", sa.String(), primary_key=True))
+    registry = sa.Table(definition[0], metadata, *definition[1:])
+    now = datetime.now(UTC)
+    values = {
+        "id": "legacy",
+        "external_memory_id": "external",
+        "memory_level": "user",
+        "confidence": 0.0,
+        "consent_status": "implicit",
+        "retention_policy": "default",
+        "conflict_status": "unreviewed",
+        "status": "active",
+        "created_at": now,
+        "updated_at": now,
+    }
     engine = sa.create_engine("sqlite+pysqlite:///:memory:")
-    with engine.begin() as connection:
-        connection.execute(
-            sa.text("CREATE TABLE memory_registry (id VARCHAR PRIMARY KEY, provenance_json TEXT)")
-        )
-        connection.execute(
-            sa.text("INSERT INTO memory_registry VALUES (:id, :provenance)"),
-            [
-                {
-                    "id": "known",
-                    "provenance": json.dumps(
-                        {"privacy": "normal", "valid_from": "2026-01-01T00:00:00+00:00"}
-                    ),
-                },
-                {"id": "legacy", "provenance": None},
-            ],
-        )
-        monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
-        migration.upgrade()
-        rows = (
-            connection.execute(
-                sa.text(
-                    "SELECT id, privacy, version, valid_from, provenance_json "
-                    "FROM memory_registry ORDER BY id"
-                )
-            )
-            .mappings()
-            .all()
-        )
-
-    assert rows[0]["id"] == "known"
-    assert rows[0]["privacy"] == "normal"
-    assert rows[0]["version"] == 1
-    assert rows[0]["valid_from"] is not None
-    assert json.loads(rows[0]["provenance_json"])["verification"] == "legacy_unverified"
-    assert rows[1]["id"] == "legacy"
-    assert rows[1]["privacy"] == "sensitive"
-    assert rows[1]["valid_from"] is None
-    assert json.loads(rows[1]["provenance_json"]) == {"verification": "legacy_unverified"}
+    try:
+        with engine.begin() as connection:
+            metadata.create_all(connection)
+            connection.execute(registry.insert(), values)
+            row = connection.execute(registry.select()).mappings().one()
+            assert row["privacy"] == "sensitive"
+            assert row["version"] == 1
+            assert row["valid_from"] is None
+            assert row["provenance_json"] is None
+            with pytest.raises(sa.exc.IntegrityError, match="version_positive"):
+                connection.execute(registry.insert(), {**values, "id": "bad", "version": 0})
+    finally:
+        engine.dispose()

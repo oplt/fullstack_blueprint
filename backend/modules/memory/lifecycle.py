@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, delete, func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.memory.cache import invalidate_memory_search_cache
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
@@ -52,7 +53,7 @@ def _operation_id(row: MemoryRegistry) -> str | None:
 
 
 class MemoryLifecycle:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], config: MemoryConfig):
+    def __init__(self, sessions: Callable[[], AsyncSession], config: MemoryConfig):
         self.sessions = sessions
         self.config = config
 
@@ -483,12 +484,14 @@ class MemoryLifecycle:
                 await self._delete_remote(external_id, instance_id)
                 async with self.sessions() as db, db.begin():
                     result = await db.execute(
-                        delete(MemoryProviderPurgeTarget).where(
+                        delete(MemoryProviderPurgeTarget)
+                        .where(
                             MemoryProviderPurgeTarget.id == target_id,
                             MemoryProviderPurgeTarget.purge_attempts == attempt,
                         )
+                        .returning(MemoryProviderPurgeTarget.id)
                     )
-                    purged += result.rowcount or 0
+                    purged += len(result.scalars().all())
             except Exception:
                 memory_purge_failed.inc()
                 logger.warning("Detached memory provider purge failed; retry scheduled")

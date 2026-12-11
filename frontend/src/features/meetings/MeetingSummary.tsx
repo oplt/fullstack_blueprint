@@ -7,7 +7,10 @@ export function MeetingSummary({ meeting }: { meeting: MeetingFull }) {
     const actions = meeting.actions?.length ?? 0;
     const participants = meeting.participants?.length ?? 0;
     return (
-        <SectionCard title="Meeting summary" description={`${participants} participants · ${decisions} decisions · ${actions} action proposals`}>
+        <SectionCard
+            title="Meeting summary"
+            description={`${participants} participants · ${decisions} decisions · ${actions} action proposals`}
+        >
             {meeting.summary ? (
                 <p className="whitespace-pre-wrap text-sm/6">{meeting.summary}</p>
             ) : (

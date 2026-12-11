@@ -1423,43 +1423,6 @@ class MeetingsService:
                     existing.revision = revision_before + 1
                 created.append(existing)
                 continue
-                previous_hash = existing.parameters_hash
-                if existing.status == "approved" and previous_hash != parameters_hash:
-                    existing.status = "proposed"
-                    existing.approved_by = None
-                    existing.approved_at = None
-                    existing.revision = max(existing.revision or 1, 1) + 1
-                    unresolved.append(
-                        {
-                            "title": commitment.title,
-                            "status": "needs_review",
-                            "reason": "Changed commitment invalidated the previous approval",
-                        }
-                    )
-                    existing.analysis_version = version
-                    existing.transcript_version = transcript_version
-                    existing.evidence_json = evidence
-                    existing.parameters_json = parameters
-                    existing.parameters_hash = parameters_hash
-                    existing.resolution_status = resolution_status
-                    created.append(existing)
-                    continue
-                existing.title = commitment.title[:255]
-                existing.description = commitment.description
-                existing.assignee_id = assignee.user_id
-                existing.priority = commitment.priority
-                existing.due_date = deadline.due_date
-                existing.status = "proposed"
-                existing.analysis_version = version
-                existing.transcript_version = transcript_version
-                existing.evidence_json = evidence
-                existing.parameters_json = parameters
-                existing.parameters_hash = parameters_hash
-                existing.resolution_status = resolution_status
-                if previous_hash != parameters_hash:
-                    existing.revision += 1
-                created.append(existing)
-                continue
             created.append(
                 await self.repo.add_action(
                     meeting,

@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, type ApiRequestOptions } from "@/lib/api";
 
 export type UserProfile = {
     id: string;
@@ -12,12 +12,6 @@ export type Session = {
     id: string;
     created_at: string;
     expires_at: string;
-};
-
-export type UserDirectoryEntry = {
-    id: string;
-    email: string;
-    full_name: string | null;
 };
 
 export async function getMe(options?: ApiRequestOptions): Promise<UserProfile> {
@@ -38,8 +32,4 @@ export async function getSessions(options?: ApiRequestOptions): Promise<Session[
 
 export async function revokeSession(sessionId: string): Promise<void> {
     return apiFetch(`/users/me/sessions/${sessionId}`, { method: "DELETE" });
-}
-
-export async function listUserDirectory(options?: ApiRequestOptions): Promise<UserDirectoryEntry[]> {
-    return apiFetchItems<UserDirectoryEntry>("/users/directory", options);
 }

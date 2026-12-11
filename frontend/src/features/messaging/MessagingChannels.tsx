@@ -135,16 +135,30 @@ function useRefreshMessaging(userId: string) {
 type SendAttempt = { userId: string; provider: Provider; bindingId: string; text: string; id: string };
 
 function sendAllowed(channel: Channel): boolean {
-    return !!channel.binding_id && channel.configured && channel.linked && channel.window_open !== false && channel.delivery_allowed !== false;
+    return (
+        !!channel.binding_id &&
+        channel.configured &&
+        channel.linked &&
+        channel.window_open !== false &&
+        channel.delivery_allowed !== false
+    );
 }
 
 function getSendAttempt(
-    attemptRef: MutableRefObject<SendAttempt | null>, userId: string,
-    provider: Provider, bindingId: string, text: string,
+    attemptRef: MutableRefObject<SendAttempt | null>,
+    userId: string,
+    provider: Provider,
+    bindingId: string,
+    text: string,
 ): SendAttempt {
     const previous = attemptRef.current;
-    if (previous?.text === text && previous.userId === userId && previous.provider === provider
-        && previous.bindingId === bindingId) return previous;
+    if (
+        previous?.text === text &&
+        previous.userId === userId &&
+        previous.provider === provider &&
+        previous.bindingId === bindingId
+    )
+        return previous;
     const next = { userId, provider, bindingId, text, id: crypto.randomUUID() };
     attemptRef.current = next;
     return next;
@@ -163,13 +177,22 @@ function SendForm({
     const refresh = useRefreshMessaging(userId);
     useEffect(() => {
         const previous = attemptRef.current;
-        if (previous && (previous.userId !== userId || previous.provider !== channel.provider
-            || previous.bindingId !== channel.binding_id)) attemptRef.current = null;
+        if (
+            previous &&
+            (previous.userId !== userId ||
+                previous.provider !== channel.provider ||
+                previous.bindingId !== channel.binding_id)
+        )
+            attemptRef.current = null;
     }, [attemptRef, userId, channel.provider, channel.binding_id]);
     const send = useMutation({
-        mutationFn: (attempt: SendAttempt) => messagingApi.send({
-            provider: attempt.provider, text: attempt.text, request_id: attempt.id, binding_id: attempt.bindingId,
-        }),
+        mutationFn: (attempt: SendAttempt) =>
+            messagingApi.send({
+                provider: attempt.provider,
+                text: attempt.text,
+                request_id: attempt.id,
+                binding_id: attempt.bindingId,
+            }),
         onSuccess: async (_job, attempt) => {
             setText("");
             if (attemptRef.current?.id === attempt.id) attemptRef.current = null;
@@ -269,8 +292,12 @@ function ChannelDetails({
             )}
             {channel.linked ? (
                 <>
-                    <SendForm key={`${userId}:${channel.binding_id ?? "unlinked"}`}
-                        channel={channel} userId={userId} attemptRef={attemptRef} />
+                    <SendForm
+                        key={`${userId}:${channel.binding_id ?? "unlinked"}`}
+                        channel={channel}
+                        userId={userId}
+                        attemptRef={attemptRef}
+                    />
                     <Disconnect channel={channel} userId={userId} />
                 </>
             ) : channel.configured ? (
@@ -383,8 +410,8 @@ function ChannelConfigureAction({ provider, userId }: { provider: Provider; user
                 <DialogHeader>
                     <DialogTitle>Configure {label}</DialogTitle>
                     <DialogDescription>
-                        Manage provider credentials and callback settings. Credentials stay on the server and are
-                        never cached in the browser.
+                        Manage provider credentials and callback settings. Credentials stay on the server and are never
+                        cached in the browser.
                     </DialogDescription>
                 </DialogHeader>
                 {busy && (

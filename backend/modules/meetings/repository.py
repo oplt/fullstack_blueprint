@@ -407,7 +407,7 @@ class MeetingsRepository:
                 MeetingAnalysisRun.lease_expires_at > datetime.now(UTC),
             )
         )
-        if await self.db.scalar(active) >= settings.MEETING_ANALYSIS_MAX_ACTIVE_RUNS:
+        if (await self.db.scalar(active) or 0) >= settings.MEETING_ANALYSIS_MAX_ACTIVE_RUNS:
             return None
         tenant = (
             (Meeting.organization_id == meeting.organization_id)
@@ -415,9 +415,8 @@ class MeetingsRepository:
             else and_(Meeting.organization_id.is_(None), Meeting.user_id == meeting.user_id)
         )
         if (
-            await self.db.scalar(active.where(tenant))
-            >= settings.MEETING_ANALYSIS_MAX_ACTIVE_RUNS_PER_TENANT
-        ):
+            await self.db.scalar(active.where(tenant)) or 0
+        ) >= settings.MEETING_ANALYSIS_MAX_ACTIVE_RUNS_PER_TENANT:
             return None
         now = datetime.now(UTC)
         result = await self.db.execute(

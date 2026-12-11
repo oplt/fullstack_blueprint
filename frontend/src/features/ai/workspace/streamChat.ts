@@ -123,13 +123,13 @@ export function buildAssistantCommand(
     };
 }
 
-export type RetrievalFlags = Readonly<{
+type RetrievalFlags = Readonly<{
     retrievalDegraded: boolean;
     noMatches: boolean;
     memoryDegraded: boolean;
 }>;
 
-export type PendingApproval = Readonly<{
+type PendingApproval = Readonly<{
     runId: string;
     approvalId: string;
     reason?: string;
@@ -160,7 +160,7 @@ export type ChatResult = Readonly<{
     approval?: PendingApproval;
 }>;
 
-export type ChatCitation = Readonly<{
+type ChatCitation = Readonly<{
     id: string;
     title: string;
     snippet?: string;
@@ -319,55 +319,58 @@ export async function streamChat(
                     };
                 }
                 break;
-            case "approval.required": {
-                const parsed = approvalEvent.parse(payload);
-                approval = {
-                    runId: event.run_id,
-                    approvalId: parsed.approval_id,
-                    reason: parsed.reason,
-                    toolIdentifier: parsed.tool_identifier,
-                    parameters: parsed.parameters,
-                };
-            }
-            break;
+            case "approval.required":
+                {
+                    const parsed = approvalEvent.parse(payload);
+                    approval = {
+                        runId: event.run_id,
+                        approvalId: parsed.approval_id,
+                        reason: parsed.reason,
+                        toolIdentifier: parsed.tool_identifier,
+                        parameters: parsed.parameters,
+                    };
+                }
+                break;
             case "tool.started":
             case "tool.pending_approval":
             case "tool.completed":
-            case "tool.failed": {
-                const parsed = progressEvent.parse(payload);
-                const identifier = parsed.tool_identifier?.trim();
-                if (identifier) {
+            case "tool.failed":
+                {
+                    const parsed = progressEvent.parse(payload);
+                    const identifier = parsed.tool_identifier?.trim();
+                    if (identifier) {
+                        onProgress?.({
+                            id: [
+                                parsed.run_id,
+                                String(parsed.sequence),
+                                parsed.tool_call_id ?? identifier,
+                                String(parsed.attempt ?? 0),
+                            ].join(":"),
+                            toolIdentifier: identifier,
+                            status:
+                                parsed.type === "tool.started"
+                                    ? "running"
+                                    : parsed.type === "tool.pending_approval"
+                                      ? "pending_approval"
+                                      : parsed.type === "tool.completed"
+                                        ? "completed"
+                                        : "failed",
+                            message: parsed.message,
+                        });
+                    }
+                }
+                break;
+            case "external.degraded":
+                {
+                    const parsed = progressEvent.parse(payload);
                     onProgress?.({
-                        id: [
-                            parsed.run_id,
-                            String(parsed.sequence),
-                            parsed.tool_call_id ?? identifier,
-                            String(parsed.attempt ?? 0),
-                        ].join(":"),
-                        toolIdentifier: identifier,
-                        status:
-                            parsed.type === "tool.started"
-                                ? "running"
-                                : parsed.type === "tool.pending_approval"
-                                  ? "pending_approval"
-                                  : parsed.type === "tool.completed"
-                                    ? "completed"
-                                    : "failed",
-                        message: parsed.message,
+                        id: "external.degraded",
+                        toolIdentifier: "External tools",
+                        status: "failed",
+                        message: parsed.message ?? "External tools unavailable.",
                     });
                 }
-            }
-            break;
-            case "external.degraded": {
-                const parsed = progressEvent.parse(payload);
-                onProgress?.({
-                    id: "external.degraded",
-                    toolIdentifier: "External tools",
-                    status: "failed",
-                    message: parsed.message ?? "External tools unavailable.",
-                });
-            }
-            break;
+                break;
             case "text.delta":
                 text += delta.parse(payload).delta;
                 onText(text);
@@ -376,7 +379,14 @@ export async function streamChat(
                 const finalText = completed.parse(payload).response.output_text || text;
                 signal.throwIfAborted();
                 onText(finalText);
-                return { content: finalText, conversationId, citations, retrieval, runId, ...(approval ? { approval } : {}) };
+                return {
+                    content: finalText,
+                    conversationId,
+                    citations,
+                    retrieval,
+                    runId,
+                    ...(approval ? { approval } : {}),
+                };
             }
             case "run.failed": {
                 const failure = failedEvent.parse(payload);

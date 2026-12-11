@@ -39,9 +39,11 @@ function WorkflowSetup({ owner, onSave }: { owner: string; onSave: (id: string) 
         queryFn: ({ signal }) => listMcpConnections(signal),
     });
     const accounts = (connections.data ?? []).filter(
-        (row) => row.available && row.status === "connected" && row.tools.some((tool) => tool.approved && tool.executable),
+        (row) =>
+            row.available && row.status === "connected" && row.tools.some((tool) => tool.approved && tool.executable),
     );
-    const tools = accounts.find((row) => row.id === account)?.tools.filter((tool) => tool.approved && tool.executable) ?? [];
+    const tools =
+        accounts.find((row) => row.id === account)?.tools.filter((tool) => tool.approved && tool.executable) ?? [];
     const stale = Object.entries(reviewed).some(
         ([id, fingerprint]) => !tools.some((tool) => tool.id === id && tool.fingerprint === fingerprint),
     );

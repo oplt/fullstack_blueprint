@@ -14,7 +14,6 @@ import type {
 
 export type McpServer = ServerView;
 export type McpConnection = ConnectionView;
-export type McpTool = ConnectionView["tools"][number];
 export type McpServerConfiguration = ServerConfigurationView;
 export type McpServerConfigurationWrite = ServerConfigurationWrite;
 
@@ -43,10 +42,9 @@ export const setConsent = (id: string, toolIds: string[], version: number) =>
     });
 export const disconnect = (id: string) => apiFetch<void>(path(id), { method: "DELETE" });
 export const listActivity = (id: string, cursor: string | null, signal?: AbortSignal) =>
-    apiFetch<AuditPage>(
-        `${path(id)}/activity/page${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-        { signal },
-    );
+    apiFetch<AuditPage>(`${path(id)}/activity/page${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, {
+        signal,
+    });
 export const listArchivedConnections = (cursor: string | null, signal?: AbortSignal) =>
     apiFetch<ConnectionPage>(
         `${base}/connections/page?archived=true${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,

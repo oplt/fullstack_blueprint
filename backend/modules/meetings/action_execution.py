@@ -134,7 +134,11 @@ def verify_action_evidence(action: Any, transcript: dict) -> None:
     ):
         raise ValueError("Proposal belongs to a different transcript revision")
     evidence = action.evidence_json or []
-    ids = [item.get("segment_id") for item in evidence if isinstance(item, dict)]
+    ids = [
+        segment_id
+        for item in evidence
+        if isinstance(item, dict) and isinstance(segment_id := item.get("segment_id"), str)
+    ]
     if len(ids) != len(evidence) or evidence != validate_evidence(ids, transcript["segments"]):
         raise ValueError("Proposal evidence no longer matches the canonical transcript")
 

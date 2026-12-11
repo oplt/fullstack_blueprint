@@ -75,7 +75,6 @@ export default function DashboardPage() {
                         onOpenProjects={() => navigate(ROUTES.projects)}
                     />
                 </ResponsiveCardGrid>
-
             </Stack>
         </PageShell>
     );

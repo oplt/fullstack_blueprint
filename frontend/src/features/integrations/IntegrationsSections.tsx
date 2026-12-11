@@ -214,4 +214,3 @@ export function WebhooksSection({ m }: { m: IntegrationsViewModel }) {
         </SectionCard>
     );
 }
-

@@ -67,8 +67,14 @@ export function McpConfigurationDiscovery({
             {tools.length > 0 && (
                 <>
                     <Label htmlFor="mcp-preview-search">Filter discovered tools</Label>
-                    <Input id="mcp-preview-search" value={search}
-                        onChange={(event) => { setSearch(event.target.value); setVisibleCount(24); }} />
+                    <Input
+                        id="mcp-preview-search"
+                        value={search}
+                        onChange={(event) => {
+                            setSearch(event.target.value);
+                            setVisibleCount(24);
+                        }}
+                    />
                     <p role="status">{matching.length} matching tools</p>
                 </>
             )}

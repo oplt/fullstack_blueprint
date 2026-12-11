@@ -10,8 +10,12 @@ vi.mock("@/api/messaging", () => ({
 }));
 
 const channel: Channel = {
-    provider: "telegram", configured: true, linked: true, binding_id: "link:1",
-    address_hint: "phone A", delivery_allowed: true,
+    provider: "telegram",
+    configured: true,
+    linked: true,
+    binding_id: "link:1",
+    address_hint: "phone A",
+    delivery_allowed: true,
 };
 
 it("keeps retries on the reviewed binding and clears the draft after relink", async () => {
@@ -19,7 +23,11 @@ it("keeps retries on the reviewed binding and clears the draft after relink", as
     vi.mocked(messagingApi.channels).mockResolvedValue([channel]);
     vi.mocked(messagingApi.health).mockResolvedValue({ enabled: true, installations: 1, worker_healthy: true });
     vi.mocked(messagingApi.send).mockRejectedValue(new Error("temporary failure"));
-    render(<QueryClientProvider client={client}><MessagingChannels userId="owner" /></QueryClientProvider>);
+    render(
+        <QueryClientProvider client={client}>
+            <MessagingChannels userId="owner" />
+        </QueryClientProvider>,
+    );
 
     fireEvent.click(await screen.findByRole("button", { name: /Manage Telegram/i }));
     fireEvent.change(screen.getByLabelText("Message to phone A"), { target: { value: "hello" } });
@@ -44,7 +52,11 @@ it("does not offer send without a confirmed binding", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.mocked(messagingApi.channels).mockResolvedValue([{ ...channel, binding_id: null }]);
     vi.mocked(messagingApi.health).mockResolvedValue({ enabled: true, installations: 1, worker_healthy: true });
-    render(<QueryClientProvider client={client}><MessagingChannels userId="owner" /></QueryClientProvider>);
+    render(
+        <QueryClientProvider client={client}>
+            <MessagingChannels userId="owner" />
+        </QueryClientProvider>,
+    );
     fireEvent.click(await screen.findByRole("button", { name: /Manage Telegram/i }));
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
 });

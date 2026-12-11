@@ -19,10 +19,7 @@ vi.mock("./mcp/McpConnectionsPanel", () => ({
     ),
 }));
 
-function mockIntegrations(
-    features: string[] = [],
-    enabled = { apiKeys: false, webhooks: false },
-) {
+function mockIntegrations(features: string[] = [], enabled = { apiKeys: false, webhooks: false }) {
     vi.mocked(useIntegrationsView).mockReturnValue({
         capabilitiesQuery: {
             isLoading: false,

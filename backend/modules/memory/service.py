@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from itertools import zip_longest
@@ -322,14 +323,14 @@ class MemoryService:
                 memory_type=mtype.value,
                 project_id=project_id if level == MemoryLevel.PROJECT else None,
                 agent_id=agent_id if level == MemoryLevel.AGENT else None,
-                scope=_agent_scope_for_level(level).value if level == MemoryLevel.AGENT else None,
+                scope=AgentScope.USER_AGENT.value if level == MemoryLevel.AGENT else None,
             )
             duplicate = await self._existing_duplicate(
                 user_id=user_id,
                 agent_id=agent_id,
                 level=level,
                 project_id=project_id,
-                scope=_agent_scope_for_level(level).value if level == MemoryLevel.AGENT else None,
+                scope=AgentScope.USER_AGENT.value if level == MemoryLevel.AGENT else None,
                 content=content,
                 content_hash=governance.content_hash,
                 memory_type=mtype,
@@ -734,7 +735,9 @@ class MemoryService:
             predecessor = await db.scalar(
                 select(MemoryRegistry)
                 .where(MemoryRegistry.external_memory_id == supersedes_external_id)
-                .with_for_update()
+                # PostgreSQL NO KEY UPDATE permits the correction caller
+                # to retain KEY SHARE while this transaction reserves its successor.
+                .with_for_update(key_share=True)
             )
             if (
                 predecessor is None
@@ -801,7 +804,10 @@ class MemoryService:
         return None
 
     async def _add_remote(self, content: str, meta: MemoryMetadata, metadata: dict) -> str:
-        result = await self.mem0.add(
+        provider = self.mem0
+        if not isinstance(provider, Mem0Client):
+            raise RuntimeError("Remote write requires a remote memory provider")
+        result = await provider.add(
             content=content,
             memory_level=meta.memory_level,
             user_id=meta.user_id,
@@ -865,10 +871,11 @@ class MemoryService:
     async def _write_provider(
         self, content: str, meta: MemoryMetadata, metadata: dict
     ) -> str | None:
-        if isinstance(self.mem0, (NativeMemoryProvider, Mem0Client)):
+        add: Callable[..., Awaitable[dict]] | None = getattr(self.mem0, "add", None)
+        if isinstance(self.mem0, (NativeMemoryProvider, Mem0Client)) or add is None:
             raise RuntimeError("Configured memory provider requires a registry transaction")
         try:
-            result = await self.mem0.add(
+            result = await add(
                 content=content,
                 memory_level=meta.memory_level,
                 user_id=meta.user_id,
@@ -1424,7 +1431,7 @@ class MemoryService:
         if not decision.allowed:
             return None, None
         governance = evaluate_memory_governance(
-            content=decision.adjusted_content if hasattr(decision, "adjusted_content") else content,
+            content=content,
             level=level,
             confidence=(
                 decision.adjusted_confidence
@@ -1504,7 +1511,12 @@ class MemoryService:
         registry = await self.db.scalar(
             select(MemoryRegistry)
             .where(MemoryRegistry.id == registry.id)
-            .with_for_update()
+            # Chain lock serializes corrections; permit the staging transaction to
+            # validate this predecessor and insert its successor before preflight commits.
+            .with_for_update(
+                read=not isinstance(self.mem0, NativeMemoryProvider),
+                key_share=not isinstance(self.mem0, NativeMemoryProvider),
+            )
             .execution_options(populate_existing=True)
         )
         registry = await self._validate_correctable_registry(

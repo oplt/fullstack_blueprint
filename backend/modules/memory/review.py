@@ -201,13 +201,24 @@ class MemoryReview:
         if (
             existing is None
             or existing.status != "active"
-            or existing.user_id != row.user_id
-            or existing.agent_id != row.agent_id
-            or existing.run_id != row.run_id
-            or existing.project_id != row.project_id
-            or existing.memory_level != row.memory_level
-            or existing.memory_type != row.memory_type
-            or existing.scope != row.scope
+            or (
+                existing.user_id,
+                existing.agent_id,
+                existing.run_id,
+                existing.project_id,
+                existing.memory_level,
+                existing.memory_type,
+                existing.scope,
+            )
+            != (
+                row.user_id,
+                row.agent_id,
+                row.run_id,
+                row.project_id,
+                row.memory_level,
+                row.memory_type,
+                row.scope,
+            )
             or existing.consent_status == "withdrawn"
             or existing.valid_from != row.valid_from
             or requested_expiry_value(
@@ -522,7 +533,8 @@ class MemoryReview:
         await self.service._recover_lost_staged_write(
             registry_id, external_id, self.service.mem0.instance_id, sessions
         )
-        await invalidate_memory_search_cache(user_id=user_id)
+        if user_id is not None:
+            await invalidate_memory_search_cache(user_id=user_id)
 
     async def reject(self, user_id: str, memory_id: str, version: int):
         row = await self.resolve(user_id, memory_id, version)

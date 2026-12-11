@@ -777,3 +777,24 @@ async def verify_identity(
         return remote_id, "+" + canonical
     except (httpx.HTTPError, ValueError, TypeError, AttributeError):
         raise HTTPException(502, "WhatsApp identity could not be verified") from None
+
+
+async def whatsapp_callback_candidates(
+    db: AsyncSession, phone_ids: set[str], fallback_limit: int
+) -> list[MessagingInstallation]:
+    """Find exact account candidates, with bounded authentication of unknown callbacks."""
+    statement = (
+        select(MessagingInstallation)
+        .where(
+            MessagingInstallation.provider == "whatsapp",
+            MessagingInstallation.status.in_(("active", "degraded")),
+        )
+        .order_by(MessagingInstallation.created_at, MessagingInstallation.id)
+    )
+    if phone_ids:
+        rows = list(
+            await db.scalars(statement.where(MessagingInstallation.account_scope.in_(phone_ids)))
+        )
+        if rows:
+            return rows
+    return list(await db.scalars(statement.limit(fallback_limit)))

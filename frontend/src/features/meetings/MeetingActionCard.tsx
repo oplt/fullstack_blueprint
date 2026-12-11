@@ -71,7 +71,9 @@ export function MeetingActionCard({
                         </span>
                         <span>Priority: {action.priority}</span>
                         <span>Operation: {action.action_type}</span>
-                        {action.resolution_status === "needs_review" ? <Badge variant="warning">Needs review</Badge> : null}
+                        {action.resolution_status === "needs_review" ? (
+                            <Badge variant="warning">Needs review</Badge>
+                        ) : null}
                         <span>Revision: {action.revision ?? 1}</span>
                         {action.execution_ref ? <span>Resource: {action.execution_ref}</span> : null}
                     </div>

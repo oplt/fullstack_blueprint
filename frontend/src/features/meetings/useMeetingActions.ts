@@ -39,32 +39,43 @@ export function useMeetingActions(meetingId: string) {
         onSuccess: invalidate,
     });
     const approve = useMutation({
-        mutationFn: ({ actionIds, revisions }: { actionIds: string[]; revisions: Record<string, number> }) => approveMeetingActions(meetingId, actionIds, revisions),
+        mutationFn: ({ actionIds, revisions }: { actionIds: string[]; revisions: Record<string, number> }) =>
+            approveMeetingActions(meetingId, actionIds, revisions),
         onSuccess: invalidate,
-        onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
+        onError: (error) => {
+            if (error instanceof ApiError && error.status === 409) void invalidate();
+        },
     });
     const decline = useMutation({
         mutationFn: ({ actionIds, revisions }: { actionIds: string[]; revisions: Record<string, number> }) =>
             declineMeetingActions(meetingId, actionIds, revisions),
         onSuccess: invalidate,
-        onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
+        onError: (error) => {
+            if (error instanceof ApiError && error.status === 409) void invalidate();
+        },
     });
     const update = useMutation({
-        mutationFn: ({
-            actionId,
-            payload,
-        }: {
-            actionId: string;
-            payload: Parameters<typeof updateMeetingAction>[2];
-        }) => updateMeetingAction(meetingId, actionId, payload),
+        mutationFn: ({ actionId, payload }: { actionId: string; payload: Parameters<typeof updateMeetingAction>[2] }) =>
+            updateMeetingAction(meetingId, actionId, payload),
         onSuccess: invalidate,
-        onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
+        onError: (error) => {
+            if (error instanceof ApiError && error.status === 409) void invalidate();
+        },
     });
     const execute = useMutation({
-        mutationFn: ({ actionIds, revisions, idempotencyKey }: { actionIds: string[]; revisions: Record<string, number>; idempotencyKey: string }) =>
-            executeMeetingActions(meetingId, actionIds, idempotencyKey, revisions),
+        mutationFn: ({
+            actionIds,
+            revisions,
+            idempotencyKey,
+        }: {
+            actionIds: string[];
+            revisions: Record<string, number>;
+            idempotencyKey: string;
+        }) => executeMeetingActions(meetingId, actionIds, idempotencyKey, revisions),
         onSuccess: invalidate,
-        onError: (error) => { if (error instanceof ApiError && error.status === 409) void invalidate(); },
+        onError: (error) => {
+            if (error instanceof ApiError && error.status === 409) void invalidate();
+        },
     });
     return { queue, retry, cancel, approve, decline, execute, update };
 }

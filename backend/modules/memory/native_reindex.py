@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import and_, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.processing_policy import provider_is_remote
 from backend.modules.memory.config import MemoryConfig
@@ -27,7 +28,7 @@ class ReindexReport:
 
 
 class NativeMemoryReindexer:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], config: MemoryConfig):
+    def __init__(self, sessions: Callable[[], AsyncSession], config: MemoryConfig):
         if config.provider_kind != "postgres":
             raise ValueError("Reindex requires MEMORY_PROVIDER=postgres")
         self.sessions = sessions
@@ -93,7 +94,7 @@ class NativeMemoryReindexer:
             for row_id, version, content_hash, content in rows:
                 checked += 1
                 after = row_id
-                if content_hash != memory_content_hash(content):
+                if content_hash is None or content_hash != memory_content_hash(content):
                     raise RuntimeError("Native memory hash mismatch; reindex halted")
                 async with self.sessions() as db:
                     existing = await db.get(NativeMemoryEmbedding, (row_id, version, identity))
@@ -127,14 +128,17 @@ class NativeMemoryReindexer:
             locked = await db.scalar(
                 select(MemoryRegistry).where(MemoryRegistry.id == row_id).with_for_update()
             )
+            if locked is None:
+                raise RuntimeError("Memory changed during reindex; rerun dry-run")
+            consent_allowed = locked.consent_status != "withdrawn" and (
+                not self.config.consent_required or locked.consent_status == "explicit"
+            )
             if (
-                locked is None
-                or locked.status != "active"
+                locked.status != "active"
                 or locked.version != version
                 or locked.content_hash != content_hash
                 or locked.external_memory_id != f"{NATIVE_PREFIX}{row_id}"
-                or locked.consent_status == "withdrawn"
-                or (self.config.consent_required and locked.consent_status != "explicit")
+                or not consent_allowed
                 or (locked.expires_at is not None and locked.expires_at <= datetime.now(UTC))
             ):
                 raise RuntimeError("Memory changed during reindex; rerun dry-run")

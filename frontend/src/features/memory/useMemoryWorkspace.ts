@@ -162,7 +162,11 @@ export function useMemoryWorkspace() {
     const client = useQueryClient();
     const actorId = useAuth().currentUser?.id ?? "";
     const invalidateActorMemory = () =>
-        client.invalidateQueries({ queryKey: queryKeys.memory.all, predicate: (query) => containsActorId(query.queryKey, actorId) });    const [projectId, setProjectId] = useState("");
+        client.invalidateQueries({
+            queryKey: queryKeys.memory.all,
+            predicate: (query) => containsActorId(query.queryKey, actorId),
+        });
+    const [projectId, setProjectId] = useState("");
     const [agentId, setAgentId] = useState("");
     const [runId, setRunId] = useState("");
     const [status, setStatus] = useState("active");

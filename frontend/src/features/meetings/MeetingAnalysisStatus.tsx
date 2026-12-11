@@ -20,7 +20,10 @@ export function MeetingAnalysisStatus({
     if (!run) return null;
     const active = run.status === "queued" || run.status === "running" || run.status === "retry";
     return (
-        <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2" aria-live="polite">
+        <section
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2"
+            aria-live="polite"
+        >
             <span className="flex min-w-0 items-center gap-2 text-sm/5">
                 <StatusDot tone={run.status === "failed" ? "danger" : active ? "generating" : "success"} />
                 <span className="min-w-0 truncate">

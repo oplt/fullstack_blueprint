@@ -97,8 +97,8 @@ async def get_note(payload: NotesGetInput, context: ToolExecutionContext):
             )
         except Exception as exc:
             raise ToolExecutionDenied("Note not found or inaccessible") from exc
-    payload, truncated = _bounded_note(note, max_body=_MAX_NOTE_BODY_CHARS)
-    return NoteOutput(note=payload, truncated=truncated)
+    note_payload, truncated = _bounded_note(note, max_body=_MAX_NOTE_BODY_CHARS)
+    return NoteOutput(note=note_payload, truncated=truncated)
 
 
 async def _write_service(context: ToolExecutionContext):
@@ -117,8 +117,8 @@ async def create_note(payload: NotesCreateInput, context: ToolExecutionContext):
             payload=NoteCreate.model_validate(payload.model_dump()),
             commit=owns_session,
         )
-        payload, truncated = _bounded_note(note, max_body=_MAX_NOTE_BODY_CHARS)
-        return NoteOutput(note=payload, truncated=truncated)
+        note_payload, truncated = _bounded_note(note, max_body=_MAX_NOTE_BODY_CHARS)
+        return NoteOutput(note=note_payload, truncated=truncated)
     finally:
         if owns_session:
             await db.close()
@@ -139,8 +139,8 @@ async def update_note(payload: NotesUpdateInput, context: ToolExecutionContext):
             organization_id=context.organization_id,
             commit=owns_session,
         )
-        payload, truncated = _bounded_note(note, max_body=_MAX_NOTE_BODY_CHARS)
-        return NoteOutput(note=payload, truncated=truncated)
+        note_payload, truncated = _bounded_note(note, max_body=_MAX_NOTE_BODY_CHARS)
+        return NoteOutput(note=note_payload, truncated=truncated)
     finally:
         if owns_session:
             await db.close()

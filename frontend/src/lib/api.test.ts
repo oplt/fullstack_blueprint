@@ -41,11 +41,42 @@ describe("apiFetchItems", () => {
     });
 
     it("keeps the problem response correlation ID when headers are unavailable", async () => {
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-            Response.json({ detail: "Internal server error", correlation_id: "request-42" }, { status: 500 }),
-        ));
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(
+                    Response.json({ detail: "Internal server error", correlation_id: "request-42" }, { status: 500 }),
+                ),
+        );
         await expect(apiFetch("/projects")).rejects.toMatchObject({ correlationId: "request-42" });
     });
+
+    it.each(["invalid id", "x".repeat(129)])("ignores malformed correlation headers: %s", async (invalidId) => {
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(
+                    Response.json(
+                        { detail: "Request failed", correlation_id: "body-request" },
+                        { status: 500, headers: { "X-Correlation-ID": invalidId, "X-Request-ID": "request-42" } },
+                    ),
+                ),
+        );
+        await expect(apiFetch("/projects")).rejects.toMatchObject({ correlationId: "request-42" });
+    });
+
+    it.each(["request-id\n", "request-id\r\n", "invalid id", "x".repeat(129)])(
+        "rejects malformed correlation IDs in problem bodies: %s",
+        async (invalidId) => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn().mockResolvedValue(Response.json({ correlation_id: invalidId }, { status: 500 })),
+            );
+            await expect(apiFetch("/projects")).rejects.toMatchObject({ correlationId: undefined });
+        },
+    );
 
     it("returns undefined for a 204 response", async () => {
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));

@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def maintain_analysis_lease(run_id: str, fencing_token: int, *, session_factory):
     owner = asyncio.current_task()
+    if owner is None:
+        raise RuntimeError("Meeting lease requires an asyncio task")
 
     async def pulse():
         try:

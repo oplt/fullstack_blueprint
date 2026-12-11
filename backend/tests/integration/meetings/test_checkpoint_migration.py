@@ -1,4 +1,4 @@
-"""Checkpoint migration preserves legacy analysis runs across rollback/upgrade."""
+"""Current schema preserves analysis checkpoints across forward upgrades."""
 
 import asyncio
 from uuid import uuid4
@@ -15,6 +15,7 @@ from alembic import command
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("migrated_db", ["0001"], indirect=True)
 async def test_checkpoint_migration_preserves_existing_runs(migrated_db):
     config, _database = migrated_db
     engine = create_async_engine(make_url(settings.DATABASE_URL))
@@ -39,13 +40,13 @@ async def test_checkpoint_migration_preserves_existing_runs(migrated_db):
             )
             await db.commit()
             run_id, meeting_id = run.id, meeting.id
-        await asyncio.to_thread(command.downgrade, config, "0024")
-        await asyncio.to_thread(command.upgrade, config, "0025")
+        await asyncio.to_thread(command.upgrade, config, "head")
+        await asyncio.to_thread(command.check, config)
         async with sessions() as db:
             repo = MeetingsRepository(db)
             run = await repo.get_analysis_run(run_id)
             assert run.status == "completed"
-            assert run.checkpoint_json == {}
+            assert run.checkpoint_json == {"old": {"summary": "cached"}}
             assert (await repo.get_meeting_unscoped(meeting_id)).summary == "Existing minutes"
     finally:
         await engine.dispose()

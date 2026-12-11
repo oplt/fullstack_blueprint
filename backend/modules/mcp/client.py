@@ -291,10 +291,11 @@ def model_facing_schema(schema: dict) -> dict | None:  # noqa: C901
                 result[key] = value
         return result
 
-    return project(schema)
+    projected = project(schema)
+    return projected if isinstance(projected, dict) else None
 
 
-def _argument_nodes(arguments: dict) -> int:  # noqa: C901
+def _argument_nodes(arguments: object) -> int:  # noqa: C901
     stack: list[tuple[object, int]] = [(arguments, 0)]
     nodes = 0
     string_chars = 0
@@ -327,7 +328,7 @@ def _argument_nodes(arguments: dict) -> int:  # noqa: C901
     return nodes
 
 
-def validate_arguments(arguments: dict, schema: dict) -> None:
+def validate_arguments(arguments: object, schema: dict) -> None:
     nodes = _argument_nodes(arguments)
     raw = json.dumps(arguments, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(
         "utf-8"
@@ -501,6 +502,7 @@ async def invoke(  # noqa: C901, PLR0912, PLR0913, PLR0915
         if before_session is not None:
             await before_session()
         guard_error: Exception | None = None
+        payload: dict | None = None
         async with (
             streamablehttp_client(
                 server.endpoint,
@@ -553,6 +555,8 @@ async def invoke(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 payload = _result_payload(result, output_schema=expected.get("output_schema"))
         if guard_error is not None:
             raise guard_error
+        if payload is None:
+            raise McpFailure(McpErrorKind.PROTOCOL_ERROR)
         return payload
 
 

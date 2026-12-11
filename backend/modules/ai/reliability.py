@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import defaultdict
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from time import monotonic
 from typing import TypeVar
@@ -14,6 +15,50 @@ from backend.core.config import settings
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _observe_provider_call(provider_key: str) -> Iterator[None]:
+    """Record adapter outcomes even when application services handle the error."""
+    started = monotonic()
+    fields = {
+        "event": "provider_call_complete",
+        "operation": "ai_provider",
+        "provider": provider_key,
+    }
+    try:
+        yield
+    except (Exception, asyncio.CancelledError) as exc:
+        kind = exc.kind if isinstance(exc, AiProviderError) else None
+        if isinstance(exc, asyncio.CancelledError) or kind == AiErrorKind.CANCELLED:
+            level, outcome = logging.INFO, "cancelled"
+        elif kind in {AiErrorKind.INVALID_REQUEST, AiErrorKind.BUDGET_EXCEEDED}:
+            level, outcome = logging.DEBUG, "rejected"
+        elif kind in {AiErrorKind.RATE_LIMIT, AiErrorKind.CIRCUIT_OPEN}:
+            level, outcome = logging.WARNING, "failure"
+        else:
+            level, outcome = logging.ERROR, "failure"
+        logger.log(
+            level,
+            "provider_call_complete",
+            extra={
+                **fields,
+                "outcome": outcome,
+                "duration_ms": round((monotonic() - started) * 1000, 2),
+                "error_type": type(exc).__name__,
+                "error_kind": kind.value if kind else None,
+                "retry_count": max(0, exc.attempt - 1) if isinstance(exc, AiProviderError) else 0,
+            },
+        )
+        raise
+    else:
+        duration = round((monotonic() - started) * 1000, 2)
+        logger.log(
+            logging.WARNING if duration >= settings.SLOW_EXTERNAL_CALL_MS else logging.DEBUG,
+            "provider_call_complete",
+            extra={**fields, "outcome": "success", "duration_ms": duration},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +77,17 @@ class RetryPolicy:
                     exc.attempt = attempt
                     raise
                 last_error = exc
+                logger.warning(
+                    "provider_retry",
+                    extra={
+                        "event": "provider_retry",
+                        "operation": "ai_provider",
+                        "provider": exc.provider_key,
+                        "outcome": "retry",
+                        "error_kind": exc.kind.value,
+                        "retry_count": attempt,
+                    },
+                )
                 await asyncio.sleep(
                     min(self.max_delay_seconds, self.base_delay_seconds * (2 ** (attempt - 1)))
                 )
@@ -101,54 +157,57 @@ async def execute_provider_call[T](
     retry_attempts: int | None = None,
     queue_timeout_seconds: float | None = None,
 ) -> T:
-    breaker_key = f"{provider_key}:{model}"
-    _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
-    attempts = settings.AI_RETRY_MAX_ATTEMPTS if retry_attempts is None else max(1, retry_attempts)
+    with _observe_provider_call(provider_key):
+        breaker_key = f"{provider_key}:{model}"
+        _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
+        attempts = (
+            settings.AI_RETRY_MAX_ATTEMPTS if retry_attempts is None else max(1, retry_attempts)
+        )
 
-    async def guarded() -> T:
+        async def guarded() -> T:
+            try:
+                async with asyncio.timeout(timeout_seconds or settings.AI_REQUEST_TIMEOUT_SECONDS):
+                    result = await RetryPolicy(attempts).run(operation)
+            except asyncio.CancelledError:
+                raise AiProviderError(
+                    "AI request cancelled",
+                    kind=AiErrorKind.CANCELLED,
+                    provider_key=provider_key,
+                    retryable=False,
+                ) from None
+            except TimeoutError as exc:
+                _breakers.record_failure(breaker_key)
+                raise AiProviderError(
+                    "AI provider request timed out",
+                    kind=AiErrorKind.TIMEOUT,
+                    provider_key=provider_key,
+                    retryable=True,
+                ) from exc
+            except AiProviderError:
+                _breakers.record_failure(breaker_key)
+                raise
+            else:
+                _breakers.record_success(breaker_key)
+                return result
+
         try:
-            async with asyncio.timeout(timeout_seconds or settings.AI_REQUEST_TIMEOUT_SECONDS):
-                result = await RetryPolicy(attempts).run(operation)
-        except asyncio.CancelledError:
+            if queue_timeout_seconds is None:
+                await _concurrency.acquire()
+            else:
+                async with asyncio.timeout(queue_timeout_seconds):
+                    await _concurrency.acquire()
+        except TimeoutError as exc:
             raise AiProviderError(
-                "AI request cancelled",
-                kind=AiErrorKind.CANCELLED,
+                "AI provider is busy",
+                kind=AiErrorKind.RATE_LIMIT,
                 provider_key=provider_key,
                 retryable=False,
-            ) from None
-        except TimeoutError as exc:
-            _breakers.record_failure(breaker_key)
-            raise AiProviderError(
-                "AI provider request timed out",
-                kind=AiErrorKind.TIMEOUT,
-                provider_key=provider_key,
-                retryable=True,
             ) from exc
-        except AiProviderError:
-            _breakers.record_failure(breaker_key)
-            raise
-        else:
-            _breakers.record_success(breaker_key)
-            return result
 
-    try:
-        if queue_timeout_seconds is None:
-            await _concurrency.acquire()
-        else:
-            async with asyncio.timeout(queue_timeout_seconds):
-                await _concurrency.acquire()
-    except TimeoutError as exc:
-        raise AiProviderError(
-            "AI provider is busy",
-            kind=AiErrorKind.RATE_LIMIT,
-            provider_key=provider_key,
-            retryable=False,
-        ) from exc
-
-    try:
-        return await guarded()
-    finally:
-        _concurrency.release()
+        try:
+            return await guarded()
+        finally:
+            _concurrency.release()
 
 
 def redact_text(value: str, *, max_chars: int = 2000) -> str:
@@ -166,18 +225,19 @@ async def provider_stream_guard(*, provider_key: str, model: str) -> AsyncIterat
     Streaming is never retried automatically because text may already have
     reached the client.
     """
-    breaker_key = f"{provider_key}:{model}"
-    _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
-    await _concurrency.acquire()
-    try:
-        yield
-    except asyncio.CancelledError:
-        _breakers.record_failure(breaker_key)
-        raise
-    except Exception:
-        _breakers.record_failure(breaker_key)
-        raise
-    else:
-        _breakers.record_success(breaker_key)
-    finally:
-        _concurrency.release()
+    with _observe_provider_call(provider_key):
+        breaker_key = f"{provider_key}:{model}"
+        _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
+        await _concurrency.acquire()
+        try:
+            yield
+        except asyncio.CancelledError:
+            _breakers.record_failure(breaker_key)
+            raise
+        except Exception:
+            _breakers.record_failure(breaker_key)
+            raise
+        else:
+            _breakers.record_success(breaker_key)
+        finally:
+            _concurrency.release()

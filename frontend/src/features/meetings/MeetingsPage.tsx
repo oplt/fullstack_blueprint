@@ -51,7 +51,9 @@ export default function MeetingsPage() {
                             Meetings could not be loaded.
                         </p>
                     ) : meetings.data.items.length === 0 ? (
-                        <p className="text-sm/5 text-muted-foreground">No meetings yet. Create one to start recording.</p>
+                        <p className="text-sm/5 text-muted-foreground">
+                            No meetings yet. Create one to start recording.
+                        </p>
                     ) : (
                         <ul className="flex flex-col gap-2">
                             {meetings.data.items.map((meeting) => (
@@ -60,7 +62,10 @@ export default function MeetingsPage() {
                                         to={`/meetings/${encodeURIComponent(meeting.id)}`}
                                         className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border p-3 hover:bg-muted/40"
                                     >
-                                        <AudioLines className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                        <AudioLines
+                                            className="size-4 shrink-0 text-muted-foreground"
+                                            aria-hidden="true"
+                                        />
                                         <span className="min-w-0 flex-1 truncate font-medium">{meeting.title}</span>
                                         <Badge variant="outline">{meeting.status}</Badge>
                                         <span className="flex items-center gap-1 text-xs text-muted-foreground">

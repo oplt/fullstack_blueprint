@@ -26,7 +26,8 @@ type Props = {
 
 function safeError(error: unknown): string {
     if (error instanceof ApiError && error.status === 429) return "The provider is busy. Try again shortly.";
-    if (error instanceof ApiError && error.status === 403) return "The provider denied access. Check account permissions.";
+    if (error instanceof ApiError && error.status === 403)
+        return "The provider denied access. Check account permissions.";
     if (error instanceof ApiError && error.status === 504) return "The provider timed out. Try verifying again.";
     if (error instanceof ApiError && error.status === 422) return "Check the credential and try again.";
     return "The connection could not be verified. Existing credentials were kept.";
@@ -73,15 +74,18 @@ export function McpConnectionDialog({
             ? `Rotate ${server.display_name ?? server.name}`
             : `Connect ${server.display_name ?? server.name}`;
     return (
-        <Dialog open={open} onOpenChange={(next) => {
-            if (pending) return;
-            if (!next) {
-                setToken("");
-                setShowToken(false);
-                setError(null);
-            }
-            onOpenChange(next);
-        }}>
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                if (pending) return;
+                if (!next) {
+                    setToken("");
+                    setShowToken(false);
+                    setError(null);
+                }
+                onOpenChange(next);
+            }}
+        >
             <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>{title}</DialogTitle>

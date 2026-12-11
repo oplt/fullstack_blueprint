@@ -166,7 +166,7 @@ def log_task_complete(task_id=None, task=None, state=None, **_kwargs) -> None:
                 },
             )
     finally:
-        if context:
+        if context and task is not None:
             reset_correlation_id(context[1])
             del task.request.log_context
 

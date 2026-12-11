@@ -12,8 +12,11 @@ export function MeetingAudio({ recordingId }: { recordingId: string }) {
     const audio = useRef<HTMLAudioElement>(null);
     const at = Number(params.get("at") ?? 0);
     const source = useQuery({
-        queryKey: queryKeys.meetings.audio(recordingId), enabled, retry: false,
-        queryFn: ({ signal }) => apiFetch<RecordingAudioResponse>(`/speech/recordings/${encodeURIComponent(recordingId)}/audio`, { signal }),
+        queryKey: queryKeys.meetings.audio(recordingId),
+        enabled,
+        retry: false,
+        queryFn: ({ signal }) =>
+            apiFetch<RecordingAudioResponse>(`/speech/recordings/${encodeURIComponent(recordingId)}/audio`, { signal }),
         staleTime: 30_000,
     });
     let url: string | undefined;
@@ -22,19 +25,39 @@ export function MeetingAudio({ recordingId }: { recordingId: string }) {
             const parsed = new URL(source.data.url, window.location.origin);
             if (["https:", "http:"].includes(parsed.protocol)) url = parsed.href;
         }
-    } catch { /* Invalid media URLs are never assigned to the player. */ }
+    } catch {
+        /* Invalid media URLs are never assigned to the player. */
+    }
     function seek() {
         const player = audio.current;
-        if (player && Number.isFinite(at) && at >= 0 && Number.isFinite(player.duration)) player.currentTime = Math.min(at / 1000, player.duration);
+        if (player && Number.isFinite(at) && at >= 0 && Number.isFinite(player.duration))
+            player.currentTime = Math.min(at / 1000, player.duration);
     }
     useEffect(() => {
         const player = audio.current;
-        if (player && Number.isFinite(at) && at >= 0 && Number.isFinite(player.duration)) player.currentTime = Math.min(at / 1000, player.duration);
+        if (player && Number.isFinite(at) && at >= 0 && Number.isFinite(player.duration))
+            player.currentTime = Math.min(at / 1000, player.duration);
     }, [at, url]);
-    return <div className="flex flex-col gap-2">
-        {!enabled && <Button variant="outline" type="button" onClick={() => setEnabled(true)}>Load recording playback</Button>}
-        {source.isFetching && <p role="status">Loading recording…</p>}
-        {source.isError && <p role="alert">Recording audio is unavailable. It may not have been retained.</p>}
-        {url && <audio ref={audio} controls preload="metadata" src={url} onLoadedMetadata={seek} aria-label="Meeting recording" className="w-full" />}
-    </div>;
+    return (
+        <div className="flex flex-col gap-2">
+            {!enabled && (
+                <Button variant="outline" type="button" onClick={() => setEnabled(true)}>
+                    Load recording playback
+                </Button>
+            )}
+            {source.isFetching && <p role="status">Loading recording…</p>}
+            {source.isError && <p role="alert">Recording audio is unavailable. It may not have been retained.</p>}
+            {url && (
+                <audio
+                    ref={audio}
+                    controls
+                    preload="metadata"
+                    src={url}
+                    onLoadedMetadata={seek}
+                    aria-label="Meeting recording"
+                    className="w-full"
+                />
+            )}
+        </div>
+    );
 }

@@ -300,7 +300,6 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         if (lastScopeRef.current !== scope) {
             lastScopeRef.current = scope;
             // Account/workspace changes must not retain another scope's audio in React state.
-            // eslint-disable-next-line react-hooks/set-state-in-effect
             setAudio(null);
             setCaptureId(undefined);
             setStatus("idle");

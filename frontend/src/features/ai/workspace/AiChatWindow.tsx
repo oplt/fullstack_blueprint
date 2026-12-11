@@ -12,7 +12,13 @@ import { ConversationHistory } from "./components";
 import { useAssistantApproval } from "./useAssistantApproval";
 import { AssistantActionCard } from "./AssistantActionCard";
 import { AssistantToolActivity } from "./AssistantToolActivity";
-import { streamChat, getAssistantTurnStatus, AssistantStreamError, type AssistantToolProgress, type ChatContextMessage } from "./streamChat.ts";
+import {
+    streamChat,
+    getAssistantTurnStatus,
+    AssistantStreamError,
+    type AssistantToolProgress,
+    type ChatContextMessage,
+} from "./streamChat.ts";
 import { ApiError, apiFetch } from "@/lib/api";
 import { listMcpConnections } from "@/api/mcpConnections";
 import { queryKeys } from "@/lib/queryKeys";
@@ -29,7 +35,7 @@ import {
 const MAX_PROMPT_LENGTH = 32_000;
 const BOTTOM_THRESHOLD_PX = 80;
 
-export type AiChatPresentation = "page" | "floating" | "docked" | "fullscreen";
+type AiChatPresentation = "page" | "floating" | "docked" | "fullscreen";
 
 type Props = {
     presentation?: AiChatPresentation;
@@ -287,7 +293,9 @@ function ChatWorkspace({
         // Block external account send if application context is present (one-turn limitation).
         // Show a clear action to start a new external query instead.
         if (selectedMcpId && (contextForRun || voiceSources?.length || chat.serverConversationId)) {
-            setError("External accounts require a new text conversation without application context. Start a new chat to use external tools.");
+            setError(
+                "External accounts require a new text conversation without application context. Start a new chat to use external tools.",
+            );
             return;
         }
         if (selectedMcpId && chat.messages.length > 0) {
@@ -297,7 +305,14 @@ function ChatWorkspace({
         if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
         const current = workspace.chats.find((item) => item.id === workspace.activeId);
         if (!current) return;
-        if (current.pendingApproval) { setError(t("ai.approval.resolveFirst", { defaultValue: "Resolve the pending approval before sending another command." })); return; }
+        if (current.pendingApproval) {
+            setError(
+                t("ai.approval.resolveFirst", {
+                    defaultValue: "Resolve the pending approval before sending another command.",
+                }),
+            );
+            return;
+        }
         const controller = new AbortController();
         request.current = controller;
         const user: StoredMessage = {
@@ -368,7 +383,9 @@ function ChatWorkspace({
                     draftVoiceSources: [],
                     draftRequestId: undefined,
                     serverConversationId: final.conversationId ?? value.serverConversationId,
-                    pendingApproval: final.approval ? { runId: final.approval.runId, approvalId: final.approval.approvalId } : undefined,
+                    pendingApproval: final.approval
+                        ? { runId: final.approval.runId, approvalId: final.approval.approvalId }
+                        : undefined,
                     messages: [
                         ...value.messages,
                         user,
@@ -412,28 +429,33 @@ function ChatWorkspace({
                         cause.errorReason === "auth_required"
                             ? "Selected account needs reconnection. Open account settings and reconnect."
                             : cause.errorReason === "forbidden"
-                            ? "External account use is blocked in this context. Start a new personal chat."
-                            : cause.errorReason === "rate_limited"
-                            ? "External account is temporarily busy. Try again shortly."
-                            : cause.errorReason === "timeout"
-                            ? "The external account did not respond in time. Try again later."
-                            : cause.errorReason === "stale_catalog"
-                            ? "Selected account tools changed. Refresh the connection or choose another account."
-                            : cause.errorReason === "unavailable"
-                            ? "External account is temporarily unavailable. Try again later."
-                            : cause.errorReason === "invalid_arguments"
-                            ? "Selected account request is invalid. Refresh the connection."
-                            : "The AI response could not be completed. Your draft has been kept.",
+                              ? "External account use is blocked in this context. Start a new personal chat."
+                              : cause.errorReason === "rate_limited"
+                                ? "External account is temporarily busy. Try again shortly."
+                                : cause.errorReason === "timeout"
+                                  ? "The external account did not respond in time. Try again later."
+                                  : cause.errorReason === "stale_catalog"
+                                    ? "Selected account tools changed. Refresh the connection or choose another account."
+                                    : cause.errorReason === "unavailable"
+                                      ? "External account is temporarily unavailable. Try again later."
+                                      : cause.errorReason === "invalid_arguments"
+                                        ? "Selected account request is invalid. Refresh the connection."
+                                        : "The AI response could not be completed. Your draft has been kept.",
                     );
                 } else {
-                    setError(cause instanceof ApiError && selectedMcpId
-                        ? cause.status === 404 ? "Selected account is unavailable. Choose another account."
-                        : cause.status === 409 ? "Selected account or model needs review. Refresh the connection or choose another model."
-                        : cause.status === 403 ? "External account use is blocked in this context. Start a new personal chat."
-                        : "External account is temporarily unavailable. Try again later."
-                        : t("ai.chat.responseFailed", {
-                            defaultValue: "The AI response could not be completed. Your draft has been kept.",
-                        }));
+                    setError(
+                        cause instanceof ApiError && selectedMcpId
+                            ? cause.status === 404
+                                ? "Selected account is unavailable. Choose another account."
+                                : cause.status === 409
+                                  ? "Selected account or model needs review. Refresh the connection or choose another model."
+                                  : cause.status === 403
+                                    ? "External account use is blocked in this context. Start a new personal chat."
+                                    : "External account is temporarily unavailable. Try again later."
+                            : t("ai.chat.responseFailed", {
+                                  defaultValue: "The AI response could not be completed. Your draft has been kept.",
+                              }),
+                    );
                 }
             }
         } finally {
@@ -524,25 +546,40 @@ function ChatWorkspace({
                 </div>
             )}
             <AssistantToolActivity progress={toolProgress} />
-            {(!generating) && mcpAvailable && (
+            {!generating && mcpAvailable && (
                 <label className="flex items-center gap-2 text-xs/4">
                     External account
                     <NativeSelect
                         className="min-w-0 flex-1"
                         value={selectedMcpId}
                         onChange={(event) => setSelectedMcpId(event.target.value)}
-                        disabled={!selectedMcpId && (mcpConnections.isPending || mcpConnections.isError || !!(contextEnabled && pageContext))}
+                        disabled={
+                            !selectedMcpId &&
+                            (mcpConnections.isPending || mcpConnections.isError || !!(contextEnabled && pageContext))
+                        }
                     >
                         <option value="">Automatic tools</option>
-                        {mcpConnections.data?.filter((item) => item.status === "connected" && item.available && item.tools.some((tool) => tool.approved && tool.executable)).map((item) => (
-                            <option key={item.id} value={item.id}>{item.server_name}</option>
-                        ))}
+                        {mcpConnections.data
+                            ?.filter(
+                                (item) =>
+                                    item.status === "connected" &&
+                                    item.available &&
+                                    item.tools.some((tool) => tool.approved && tool.executable),
+                            )
+                            .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                    {item.server_name}
+                                </option>
+                            ))}
                     </NativeSelect>
                 </label>
             )}
             {selectedMcpId && chat.messages.length > 0 && !generating && (
                 <p className="text-xs/4 text-muted-foreground">
-                    {t("ai.chat.externalAccountOneTurn", { defaultValue: "External accounts support one-turn only. Start a new chat to use external tools again." })}
+                    {t("ai.chat.externalAccountOneTurn", {
+                        defaultValue:
+                            "External accounts support one-turn only. Start a new chat to use external tools again.",
+                    })}
                 </p>
             )}
             {mcpAvailable && mcpConnections.isError && (
@@ -556,9 +593,20 @@ function ChatWorkspace({
                 </p>
             )}
             {chat.pendingApproval && !approval && (
-                <div role={approvalQuery.isError ? "alert" : "status"} className="rounded-lg border border-border p-3 text-sm/5">
-                    {approvalQuery.isError ? t("ai.approval.unavailable", { defaultValue: "Current operation details could not be loaded. Approval is unavailable." }) : t("ai.approval.loading", { defaultValue: "Loading current approval details…" })}
-                    {approvalQuery.isError && <Button type="button" variant="outline" onClick={() => void approvalQuery.refetch()}>{t("common.retry", { defaultValue: "Retry" })}</Button>}
+                <div
+                    role={approvalQuery.isError ? "alert" : "status"}
+                    className="rounded-lg border border-border p-3 text-sm/5"
+                >
+                    {approvalQuery.isError
+                        ? t("ai.approval.unavailable", {
+                              defaultValue: "Current operation details could not be loaded. Approval is unavailable.",
+                          })
+                        : t("ai.approval.loading", { defaultValue: "Loading current approval details…" })}
+                    {approvalQuery.isError && (
+                        <Button type="button" variant="outline" onClick={() => void approvalQuery.refetch()}>
+                            {t("common.retry", { defaultValue: "Retry" })}
+                        </Button>
+                    )}
                 </div>
             )}
             {approval && (

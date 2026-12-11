@@ -261,10 +261,12 @@ async def get_meeting_decisions(payload: MeetingRefInput, context: ToolExecution
     decisions = detail.decisions[:_MAX_ITEMS]
     return MeetingDecisionsOutput(
         decisions=[
-            {
-                **decision.model_dump(mode="json"),
-                "evidence_json": _bounded_evidence(decision.evidence_json),
-            }
+            DecisionResponse.model_validate(
+                {
+                    **decision.model_dump(mode="json"),
+                    "evidence_json": _bounded_evidence(decision.evidence_json),
+                }
+            )
             for decision in decisions
         ],
         sources=_transcript_sources(detail, transcript, _evidence_ids(decisions)),
@@ -276,10 +278,12 @@ async def get_meeting_actions(payload: MeetingRefInput, context: ToolExecutionCo
     actions = detail.actions[:_MAX_ITEMS]
     return MeetingActionsOutput(
         actions=[
-            {
-                **action.model_dump(mode="json"),
-                "evidence_json": _bounded_evidence(action.evidence_json),
-            }
+            ActionProposalResponse.model_validate(
+                {
+                    **action.model_dump(mode="json"),
+                    "evidence_json": _bounded_evidence(action.evidence_json),
+                }
+            )
             for action in actions
         ],
         sources=_transcript_sources(detail, transcript, _evidence_ids(actions)),

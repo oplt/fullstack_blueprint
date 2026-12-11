@@ -316,7 +316,7 @@ class NativeMemoryProvider:
         for part in tsqueries[1:]:
             # OR-combine meaningful tokens so natural-language keyword queries
             # are not lost when every term must match (plainto_tsquery ANDs).
-            tsquery = tsquery.op("|")(part)
+            tsquery = tsquery.op("||")(part)
         rank = func.ts_rank_cd(NativeMemoryContent.search_tsv, tsquery)
         stmt = (
             select(MemoryRegistry, NativeMemoryContent.content)

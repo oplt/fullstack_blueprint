@@ -607,7 +607,10 @@ class McpService:
         )
         if definition is None or definition.provider != "mcp" or not definition.enabled:
             raise HTTPException(409, "Integration definition is unavailable")
-        hosts = [urlsplit(server.endpoint).hostname]
+        hostname = urlsplit(server.endpoint).hostname
+        if hostname is None:
+            raise HTTPException(400, "MCP endpoint requires a hostname")
+        hosts = [hostname]
         if definition.allowed_hosts_json != hosts:
             definition.allowed_hosts_json = hosts
         credentials = {"bearer_token": token} if token else {}
@@ -761,16 +764,18 @@ class McpService:
                 )
                 .execution_options(populate_existing=True)
             )
+            if row is None or server is None or integration is None:
+                raise HTTPException(409, "MCP connection changed; retry")
             if (
-                row is None
-                or server is None
-                or server.endpoint_hash != server_fingerprint
+                server.endpoint_hash != server_fingerprint
                 or row.endpoint_hash != server_fingerprint
                 or row.status == "revoked"
                 or row.generation != generation
                 or row.integration_id != integration_id
-                or integration is None
-                or integration.status != "active"
+            ):
+                raise HTTPException(409, "MCP connection changed; retry")
+            if (
+                integration.status != "active"
                 or integration.installed_by_user_id != scope.actor_id
                 or integration.provider_account_id != row.provider_account_id
                 or _credential_fingerprint(integration) != credential_fingerprint
@@ -1219,7 +1224,7 @@ class McpService:
         )
         registry = self.integrations()
         operation_id = uuid4().hex
-        metadata = {
+        metadata: dict[str, object] = {
             "tool_id": identifier,
             "run_id": run_id,
             "operation_id": operation_id,

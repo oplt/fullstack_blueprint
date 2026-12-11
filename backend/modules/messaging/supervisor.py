@@ -6,12 +6,14 @@ import secrets
 import signal
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from contextvars import copy_context
 from dataclasses import dataclass
 
 import httpx
 from sqlalchemy.exc import DBAPIError
 
 from backend.core.config import settings
+from backend.core.observability.logging import normalize_correlation_id, set_correlation_id
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +27,18 @@ MAX_IDLE_POLL_SECONDS = 5.0
 
 def observe(task: asyncio.Task) -> None:
     if not task.cancelled() and task.exception() is not None:
-        logger.error("Messaging task failed (%s)", type(task.exception()).__name__)
+        error = task.exception()
+        logger.error(
+            "messaging_job_failed",
+            extra={
+                "event": "messaging_job_failed",
+                "operation": "messaging_process",
+                "outcome": "failure",
+                "task_id": task.get_name(),
+                "error_type": type(error).__name__,
+            },
+            exc_info=(type(error), error, error.__traceback__) if error is not None else None,
+        )
 
 
 def _retry_delay(failures: int) -> float:
@@ -112,7 +125,9 @@ async def fill(running: set, client, claim, process, stopped, slot_freed: asynci
         if not claimed:
             break
         started = True
-        task = asyncio.create_task(process(client, *claimed))
+        context = copy_context()
+        context.run(set_correlation_id, normalize_correlation_id(claimed[0]))
+        task = asyncio.create_task(process(client, *claimed), name=claimed[0], context=context)
         running.add(task)
 
         def done(finished: asyncio.Task) -> None:
@@ -120,7 +135,7 @@ async def fill(running: set, client, claim, process, stopped, slot_freed: asynci
             observe(finished)
             slot_freed.set()
 
-        task.add_done_callback(done)
+        task.add_done_callback(done, context=context)
     return started
 
 

@@ -38,7 +38,6 @@ export default function CalendarPage() {
         <PageShell width="wide">
             {/*<PageHeader title="Calendar" description="Plan and review work across your workspace." />*/}
 
-
             <QueryBoundary
                 isLoading={projectsEnabled && projectsLoading}
                 isError={projectsEnabled && projectsIsError}

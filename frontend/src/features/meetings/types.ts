@@ -3,22 +3,18 @@ import type {
     DecisionResponse,
     MeetingAnalysisRunResponse,
     MeetingDetail,
-    MeetingListResponse,
-    MeetingResponse,
     ParticipantResponse,
 } from "@/lib/generated/types";
 
-export type Meeting = MeetingResponse;
 export type MeetingFull = MeetingDetail;
 export type MeetingAnalysisRun = MeetingAnalysisRunResponse;
 export type MeetingDecision = DecisionResponse;
 export type MeetingAction = ActionProposalResponse;
 export type MeetingParticipant = ParticipantResponse;
-export type MeetingList = MeetingListResponse;
 
 export type MeetingTab = "overview" | "transcript" | "decisions" | "actions" | "ask";
 
-export type MeetingTranscriptSegment = {
+type MeetingTranscriptSegment = {
     id: string;
     start_ms: number;
     end_ms: number;

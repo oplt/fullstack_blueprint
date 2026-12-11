@@ -14,7 +14,7 @@ from alembic import command
 pytestmark = [pytest.mark.asyncio, pytest.mark.migration, pytest.mark.integration]
 
 
-async def test_mcp_defaults_match_fresh_and_upgraded_schema(migrated_db):
+async def test_mcp_defaults_match_baseline_schema(migrated_db):
     config, session = migrated_db
     await asyncio.to_thread(command.check, config)
     await session.execute(
@@ -38,12 +38,12 @@ async def test_mcp_defaults_match_fresh_and_upgraded_schema(migrated_db):
             integration_id="integration",
             server_name="test",
             endpoint_hash="hash",
+            provider_account_id="test-account",
             discovered_at=datetime.now(UTC),
         )
     )
     await session.commit()
     await session.close()
-    await asyncio.to_thread(command.downgrade, config, "0015")
     await asyncio.to_thread(command.upgrade, config, "head")
     await asyncio.to_thread(command.check, config)
     row = (
@@ -51,4 +51,4 @@ async def test_mcp_defaults_match_fresh_and_upgraded_schema(migrated_db):
             text("SELECT status, generation FROM mcp_connections WHERE id = 'connection'")
         )
     ).one()
-    assert tuple(row) == ("connected", 0)
+    assert tuple(row) == ("pending", 0)

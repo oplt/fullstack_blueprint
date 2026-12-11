@@ -15,9 +15,7 @@ describe("blueprint application configuration", () => {
         expect(
             capabilityAvailability("notifications", configuration, { availableFeatures: ["notifications"] }).available,
         ).toBe(true);
-        expect(
-            capabilityAvailability("ai", configuration, { availableFeatures: ["ai"] }).available,
-        ).toBe(true);
+        expect(capabilityAvailability("ai", configuration, { availableFeatures: ["ai"] }).available).toBe(true);
     });
 
     it("respects disabled runtime feature flags", () => {

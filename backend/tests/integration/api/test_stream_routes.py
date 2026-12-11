@@ -176,8 +176,8 @@ async def test_reference_data_never_enters_system_policy(monkeypatch, response_f
     captured = {}
 
     async def empty_stream():
-        if False:
-            yield ""
+        for item in ():
+            yield item
 
     def agent_stream(*_args, **kwargs):
         captured.update(system_prompt=kwargs["system_prompt"], messages=kwargs["messages"])

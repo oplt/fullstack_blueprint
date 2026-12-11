@@ -1,7 +1,6 @@
 """Review transitions against an explicitly disposable PostgreSQL database."""
 
 import asyncio
-import importlib
 import json
 import os
 from dataclasses import replace
@@ -11,8 +10,6 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from backend.modules.memory import jobs
 from backend.modules.memory import review as review_module
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
@@ -34,10 +31,11 @@ from backend.modules.memory.models import (
     MemoryRegistry,
     NativeMemoryImport,
 )
+from backend.modules.memory.provider import Mem0Client
 from backend.modules.memory.repository import MemoryRegistryRepository
 from backend.modules.memory.review import MemoryReview
 from backend.tests.integration.memory.test_jobs import _TASK_PAYLOAD, _ExtractionRedis
-from backend.tests.unit.memory.test_service_flow import _service
+from backend.tests.unit.memory.test_service_flow import _FakeMem0, _service
 from fastapi import HTTPException
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -85,11 +83,34 @@ async def review_database():
         await engine.dispose()
 
 
+class _ReviewProvider(_FakeMem0, Mem0Client):
+    """Use deterministic IO with the production remote provider transaction path."""
+
+    available = True
+    instance_id = "test-instance"
+
+    async def add(self, **kwargs):
+        result = await super().add(**kwargs)
+        self.existing.append(
+            MemoryItem(
+                id=result["id"],
+                content=kwargs["content"],
+                metadata=MemoryMetadata(
+                    MemoryLevel(kwargs["memory_level"]),
+                    MemoryType(kwargs["metadata"].get("memory_type", "fact")),
+                    kwargs["user_id"],
+                    kwargs["agent_id"],
+                ),
+            )
+        )
+        return result
+
+
 def service_for(db, monkeypatch, provider=None):
-    service, fallback = _service(monkeypatch, payload={})
+    service, _fallback = _service(monkeypatch, payload={})
     service.db = db
     service.registry_repo = MemoryRegistryRepository(db)
-    service.mem0 = provider or fallback
+    service.mem0 = provider or _ReviewProvider()
     service.mem0.available = True
     monkeypatch.setattr(review_module, "invalidate_memory_search_cache", AsyncMock())
     return service
@@ -100,6 +121,7 @@ async def propose(service, content="The user prefers concise examples."):
         user_id="user-1",
         agent_id="default",
         content=content,
+        source="manual",
         memory_level="user",
         status="pending_confirmation",
         confidence=0.9,
@@ -281,10 +303,10 @@ async def test_worker_replay_after_redis_loss_and_forget(review_database, monkey
 
 
 @pytest.mark.asyncio
-async def test_receipt_migration_and_owner_erasure(review_database, monkeypatch):
-    migration = importlib.import_module("backend.alembic.versions.0046_memory_extraction_receipts")
+async def test_receipt_replay_and_owner_erasure(review_database, monkeypatch):
     async with review_database() as db:
         service = service_for(db, monkeypatch)
+        assert await service.registry_repo.claim_extraction("user-1", "chat", "message", "revision")
         await service.remember(
             user_id="user-1",
             agent_id="default",
@@ -297,12 +319,6 @@ async def test_receipt_migration_and_owner_erasure(review_database, monkeypatch)
             provenance_extra={"source_revision": "revision"},
         )
 
-        def migrate(connection):
-            monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
-            migration.downgrade()
-            migration.upgrade()
-
-        await (await db.connection()).run_sync(migrate)
         claim = service.registry_repo.claim_extraction
         assert not await claim("user-1", "chat", "message", "revision")
         assert await claim("user-1", "chat", "another-message", "revision")
@@ -440,6 +456,7 @@ async def test_confirmation_rechecks_source_availability_and_revision(review_dat
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         pending = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A sourced fact.",
@@ -559,6 +576,7 @@ async def test_confirmation_of_equivalent_proposal_reuses_existing_record(
         service = service_for(db, monkeypatch)
         service.config = replace(service.config, consolidation_enabled=True)
         existing = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -573,6 +591,7 @@ async def test_confirmation_of_equivalent_proposal_reuses_existing_record(
             )
         )
         proposal = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -668,6 +687,7 @@ async def test_concurrent_corrections_create_one_successor(review_database, monk
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         created = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -690,7 +710,8 @@ async def test_concurrent_corrections_create_one_successor(review_database, monk
                 except HTTPException as error:
                     return error.status_code
 
-        results = await asyncio.gather(correct_once(), correct_once())
+        async with asyncio.timeout(5):
+            results = await asyncio.gather(correct_once(), correct_once())
         successes = [value for value in results if value is True]
         conflicts = [value for value in results if value == 409]
         assert len(successes) == 1 and len(conflicts) == 1
@@ -713,6 +734,7 @@ async def test_concurrent_forget_and_correction_leave_no_active_chain(review_dat
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         created = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -794,8 +816,10 @@ async def test_forget_uncertain_approval_redacts_and_retains_operation(
         assert row.status == "deleted"
         assert row.proposal_content is None
         assert row.provenance_json is None
-        target = await db.get(
-            MemoryProviderPurgeTarget, "operation:review:row:1", populate_existing=True
+        target = await db.scalar(
+            sa.select(MemoryProviderPurgeTarget).where(
+                MemoryProviderPurgeTarget.external_memory_id == "operation:review:row:1"
+            )
         )
         assert target is not None
         assert target.provider_instance_id == "original-instance"
@@ -807,6 +831,7 @@ async def test_direct_remote_write_stages_then_adopts_success(review_database, m
         service = service_for(db, monkeypatch)
 
         result = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A durable direct fact.",
@@ -849,7 +874,11 @@ async def test_forget_during_publication_retains_returned_provider_id(review_dat
         assert (
             row.status == "deleted" and row.proposal_content is None and row.provenance_json is None
         )
-        target = await db.get(MemoryProviderPurgeTarget, "ack-after-forget")
+        target = await db.scalar(
+            sa.select(MemoryProviderPurgeTarget).where(
+                MemoryProviderPurgeTarget.external_memory_id == "ack-after-forget"
+            )
+        )
         assert target.provider_instance_id == "test-instance"
 
 
@@ -938,6 +967,7 @@ async def test_lost_commit_ack_never_purges_adopted_memory(review_database, monk
 
         monkeypatch.setattr(db, "commit", lost_ack)
         result = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A durable direct fact.",
@@ -958,6 +988,7 @@ async def test_direct_remote_finalize_failure_enqueues_known_purge(review_databa
         )
 
         result = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A durable direct fact.",
@@ -984,6 +1015,7 @@ async def test_direct_remote_unknown_outcome_keeps_uncertain_operation(
         service.mem0.add = AsyncMock(side_effect=TimeoutError())
 
         result = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A durable direct fact.",
@@ -998,6 +1030,7 @@ async def test_direct_remote_unknown_outcome_keeps_uncertain_operation(
         assert rows[0].status == "approval_uncertain"
         assert rows[0].external_memory_id.startswith("operation:")
         again = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A durable direct fact.",
@@ -1014,6 +1047,7 @@ async def test_direct_remote_correction_uses_staged_operation(review_database, m
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         created = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="A durable direct fact.",
@@ -1122,6 +1156,7 @@ async def test_concurrent_remote_correction_with_different_content_creates_one_s
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         created = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -1163,6 +1198,7 @@ async def test_remote_correction_aborts_before_provider_write_when_predecessor_f
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         created = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -1193,13 +1229,16 @@ async def test_confirmation_deduplicates_exact_match_even_when_consolidation_dis
         service = service_for(db, monkeypatch)
         service.config = replace(service.config, consolidation_enabled=False)
         existing = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
             memory_level="user",
             memory_type="fact",
+            consent_status="explicit",
         )
         proposal = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -1212,7 +1251,7 @@ async def test_confirmation_deduplicates_exact_match_even_when_consolidation_dis
 
         confirmed = await MemoryReview(service).confirm("user-1", proposal.memory_id, 1)
 
-        assert confirmed.id == existing.memory_id
+        assert confirmed.registry_id == existing.registry_id
         assert len(service.mem0.added) == added_before
         proposal_row = await service.registry_repo.get_by_external_id(proposal.memory_id)
         assert proposal_row.status == "deleted"
@@ -1226,6 +1265,7 @@ async def test_confirmation_does_not_reuse_implicit_record_when_consent_required
     async with review_database() as db:
         service = service_for(db, monkeypatch)
         implicit = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",
@@ -1235,6 +1275,7 @@ async def test_confirmation_does_not_reuse_implicit_record_when_consent_required
         )
         service.config = replace(service.config, consent_required=True, consolidation_enabled=False)
         proposal = await service.remember(
+            source="manual",
             user_id="user-1",
             agent_id="default",
             content="The user prefers concise answers.",

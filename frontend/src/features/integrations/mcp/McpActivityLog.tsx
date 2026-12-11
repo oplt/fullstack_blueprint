@@ -34,8 +34,12 @@ export function McpActivityLog({ owner, id }: { owner: string; id: string }) {
             )}
             {query.isFetchNextPageError && <p role="alert">Older activity could not be loaded.</p>}
             {query.hasNextPage && (
-                <Button variant="outline" type="button" disabled={query.isFetchingNextPage}
-                    onClick={() => void query.fetchNextPage()}>
+                <Button
+                    variant="outline"
+                    type="button"
+                    disabled={query.isFetchingNextPage}
+                    onClick={() => void query.fetchNextPage()}
+                >
                     {query.isFetchingNextPage ? "Loading…" : "Load older activity"}
                 </Button>
             )}

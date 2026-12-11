@@ -40,7 +40,11 @@ export function AiAssistantHost() {
         requestedChatId,
         consumeRequestedChat,
     } = useAssistantContext();
-    const available = capabilityAvailability("ai", configuration, serverStateFromCapabilityAvailability(metadata)).available;
+    const available = capabilityAvailability(
+        "ai",
+        configuration,
+        serverStateFromCapabilityAvailability(metadata),
+    ).available;
     const [activated, setActivated] = useState(false);
     const [activity, setActivity] = useState({ generating: false, speechStatus: "idle" });
 

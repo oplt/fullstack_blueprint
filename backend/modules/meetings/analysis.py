@@ -28,6 +28,7 @@ from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.routing import RoutingPolicy
 from backend.modules.meetings.analysis_contracts import MeetingAnalysis
 from backend.modules.meetings.analysis_prompts import MEETING_EXTRACTION_PROMPT
+from backend.modules.meetings.checkpoints import AnalysisCheckpointGateway
 from backend.modules.meetings.chunking import chunk_transcript, format_segment
 from backend.modules.meetings.evidence import (
     downgrade_unsupported_candidates,
@@ -50,7 +51,7 @@ class MeetingAnalysisService:
     def __init__(  # noqa: PLR0913
         self,
         *,
-        gateway: AiModelGateway,
+        gateway: AiModelGateway | AnalysisCheckpointGateway,
         policy: ProcessingPolicy,
         concurrency: int | None = None,
         chunk_tokens: int | None = None,
@@ -236,6 +237,8 @@ class MeetingAnalysisService:
         if self.model_name is None:
             self._prepare_model()
         provider_key, model = self.provider_key, self.model_name
+        if provider_key is None or model is None:
+            raise MeetingAnalysisUnavailable("Meeting analysis model is unavailable")
         chunks = self.plan_chunks(segments)
         planned_tokens = sum(
             len(json.dumps(chunk, ensure_ascii=False).encode()) // 4 for chunk in chunks

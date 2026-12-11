@@ -6,10 +6,11 @@ import asyncio
 import logging
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from importlib import import_module
 from queue import Queue
 from threading import BoundedSemaphore, Event, Lock, Thread
-from time import time
+from time import perf_counter, time
 from typing import Any, TypeVar
 from uuid import uuid4
 
@@ -226,19 +227,34 @@ def dispatch_background_sync_job(
 
         def execute() -> None:
             token = set_correlation_id(correlation_id)
+            started = perf_counter()
+            fields = {"operation": job_name, "task_id": task_id}
             try:
                 target(**kwargs)
-            except Exception:
+            except Exception as exc:
                 logger.exception(
                     "eager_job_failed",
                     extra={
+                        **fields,
                         "event": "eager_job_failed",
-                        "operation": job_name,
-                        "task_id": task_id,
                         "outcome": "failure",
+                        "error_type": type(exc).__name__,
+                        "duration_ms": round((perf_counter() - started) * 1000, 2),
                     },
                 )
                 raise
+            else:
+                duration = round((perf_counter() - started) * 1000, 2)
+                logger.log(
+                    logging.WARNING if duration >= settings.SLOW_JOB_MS else logging.INFO,
+                    "eager_job_complete",
+                    extra={
+                        **fields,
+                        "event": "eager_job_complete",
+                        "outcome": "success",
+                        "duration_ms": duration,
+                    },
+                )
             finally:
                 reset_correlation_id(token)
 
@@ -296,7 +312,12 @@ def _submit_publication(
             raise RuntimeError("Broker publication capacity exhausted; retry shortly")
         try:
             future = _broker_executor.submit(
-                _apply_celery, celery_task, apply_kwargs, task_id=task_id, job_name=job_name
+                copy_context().run,
+                _apply_celery,
+                celery_task,
+                apply_kwargs,
+                task_id=task_id,
+                job_name=job_name,
             )
         except BaseException:
             slots.release()

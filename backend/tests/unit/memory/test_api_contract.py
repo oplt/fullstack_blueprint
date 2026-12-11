@@ -144,9 +144,15 @@ async def test_export_has_full_records_and_explicit_partial_footer(monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_export_failure_before_first_record_is_unavailable_not_empty(monkeypatch):
-    async def rows(_user_id):
-        raise RuntimeError("Private failure details")
-        yield  # pragma: no cover - async iterator fails before producing a record
+    class FailingRows:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            raise RuntimeError("Private failure details")
+
+    def rows(_user_id):
+        return FailingRows()
 
     monkeypatch.setattr(memory_router, "_require_memory_enabled", lambda: None)
     monkeypatch.setattr(memory_router, "MemoryService", lambda _: object())

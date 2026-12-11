@@ -35,12 +35,14 @@ const AiConversationsPage = lazy(() => import("../features/ai/conversations/AiCo
 const AiUsagePage = lazy(() => import("../features/ai/usage/AiUsagePage"));
 const RagView = lazy(() => import("../features/rag/RagView").then((m) => ({ default: m.default })));
 const MemoryView = lazy(() => import("../features/memory/MemoryView").then((m) => ({ default: m.default })));
-const AgentView = lazy(() => import("../features/agents/AgentView").then(({ default: View }) => ({
-    default: function AgentRoute() {
-        const { currentUser } = useAuth();
-        return <View key={currentUser?.id} owner={currentUser?.id} />;
-    },
-})));
+const AgentView = lazy(() =>
+    import("../features/agents/AgentView").then(({ default: View }) => ({
+        default: function AgentRoute() {
+            const { currentUser } = useAuth();
+            return <View key={currentUser?.id} owner={currentUser?.id} />;
+        },
+    })),
+);
 
 type ManagedRoute = {
     path: string;
@@ -69,7 +71,13 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.meeting, capability: "meetings", feature: "meetings", Component: MeetingDetailPage },
     { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
     { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
-    { path: ROUTES.observability, capability: "observability", feature: "observability", adminOnly: true, Component: ObservabilityPage },
+    {
+        path: ROUTES.observability,
+        capability: "observability",
+        feature: "observability",
+        adminOnly: true,
+        Component: ObservabilityPage,
+    },
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
     { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
@@ -268,10 +276,7 @@ export function AppRouter() {
                             element={<Navigate to={redirect.to} replace />}
                         />
                     ))}
-                    <Route
-                        path={ROUTES.observabilityLegacy}
-                        element={<Navigate to={ROUTES.observability} replace />}
-                    />
+                    <Route path={ROUTES.observabilityLegacy} element={<Navigate to={ROUTES.observability} replace />} />
                     <Route path={ROUTES.appRedirect} element={<Navigate to={ROUTES.dashboard} replace />} />
                 </Route>
 

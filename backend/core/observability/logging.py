@@ -148,6 +148,8 @@ _EVENT_FIELDS = (
     "task_id",
     "retry_count",
     "error_type",
+    "error_kind",
+    "provider",
 )
 
 
@@ -168,14 +170,15 @@ def _event_fields(record: logging.LogRecord) -> dict:
 class EventFormatter(logging.Formatter):
     converter = time.gmtime
 
-    def formatException(self, exc_info) -> str:
+    def formatException(self, ei) -> str:
         # Keep frame locations. Source lines, locals and exception messages may contain payloads.
-        frames = traceback.walk_tb(exc_info[2])
+        frames = traceback.walk_tb(ei[2])
         locations = [
             f"{Path(frame.f_code.co_filename).name}:{line} in {frame.f_code.co_name}"
             for frame, line in frames
         ]
-        return " | ".join([exc_info[0].__name__, *locations[-24:]])
+        error_type = ei[0].__name__ if ei[0] is not None else "UnknownError"
+        return " | ".join([error_type, *locations[-24:]])
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         fields = _event_fields(record)

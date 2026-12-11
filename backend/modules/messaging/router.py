@@ -7,7 +7,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,13 +28,15 @@ from .installations import (
     ensure_installation_manager,
     finalize_revocation,
     installation_credentials,
+    legacy_account_conflict,
     list_installations,
     resolve_installation,
     revoke_installation,
     rotate_installation,
     test_installation,
+    whatsapp_callback_candidates,
 )
-from .models import MessagingInstallation, MessagingJob, MessagingLink, now
+from .models import MessagingInstallation, now
 from .providers import (
     NormalizedBatch,
     Provider,
@@ -470,14 +471,7 @@ async def messaging_health(
         reasons.append("provider_not_configured")
     # Only the authenticated owner's queue is visible. Deployment-wide queue
     # aggregation remains in administrator diagnostics.
-    oldest = await db.scalar(
-        select(func.min(MessagingJob.created_at))
-        .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
-        .where(
-            MessagingLink.user_id == user.id,
-            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
-        )
-    )
+    oldest = await service.oldest_active_job(db, user.id)
     linked_channels = [channel for channel in channels if channel.linked]
     processing_policy_allowed = (
         any(channel.delivery_allowed for channel in linked_channels)
@@ -717,7 +711,7 @@ async def whatsapp_challenge_installation(
     return await _whatsapp_challenge(request, db, installation_id)
 
 
-async def _whatsapp_app_partitions(  # noqa: C901, PLR0912 - explicit/legacy partition rules
+async def _whatsapp_app_partitions(  # noqa: C901 - explicit/legacy partition rules
     db: AsyncSession, raw: bytes, signature: str, phone_ids: set[str]
 ) -> tuple[list[ResolvedInstallation], int] | None:
     """Authenticate one Meta app identity, then partition known phone IDs.
@@ -733,40 +727,7 @@ async def _whatsapp_app_partitions(  # noqa: C901, PLR0912 - explicit/legacy par
     authenticated app are ignored rather than rejecting the whole callback.
     """
     adapter = get_adapter("whatsapp")
-    rows: list[MessagingInstallation] = []
-    if phone_ids:
-        # Known events route by exact stable account scope; decrypt only the
-        # bounded candidates present in this callback.
-        rows = list(
-            (
-                await db.scalars(
-                    select(MessagingInstallation)
-                    .where(
-                        MessagingInstallation.provider == "whatsapp",
-                        MessagingInstallation.status.in_(("active", "degraded")),
-                        MessagingInstallation.account_scope.in_(phone_ids),
-                    )
-                    .order_by(MessagingInstallation.created_at, MessagingInstallation.id)
-                )
-            ).all()
-        )
-    if not rows:
-        # Unknown/empty-only callbacks cannot route by phone ID. This fallback is
-        # explicitly bounded; exact installation callbacks are recommended when
-        # a deployment has many Meta apps/numbers.
-        rows = list(
-            (
-                await db.scalars(
-                    select(MessagingInstallation)
-                    .where(
-                        MessagingInstallation.provider == "whatsapp",
-                        MessagingInstallation.status.in_(("active", "degraded")),
-                    )
-                    .order_by(MessagingInstallation.created_at, MessagingInstallation.id)
-                    .limit(UNKNOWN_CALLBACK_AUTH_LIMIT)
-                )
-            ).all()
-        )
+    rows = await whatsapp_callback_candidates(db, phone_ids, UNKNOWN_CALLBACK_AUTH_LIMIT)
     credentials_by_id = {}
     verified_secret = None
     for row in rows:
@@ -812,15 +773,8 @@ async def _whatsapp_app_partitions(  # noqa: C901, PLR0912 - explicit/legacy par
         # Never let the environment alias bypass an explicit account, including
         # one that was revoked after previously claiming the same remote scope.
         # Any explicit row, regardless of status, keeps the legacy alias out.
-        claimed = await db.scalar(
-            select(MessagingInstallation.id)
-            .where(
-                MessagingInstallation.provider == "whatsapp",
-                MessagingInstallation.account_scope == env_scope,
-            )
-            .limit(1)
-        )
-        if claimed is None and env_scope not in known:
+        claimed = await legacy_account_conflict(db, "whatsapp")
+        if not claimed and env_scope not in known:
             known.add(env_scope)
             partitions.append(
                 ResolvedInstallation("whatsapp", None, env, "", env.whatsapp_verify_token)

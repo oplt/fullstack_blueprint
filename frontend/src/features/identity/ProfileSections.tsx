@@ -189,7 +189,6 @@ function PasswordForm({ m }: { m: ProfileModel }) {
     const f = m.passwordForm;
     return (
         <div className="flex min-w-0 flex-col gap-2">
-
             <form
                 onSubmit={f.handleSubmit((v) =>
                     m.passwordMutation.mutate({ current_password: v.current_password, new_password: v.new_password }),

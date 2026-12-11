@@ -644,12 +644,22 @@ async def _load_claim(
         link is None
         or user is None
         or link.status != "active"
-        or job.provider != link.provider
-        or job.installation_scope != link.installation_scope
-        or job.installation_id != link.installation_id
-        or job.binding_epoch != link.binding_epoch
-        or job.installation_generation != link.generation
-        or job.recipient_address != link.address
+        or (
+            job.provider,
+            job.installation_scope,
+            job.installation_id,
+            job.binding_epoch,
+            job.installation_generation,
+            job.recipient_address,
+        )
+        != (
+            link.provider,
+            link.installation_scope,
+            link.installation_id,
+            link.binding_epoch,
+            link.generation,
+            link.address,
+        )
     ):
         return None
     if link.provider == "whatsapp" and not settings.MESSAGING_WHATSAPP_ENABLED:
@@ -1208,12 +1218,22 @@ async def _authorize_send(  # noqa: PLR0911
         )
         if (
             link.status != "active"
-            or link.provider != job.provider
-            or link.binding_epoch != job.binding_epoch
-            or link.installation_scope != job.installation_scope
-            or link.installation_id != job.installation_id
-            or link.generation != job.installation_generation
-            or link.address != job.recipient_address
+            or (
+                link.provider,
+                link.binding_epoch,
+                link.installation_scope,
+                link.installation_id,
+                link.generation,
+                link.address,
+            )
+            != (
+                job.provider,
+                job.binding_epoch,
+                job.installation_scope,
+                job.installation_id,
+                job.installation_generation,
+                job.recipient_address,
+            )
             or refreshed_user is None
             or not eligible(refreshed_user)
             or not window_open(link)

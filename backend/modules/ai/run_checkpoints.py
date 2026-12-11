@@ -44,7 +44,7 @@ class AssistantCheckpointWriter:
         self.workflow_id: str | None = None
 
     def _state_json(self, state: AgentRunState | None = None) -> dict:
-        payload = _state_to_json(state) if state is not None else {"run_id": self.run_id}
+        payload: dict = _state_to_json(state) if state is not None else {"run_id": self.run_id}
         payload["assistant_config"] = {
             **self.config,
             "run_id": self.run_id,

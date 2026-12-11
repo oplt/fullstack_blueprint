@@ -5,13 +5,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { useAudioRecorder } from "@/shared/speech/useAudioRecorder";
 import type { SpeechStatus } from "@/shared/speech/types";
 
-import {
-    abortMeeting,
-    getMeetingSegmentManifest,
-    startMeeting,
-    stopMeeting,
-    uploadMeetingSegment,
-} from "./api";
+import { abortMeeting, getMeetingSegmentManifest, startMeeting, stopMeeting, uploadMeetingSegment } from "./api";
 
 const MEETING_LIMITS = {
     maxAudioMs: 2 * 60 * 60 * 1_000,
@@ -288,11 +282,15 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
     }
 
     const recording = recorder.status === "recording" || recorder.status === "paused";
-    const busy = starting || pendingUpload || uploading || recorder.status === "requesting" || recorder.status === "stopping";
+    const busy =
+        starting || pendingUpload || uploading || recorder.status === "requesting" || recorder.status === "stopping";
 
     useEffect(() => {
         if (!recording && !pendingUpload && !uploading && !audio) return;
-        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+        const warn = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = "";
+        };
         window.addEventListener("beforeunload", warn);
         return () => window.removeEventListener("beforeunload", warn);
     }, [recording, pendingUpload, uploading, audio]);

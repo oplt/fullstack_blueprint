@@ -8,6 +8,7 @@ import { PageHeader, PageShell, PageTabs, Stack, TabsPanel } from "@/components/
 import { SectionCard } from "@/components/Section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { MeetingActionReview } from "./MeetingActionReview";
@@ -35,7 +36,12 @@ export default function MeetingDetailPage() {
     const { meetingId = "" } = useParams();
     const [params, setParams] = useSearchParams();
     const tab: MeetingTab = TABS.find((item) => item.value === params.get("tab"))?.value ?? "overview";
-    const setTab = (next: MeetingTab) => setParams((previous) => { const value = new URLSearchParams(previous); value.set("tab", next); return value; });
+    const setTab = (next: MeetingTab) =>
+        setParams((previous) => {
+            const value = new URLSearchParams(previous);
+            value.set("tab", next);
+            return value;
+        });
     const meeting = useMeetingDetail(meetingId);
     const analysis = useMeetingAnalysis(meetingId);
     const { queue, retry, cancel } = useMeetingActions(meetingId);
@@ -83,8 +89,16 @@ export default function MeetingDetailPage() {
                 }
             />
             <Stack>
-                {operationError && <p role="alert" className="text-sm/5 text-destructive-deep">The analysis request could not be completed. Retry when the connection is restored.</p>}
-                {(meeting.isError || analysis.isError) && <p role="alert" className="text-sm/5 text-destructive-deep">Updates are unavailable. Previously loaded results remain visible.</p>}
+                {operationError && (
+                    <p role="alert" className="text-sm/5 text-destructive-deep">
+                        The analysis request could not be completed. Retry when the connection is restored.
+                    </p>
+                )}
+                {(meeting.isError || analysis.isError) && (
+                    <p role="alert" className="text-sm/5 text-destructive-deep">
+                        Updates are unavailable. Previously loaded results remain visible.
+                    </p>
+                )}
                 {canRecord && <MeetingRecorder meetingId={detail.id} recordingId={detail.recording_id ?? null} />}
                 <MeetingAnalysisStatus
                     run={analysisRun}
@@ -96,22 +110,33 @@ export default function MeetingDetailPage() {
                     <TabsPanel value="overview">
                         <div className="flex flex-col gap-3 pt-2">
                             <MeetingSummary meeting={detail} />
-                            <SectionCard title="Participants" description="Diarization labels are not verified identities.">
+                            <SectionCard
+                                title="Participants"
+                                description="Diarization labels are not verified identities."
+                            >
                                 <MeetingParticipants participants={detail.participants ?? []} />
                             </SectionCard>
                         </div>
                     </TabsPanel>
                     <TabsPanel value="transcript">
                         <div className="pt-2">
-                            <SectionCard title="Transcript" description="Canonical transcript with speaker labels and timestamps.">
-                                {detail.recording_id && !canRecord && <MeetingAudio recordingId={detail.recording_id} />}
+                            <SectionCard
+                                title="Transcript"
+                                description="Canonical transcript with speaker labels and timestamps."
+                            >
+                                {detail.recording_id && !canRecord && (
+                                    <MeetingAudio recordingId={detail.recording_id} />
+                                )}
                                 <MeetingTranscript meetingId={detail.id} />
                             </SectionCard>
                         </div>
                     </TabsPanel>
                     <TabsPanel value="decisions">
                         <div className="pt-2">
-                            <SectionCard title="Decisions" description="Evidence-backed decisions and their reconciliation status.">
+                            <SectionCard
+                                title="Decisions"
+                                description="Evidence-backed decisions and their reconciliation status."
+                            >
                                 <MeetingDecisions meetingId={detail.id} decisions={detail.decisions ?? []} />
                             </SectionCard>
                         </div>
@@ -150,8 +175,8 @@ export default function MeetingDetailPage() {
                                     >
                                         <label className="flex flex-col gap-1 text-sm/5">
                                             <span className="font-medium">Question</span>
-                                            <textarea
-                                                className="min-h-24 rounded-md border border-border bg-background px-3 py-2"
+                                            <Textarea
+                                                className="min-h-24"
                                                 value={question}
                                                 maxLength={2000}
                                                 onChange={(event) => setQuestion(event.currentTarget.value)}
@@ -171,26 +196,39 @@ export default function MeetingDetailPage() {
                                     <div className="mt-3 flex flex-col gap-2" role="status">
                                         <p className="text-sm/5 whitespace-pre-wrap">{ask.data.answer}</p>
                                         {ask.data.mode !== "excerpts" && (
-                                            <p className="text-xs text-muted-foreground">
-                                                Mode: {ask.data.mode}
-                                            </p>
+                                            <p className="text-xs text-muted-foreground">Mode: {ask.data.mode}</p>
                                         )}
                                         {(ask.data.citations?.length ?? 0) > 0 && (
                                             <ul className="flex flex-col gap-1">
                                                 {(ask.data.citations ?? []).map((citation, index) => {
-                                                    const segmentId = typeof citation.segment_id === "string" ? citation.segment_id : null;
-                                                    const startMs = typeof citation.start_ms === "number" ? citation.start_ms : null;
+                                                    const segmentId =
+                                                        typeof citation.segment_id === "string"
+                                                            ? citation.segment_id
+                                                            : null;
+                                                    const startMs =
+                                                        typeof citation.start_ms === "number"
+                                                            ? citation.start_ms
+                                                            : null;
                                                     return (
-                                                        <li key={`${segmentId ?? "citation"}-${index}`} className="text-xs/5">
+                                                        <li
+                                                            key={`${segmentId ?? "citation"}-${index}`}
+                                                            className="text-xs/5"
+                                                        >
                                                             {segmentId && startMs !== null ? (
                                                                 <Link
                                                                     className="text-link underline underline-offset-2"
                                                                     to={`?tab=transcript&segment=${encodeURIComponent(segmentId)}&at=${startMs}`}
                                                                 >
-                                                                    {typeof citation.text === "string" ? citation.text.slice(0, 240) : "View transcript evidence"}
+                                                                    {typeof citation.text === "string"
+                                                                        ? citation.text.slice(0, 240)
+                                                                        : "View transcript evidence"}
                                                                 </Link>
                                                             ) : (
-                                                                <span>{typeof citation.text === "string" ? citation.text : "Transcript evidence"}</span>
+                                                                <span>
+                                                                    {typeof citation.text === "string"
+                                                                        ? citation.text
+                                                                        : "Transcript evidence"}
+                                                                </span>
                                                             )}
                                                         </li>
                                                     );

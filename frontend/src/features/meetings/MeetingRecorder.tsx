@@ -8,13 +8,7 @@ import { useAuth } from "@/features/identity/authContext";
 import { useMeetingRecorder } from "./useMeetingRecorder";
 
 // eslint-disable-next-line complexity
-export function MeetingRecorder({
-    meetingId,
-    recordingId,
-}: {
-    meetingId: string;
-    recordingId: string | null;
-}) {
+export function MeetingRecorder({ meetingId, recordingId }: { meetingId: string; recordingId: string | null }) {
     const [consent, setConsent] = useState(false);
     const { currentUser } = useAuth();
     const {
@@ -46,11 +40,15 @@ export function MeetingRecorder({
             <div ref={waveformRef} className="min-h-16 w-full rounded-md bg-muted/30 text-link" aria-hidden="true" />
             <p className="flex items-start gap-2 text-xs/4 text-muted-foreground">
                 <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                Recording starts only after the meeting owner confirms. Audio is processed under the active
-                organization processing policy. The assistant does not participate in the conversation.
+                Recording starts only after the meeting owner confirms. Audio is processed under the active organization
+                processing policy. The assistant does not participate in the conversation.
             </p>
             <label className="flex items-start gap-2 text-xs/4">
-                <Checkbox disabled={recording || busy} checked={consent} onCheckedChange={(value) => setConsent(value === true)} />
+                <Checkbox
+                    disabled={recording || busy}
+                    checked={consent}
+                    onCheckedChange={(value) => setConsent(value === true)}
+                />
                 <span>I confirm participants were informed and consent to recording and processing.</span>
             </label>
             {error ? (
@@ -72,10 +70,22 @@ export function MeetingRecorder({
                                 {new Date(item.createdAt).toLocaleString()} · {Math.round(item.elapsedMs / 1000)}s
                             </span>
                             <span className="flex gap-1">
-                                <Button type="button" size="sm" variant="secondary" disabled={busy || recording} onClick={() => void recover(item.id)}>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={busy || recording}
+                                    onClick={() => void recover(item.id)}
+                                >
                                     Recover
                                 </Button>
-                                <Button type="button" size="sm" variant="ghost" disabled={busy || recording} onClick={() => void discardRecovery(item.id)}>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={busy || recording}
+                                    onClick={() => void discardRecovery(item.id)}
+                                >
                                     Discard
                                 </Button>
                             </span>
@@ -89,7 +99,11 @@ export function MeetingRecorder({
                         <Square className="size-4" /> Stop meeting
                     </Button>
                 ) : (
-                    <Button type="button" disabled={busy || audioReady || !consent || !currentUser} onClick={() => void start()}>
+                    <Button
+                        type="button"
+                        disabled={busy || audioReady || !consent || !currentUser}
+                        onClick={() => void start()}
+                    >
                         <Mic className="size-4" /> Record meeting
                     </Button>
                 )}

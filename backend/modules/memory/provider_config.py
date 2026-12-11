@@ -38,10 +38,8 @@ def validate_endpoint(url: str, config: MemoryConfig) -> None:
     if (
         not hostname
         or parsed.scheme not in {"http", "https"}
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
+        or (parsed.username, parsed.password) != (None, None)
+        or any((parsed.query, parsed.fragment))
         or port == 0
         or (not local and (parsed.scheme != "https" or hostname.lower() not in allowed))
     ):

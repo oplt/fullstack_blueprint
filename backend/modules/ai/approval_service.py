@@ -109,12 +109,22 @@ def _validate_pending(state, approval, run_id, user_id, organization_id) -> None
     pending = state.approval
     if (
         pending is None
-        or pending.approval_id != approval.id
-        or pending.parameters_hash != approval.parameters_hash
-        or pending.tool_identifier != approval.tool_identifier
-        or pending.tool_version != approval.tool_version
-        or pending.tenant_id != user_id
-        or pending.run_id != run_id
+        or (
+            pending.approval_id,
+            pending.parameters_hash,
+            pending.tool_identifier,
+            pending.tool_version,
+            pending.tenant_id,
+            pending.run_id,
+        )
+        != (
+            approval.id,
+            approval.parameters_hash,
+            approval.tool_identifier,
+            approval.tool_version,
+            user_id,
+            run_id,
+        )
         or state.run_id != run_id
         or state.organization_id != organization_id
     ):

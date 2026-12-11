@@ -22,6 +22,8 @@ def apply_supersession(decisions: list[DecisionCandidate]) -> None:
     graph = {item.candidate_id: item.supersedes for item in decisions if item.candidate_id}
     confirmed = {item.candidate_id for item in decisions if item.status == "confirmed"}
     for item in decisions:
+        if item.candidate_id is None:
+            continue
         if any(_reaches(ref, item.candidate_id, graph) for ref in item.supersedes):
             item.status = "unresolved"
             continue

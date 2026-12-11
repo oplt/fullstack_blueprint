@@ -24,9 +24,7 @@ export function AssistantToolActivity({ progress }: { progress: AssistantToolPro
                     <div key={item.id} className="flex min-w-0 items-center gap-2 text-xs/4">
                         <Wrench className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span className="min-w-0 flex-1 truncate font-medium">{item.toolIdentifier}</span>
-                        <span className="shrink-0 text-muted-foreground">
-                            {item.message ?? item.status}
-                        </span>
+                        <span className="shrink-0 text-muted-foreground">{item.message ?? item.status}</span>
                         <Icon
                             aria-hidden="true"
                             className={cn(

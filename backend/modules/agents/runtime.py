@@ -240,21 +240,20 @@ class AgentRuntime:
                         pending_tool_call = state.pending_tool_calls[0]
                         state.pending_tool_call = pending_tool_call
                         registered = self.tools.authorize(pending_tool_call["name"], context)
-                        if registered.definition.external:
-                            destination = registered.definition.destination_id
-                            if (
-                                destination is None
-                                or state.internal_data_seen
-                                or (
-                                    state.external_destination_id is not None
-                                    and state.external_destination_id != destination
-                                )
-                            ):
-                                raise AiProviderError(
-                                    "External disclosure is unavailable in this run",
-                                    kind=AiErrorKind.INVALID_REQUEST,
-                                    provider_key=definition.provider_key,
-                                )
+                        destination = registered.definition.destination_id
+                        if registered.definition.external and (
+                            destination is None
+                            or state.internal_data_seen
+                            or (
+                                state.external_destination_id is not None
+                                and state.external_destination_id != destination
+                            )
+                        ):
+                            raise AiProviderError(
+                                "External disclosure is unavailable in this run",
+                                kind=AiErrorKind.INVALID_REQUEST,
+                                provider_key=definition.provider_key,
+                            )
                         try:
                             result = await self._execute_tool(
                                 pending_tool_call,

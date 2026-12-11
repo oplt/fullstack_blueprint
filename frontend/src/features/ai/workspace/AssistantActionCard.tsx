@@ -66,7 +66,11 @@ export function AssistantActionCard({
                 </div>
             </div>
             <div className="flex flex-wrap gap-2">
-                <Button type="button" disabled={busy || !proposal.toolIdentifier || !proposal.parameters} onClick={() => onResolve(true)}>
+                <Button
+                    type="button"
+                    disabled={busy || !proposal.toolIdentifier || !proposal.parameters}
+                    onClick={() => onResolve(true)}
+                >
                     {busy ? "Processing…" : "Approve action"}
                 </Button>
                 <Button type="button" variant="outline" disabled={busy} onClick={() => onResolve(false)}>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 
 import { useMeetingTranscript } from "./useMeetingDetail";
 import { reviseMeetingTranscript } from "./api";
@@ -73,10 +74,11 @@ export function MeetingTranscript({ meetingId }: { meetingId: string }) {
                     {transcript.data.segments.map((segment) => (
                         <label key={segment.id} className="grid gap-1 text-xs/5">
                             <span className="font-medium">
-                                {timestamp(segment.start_ms)} · {segment.speaker || segment.speaker_id || "Unknown speaker"}
+                                {timestamp(segment.start_ms)} ·{" "}
+                                {segment.speaker || segment.speaker_id || "Unknown speaker"}
                             </span>
-                            <textarea
-                                className="min-h-20 rounded-md border border-border bg-background px-3 py-2 text-sm"
+                            <Textarea
+                                className="min-h-20"
                                 value={drafts[segment.id] ?? segment.text}
                                 onChange={(event) =>
                                     setDrafts((current) => ({ ...current, [segment.id]: event.currentTarget.value }))
@@ -84,12 +86,24 @@ export function MeetingTranscript({ meetingId }: { meetingId: string }) {
                             />
                         </label>
                     ))}
-                    {editError && <p role="alert" className="text-xs text-destructive-deep">{editError}</p>}
+                    {editError && (
+                        <p role="alert" className="text-xs text-destructive-deep">
+                            {editError}
+                        </p>
+                    )}
                     <div className="flex gap-2">
                         <Button type="button" disabled={revise.isPending} onClick={() => void revise.mutate()}>
                             {revise.isPending ? "Saving…" : "Publish correction"}
                         </Button>
-                        <Button type="button" variant="outline" onClick={() => { setEditing(false); setDrafts({}); setEditError(""); }}>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setEditing(false);
+                                setDrafts({});
+                                setEditError("");
+                            }}
+                        >
                             Cancel
                         </Button>
                     </div>
@@ -99,17 +113,27 @@ export function MeetingTranscript({ meetingId }: { meetingId: string }) {
                     Correct transcript
                 </Button>
             )}
-        <ol className="flex max-h-[36rem] flex-col gap-3 overflow-y-auto pe-1" aria-label="Meeting transcript">
-            {transcript.data.segments.map((segment) => (
-                <li id={`meeting-segment-${segment.id}`} tabIndex={-1} key={segment.id} className="grid min-w-0 gap-1 text-sm/6 sm:grid-cols-[6rem_8rem_1fr]">
-                    <Link className="tabular-nums text-xs text-link underline underline-offset-2" to={`?tab=transcript&segment=${encodeURIComponent(segment.id)}&at=${segment.start_ms}`}>{timestamp(segment.start_ms)}</Link>
-                    <span className="truncate text-xs font-medium text-muted-foreground">
-                        {segment.speaker || segment.speaker_id || "Unknown speaker"}
-                    </span>
-                    <p className="min-w-0 whitespace-pre-wrap">{segment.text}</p>
-                </li>
-            ))}
-        </ol>
+            <ol className="flex max-h-[36rem] flex-col gap-3 overflow-y-auto pe-1" aria-label="Meeting transcript">
+                {transcript.data.segments.map((segment) => (
+                    <li
+                        id={`meeting-segment-${segment.id}`}
+                        tabIndex={-1}
+                        key={segment.id}
+                        className="grid min-w-0 gap-1 text-sm/6 sm:grid-cols-[6rem_8rem_1fr]"
+                    >
+                        <Link
+                            className="tabular-nums text-xs text-link underline underline-offset-2"
+                            to={`?tab=transcript&segment=${encodeURIComponent(segment.id)}&at=${segment.start_ms}`}
+                        >
+                            {timestamp(segment.start_ms)}
+                        </Link>
+                        <span className="truncate text-xs font-medium text-muted-foreground">
+                            {segment.speaker || segment.speaker_id || "Unknown speaker"}
+                        </span>
+                        <p className="min-w-0 whitespace-pre-wrap">{segment.text}</p>
+                    </li>
+                ))}
+            </ol>
         </div>
     );
 }

@@ -14,8 +14,26 @@ const row: McpConnection = {
     discovered_at: null,
     last_checked_at: null,
     tools: [
-        { id: "first", name: "first", description: "", approved: true, executable: true, eligible_reason: null, input_schema: { type: "object" }, fingerprint: "abc" },
-        { id: "second", name: "second", description: "", approved: false, executable: true, eligible_reason: null, input_schema: { type: "object" }, fingerprint: "def" },
+        {
+            id: "first",
+            name: "first",
+            description: "",
+            approved: true,
+            executable: true,
+            eligible_reason: null,
+            input_schema: { type: "object" },
+            fingerprint: "abc",
+        },
+        {
+            id: "second",
+            name: "second",
+            description: "",
+            approved: false,
+            executable: true,
+            eligible_reason: null,
+            input_schema: { type: "object" },
+            fingerprint: "def",
+        },
     ],
 };
 
@@ -98,7 +116,12 @@ it("allows unchecking an approved but scope-ineligible tool", () => {
         ...row,
         tools: [
             { ...row.tools[0]!, executable: true, eligible_reason: null },
-            { ...row.tools[1]!, approved: true, executable: false, eligible_reason: "missing provider scopes: issues:read" },
+            {
+                ...row.tools[1]!,
+                approved: true,
+                executable: false,
+                eligible_reason: "missing provider scopes: issues:read",
+            },
         ],
     };
     const show = (connection: McpConnection) => (

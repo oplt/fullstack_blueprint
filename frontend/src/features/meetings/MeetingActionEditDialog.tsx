@@ -69,7 +69,11 @@ export function MeetingActionEditDialog({
                     </DialogHeader>
                     <label className="flex flex-col gap-1 text-sm/5">
                         <span className="font-medium">Title</span>
-                        <Input value={title} maxLength={255} onChange={(event) => setTitle(event.currentTarget.value)} />
+                        <Input
+                            value={title}
+                            maxLength={255}
+                            onChange={(event) => setTitle(event.currentTarget.value)}
+                        />
                     </label>
                     <label className="flex flex-col gap-1 text-sm/5">
                         <span className="font-medium">Description</span>
@@ -85,15 +89,17 @@ export function MeetingActionEditDialog({
                     </label>
                     <label className="flex flex-col gap-1 text-sm/5">
                         <span className="font-medium">Deadline</span>
-                        <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.currentTarget.value)} />
+                        <Input
+                            type="date"
+                            value={dueDate}
+                            onChange={(event) => setDueDate(event.currentTarget.value)}
+                        />
                     </label>
                     <label className="flex flex-col gap-1 text-sm/5">
                         <span className="font-medium">Priority</span>
                         <NativeSelect
                             value={priority}
-                            onChange={(event) =>
-                                setPriority(event.currentTarget.value as "low" | "medium" | "high")
-                            }
+                            onChange={(event) => setPriority(event.currentTarget.value as "low" | "medium" | "high")}
                         >
                             <option value="low">Low</option>
                             <option value="medium">Medium</option>

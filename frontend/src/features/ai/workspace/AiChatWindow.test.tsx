@@ -72,12 +72,19 @@ describe("AiChatWindow", () => {
     });
 
     it("narrows a fresh chat to a reviewed account", async () => {
-        mcpMock.listConnections.mockResolvedValue([{
-            id: "connection", server_name: "github", status: "connected", available: true,
-            tools: [{ id: "tool", approved: true, executable: true }],
-        }]);
+        mcpMock.listConnections.mockResolvedValue([
+            {
+                id: "connection",
+                server_name: "github",
+                status: "connected",
+                available: true,
+                tools: [{ id: "tool", approved: true, executable: true }],
+            },
+        ]);
         streamMock.streamChat.mockResolvedValue({
-            content: "answer", conversationId: "conv-1", citations: [],
+            content: "answer",
+            conversationId: "conv-1",
+            citations: [],
             retrieval: { retrievalDegraded: false, noMatches: false, memoryDegraded: false },
         });
         const user = userEvent.setup();

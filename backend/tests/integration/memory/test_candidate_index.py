@@ -1,22 +1,19 @@
 """Opt-in PostgreSQL verification against an explicitly disposable database."""
 
-import importlib
 import os
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
+from backend.modules.memory.models import MemoryCandidateKey
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 
 @pytest.mark.asyncio
-async def test_postgres_candidate_index_migration_scope_and_cascade(monkeypatch):
+async def test_postgres_candidate_index_scope_and_cascade():
     url = os.environ.get("MEMORY_INDEX_TEST_URL")
     if not url:
         pytest.skip("Set MEMORY_INDEX_TEST_URL to a disposable empty PostgreSQL database")
-    migration = importlib.import_module("backend.alembic.versions.0028_memory_candidate_keys")
     engine = create_async_engine(url)
     try:
         async with engine.begin() as connection:
@@ -28,13 +25,7 @@ async def test_postgres_candidate_index_migration_scope_and_cascade(monkeypatch)
                 consent_status VARCHAR, provider_instance_id VARCHAR)""")
             )
 
-            def upgrade(sync_connection):
-                monkeypatch.setattr(
-                    migration, "op", Operations(MigrationContext.configure(sync_connection))
-                )
-                migration.upgrade()
-
-            await connection.run_sync(upgrade)
+            await connection.run_sync(MemoryCandidateKey.__table__.create)
             await connection.execute(
                 sa.text("""INSERT INTO memory_registry VALUES
                 ('good', 'good', 'u', 'agent', 'fact', 'a', NULL, NULL, 'active', NULL,
@@ -91,14 +82,7 @@ async def test_postgres_candidate_index_migration_scope_and_cascade(monkeypatch)
                     )
                 ).scalar_one() == 0
 
-            def downgrade(sync_connection):
-                monkeypatch.setattr(
-                    migration, "op", Operations(MigrationContext.configure(sync_connection))
-                )
-                migration.downgrade()
-                assert "memory_candidate_keys" not in sa.inspect(sync_connection).get_table_names()
-
-            await connection.run_sync(downgrade)
+            await connection.run_sync(MemoryCandidateKey.__table__.drop)
             await connection.execute(sa.text("DROP TABLE memory_registry"))
     finally:
         await engine.dispose()

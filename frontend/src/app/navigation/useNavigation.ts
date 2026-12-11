@@ -127,7 +127,9 @@ export function useCapabilityEnabled(capability: CapabilityId): boolean {
     const configuration = useApplicationConfiguration();
     const { data: metadata } = useCapabilityAvailability();
     return useMemo(
-        () => capabilityAvailability(capability, configuration, serverStateFromCapabilityAvailability(metadata)).available,
+        () =>
+            capabilityAvailability(capability, configuration, serverStateFromCapabilityAvailability(metadata))
+                .available,
         [capability, configuration, metadata],
     );
 }

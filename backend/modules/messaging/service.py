@@ -1377,7 +1377,10 @@ async def cancel_message(db: AsyncSession, *, user_id: str, job_id: str) -> Mess
         raise HTTPException(409, "Message changed before it could be cancelled")
     await _audit(db, user_id, "messaging.message_cancelled", {"job_id": job_id})
     await db.commit()
-    return await db.get(MessagingJob, job_id, populate_existing=True)
+    cancelled = await db.get(MessagingJob, job_id, populate_existing=True)
+    if cancelled is None:
+        raise HTTPException(404, "Message no longer exists")
+    return cancelled
 
 
 async def installation_or_404(db: AsyncSession, installation_id: str):
@@ -1488,3 +1491,15 @@ async def test_ai_readiness(db: AsyncSession, user: User) -> bool:
     if not eligible(user):
         raise HTTPException(403, "Account unavailable")
     return await test_inference(db, user)
+
+
+async def oldest_active_job(db: AsyncSession, user_id: str) -> datetime | None:
+    """Return the oldest active job visible to its linked owner."""
+    return await db.scalar(
+        select(func.min(MessagingJob.created_at))
+        .join(MessagingLink, MessagingLink.id == MessagingJob.link_id)
+        .where(
+            MessagingLink.user_id == user_id,
+            MessagingJob.status.in_(("pending", "generating", "ready_to_send", "sending")),
+        )
+    )

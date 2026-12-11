@@ -1,7 +1,7 @@
 /** Static Tailwind class maps for shared responsive layout primitives. */
 
 /** Canonical column-count map; every grid count derives from this single source. */
-export const columnGridClass = {
+const columnGridClass = {
     1: "grid-cols-1",
     2: "grid-cols-1 @min-[640px]/page-content:grid-cols-2",
     3: "grid-cols-1 @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-3",

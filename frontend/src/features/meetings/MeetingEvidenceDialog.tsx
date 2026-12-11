@@ -36,13 +36,24 @@ export function MeetingEvidenceDialog({
                 ) : (
                     <ol className="flex flex-col gap-3">
                         {evidence.map((item, index) => (
-                            <li key={`${item.segment_id ?? "segment"}-${index}`} className="rounded-md border border-border p-2">
+                            <li
+                                key={`${item.segment_id ?? "segment"}-${index}`}
+                                className="rounded-md border border-border p-2"
+                            >
                                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                     <span className="font-medium text-foreground">{item.segment_id ?? "segment"}</span>
                                     {item.speaker ? <span>{item.speaker}</span> : null}
                                     {item.start_ms != null ? <span>{timestamp(item.start_ms)}</span> : null}
                                 </div>
-                                {meetingId && item.segment_id && <Link className="text-sm/5 text-link underline underline-offset-2" to={`/meetings/${encodeURIComponent(meetingId)}?tab=transcript&segment=${encodeURIComponent(item.segment_id)}&at=${Math.max(0, item.start_ms ?? 0)}`} onClick={() => onOpenChange(false)}>Open transcript at {timestamp(item.start_ms)}</Link>}
+                                {meetingId && item.segment_id && (
+                                    <Link
+                                        className="text-sm/5 text-link underline underline-offset-2"
+                                        to={`/meetings/${encodeURIComponent(meetingId)}?tab=transcript&segment=${encodeURIComponent(item.segment_id)}&at=${Math.max(0, item.start_ms ?? 0)}`}
+                                        onClick={() => onOpenChange(false)}
+                                    >
+                                        Open transcript at {timestamp(item.start_ms)}
+                                    </Link>
+                                )}
                                 {item.text ? <p className="mt-1 whitespace-pre-wrap text-sm/5">{item.text}</p> : null}
                             </li>
                         ))}

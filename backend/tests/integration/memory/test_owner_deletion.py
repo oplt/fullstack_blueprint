@@ -273,4 +273,20 @@ async def test_migration_refuses_to_drop_pending_provider_purge(migrated_db):
     )
     await db.commit()
     with pytest.raises(RuntimeError, match="Resolve remote memory purges"):
-        await asyncio.to_thread(command.downgrade, config, "0033")
+        await asyncio.to_thread(command.downgrade, config, "base")
+
+
+@pytest.mark.asyncio
+async def test_migration_refuses_to_drop_remote_provider_identities(migrated_db):
+    config, db = migrated_db
+    db.add(
+        MemoryRegistry(
+            external_memory_id="remote-preserved",
+            provider_instance_id="source-instance",
+            memory_level="user",
+            status="active",
+        )
+    )
+    await db.commit()
+    with pytest.raises(RuntimeError, match="Export provider identities"):
+        await asyncio.to_thread(command.downgrade, config, "base")

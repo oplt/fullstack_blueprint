@@ -11,15 +11,7 @@ import { errorText, PROVIDER_LABELS, safeCode } from "./messagingModel";
 
 type WebhookResult = Awaited<ReturnType<typeof messagingApi.inspectWebhook>>;
 
-function WebhookResultStatus({
-    result,
-    error,
-    label,
-}: {
-    result?: WebhookResult;
-    error: Error | null;
-    label: string;
-}) {
+function WebhookResultStatus({ result, error, label }: { result?: WebhookResult; error: Error | null; label: string }) {
     if (error) {
         return (
             <p role="alert">
@@ -35,9 +27,7 @@ function WebhookResultStatus({
                 {result.error_code ? ` (${safeCode(result.error_code)})` : ""}
             </p>
             {result.callback_url && <p className="break-all">Callback: {result.callback_url}</p>}
-            {result.last_event_at && (
-                <p>Last authenticated event: {new Date(result.last_event_at).toLocaleString()}</p>
-            )}
+            {result.last_event_at && <p>Last authenticated event: {new Date(result.last_event_at).toLocaleString()}</p>}
         </div>
     );
 }
@@ -310,16 +300,8 @@ export function InstallationCard({
                     </p>
                 ) : (
                     <div className="grid gap-3">
-                        <WebhookControls
-                            installation={installation}
-                            refresh={refresh}
-                            disabled={mode !== null}
-                        />
-                        <CredentialHealth
-                            installation={installation}
-                            refresh={refresh}
-                            disabled={mode !== null}
-                        />
+                        <WebhookControls installation={installation} refresh={refresh} disabled={mode !== null} />
+                        <CredentialHealth installation={installation} refresh={refresh} disabled={mode !== null} />
                         <div className="flex flex-wrap gap-2">
                             <Button
                                 type="button"

@@ -39,7 +39,6 @@ function AuthModeToggle({ mode, onChange }: { mode: Mode; onChange: (mode: Mode)
 }
 
 export default function AuthHomePage() {
-
     const [mode, setMode] = useState<Mode>("signIn");
     const [successMsg, setSuccessMsg] = useState("");
 

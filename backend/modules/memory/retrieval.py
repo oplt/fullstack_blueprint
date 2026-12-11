@@ -188,6 +188,8 @@ class MemoryServiceProtocol(Protocol):
     async def recall(
         self,
         request: MemorySearchRequest,
+        *,
+        audit_commit: bool = True,
     ) -> list[MemoryItem]: ...
 
 

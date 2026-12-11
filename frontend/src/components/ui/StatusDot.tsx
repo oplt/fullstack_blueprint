@@ -51,5 +51,3 @@ export function StatusDot({
         />
     );
 }
-
-export type { StatusDotTone };

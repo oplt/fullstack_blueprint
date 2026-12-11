@@ -246,9 +246,9 @@ dev = [
 [tool.uv]
 # Wait for newly published packages to settle before resolving them.
 exclude-newer = "7 days"
-# Memray is a pinned dev-only profiler; the locked release is newer than the
-# cooldown window. Allow this single reviewed package through the cooldown.
-exclude-newer-package = { memray = "2026-11-28T23:59:59Z" }
+# Reviewed cooldown exceptions: dev-only Memray and the LangSmith/meteorjson
+# releases replacing vulnerable orjson (PYSEC-2026-4403 through 4406).
+exclude-newer-package = { memray = "2026-11-28T23:59:59Z", langsmith = "2026-12-10T23:59:59Z", meteorjson = "2026-12-10T23:59:59Z" }
 package = true
 default-groups = ["dev"]
 required-version = ">=0.13.9"
@@ -371,8 +371,8 @@ optional_dependencies_dev_groups = ["dev"]
 # - python-multipart, email-validator and tzdata are runtime plugins used by
 #   FastAPI/pydantic/zoneinfo without a direct import.
 # - simplemma powers the offline multilingual evaluation tests.
-# - defusedxml/openapi-spec-validator are used by developer CLI scripts.
-per_rule_ignores = { DEP001 = ["docling"], DEP002 = ["python-multipart", "email-validator", "tzdata", "simplemma"], DEP004 = ["defusedxml", "openapi_spec_validator"] }
+# - defusedxml/openapi-spec-validator/pytest are used by developer CLI scripts.
+per_rule_ignores = { DEP001 = ["docling"], DEP002 = ["python-multipart", "email-validator", "tzdata", "simplemma"], DEP004 = ["defusedxml", "openapi_spec_validator", "pytest"] }
 
 
 [tool.importlinter]

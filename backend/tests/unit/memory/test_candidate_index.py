@@ -1,22 +1,18 @@
 """Exercise actual SQL against a disposable in-memory index."""
 
-import importlib
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
+from backend.modules.memory.models import MemoryCandidateKey
 
 
 @pytest.mark.asyncio
-async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypatch):
-    migration = importlib.import_module("backend.alembic.versions.0028_memory_candidate_keys")
-    engine = sa.create_engine("sqlite+pysqlite:///:memory:")
-    with engine.begin() as connection:
+async def test_lookup_filters_scope_status_type_and_expiry_before_limit():
+    with sa.create_engine("sqlite+pysqlite:///:memory:").begin() as connection:
         connection.execute(
             sa.text("""CREATE TABLE memory_registry (
             id VARCHAR PRIMARY KEY, external_memory_id VARCHAR, user_id VARCHAR,
@@ -24,8 +20,7 @@ async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypa
             project_id VARCHAR, status VARCHAR, expires_at TIMESTAMP,
             consent_status VARCHAR, provider_instance_id VARCHAR)""")
         )
-        monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
-        migration.upgrade()
+        MemoryCandidateKey.__table__.create(connection)
         db = SimpleNamespace(execute=AsyncMock(side_effect=connection.execute))
         index = MemoryCandidateIndex(db)
         base = dict(
@@ -83,15 +78,11 @@ async def test_lookup_filters_scope_status_type_and_expiry_before_limit(monkeypa
             )
             == []
         )
-        migration.downgrade()
-        assert "memory_candidate_keys" not in sa.inspect(connection).get_table_names()
 
 
 @pytest.mark.asyncio
-async def test_subject_predicate_lookup_works_without_shared_words(monkeypatch):
-    migration = importlib.import_module("backend.alembic.versions.0028_memory_candidate_keys")
-    engine = sa.create_engine("sqlite+pysqlite:///:memory:")
-    with engine.begin() as connection:
+async def test_subject_predicate_lookup_works_without_shared_words():
+    with sa.create_engine("sqlite+pysqlite:///:memory:").begin() as connection:
         connection.execute(
             sa.text("""CREATE TABLE memory_registry (
             id VARCHAR PRIMARY KEY, external_memory_id VARCHAR, user_id VARCHAR,
@@ -99,8 +90,7 @@ async def test_subject_predicate_lookup_works_without_shared_words(monkeypatch):
             project_id VARCHAR, status VARCHAR, expires_at TIMESTAMP,
             consent_status VARCHAR, provider_instance_id VARCHAR)""")
         )
-        monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(connection)))
-        migration.upgrade()
+        MemoryCandidateKey.__table__.create(connection)
         connection.execute(
             sa.text("""INSERT INTO memory_registry
             VALUES ('r', 'external', 'u', 'user', 'preference', 'a', NULL, NULL, 'active', NULL,

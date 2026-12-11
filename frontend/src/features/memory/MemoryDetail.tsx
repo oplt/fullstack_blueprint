@@ -3,7 +3,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { SectionCard } from "@/components/Section";
-import { extractMemoryRelations, type MemoryAuditLog, type MemoryItem, type MemoryVersion } from "@/features/memory/api";
+import {
+    extractMemoryRelations,
+    type MemoryAuditLog,
+    type MemoryItem,
+    type MemoryVersion,
+} from "@/features/memory/api";
 import { MemoryProvenance } from "./MemoryProvenance";
 
 type MemoryDetailProps = {
@@ -84,7 +89,9 @@ function MemoryVersions({
                         <Badge variant="outline">Version {version.memory.metadata.version ?? 1}</Badge>
                         <Badge variant="secondary">{version.memory.status}</Badge>
                         {version.changed_at ? (
-                            <span className="text-muted-foreground">{new Date(version.changed_at).toLocaleString()}</span>
+                            <span className="text-muted-foreground">
+                                {new Date(version.changed_at).toLocaleString()}
+                            </span>
                         ) : null}
                     </div>
                     <p className="mt-1 whitespace-pre-wrap break-words">
@@ -154,22 +161,14 @@ function MemoryOrigin({ item }: { item: MemoryItem }) {
     );
 }
 
-function MemoryRelations({
-    item,
-    onSelectMemory,
-}: {
-    item: MemoryItem;
-    onSelectMemory?: (memoryId: string) => void;
-}) {
+function MemoryRelations({ item, onSelectMemory }: { item: MemoryItem; onSelectMemory?: (memoryId: string) => void }) {
     const { targets, status } = extractMemoryRelations(item);
     if (targets.length === 0 && status !== "unknown") return null;
     return (
         <div className="flex flex-col gap-1.5 text-sm/5">
             <h3 className="font-medium">Relations & conflicts</h3>
             {status === "unknown" && (
-                <p className="text-muted-foreground">
-                    Relation check was unavailable; confirm or correct manually.
-                </p>
+                <p className="text-muted-foreground">Relation check was unavailable; confirm or correct manually.</p>
             )}
             {targets.length > 0 && (
                 <ul className="flex flex-col gap-1.5">

@@ -20,14 +20,12 @@ describe("memory search availability", () => {
     it("surfaces provider unavailability as an API error", async () => {
         vi.stubGlobal(
             "fetch",
-            vi
-                .fn()
-                .mockResolvedValue(
-                    new Response(JSON.stringify({ detail: "Memory search unavailable" }), {
-                        status: 503,
-                        headers: { "Content-Type": "application/json" },
-                    }),
-                ),
+            vi.fn().mockResolvedValue(
+                new Response(JSON.stringify({ detail: "Memory search unavailable" }), {
+                    status: 503,
+                    headers: { "Content-Type": "application/json" },
+                }),
+            ),
         );
         await expect(searchMemories({ query: "ID-9472" })).rejects.toMatchObject({ status: 503 });
     });

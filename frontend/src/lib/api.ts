@@ -178,6 +178,10 @@ function errorFields(payload: Record<string, unknown>) {
     return result;
 }
 
+function safeCorrelationId(value: unknown): string | undefined {
+    return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value) ? value : undefined;
+}
+
 async function parseApiError(response: Response, signal?: AbortSignal | null): Promise<ApiError> {
     const body = await response.text().catch(() => "");
     signal?.throwIfAborted();
@@ -199,9 +203,10 @@ async function parseApiError(response: Response, signal?: AbortSignal | null): P
         status: response.status,
         detail,
         fieldErrors,
-        correlationId: response.headers.get("X-Correlation-ID") ?? response.headers.get("X-Request-ID") ??
-            (typeof payload.correlation_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(payload.correlation_id)
-                ? payload.correlation_id : undefined),
+        correlationId:
+            safeCorrelationId(response.headers.get("X-Correlation-ID")) ??
+            safeCorrelationId(response.headers.get("X-Request-ID")) ??
+            safeCorrelationId(payload.correlation_id),
     });
 }
 

@@ -63,11 +63,25 @@ class RedactingFilter(logging.Filter):
                 else arg
                 for arg in record.args
             )
+        elif isinstance(record.args, dict):
+            # A sole dict is normalized by LogRecord before filters run. Keep
+            # template keys only; the payload's keys and values are untrusted.
+            keys = re.findall(r"%\(([^)]+)\)", str(record.msg))
+            record.args = dict.fromkeys(keys, "[REDACTED]") if keys else ("[REDACTED]",)
         record.exc_text = None
+        # stack_info contains source lines, unlike our sanitized exception frames.
+        record.stack_info = None
         try:
             message = record.getMessage()
         except Exception:
             message = "[unformattable log record]"
+        if record.name == "uvicorn.error" and (
+            "Traceback (most recent call last)" in message or "Exception Group Traceback" in message
+        ):
+            # Starlette sends lifespan failures as preformatted source/payload text.
+            # The application lifecycle boundary owns the sanitized exception frames.
+            message = "asgi_lifespan_failed"
+            record.event = "asgi_lifespan_failed"
         record.msg = redact_message(message)
         record.args = ()
         return True

@@ -1,5 +1,5 @@
 /** UI presets are suggestions, never server authorization. The backend validates every save. */
-export type ProviderPreset = {
+type ProviderPreset = {
     name: string;
     endpoint: string;
     setupUrl: string;
@@ -13,31 +13,6 @@ export type ProviderPreset = {
     status: "preset_only" | "configured" | "authenticated" | "denied_access";
 };
 
-/** UI provider preset status record.
- *  Tracks the current verified status of each preset.
- *  Starts as 'preset_only' for all presets; can be updated upon successful
- *  authenticated discovery/tools/list verification with real credentials.
- */
-export type ProviderPresetStatus = {
-    name: string;
-    status: "preset_only" | "configured" | "authenticated" | "denied_access";
-};
-
-/** Map of provider preset names to their current verified status.
- *  Starts as 'preset_only' for all presets; can be updated upon successful
- *  authenticated discovery/tools/list verification with real credentials.
- */
-export const providerPresetStatus: Record<string, "preset_only" | "configured" | "authenticated" | "denied_access"> = {
-    gmail: "preset_only",
-    drive: "preset_only",
-    github: "preset_only",
-    calendar: "preset_only",
-    slack: "preset_only",
-    "microsoft-365": "preset_only",
-    notion: "preset_only",
-    custom: "preset_only",
-};
-
 /** UI presets are suggestions, never server authorization. The backend validates every save. */
 export type ProviderPresetInfo = ProviderPreset & {
     status: "preset_only" | "configured" | "authenticated" | "denied_access";
@@ -47,7 +22,7 @@ export type ProviderPresetInfo = ProviderPreset & {
  *  All start as 'preset_only' — actual 'authenticated' status requires
  *  successful discovery/tools/list verification with real provider credentials.
  */
-export const providerPresetInfo: Record<string, ProviderPresetInfo> = {
+export const providerPresets: Record<string, ProviderPresetInfo> = {
     gmail: {
         name: "gmail",
         endpoint: "https://gmailmcp.googleapis.com/mcp/v1self",
@@ -129,8 +104,3 @@ export const providerPresetInfo: Record<string, ProviderPresetInfo> = {
         status: "preset_only",
     },
 };
-
-export const providerPresets: Record<
-    string,
-    ProviderPreset & { status: ProviderPresetInfo["status"] }
-> = providerPresetInfo;

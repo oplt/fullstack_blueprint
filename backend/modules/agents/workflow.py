@@ -256,10 +256,18 @@ class AgentWorkflowService:
         pending = state.pending_tool_call or {}
         if (
             request is None
-            or request.approval_id != approval.id
-            or request.tool_identifier != approval.tool_identifier
-            or request.tool_version != approval.tool_version
-            or request.parameters_hash != approval.parameters_hash
+            or (
+                request.approval_id,
+                request.tool_identifier,
+                request.tool_version,
+                request.parameters_hash,
+            )
+            != (
+                approval.id,
+                approval.tool_identifier,
+                approval.tool_version,
+                approval.parameters_hash,
+            )
             or approval.execution_context_hash != approval.parameters_hash
             or request.tenant_id != scope.tenant_id
             or request.run_id != state.run_id
