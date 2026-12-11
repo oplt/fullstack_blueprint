@@ -65,12 +65,9 @@ Available commands from the repository root:
 - Check formatting:
   backend/.venv/bin/ruff format --check <changed-paths>
 
-Run broader checks only when justified:
-
-- make test-backend: broad backend changes.
-- make check: cross-module or contract changes.
-- Migration tests: schema or migration changes.
-- Integration tests: affected authorization, tenancy, persistence or job behavior.
+For broad changes, run the affected cohorts and relevant static checks directly.
+Use disposable services for migration and integration tests when their behavior changes.
+Reserve aggregate Make targets for release preparation and explicit full-validation requests.
 
 Use existing environments.
 Do not start PostgreSQL, Redis, Celery or Docker services for tasks that do not require them.

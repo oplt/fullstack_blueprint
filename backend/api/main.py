@@ -5,6 +5,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from backend.api.lifecycle import lifespan
 from backend.api.openapi import build_openapi
+from backend.api.project_errors import register_project_exception_handler
 from backend.api.router import api_router
 from backend.core.config import settings
 from backend.core.errors import register_exception_handlers
@@ -55,6 +56,7 @@ app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(CorrelationIdMiddleware)
 
 register_exception_handlers(app)
+register_project_exception_handler(app)
 app.include_router(api_router)
 app.include_router(health_router)
 

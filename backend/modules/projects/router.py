@@ -12,6 +12,7 @@ from backend.core.pagination import (
 )
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
+from backend.modules.identity.public import UserSummary, user_summary
 from backend.modules.projects.models import Project, ProjectTask
 from backend.modules.projects.schemas import (
     ProjectCreate,
@@ -41,7 +42,7 @@ def _project_to_response(project: Project) -> ProjectResponse:
     )
 
 
-def _task_to_response(task: ProjectTask, assignee: User | None) -> ProjectTaskResponse:
+def _task_to_response(task: ProjectTask, assignee: UserSummary | None) -> ProjectTaskResponse:
     return ProjectTaskResponse(
         id=task.id,
         project_id=task.project_id,
@@ -176,7 +177,9 @@ async def create_project_task(
     current_user: User = Depends(get_current_user),
 ):
     service = ProjectsService(db)
-    task, assignee = await service.create_task(current_user.id, current_user, project_id, payload)
+    task, assignee = await service.create_task(
+        current_user.id, user_summary(current_user), project_id, payload
+    )
     return _task_to_response(task, assignee)
 
 
@@ -191,7 +194,7 @@ async def update_project_task(
     service = ProjectsService(db)
     task, assignee = await service.update_task(
         current_user.id,
-        current_user,
+        user_summary(current_user),
         project_id,
         task_id,
         payload,
@@ -218,5 +221,7 @@ async def move_project_task(
     current_user: User = Depends(get_current_user),
 ):
     service = ProjectsService(db)
-    task, assignee = await service.move_task(current_user.id, current_user, project_id, payload)
+    task, assignee = await service.move_task(
+        current_user.id, user_summary(current_user), project_id, payload
+    )
     return _task_to_response(task, assignee)

@@ -39,10 +39,10 @@ from backend.modules.notes.schemas import (
     ProposedAction,
     RelatedNoteResponse,
 )
+from backend.modules.projects.errors import ProjectError
 from backend.modules.projects.service import ProjectsService
 from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.repository import SpeechRepository
-from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -476,7 +476,7 @@ class NotesService:
         if project_id:
             try:
                 await self.projects.get_project(user_id, project_id)
-            except HTTPException as exc:
+            except ProjectError as exc:
                 raise SpeechError(404, "Project not found") from exc
         return recording_id
 

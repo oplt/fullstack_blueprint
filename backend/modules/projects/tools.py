@@ -14,6 +14,7 @@ from backend.modules.agents.contracts import (
     ToolSideEffect,
     TypedToolRegistry,
 )
+from backend.modules.identity.public import get_user
 from backend.modules.projects.schemas import (
     ProjectTaskCreate,
     ProjectTaskMoveRequest,
@@ -105,17 +106,16 @@ async def _actor(context: ToolExecutionContext):
     """
 
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
-    from backend.modules.identity.repository import IdentityRepository  # noqa: PLC0415
 
     if context.organization_id is not None:
         raise ToolExecutionDenied("Projects are personal-only in organization scope")
     if context.db is not None:
-        user = await IdentityRepository(context.db).get_user_by_id(context.user_id)
+        user = await get_user(context.db, context.user_id)
         if user is None:
             raise ToolExecutionDenied("Authenticated user not found")
         return context.db, user, False
     db = SessionLocal()
-    user = await IdentityRepository(db).get_user_by_id(context.user_id)
+    user = await get_user(db, context.user_id)
     if user is None:
         await db.close()
         raise ToolExecutionDenied("Authenticated user not found")

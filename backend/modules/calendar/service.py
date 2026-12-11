@@ -19,6 +19,7 @@ from backend.modules.calendar.schemas import (
     CalendarItemType,
 )
 from backend.modules.identity.models import User
+from backend.modules.identity.public import user_summary
 from backend.modules.projects.models import Project, ProjectTask
 from backend.modules.projects.repository import ProjectsRepository
 from backend.modules.projects.schemas import ProjectTaskCreate, TaskPriority, TaskStatus
@@ -131,7 +132,7 @@ class CalendarService:
 
         task, _ = await self.projects_service.create_task(
             user.id,
-            user,
+            user_summary(user),
             payload.project_id,
             ProjectTaskCreate(
                 title=payload.title.strip(),

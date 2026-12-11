@@ -28,6 +28,7 @@ from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.schemas import AiAgentDefinitionCreate
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
+from backend.modules.projects.errors import ProjectError
 
 
 class AgentWorkflowService:
@@ -309,7 +310,7 @@ class AgentWorkflowService:
         state = workflow.state_json
         try:
             scope = await self._resolve_scope(user, workflow)
-        except HTTPException:
+        except (HTTPException, ProjectError):
             await self._fail_setup(workflow)
             raise
         organization_id = scope.organization_id

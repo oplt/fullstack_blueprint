@@ -58,6 +58,7 @@ from backend.modules.ai.schemas import AiPageContext, AiStreamHistoryMessage, Ai
 from backend.modules.ai.streaming import AiStreamService, sse_encode
 from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
 from backend.modules.identity.models import User
+from backend.modules.projects.errors import ProjectError
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.prompt_context_service import PromptContextService
 from backend.modules.rag.service import RagDocumentService
@@ -730,7 +731,7 @@ async def _validate_page_context(
             )
         try:
             await ProjectsService(db).get_project(user.id, page.project_id)
-        except HTTPException as exc:
+        except (ProjectError, HTTPException) as exc:
             raise HTTPException(status_code=403, detail="Project access denied") from exc
     if page.task_id:
         if not page.project_id:
@@ -740,7 +741,7 @@ async def _validate_page_context(
             )
         try:
             await ProjectsService(db).get_task(user.id, page.project_id, page.task_id)
-        except HTTPException as exc:
+        except (ProjectError, HTTPException) as exc:
             raise HTTPException(status_code=403, detail="Task access denied") from exc
     if page.document_ids:
         if not settings.RAG_ENABLED:

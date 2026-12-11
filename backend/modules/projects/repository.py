@@ -6,6 +6,7 @@ from sqlalchemy.orm import aliased
 
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.modules.identity.models import User
+from backend.modules.identity.public import UserSummary, user_summary
 from backend.modules.projects.models import Project, ProjectMember, ProjectTask
 
 
@@ -83,14 +84,17 @@ class ProjectsRepository:
         )
         return result.scalar_one_or_none()
 
-    async def list_members_with_users(self, project_id: str) -> list[tuple[ProjectMember, User]]:
+    async def list_members_with_users(
+        self, project_id: str
+    ) -> list[tuple[ProjectMember, UserSummary]]:
+        # Deliberate persistence-level join for an authorized member read model.
         result = await self.db.execute(
             select(ProjectMember, User)
             .join(User, User.id == ProjectMember.user_id)
             .where(ProjectMember.project_id == project_id)
             .order_by(ProjectMember.created_at.asc())
         )
-        return list(result.tuples().all())
+        return [(member, user_summary(user)) for member, user in result.tuples().all()]
 
     async def list_member_ids(self, project_id: str) -> list[str]:
         result = await self.db.scalars(
@@ -126,7 +130,7 @@ class ProjectsRepository:
         *,
         limit: int | None = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
-    ) -> tuple[list[tuple[ProjectTask, User | None]], int]:
+    ) -> tuple[list[tuple[ProjectTask, UserSummary | None]], int]:
         assignee = aliased(User)
         status_order = case(
             (ProjectTask.status == "backlog", 0),
@@ -153,13 +157,16 @@ class ProjectsRepository:
         if limit is not None:
             stmt = stmt.offset(offset).limit(limit)
         result = await self.db.execute(stmt)
-        return list(result.tuples().all()), total
+        return [
+            (task, user_summary(user) if user is not None else None)
+            for task, user in result.tuples().all()
+        ], total
 
     async def get_task_with_assignee(
         self,
         project_id: str,
         task_id: str,
-    ) -> tuple[ProjectTask, User | None] | None:
+    ) -> tuple[ProjectTask, UserSummary | None] | None:
         assignee = aliased(User)
         result = await self.db.execute(
             select(ProjectTask, assignee)
@@ -169,7 +176,11 @@ class ProjectsRepository:
                 ProjectTask.id == task_id,
             )
         )
-        return result.tuples().first()
+        row = result.tuples().first()
+        if row is None:
+            return None
+        task, user = row
+        return task, user_summary(user) if user is not None else None
 
     async def get_next_task_position(self, project_id: str, status: str) -> int:
         max_position = await self.db.scalar(

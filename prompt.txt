@@ -1,0 +1,184 @@
+# Backend bug and bottleneck review — 2026-12-11
+
+Static review of the current checkout. Findings are ordered by likely impact.
+Paths and line numbers refer to this checkout. This is a focused review, not a
+claim that every backend path has been audited. Existing uncommitted changes
+were left intact.
+
+## 1. Stale cached data after project membership revocation (High, security)
+
+- `backend/modules/projects/service.py:136-145` commits membership removal and
+  then invalidates only cached views. `backend/core/cache.py:290-307` catches and
+  logs every failure from pattern invalidation without reporting it to the
+  caller. `backend/modules/projects/service.py:61-65` and
+  `backend/modules/calendar/service.py:52-55` return cached responses before
+  checking current membership in SQL.
+- If Redis invalidation fails transiently but reads later succeed, the removed
+  user can continue receiving previously cached project and task/calendar data
+  until the cache TTL expires. This is a revocation consistency bug, not just a
+  stale display.
+- Fix: make authorization-sensitive cache reads validate current access, or
+  invalidate through a reliable versioned scope/revocation mechanism. Add a
+  regression test that fails invalidation during removal and then restores the
+  cache connection before a read.
+
+## 2. Integrations routes remain mounted when integrations are disabled (Medium)
+
+- `backend/api/router.py:61` always mounts `/integrations`, while
+  `backend/core/config.py:268` defines `INTEGRATIONS_ENABLED` and
+  `backend/modules/integrations/service.py:89` uses it for service behavior.
+  `backend/modules/integrations/api_key_routes.py:40-102` has no corresponding
+  gate for API-key operations.
+- A deployment with integrations disabled can still expose integration API
+  routes and accept API-key management requests. Route availability and service
+  availability disagree.
+- Fix: define the intended feature boundary in the capability registry and
+  apply it consistently at route mounting and request time. Test disabled
+  deployments for both route absence/denial and worker behavior.
+
+## 3. Router construction and request-time AI gate use different settings (Medium)
+
+- `backend/api/router.py:16-35` accepts `capability_settings` to mount AI and
+  agents routes, but `require_ai_module()` at lines 12-14 checks the global
+  `settings` object.
+- A router built with non-global settings can mount routes that reject every
+  request, or mount routes whose runtime gate disagrees with that deployment.
+  This affects alternate composition roots and tests using injected settings.
+- Fix: bind the same settings/registry context to mounting and the request
+  dependency. Cover both enabled/disabled combinations in a router test.
+
+## 4. Project task writes can succeed before response construction fails (Medium)
+
+- `backend/modules/projects/service.py:189-196,248-255,318-325` commits task
+  create, update and move operations before reloading the task/assignee and
+  before checking for reload failure. The post-commit query can fail or return
+  no row, producing an error response after a durable write. A client retry of
+  create can make a duplicate task. `create_project()` has a similar
+  post-commit refresh at lines 47-49.
+- Fix: construct and verify the response data before the owning commit, then
+  commit and return that data; use an idempotency key if retries of creates are
+  expected. Test a reload failure and confirm the operation rolls back.
+
+## 5. Task moves and status changes scale with entire columns (Medium, performance)
+
+- `backend/modules/projects/service.py:287-316,359-364` loads every task in
+  the source and target status columns and assigns every position on a move or
+  normalization. `backend/modules/projects/repository.py:194-202` has no limit
+  for that load. The project row lock at `repository.py:105-106` is held through
+  these reads, writes and notification creation.
+- Work and lock duration grow with the number of tasks in the columns;
+  concurrent edits to the same project queue behind the lock. Preserve stable
+  ordering while updating only the affected position interval or use a rank
+  scheme with periodic compaction. Benchmark and test moves in large columns.
+
+## 6. Project member and calendar task reads are unbounded (Medium, performance)
+
+- `backend/modules/projects/repository.py:87-97` materializes every project
+  member for `list_members()`; `repository.py:263-284` materializes every due
+  task in a requested date range. The calendar service caps range length at
+  `backend/modules/calendar/service.py:44-49`, but not result count.
+- Large projects can create slow responses and high memory use. Paginate member
+  lists and bound or paginate calendar task results, with an explicit client
+  contract for truncation/continuation.
+
+## 7. Notification dedupe can collide across users (Medium, latent)
+
+- `backend/modules/notifications/service.py:94-111` creates a dedupe key from
+  the caller's key and channel only, then fetches an existing notification by
+  that key. `backend/modules/notifications/models.py:21` makes the key globally
+  unique, and `repository.py:48-52` does not filter by user. If two users use
+  the same key, the second publish returns the first user's row and does not
+  create their notification. Concurrent publishes can also race between the
+  lookup and unique insert.
+- No production caller of `NotificationsService.publish()` was found in this
+  review, so this is a latent contract defect rather than a demonstrated live
+  endpoint failure. Scope dedupe by user and channel, and use an atomic insert
+  conflict path. Add cross-user and concurrent-publish regression tests before
+  wiring this method into a production workflow.
+
+## Verification and limits
+
+Findings above come from source and caller inspection. No application tests,
+database services, benchmarks or security scans were run for this documentation
+only change. The repository has other uncommitted work, which this review did
+not modify.
+
+# Frontend bug and bottleneck review — 2026-12-11
+
+Static review of the current checkout. These findings extend the backend review
+above; they do not replace it. Paths and line numbers refer to this checkout.
+
+## 1. Paginated collections silently stop at the first page (High, functional)
+
+- `frontend/src/features/projects/api.ts:16-17,31-35` requests projects and
+  tasks without offset/limit parameters. `ProjectsPage.tsx:81-101,172-209`
+  and `useProjectDetail.ts:73-82` render only the returned `items` and expose
+  no next-page action. The server defaults to 50 results per page
+  (`backend/core/pagination.py:11,43-47`). Projects and tasks beyond item 50
+  are inaccessible from these screens; the task summary can therefore exceed
+  the number of cards shown on the board.
+- The same pattern exists in `frontend/src/lib/api.ts:307-310`:
+  `apiFetchItems()` discards `total`, `limit` and `offset`. Notifications,
+  API keys, webhooks, AI reviews, prompt versions and evaluation lists call
+  this helper. `NotificationsPage.tsx:26-27,45-58` labels the first-page length
+  as the total number of notifications.
+- Fix: retain the page envelope, add next-page/infinite-query controls to each
+  affected list, and use server totals for counts. Test a collection exceeding
+  the first page and verify access to later items.
+
+## 2. Meeting recovery conflicts with already uploaded audio segments (High, data loss)
+
+- The recorder emits one-second chunks with sequence numbers starting at zero
+  (`frontend/src/shared/speech/useAudioRecorder.ts:10,432,456-457`). The meeting
+  hook uploads those incrementally (`frontend/src/features/meetings/useMeetingRecorder.ts:42-83`).
+  After a page reload, `incrementalUploaded` resets to `false` (line 35).
+  `recoverRecording()` recreates one full audio blob
+  (`frontend/src/shared/speech/useAudioRecorder.ts:550-590`), and the meeting
+  hook's fallback uploads that blob in 8 MiB slices starting again at sequence
+  zero (`useMeetingRecorder.ts:178-190`).
+- For a recording with multiple original chunks, sequence zero already has a
+  different SHA-256 digest if it reached the server before the reload. The
+  backend rejects a different payload at an occupied sequence with 409
+  (`backend/modules/speech/service.py:259-264`). Retrying the same recovered
+  blob repeats the conflict, leaving the recording unable to finish through
+  this path.
+- Fix: persist the segment journal and resume by exact sequence/digest using
+  the server manifest, or start a new recording for the recovered whole blob.
+  Add a recovery test with a partially uploaded recording and a page reload.
+
+## 3. Expired access tokens make writes fail even with a refresh session (Medium)
+
+- `frontend/src/lib/api.ts:240-251` allows automatic refresh only for GET and
+  HEAD requests outside `/auth`. `apiFetchStream()` at lines 293-303 therefore
+  returns a 401 for a POST/PATCH/PUT/DELETE made after access-token expiry,
+  even when the refresh cookie is valid. Forms such as project creation and
+  task editing submit mutations directly through this transport.
+- An idle user can fill out a form and receive an authentication error on the
+  first save; a later GET may refresh the session, but the original write is
+  lost and must be submitted again. Avoid replaying an already sent write;
+  refresh before a write when expiry is known or probe/refresh after the 401
+  and clearly offer a safe resubmit. Test an expired access token with a valid
+  refresh session.
+
+## 4. Disabled admin APIs still have active frontend pages (Medium, functional)
+
+- The server separately gates `settings_api` and `admin_api` with
+  `SETTINGS_API_ENABLED` and `ADMIN_API_ENABLED`
+  (`backend/core/features.py:215-231`). Frontend admin routes in
+  `frontend/src/app/router.tsx:83-84` use only capability `admin`, whose
+  manifest has no server feature requirement
+  (`frontend/src/lib/capabilities.ts:205-216`).
+- An administrator can open Users or Settings even when their corresponding
+  backend API is disabled. The pages then request `/admin/users` or
+  `/settings/config` (`frontend/src/features/admin/adminApi.ts:30`,
+  `settingsApi.ts:26`) and fail, instead of showing an unavailable state.
+- Fix: gate each admin page on the corresponding server capability and test
+  disabled API configurations. Keep the route and navigation metadata aligned
+  with those gates.
+
+## Verification and limits
+
+These frontend findings were verified by reading the named code paths and the
+server pagination/upload contracts. No browser tests, builds, application test
+suites or performance benchmarks were run for this documentation-only update.
+The other uncommitted workspace changes were preserved.

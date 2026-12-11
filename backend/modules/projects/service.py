@@ -2,7 +2,6 @@ import asyncio
 from datetime import date
 from typing import cast
 
-from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -14,9 +13,9 @@ from backend.core.resource_cache import (
     project_list_cache_key,
     set_cached_model_list,
 )
-from backend.modules.identity.models import User
-from backend.modules.identity.repository import UsersRepository
-from backend.modules.notifications.repository import NotificationsRepository
+from backend.modules.identity.public import UserSummary, get_active_user
+from backend.modules.notifications.public import record_in_app_notification
+from backend.modules.projects.errors import ProjectError, ProjectErrorCode
 from backend.modules.projects.models import Project, ProjectTask
 from backend.modules.projects.repository import ProjectsRepository
 from backend.modules.projects.schemas import (
@@ -34,8 +33,6 @@ class ProjectsService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = ProjectsRepository(db)
-        self.users_repo = UsersRepository(db)
-        self.notifications_repo = NotificationsRepository(db)
 
     async def create_project(
         self,
@@ -87,17 +84,17 @@ class ProjectsService:
         return items, total
 
     async def get_project(self, user_id: str, project_id: str) -> Project:
-        return await self._get_project_or_404(user_id, project_id)
+        return await self._require_project(user_id, project_id)
 
     async def get_task(self, user_id: str, project_id: str, task_id: str) -> ProjectTask:
-        project = await self._get_project_or_404(user_id, project_id)
+        project = await self._require_project(user_id, project_id)
         task = await self.repo.get_task_by_id(project.id, task_id)
         if task is None:
-            raise HTTPException(status_code=404, detail="Task not found")
+            raise ProjectError(ProjectErrorCode.TASK_NOT_FOUND)
         return task
 
     async def list_members(self, user_id: str, project_id: str) -> list[ProjectMemberResponse]:
-        project = await self._get_project_or_404(user_id, project_id)
+        project = await self._require_project(user_id, project_id)
         return [
             ProjectMemberResponse(
                 user_id=user.id,
@@ -114,17 +111,14 @@ class ProjectsService:
         project_id: str,
         payload: ProjectMemberCreate,
     ) -> ProjectMemberResponse:
-        project = await self._get_project_owner_or_404(user_id, project_id)
-        member_user = await self.users_repo.get_active_user_by_id(payload.user_id)
+        project = await self._require_project_owner(user_id, project_id)
+        member_user = await get_active_user(self.db, payload.user_id)
         if not member_user:
-            raise HTTPException(status_code=404, detail="Member not found")
+            raise ProjectError(ProjectErrorCode.MEMBER_NOT_FOUND)
         member = await self.repo.get_membership(project.id, member_user.id)
         if member:
             if member.role == "owner":
-                raise HTTPException(
-                    status_code=400,
-                    detail="The project owner role cannot be changed",
-                )
+                raise ProjectError(ProjectErrorCode.OWNER_ROLE_IMMUTABLE)
             member.role = payload.role
             await self.db.flush()
         else:
@@ -139,12 +133,12 @@ class ProjectsService:
         )
 
     async def remove_member(self, user_id: str, project_id: str, member_user_id: str) -> None:
-        project = await self._get_project_owner_or_404(user_id, project_id)
+        project = await self._require_project_owner(user_id, project_id)
         member = await self.repo.get_membership(project.id, member_user_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Project member not found")
+            raise ProjectError(ProjectErrorCode.PROJECT_MEMBER_NOT_FOUND)
         if member.role == "owner":
-            raise HTTPException(status_code=400, detail="The project owner cannot be removed")
+            raise ProjectError(ProjectErrorCode.OWNER_CANNOT_BE_REMOVED)
         await self.repo.delete_member(member)
         await self.db.commit()
         await self._invalidate_task_view_caches(user_id, member_user_id)
@@ -156,26 +150,26 @@ class ProjectsService:
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
-    ) -> tuple[list[tuple[ProjectTask, User | None]], int]:
-        project = await self._get_project_or_404(user_id, project_id)
+    ) -> tuple[list[tuple[ProjectTask, UserSummary | None]], int]:
+        project = await self._require_project(user_id, project_id)
         return await self.repo.list_tasks_with_assignees(project.id, limit=limit, offset=offset)
 
     async def task_summary(self, user_id: str, project_id: str) -> dict:
-        project = await self._get_project_or_404(user_id, project_id)
+        project = await self._require_project(user_id, project_id)
         return await self.repo.task_summary(project.id)
 
     async def create_task(
         self,
         user_id: str,
-        actor: User,
+        actor: UserSummary,
         project_id: str,
         payload: ProjectTaskCreate,
         *,
         commit: bool = True,
-    ) -> tuple[ProjectTask, User | None]:
-        project = await self._get_project_for_write_or_404(user_id, project_id)
+    ) -> tuple[ProjectTask, UserSummary | None]:
+        project = await self._require_project_editor(user_id, project_id)
         await self.repo.lock_task_ordering(project.id)
-        assignee = await self._get_assignee_or_404(project.id, payload.assignee_id)
+        assignee = await self._require_assignee(project.id, payload.assignee_id)
         position = await self.repo.get_next_task_position(project.id, payload.status)
         task = await self.repo.create_task(
             project_id=project.id,
@@ -197,7 +191,7 @@ class ProjectsService:
             await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
-            raise HTTPException(status_code=500, detail="Failed to load created task")
+            raise ProjectError(ProjectErrorCode.CREATED_TASK_RELOAD_FAILED)
         if commit:
             await self._invalidate_project_view_caches(project.id)
         return task_row
@@ -205,18 +199,18 @@ class ProjectsService:
     async def update_task(  # noqa: C901, PLR0912
         self,
         user_id: str,
-        actor: User,
+        actor: UserSummary,
         project_id: str,
         task_id: str,
         payload: ProjectTaskUpdate,
         *,
         commit: bool = True,
-    ) -> tuple[ProjectTask, User | None]:
-        project = await self._get_project_for_write_or_404(user_id, project_id)
+    ) -> tuple[ProjectTask, UserSummary | None]:
+        project = await self._require_project_editor(user_id, project_id)
         await self.repo.lock_task_ordering(project.id)
         task = await self.repo.get_task_by_id(project.id, task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="Task not found")
+            raise ProjectError(ProjectErrorCode.TASK_NOT_FOUND)
 
         fields_set = payload.model_fields_set
         previous_status = task.status
@@ -234,10 +228,10 @@ class ProjectsService:
 
         assignee = None
         if "assignee_id" in fields_set:
-            assignee = await self._get_assignee_or_404(project.id, payload.assignee_id)
+            assignee = await self._require_assignee(project.id, payload.assignee_id)
             task.assignee_id = assignee.id if assignee else None
         elif task.assignee_id:
-            assignee = await self.users_repo.get_active_user_by_id(task.assignee_id)
+            assignee = await get_active_user(self.db, task.assignee_id)
 
         if "status" in fields_set and payload.status is not None and payload.status != task.status:
             task.status = payload.status
@@ -256,17 +250,17 @@ class ProjectsService:
             await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
-            raise HTTPException(status_code=500, detail="Failed to load updated task")
+            raise ProjectError(ProjectErrorCode.UPDATED_TASK_RELOAD_FAILED)
         if commit:
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
     async def delete_task(self, user_id: str, project_id: str, task_id: str) -> None:
-        project = await self._get_project_for_write_or_404(user_id, project_id)
+        project = await self._require_project_editor(user_id, project_id)
         await self.repo.lock_task_ordering(project.id)
         task = await self.repo.get_task_by_id(project.id, task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="Task not found")
+            raise ProjectError(ProjectErrorCode.TASK_NOT_FOUND)
 
         await self.repo.delete_task(task)
         await self._normalize_positions(project.id, task.status)
@@ -276,17 +270,17 @@ class ProjectsService:
     async def move_task(  # noqa: C901
         self,
         user_id: str,
-        actor: User,
+        actor: UserSummary,
         project_id: str,
         payload: ProjectTaskMoveRequest,
         *,
         commit: bool = True,
-    ) -> tuple[ProjectTask, User | None]:
-        project = await self._get_project_for_write_or_404(user_id, project_id)
+    ) -> tuple[ProjectTask, UserSummary | None]:
+        project = await self._require_project_editor(user_id, project_id)
         await self.repo.lock_task_ordering(project.id)
         task = await self.repo.get_task_by_id(project.id, payload.task_id)
         if not task:
-            raise HTTPException(status_code=404, detail="Task not found")
+            raise ProjectError(ProjectErrorCode.TASK_NOT_FOUND)
 
         previous_status = task.status
 
@@ -299,15 +293,13 @@ class ProjectsService:
         )
         if payload.before_task_id:
             if payload.before_task_id == task.id:
-                raise HTTPException(status_code=400, detail="A task cannot be moved before itself")
+                raise ProjectError(ProjectErrorCode.TASK_CANNOT_PRECEDE_SELF)
             anchor_index = next(
                 (index for index, row in enumerate(target) if row.id == payload.before_task_id),
                 None,
             )
             if anchor_index is None:
-                raise HTTPException(
-                    status_code=404, detail="Anchor task not found in target column"
-                )
+                raise ProjectError(ProjectErrorCode.ANCHOR_TASK_NOT_FOUND)
             target.insert(anchor_index, task)
         else:
             target.append(task)
@@ -328,39 +320,41 @@ class ProjectsService:
             await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
-            raise HTTPException(status_code=500, detail="Failed to load moved task")
+            raise ProjectError(ProjectErrorCode.MOVED_TASK_RELOAD_FAILED)
         if commit:
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
-    async def _get_project_or_404(self, user_id: str, project_id: str) -> Project:
+    async def _require_project(self, user_id: str, project_id: str) -> Project:
         project = await self.repo.get_by_id_for_user(project_id, user_id)
         if not project:
-            raise HTTPException(status_code=404, detail="Project not found")
+            raise ProjectError(ProjectErrorCode.PROJECT_NOT_FOUND)
         return project
 
-    async def _get_project_for_write_or_404(self, user_id: str, project_id: str) -> Project:
-        project = await self._get_project_or_404(user_id, project_id)
+    async def _require_project_editor(self, user_id: str, project_id: str) -> Project:
+        project = await self._require_project(user_id, project_id)
         membership = await self.repo.get_membership(project.id, user_id)
         if not membership or membership.role not in {"owner", "editor"}:
-            raise HTTPException(status_code=403, detail="Project editor access required")
+            raise ProjectError(ProjectErrorCode.EDITOR_REQUIRED)
         return project
 
-    async def _get_project_owner_or_404(self, user_id: str, project_id: str) -> Project:
-        project = await self._get_project_or_404(user_id, project_id)
+    async def _require_project_owner(self, user_id: str, project_id: str) -> Project:
+        project = await self._require_project(user_id, project_id)
         membership = await self.repo.get_membership(project.id, user_id)
         if not membership or membership.role != "owner":
-            raise HTTPException(status_code=403, detail="Project owner access required")
+            raise ProjectError(ProjectErrorCode.OWNER_REQUIRED)
         return project
 
-    async def _get_assignee_or_404(self, project_id: str, assignee_id: str | None) -> User | None:
+    async def _require_assignee(
+        self, project_id: str, assignee_id: str | None
+    ) -> UserSummary | None:
         if not assignee_id:
             return None
-        assignee = await self.users_repo.get_active_user_by_id(assignee_id)
+        assignee = await get_active_user(self.db, assignee_id)
         if not assignee:
-            raise HTTPException(status_code=404, detail="Assignee not found")
+            raise ProjectError(ProjectErrorCode.ASSIGNEE_NOT_FOUND)
         if not await self.repo.get_membership(project_id, assignee.id):
-            raise HTTPException(status_code=422, detail="Assignee must be a project member")
+            raise ProjectError(ProjectErrorCode.ASSIGNEE_NOT_MEMBER)
         return assignee
 
     async def _normalize_positions(self, project_id: str, status: str) -> None:
@@ -389,16 +383,17 @@ class ProjectsService:
         self,
         project: Project,
         task: ProjectTask,
-        actor: User,
+        actor: UserSummary,
         previous_assignee_id: str | None,
-        assignee: User | None,
+        assignee: UserSummary | None,
     ) -> None:
         if not assignee or assignee.id in (previous_assignee_id, actor.id):
             return
 
-        await self.notifications_repo.create(
+        await record_in_app_notification(
+            self.db,
             user_id=assignee.id,
-            type="task_assigned",
+            notification_type="task_assigned",
             title=f"Task assigned: {task.title}",
             body=(
                 f"{self._actor_label(actor)} assigned you the task "
@@ -410,9 +405,9 @@ class ProjectsService:
         self,
         project: Project,
         task: ProjectTask,
-        actor: User,
+        actor: UserSummary,
         previous_due_date: date | None,
-        assignee: User | None,
+        assignee: UserSummary | None,
     ) -> None:
         if (
             not assignee
@@ -422,9 +417,10 @@ class ProjectsService:
         ):
             return
 
-        await self.notifications_repo.create(
+        await record_in_app_notification(
+            self.db,
             user_id=assignee.id,
-            type="task_due_date_updated",
+            notification_type="task_due_date_updated",
             title=f"Due date updated: {task.title}",
             body=(
                 f'{self._actor_label(actor)} set the due date for "{task.title}" '
@@ -436,7 +432,7 @@ class ProjectsService:
         self,
         project: Project,
         task: ProjectTask,
-        actor: User,
+        actor: UserSummary,
         previous_status: str,
     ) -> None:
         if task.status == previous_status or project.owner_id == actor.id:
@@ -446,9 +442,10 @@ class ProjectsService:
             return
 
         target_label = "review" if task.status == "review" else "done"
-        await self.notifications_repo.create(
+        await record_in_app_notification(
+            self.db,
             user_id=project.owner_id,
-            type="task_status_changed",
+            notification_type="task_status_changed",
             title=f"Task moved to {target_label}: {task.title}",
             body=(
                 f'{self._actor_label(actor)} moved "{task.title}" to {target_label} '
@@ -457,5 +454,5 @@ class ProjectsService:
         )
 
     @staticmethod
-    def _actor_label(actor: User) -> str:
+    def _actor_label(actor: UserSummary) -> str:
         return actor.full_name or actor.email

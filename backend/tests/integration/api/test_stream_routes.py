@@ -13,6 +13,7 @@ from backend.modules.ai.errors import AiProviderError
 from backend.modules.ai.providers import LocalHeuristicProvider
 from backend.modules.ai.schemas import AiPageContext, AiStreamRequest
 from backend.modules.ai.stream_routes import stream_ai_run
+from backend.modules.projects.errors import ProjectError, ProjectErrorCode
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.prompt_context_service import PromptContextOutcome
 from fastapi import HTTPException
@@ -91,7 +92,7 @@ async def test_provider_failure_ends_with_sanitized_terminal_sse_event() -> None
 async def test_page_context_rejects_unauthorized_project(monkeypatch) -> None:
 
     async def deny(_self, _user_id, _project_id):
-        raise HTTPException(status_code=404, detail="not found")
+        raise ProjectError(ProjectErrorCode.PROJECT_NOT_FOUND)
 
     monkeypatch.setattr(ProjectsService, "get_project", deny)
     with pytest.raises(HTTPException) as error:

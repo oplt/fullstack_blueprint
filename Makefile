@@ -134,7 +134,7 @@ endef
 define run_stage_matrix
 	@mkdir -p "$(ARTIFACT_DIR)"; \
 	 "$(BACKEND_PYTHON)" backend/scripts/run_stage_matrix.py \
-	   --name "$(1)" --artifact "$(ARTIFACT_DIR)" --make "$(MAKE)" -- $(2)
+	   --name "$(1)" --artifact "$(ARTIFACT_DIR)" --make "$(MAKE)" $(if $(filter 1,$(LIVE)),--live) -- $(2)
 endef
 
 # Primary commands; compatibility targets are defined below.
@@ -203,10 +203,13 @@ test: _fresh-artifacts ## Run complete local backend and frontend tests.
 	$(call run_stage_matrix,test,_backend-test _frontend-test)
 
 check: _fresh-artifacts ## Run all static, security, infrastructure and local test checks.
-	$(call run_stage_matrix,check,_backend-check _frontend-check duplicate-check _security-check _infra-check _backend-test _frontend-test)
+	$(call run_stage_matrix,check,$(STATIC_STAGES) $(SECURITY_STAGES) $(INFRA_STAGES) _backend-unit _backend-migration _backend-integration _backend-worker _backend-rag _backend-production _frontend-unit _frontend-compile _frontend-e2e@_frontend-compile)
+
+check-fast: _fresh-artifacts ## Run static, architecture and contract checks without tests or security scans.
+	$(call run_stage_matrix,check-fast,$(FAST_STAGES))
 
 build: _fresh-artifacts ## Build and validate frontend, Storybook and containers; generate SBOMs.
-	$(call run_stage_matrix,build,_frontend-check _frontend-build _container-build)
+	$(call run_stage_matrix,build,$(FRONTEND_STAGES) _frontend-build _container-build)
 
 clean: ## Remove known generated artifacts; preserve env files and database volumes.
 	@rm -rf -- backend/.pytest_cache backend/.ruff_cache backend/.mypy_cache .pytest_cache .ruff_cache .mypy_cache frontend/dist frontend/coverage frontend/playwright-report frontend/test-results frontend/storybook-static frontend/node_modules/.vite .audit-artifacts
@@ -216,7 +219,8 @@ clean: ## Remove known generated artifacts; preserve env files and database volu
 release: ## Install, check, test, build and verify the production candidate.
 	+$(MAKE) _release-ready
 	+$(MAKE) install _RELEASE=1
-	+$(MAKE) check build _production-check _RELEASE=1
+	+$(MAKE) check _RELEASE=1
+	+$(MAKE) -k _frontend-build _container-build _production-check _RELEASE=1
 
 # Operational helpers
 _migration-check:
@@ -299,18 +303,34 @@ _db-restore:
 	@"$(BACKEND_PYTHON)" -c 'import os,re,subprocess,sys; from urllib.parse import urlsplit,unquote; u=urlsplit(os.environ["TARGET_DATABASE_URL"]); host=u.hostname; db=unquote(u.path[1:]); user=unquote(u.username or ""); password=unquote(u.password or ""); valid=u.scheme in {"postgresql","postgres","postgresql+asyncpg"} and host in {"127.0.0.1","::1"} and not u.query and not u.fragment and re.fullmatch(r"[A-Za-z0-9_]+_(test|restore)",db) and re.fullmatch(r"[A-Za-z0-9_]+",user) and bool(password); sys.exit("Refusing unsafe restore URL: use literal loopback, explicit credentials and a *_test or *_restore database, no query/fragment") if not valid else None; env={k:v for k,v in os.environ.items() if not k.startswith("PG")}; env.update(PGPASSWORD=password,PGCONNECT_TIMEOUT="5"); args=["--host",host,"--port",str(u.port or 5432),"--username",user,"--dbname",db,"--no-password"]; identity=subprocess.check_output(["psql",*args,"-XAt","-v","ON_ERROR_STOP=1","-c","SELECT current_database() || chr(124) || host(inet_server_addr())"],env=env,text=True,timeout=15).strip(); allowed={db+"|127.0.0.1",db+"|::1"}; container=os.environ.get("RESTORE_CONTAINER", ""); exec("if container:\n import json\n docker_host=os.environ.get(\"DOCKER_HOST\") or subprocess.check_output([\"docker\",\"context\",\"inspect\",\"--format\",\"{{.Endpoints.docker.Host}}\"],text=True,timeout=10).strip()\n if not docker_host.startswith(\"unix://\"): sys.exit(\"Restore requires a local Docker daemon\")\n info=json.loads(subprocess.check_output([\"docker\",\"inspect\",\"--type\",\"container\",container],text=True,timeout=10))[0]\n mappings=info[\"NetworkSettings\"][\"Ports\"].get(\"5432/tcp\") or []\n if not any(x[\"HostIp\"]==host and x[\"HostPort\"]==str(u.port or 5432) for x in mappings): sys.exit(\"Docker restore port mapping mismatch\")\n allowed={db+\"|\"+a for n in info[\"NetworkSettings\"][\"Networks\"].values() for a in (n.get(\"IPAddress\"),n.get(\"GlobalIPv6Address\")) if a}"); sys.exit("Database identity mismatch") if identity not in allowed else None; dump=os.environ["BACKUP_FILE"]; subprocess.run(["pg_restore","--list", "--",dump],env=env,check=True,stdout=subprocess.DEVNULL); subprocess.run(["pg_restore",*args,"--clean","--if-exists","--no-owner","--no-privileges","--exit-on-error","--single-transaction","--",dump],env=env,check=True)'
 
 
-_backend-check: _migration-check
+STATIC_STAGES := _migration-check _backend-lock _backend-requirements _backend-ruff _backend-format _backend-type pylint-check _import-lint _architecture-policy _backend-vulture dead-deps-backend _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip _duplicate-frontend _duplicate-backend
+FAST_STAGES := _backend-ruff _backend-format _backend-type _import-lint _architecture-policy _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract
+FRONTEND_STAGES := _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip
+SECURITY_STAGES := _pip-audit _dependency-advisories _gitleaks-dir _gitleaks-staged _gitleaks-history _font-license _python-licenses _license-scan _config-scan _sast
+INFRA_STAGES := _compose-config _procfile-shellcheck _tracked-shellcheck _actionlint _zizmor _dockerfile-lint
+
+_backend-check:
+	$(call run_stage_matrix,backend-check,_migration-check _backend-lock _backend-requirements _backend-ruff _backend-format _backend-type pylint-check _import-lint _architecture-policy _backend-vulture dead-deps-backend)
+
+_backend-lock:
 	cd backend && uv lock --check
+
+_backend-requirements:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; cd backend; \
 	 uv export --quiet --locked --no-dev --no-emit-project --no-header -o "$$tmp"; \
 	 diff -u <(sed '/^# This file was autogenerated by uv/d; /^#    uv export /d' requirements.txt) "$$tmp"
+
+_backend-ruff:
 	"$(VENV_BIN)/ruff" check backend
+
+_backend-format:
 	"$(VENV_BIN)/ruff" format --check backend
+
+_backend-type:
 	cd backend && "$(VENV_BIN)/pyright" -p pyproject.toml
-	$(MAKE_CMD) pylint-check
-	$(MAKE_CMD) architecture-check
+
+_backend-vulture:
 	cd backend && "$(VENV_BIN)/vulture" --min-confidence 100
-	$(MAKE_CMD) dead-deps-backend
 
 # Remove known previous-run evidence so a skipped stage cannot look fresh.
 _fresh-artifacts:
@@ -323,49 +343,99 @@ _fresh-artifacts:
 		-o -name 'deptry.json' -o -name '.frontend-build.stamp' \) -delete
 
 _frontend-check:
+	$(call run_stage_matrix,frontend-check,$(FRONTEND_STAGES))
+
+_frontend-lint:
 	cd frontend && npm run lint
+
+_frontend-type:
 	cd frontend && npm run typecheck
+
+_frontend-format:
 	cd frontend && npm run format:check
+
+_frontend-api:
 	cd frontend && npm run api:check
+
+_openapi-contract:
 	@mkdir -p "$(ARTIFACT_DIR)"; cd backend; \
 	 "$(BACKEND_PYTHON)" scripts/export_openapi.py --profile runtime --output "$(ARTIFACT_DIR)/current-openapi.json"; \
 	 "$(BACKEND_PYTHON)" scripts/validate_openapi.py --input "$(ARTIFACT_DIR)/current-openapi.json"
 	@if [[ "$(_RELEASE)" = 1 ]]; then command -v oasdiff >/dev/null; oasdiff breaking "$$PREVIOUS_OPENAPI" "$(ARTIFACT_DIR)/current-openapi.json" --fail-on ERR; fi
+
+_frontend-knip:
 	cd frontend && npm run knip
 
 _infra-check:
+	$(call run_stage_matrix,infra-check,$(INFRA_STAGES))
+
+_compose-config:
 	$(COMPOSE) --profile '*' config --quiet
+
+_procfile-shellcheck:
 	$(call require,shellcheck git)
 	@while IFS= read -r line; do [[ -z $$line ]] || printf '%s\n' "$${line#*: }" | shellcheck --shell=sh -; done < Procfile.dev
+
+_tracked-shellcheck:
+	$(call require,shellcheck git)
 	@git ls-files -z '*.sh' | xargs -0 -r shellcheck
-	$(call require,actionlint zizmor)
+
+_actionlint:
+	$(call require,actionlint)
 	actionlint
+
+_zizmor:
+	$(call require,zizmor)
 	@# Offline zizmor evaluates workflow structure and pinning only; network-dependent checks are not run.
 	zizmor --offline .github/workflows
+
+_dockerfile-lint:
 	$(call require,hadolint)
 	@find infra -type f -iname '*Dockerfile*' -print0 | xargs -0 -r hadolint
 
 _security-check:
+	$(call run_stage_matrix,security-check,$(SECURITY_STAGES))
+
+_pip-audit:
 	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; cd backend; \
 	 uv export --quiet --locked --all-extras --all-groups --no-emit-project --no-hashes -o "$$tmp"; \
 	 "$(VENV_BIN)/pip-audit" --strict --no-deps --disable-pip --requirement "$$tmp"
+
+_dependency-advisories:
 	$(call require,trivy)
 	@mkdir -p "$(ARTIFACT_DIR)"
 	trivy fs --scanners vuln --include-dev-deps --exit-code 0 --format json --output "$(ARTIFACT_DIR)/dependency-advisories.json" --skip-dirs .git --skip-dirs backend/.venv --skip-dirs frontend/node_modules --skip-dirs "$(ARTIFACTS)" .
 	@"$(BACKEND_PYTHON)" -c 'import json,sys,collections; r=json.load(open(sys.argv[1])); findings=[v for result in (r.get("Results") or []) for v in (result.get("Vulnerabilities") or [])]; counts=collections.Counter(v.get("Severity","UNKNOWN") for v in findings); print("Dependency vulnerability counts:",dict(counts)); [print(v.get("VulnerabilityID"),v.get("PkgName"),v.get("Severity")) for v in findings if v.get("Severity") in {"HIGH","CRITICAL"}]; sys.exit(1 if any(v.get("Severity") in {"HIGH","CRITICAL"} for v in findings) else 0)' "$(ARTIFACT_DIR)/dependency-advisories.json"
+
+_gitleaks-dir:
 	$(call require,gitleaks git)
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	 git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' f; do if [[ "$(CURDIR)/$$f" == "$(ARTIFACT_DIR)/"* ]]; then continue; fi; if [[ -f $$f && ! -L $$f ]]; then mkdir -p "$$tmp/$$(dirname "$$f")"; cp -- "$$f" "$$tmp/$$f"; fi; done; \
 	 args=(); if [[ -f .gitleaks.toml ]]; then args+=(--config "$(CURDIR)/.gitleaks.toml"); fi; if [[ -f .gitleaksignore ]]; then args+=(--gitleaks-ignore-path "$(CURDIR)/.gitleaksignore"); fi; \
-	 gitleaks dir --redact "$${args[@]}" "$$tmp"; gitleaks git --redact "$${args[@]}" --pre-commit --staged .
+	 gitleaks dir --redact "$${args[@]}" "$$tmp"
+
+_gitleaks-staged:
+	@args=(); if [[ -f .gitleaks.toml ]]; then args+=(--config "$(CURDIR)/.gitleaks.toml"); fi; if [[ -f .gitleaksignore ]]; then args+=(--gitleaks-ignore-path "$(CURDIR)/.gitleaksignore"); fi; gitleaks git --redact "$${args[@]}" --pre-commit --staged .
+
+_gitleaks-history:
 	gitleaks git --redact --log-opts=--all .
+
+_font-license:
 	@# Reviewed license allowlist (see infra/LICENSES.md for the review policy):
 	@# OFL-1.1 is the bundled IBM Plex Mono font; MIT-0 and PSF-2.0 cover the locked
 	@# cffi 2.1.1, greenlet 3.5.6 (MIT AND PSF-2.0) and typing-extensions 4.16.0 wheels.
 	@cmp frontend/node_modules/@fontsource/ibm-plex-mono/LICENSE frontend/public/licenses/ibm-plex-mono.txt
+
+_python-licenses:
 	@cd backend && "$(BACKEND_PYTHON)" -c 'import importlib.metadata as m; expected={"cffi":"MIT-0","greenlet":"MIT AND PSF-2.0","typing-extensions":"PSF-2.0"}; bad={p:m.distribution(p).metadata.get("License-Expression") for p in expected if m.distribution(p).metadata.get("License-Expression")!=expected[p]}; assert not bad, f"Unexpected license metadata: {bad}"'
+
+_license-scan:
 	trivy fs --scanners license --severity "$(LICENSE_SEVERITY)" --ignored-licenses OFL-1.1,MIT-0,PSF-2.0,BlueOak-1.0.0 --exit-code 1 --skip-dirs .git --skip-dirs backend/.venv --skip-dirs frontend/node_modules --skip-dirs "$(ARTIFACTS)" .
+
+_config-scan:
 	trivy config --severity HIGH,CRITICAL --exit-code 1 infra
+
+_sast:
 	$(call require,semgrep)
 	@# Scans tracked application sources; vendored environments and ignored artifacts follow .gitignore.
 	semgrep scan --config "$(SAST_CONFIG)" --error --metrics=off backend frontend/src
@@ -420,17 +490,15 @@ _backend-production: _test-ready
 _backend-test:
 	$(call run_stage_matrix,backend-test,_migration-check _backend-unit _backend-migration _backend-integration _backend-worker _backend-rag _backend-production)
 
-# A stamp keeps dependent frontend checks from rebuilding; _frontend-compile
-# always rebuilds from scratch so stale artifacts cannot masquerade as fresh.
+# A stamp lets the E2E and artifact checks reuse the frontend build produced
+# during this validation run. _fresh-artifacts clears it before a top-level run.
 FRONTEND_BUILD_STAMP := $(ARTIFACT_DIR)/.frontend-build.stamp
 $(FRONTEND_BUILD_STAMP):
 	@mkdir -p "$(ARTIFACT_DIR)"
 	cd frontend && npm run build
 	@touch "$@"
 
-_frontend-compile:
-	@rm -f "$(FRONTEND_BUILD_STAMP)"
-	@$(MAKE) --no-print-directory "$(FRONTEND_BUILD_STAMP)"
+_frontend-compile: $(FRONTEND_BUILD_STAMP)
 
 _frontend-pwa-check: $(FRONTEND_BUILD_STAMP)
 	cd frontend && npm run pwa:check
@@ -557,7 +625,12 @@ typecheck: ## Type-check backend source.
 	cd backend && "$(VENV_BIN)/pyright" -p pyproject.toml
 
 architecture-check: ## Validate backend import and architecture boundaries.
+	$(call run_stage_matrix,architecture-check,_import-lint _architecture-policy)
+
+_import-lint:
 	"$(VENV_BIN)/lint-imports" --config .importlinter --no-cache
+
+_architecture-policy:
 	"$(BACKEND_PYTHON)" backend/scripts/check_architecture.py
 
 api-contract-check: ## Verify and validate the runtime OpenAPI contract.
@@ -607,17 +680,22 @@ dead-deps-backend: ## Check Python dependency declarations using Deptry.
 # Scan production code independently so one stack cannot dilute the other stack's duplication rate.
 # Initial policy: 5% duplicated lines, at least 5 lines and 50 tokens per clone.
 duplicate-check: ## Enforce frontend and backend duplication budgets with jscpd.
+	$(call run_stage_matrix,duplicate-check,_duplicate-frontend _duplicate-backend)
+
+_duplicate-frontend:
 	@test -x frontend/node_modules/.bin/jscpd || { echo 'ERROR: jscpd missing; run make install' >&2; exit 2; }
 	@mkdir -p "$(ARTIFACT_DIR)"
-	@status=0; \
-	 frontend/node_modules/.bin/jscpd frontend/src --format typescript,tsx,javascript,jsx,css --cross-formats js-ts \
+	@frontend/node_modules/.bin/jscpd frontend/src --format typescript,tsx,javascript,jsx,css --cross-formats js-ts \
 	 --ignore '**/*.test.*,**/*.spec.*,**/*.stories.*,**/__tests__/**,**/generated/**,**/node_modules/**,**/.vite/**,**/dist/**,**/coverage/**,**/storybook-static/**' --min-lines 5 --min-tokens 50 --threshold 5 \
-	 --fail-on-empty --reporters console,json --report-name jscpd-frontend --output "$(ARTIFACT_DIR)" || status=1; \
-	 frontend/node_modules/.bin/jscpd backend --format python \
+	 --fail-on-empty --reporters console,json --report-name jscpd-frontend --output "$(ARTIFACT_DIR)"
+
+_duplicate-backend:
+	@test -x frontend/node_modules/.bin/jscpd || { echo 'ERROR: jscpd missing; run make install' >&2; exit 2; }
+	@mkdir -p "$(ARTIFACT_DIR)"
+	@frontend/node_modules/.bin/jscpd backend --format python \
 	 --ignore '**/.venv/**,**/__pycache__/**,**/tests/**,**/test_*.py,**/*_test.py,**/alembic/versions/**,**/dist/**,**/build/**,**/coverage/**' \
 	 --min-lines 5 --min-tokens 50 --threshold 5 --fail-on-empty --reporters console,json \
-	 --report-name jscpd-backend --output "$(ARTIFACT_DIR)" || status=1; \
-	 exit $$status
+	 --report-name jscpd-backend --output "$(ARTIFACT_DIR)"
 
 code-health: ## Generate an additional jscpd health dashboard (not a release gate).
 	@test -x frontend/node_modules/.bin/jscpd || { echo 'ERROR: jscpd missing; run make install' >&2; exit 2; }
@@ -632,7 +710,7 @@ pylint-check: ## Analyze backend design and architectural weaknesses.
 	cd backend && "$(VENV_BIN)/pylint" --rcfile=pyproject.toml --recursive=y .
 
 .PHONY: _migration-check help doctor setup install update dev infra db \
-  fix test check build clean release _host-versions _versions \
+  fix test check check-fast build clean release _host-versions _versions \
   _dev-config _local-ready _ports _db-check _db-migrate _db-backup _db-restore _backend-check \
   _fresh-artifacts _backend-unit _backend-migration _backend-integration _backend-worker \
   _backend-rag _backend-production _frontend-compile _frontend-pwa-check _frontend-perf-check \
@@ -643,4 +721,10 @@ pylint-check: ## Analyze backend design and architectural weaknesses.
   architecture-check api-contract-check coverage \
   security-audit test-load backup restore test-backend test-frontend \
   dead-code-frontend dead-code-backend dead-code-production dead-code-backend-strict dead-code \
-  dead-deps-backend duplicate-check code-health pylint-check
+  dead-deps-backend duplicate-check code-health pylint-check \
+  _backend-lock _backend-requirements _backend-ruff _backend-format _backend-type _backend-vulture \
+  _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip \
+  _compose-config _procfile-shellcheck _tracked-shellcheck _actionlint _zizmor _dockerfile-lint \
+  _pip-audit _dependency-advisories _gitleaks-dir _gitleaks-staged _gitleaks-history \
+  _font-license _python-licenses _license-scan _config-scan _sast \
+  _import-lint _architecture-policy _duplicate-frontend _duplicate-backend

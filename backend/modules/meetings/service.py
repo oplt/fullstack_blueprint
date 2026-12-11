@@ -71,6 +71,7 @@ from backend.modules.meetings.schemas import (
     ParticipantCreate,
     ParticipantResponse,
 )
+from backend.modules.projects.errors import ProjectError
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.domain import RetrievalRequest
 from backend.modules.rag.service import RagDocumentService, RagPipelineService
@@ -78,7 +79,6 @@ from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import RecordingCreate
 from backend.modules.speech.service import SpeechService
-from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -126,7 +126,7 @@ class MeetingsService:
         if payload.project_id:
             try:
                 await ProjectsService(self.db).get_project(user_id, payload.project_id)
-            except HTTPException as exc:
+            except ProjectError as exc:
                 raise SpeechError(404, "Project not found") from exc
         meeting = await self.repo.create(
             user_id=user_id,
@@ -925,7 +925,7 @@ class MeetingsService:
                     meeting.user_id, meeting.project_id
                 )
                 allowed &= {member.user_id for member in members}
-            except HTTPException:
+            except ProjectError:
                 allowed = {meeting.user_id}
         if meeting.organization_id:
             verified = set()

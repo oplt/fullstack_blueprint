@@ -11,6 +11,7 @@ from backend.modules.ai.assistant_context import (
     resolve_assistant_scope,
 )
 from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.projects.errors import ProjectError, ProjectErrorCode
 from backend.modules.projects.service import ProjectsService
 from fastapi import HTTPException
 
@@ -67,8 +68,12 @@ async def test_organization_scope_requires_current_membership(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_selected_project_requires_current_access(monkeypatch):
-    monkeypatch.setattr(ProjectsService, "get_project", AsyncMock(side_effect=HTTPException(404)))
-    with pytest.raises(HTTPException):
+    monkeypatch.setattr(
+        ProjectsService,
+        "get_project",
+        AsyncMock(side_effect=ProjectError(ProjectErrorCode.PROJECT_NOT_FOUND)),
+    )
+    with pytest.raises(ProjectError):
         await resolve_assistant_scope(SimpleNamespace(), user(), project_id="revoked-project")
 
 

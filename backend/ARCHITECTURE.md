@@ -2,6 +2,9 @@
 
 The backend is a modular monolith. HTTP adapters compose use cases; business
 modules own domain behavior; core owns shared technical infrastructure.
+The cross-stack [target architecture](../docs/architecture/target-architecture.md)
+defines the intended module contracts and ownership. This file describes the
+current backend rules; target boundaries are migrated and enforced in stages.
 
 ## Naming
 
@@ -29,10 +32,21 @@ Composition roots such as `backend.api.main`, `backend.api.router`, migrations, 
 worker registration may wire modules explicitly. Cross-module private
 repositories remain prohibited; expose a service or public port instead.
 
-`modules/agents/router.py` currently has one known persistence exception from
-the in-progress agent-workflow reorganization. The architecture checker keeps
-reporting it and fails on any new violation; move that operation into the
-workflow service when that module migration is completed.
+The architecture checker now enforces explicit cross-module import seams for
+the entire `projects` slice, including newly added project files. Its exact
+allowances are in `scripts/check_architecture.py`: the identity `User` join in
+`projects/repository.py` for member and assignee read models, identity auth
+types/dependency in the project router, agent tool contracts in project tools,
+and the identity/notification public interfaces used by project commands.
+The join stays in persistence and returns a user summary to application code.
+Other modules are still being migrated; see the target architecture's
+[migration progress](../docs/architecture/target-architecture.md#module-boundary-migration-progress).
+
+Project use cases and project access checks raise typed `ProjectError` values.
+`api/project_errors.py` translates them to the existing HTTP problem responses
+at the API boundary. Project services and access checks must not import FastAPI
+or Starlette; `scripts/check_architecture.py` enforces this rule. Other modules
+still contain transport-aware service code and are migrated by use case.
 
 Shared telemetry and health probes live in `core/observability`. The API owns the
 authenticated observability routes and OpenAPI construction. See the

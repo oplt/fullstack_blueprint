@@ -64,9 +64,6 @@ jobs:
       - name: Run unit and component tests
         run: npm test -- --run
         working-directory: frontend
-      - name: Run focused accessibility tests
-        run: npm test -- --run src/components/ui/a11y.axe.test.tsx src/components/ui/a11y.phase21.test.tsx
-        working-directory: frontend
       - name: Build production frontend
         run: npm run build
         working-directory: frontend

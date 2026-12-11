@@ -165,7 +165,9 @@ async def test_project_write_uses_bound_transaction(monkeypatch) -> None:
     monkeypatch.setattr(project_tools, "ProjectsService", service_factory)
     monkeypatch.setattr(
         "backend.modules.identity.repository.IdentityRepository.get_user_by_id",
-        AsyncMock(return_value=SimpleNamespace(id="user-1")),
+        AsyncMock(
+            return_value=SimpleNamespace(id="user-1", email="user@example.test", full_name=None)
+        ),
     )
     context = ToolExecutionContext(
         user_id="user-1",

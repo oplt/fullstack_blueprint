@@ -39,9 +39,16 @@ from backend.modules.ai.streaming import AiStreamService
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.projects.errors import ProjectError
 from backend.modules.speech.context import context_policy as speech_context_policy
 
 logger = logging.getLogger(__name__)
+
+
+def _approval_error_detail(exc: HTTPException | ProjectError) -> str:
+    if isinstance(exc, ProjectError):
+        return str(exc)
+    return exc.detail if isinstance(exc.detail, str) else "approval_failed"
 
 
 @dataclass(slots=True)
@@ -686,7 +693,7 @@ class AssistantApprovalService:
             # the approval executing for durable reconciliation rather than
             # falsely recording failure.
             raise
-        except HTTPException as exc:
+        except (HTTPException, ProjectError) as exc:
             receipt = await _completed_receipt(claimed, run_id)
             if receipt is not None:
                 output = await _reconcile_completed_receipt(
@@ -706,7 +713,7 @@ class AssistantApprovalService:
                 run_id=run_id,
                 approval_id=approval_id,
                 status="failed",
-                error_code=exc.detail if isinstance(exc.detail, str) else "approval_failed",
+                error_code=_approval_error_detail(exc),
             )
         except Exception:
             receipt = await _completed_receipt(claimed, run_id)

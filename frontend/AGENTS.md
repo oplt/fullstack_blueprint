@@ -145,4 +145,5 @@ Available broader commands:
 
 These are not a mandatory completion checklist.
 Run the applicable full gates for frontend-wide refactors, release preparation or changes with broad impact.
+For routine changes, prefer the focused commands above to aggregate Make targets.
 Do not install dependencies or browsers when existing tooling is sufficient.
