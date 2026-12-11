@@ -63,82 +63,84 @@ export function VersionBuilderPanel({ m }: { m: AiStudioModel }) {
             description="Create deployable versions for the selected prompt template with model, prompt and rollout settings."
         >
             <Stack gap="md">
-                <section className="flex min-w-0 flex-col gap-3">
-                    <h3 className="text-base/6 font-semibold">Basic configuration</h3>
-                    <FormGrid columns="4">
-                        <FormField
-                            as="select"
-                            label="Selected template"
-                            value={selectedTemplateId}
-                            onChange={(event) => setSelectedTemplateId(event.currentTarget.value)}
-                        >
-                            <option value="" disabled>
-                                {promptTemplates.length ? "Select a template" : "No prompt templates available"}
-                            </option>
-                            {promptTemplates.map((template) => (
-                                <option key={template.id} value={template.id}>
-                                    {template.name}
+                <FormGrid columns="2">
+                    <section className="flex min-w-0 flex-col gap-3">
+                        <h3 className="text-base/6 font-semibold">Basic configuration</h3>
+                        <FormGrid columns="2">
+                            <FormField
+                                as="select"
+                                label="Selected template"
+                                value={selectedTemplateId}
+                                onChange={(event) => setSelectedTemplateId(event.currentTarget.value)}
+                            >
+                                <option value="" disabled>
+                                    {promptTemplates.length ? "Select a template" : "No prompt templates available"}
                                 </option>
-                            ))}
-                        </FormField>
-                        <FormField
-                            as="select"
-                            label="Provider"
-                            value={versionForm.provider_key}
-                            onChange={(event) => updateVersion({ provider_key: event.currentTarget.value })}
-                        >
-                            {providers.map((provider) => (
-                                <option key={provider.key} value={provider.key}>
-                                    {provider.label}
-                                </option>
-                            ))}
-                        </FormField>
-                        <FormField
-                            label="Model name"
-                            value={versionForm.model_name}
-                            onChange={(event) => updateVersion({ model_name: event.currentTarget.value })}
-                        />
-                        <FormField
-                            as="select"
-                            label="Response format"
-                            value={versionForm.response_format}
-                            onChange={(event) =>
-                                updateVersion({
-                                    response_format: event.currentTarget.value as VersionForm["response_format"],
-                                })
-                            }
-                        >
-                            <option value="text">Text</option>
-                            <option value="json">JSON</option>
-                        </FormField>
-                    </FormGrid>
-                </section>
+                                {promptTemplates.map((template) => (
+                                    <option key={template.id} value={template.id}>
+                                        {template.name}
+                                    </option>
+                                ))}
+                            </FormField>
+                            <FormField
+                                as="select"
+                                label="Provider"
+                                value={versionForm.provider_key}
+                                onChange={(event) => updateVersion({ provider_key: event.currentTarget.value })}
+                            >
+                                {providers.map((provider) => (
+                                    <option key={provider.key} value={provider.key}>
+                                        {provider.label}
+                                    </option>
+                                ))}
+                            </FormField>
+                            <FormField
+                                label="Model name"
+                                value={versionForm.model_name}
+                                onChange={(event) => updateVersion({ model_name: event.currentTarget.value })}
+                            />
+                            <FormField
+                                as="select"
+                                label="Response format"
+                                value={versionForm.response_format}
+                                onChange={(event) =>
+                                    updateVersion({
+                                        response_format: event.currentTarget.value as VersionForm["response_format"],
+                                    })
+                                }
+                            >
+                                <option value="text">Text</option>
+                                <option value="json">JSON</option>
+                            </FormField>
+                        </FormGrid>
+                    </section>
 
-                <section className="flex min-w-0 flex-col gap-3">
-                    <h3 className="text-base/6 font-semibold">Prompt configuration</h3>
-                    <Stack gap="sm">
-                        <FormField
-                            label="System prompt"
-                            value={versionForm.system_prompt}
-                            onChange={(event) => updateVersion({ system_prompt: event.currentTarget.value })}
-                            as="textarea"
-                            rows={4}
-                        />
-                        <FormField
-                            label="User prompt template"
-                            value={versionForm.user_prompt_template}
-                            onChange={(event) => updateVersion({ user_prompt_template: event.currentTarget.value })}
-                            as="textarea"
-                            rows={6}
-                        />
-                        <FormField
-                            label="Variable names"
-                            description="Comma-separated variable names available to the prompt template."
-                            value={versionForm.variable_names}
-                            onChange={(event) => updateVersion({ variable_names: event.currentTarget.value })}
-                        />
-                    </Stack>
-                </section>
+                    <section className="flex min-w-0 flex-col gap-3">
+                        <h3 className="text-base/6 font-semibold">Prompt configuration</h3>
+                        <Stack gap="sm">
+                            <FormField
+                                label="System prompt"
+                                value={versionForm.system_prompt}
+                                onChange={(event) => updateVersion({ system_prompt: event.currentTarget.value })}
+                                as="textarea"
+                                rows={4}
+                            />
+                            <FormField
+                                label="User prompt template"
+                                value={versionForm.user_prompt_template}
+                                onChange={(event) => updateVersion({ user_prompt_template: event.currentTarget.value })}
+                                as="textarea"
+                                rows={6}
+                            />
+                            <FormField
+                                label="Variable names"
+                                description="Comma-separated variable names available to the prompt template."
+                                value={versionForm.variable_names}
+                                onChange={(event) => updateVersion({ variable_names: event.currentTarget.value })}
+                            />
+                        </Stack>
+                    </section>
+                </FormGrid>
 
                 <AdvancedSettings title="Advanced configuration">
                     <Stack gap="sm" className="pt-2">

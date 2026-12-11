@@ -13,8 +13,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from backend.alembic import legacy_tables  # noqa: F401
-from backend.alembic.safety import guard_baseline_downgrade
 from backend.core.audit import models as audit_models  # noqa: F401
 from backend.core.config import settings
 from backend.core.db.base import Base
@@ -92,14 +90,6 @@ def do_run_migrations(connection: Connection) -> None:
     )
 
     with context.begin_transaction():
-        migration_context = context.get_context()
-        if "destination_rev" in migration_context.opts:
-            guard_baseline_downgrade(
-                connection,
-                context.script,
-                migration_context.get_current_heads(),
-                context.get_revision_argument(),
-            )
         context.run_migrations()
 
 

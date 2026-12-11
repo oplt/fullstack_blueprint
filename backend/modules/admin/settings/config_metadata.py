@@ -9,6 +9,17 @@ CONFIG_NOTICE = (
     " for changes to take effect."
 )
 
+# Only application-facing policies and limits belong in the administrator's
+# settings editor. Deployment configuration, credentials, provider details and
+# arbitrary environment variables remain operator-managed.
+CONFIG_EDITOR_KEYS = (
+    "REQUIRE_EMAIL_VERIFICATION",
+    "SMTP_FROM",
+    "STORAGE_AVATAR_MAX_BYTES",
+    "STORAGE_MAX_OBJECT_BYTES",
+    "STORAGE_QUOTA_BYTES_PER_USER",
+)
+
 DEPRECATED_CONFIG_KEY_REPLACEMENTS = {
     "AI_DOCUMENT_MAX_BYTES": "RAG_MAX_FILE_BYTES",
     "AI_DOCUMENT_CHUNK_SIZE": "RAG_CHUNK_SIZE",
@@ -16,20 +27,8 @@ DEPRECATED_CONFIG_KEY_REPLACEMENTS = {
 }
 
 CONFIG_FIELD_METADATA: dict[str, dict[str, Any]] = {
-    "APP_NAME": {
-        "description": "Application name used by FastAPI metadata.",
-        "requires_restart": True,
-    },
-    "APP_ENV": {"description": "Application environment name.", "requires_restart": True},
-    "APP_HOST": {"description": "Backend bind host.", "requires_restart": True},
-    "APP_PORT": {"description": "Backend bind port.", "requires_restart": True},
-    "LOG_LEVEL": {"description": "Application log level.", "requires_restart": True},
-    "CORE_DOMAIN_SINGULAR": {
-        "description": "Default singular label for the core domain.",
-        "requires_restart": True,
-    },
-    "CORE_DOMAIN_PLURAL": {
-        "description": "Default plural label for the core domain.",
+    "REQUIRE_EMAIL_VERIFICATION": {
+        "description": "Require users to verify their email address before signing in.",
         "requires_restart": True,
     },
     "DATABASE_URL": {
@@ -146,6 +145,14 @@ CONFIG_FIELD_METADATA: dict[str, dict[str, Any]] = {
     },
     "STORAGE_AVATAR_MAX_BYTES": {
         "description": "Maximum avatar upload size in bytes.",
+        "requires_restart": False,
+    },
+    "STORAGE_MAX_OBJECT_BYTES": {
+        "description": "Maximum uploaded object size in bytes.",
+        "requires_restart": False,
+    },
+    "STORAGE_QUOTA_BYTES_PER_USER": {
+        "description": "Maximum storage quota per user in bytes.",
         "requires_restart": False,
     },
     "AI_DEFAULT_PROVIDER": {

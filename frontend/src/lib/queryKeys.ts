@@ -84,7 +84,6 @@ export const queryKeys = {
     },
     settings: {
         config: ["settings", "config"] as const,
-        database: ["settings", "database"] as const,
     },
     observability: {
         links: ["observability", "links"] as const,

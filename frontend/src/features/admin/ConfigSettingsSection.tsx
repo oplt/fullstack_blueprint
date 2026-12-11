@@ -5,17 +5,14 @@ import { SectionCard } from "../../components/Section";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import type { AdminSettingsModel } from "./useAdminSettingsContent";
 import { ConfigEntryEditor } from "./SettingEditors";
-import { Badge } from "@/components/ui/badge";
 
 type Props = { configData: ConfigSettingsResponse; model: AdminSettingsModel };
 
 export function ConfigSettingsSection({ configData, model }: Props) {
-    const group = model.activeConfigGroup;
-    if (!group) return null;
     return (
         <SectionCard
-            title={group.label}
-            description={group.description}
+            title="Settings"
+            description="Manage application policies, email preferences, and user-facing limits."
             action={
                 <Button
                     variant="default"
@@ -30,7 +27,7 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                     }
                     type="button"
                 >
-                    {model.configMutation.isPending ? "Saving..." : "Save all config"}
+                    {model.configMutation.isPending ? "Saving..." : "Save settings"}
                 </Button>
             }
         >
@@ -48,17 +45,13 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                         {getQueryErrorMessage(model.configMutation.error, "Failed to save config.")}
                     </div>
                 )}
-                <div className="flex flex-wrap gap-2">
-                    <Badge variant="outline">{group.items.length} variables in this group</Badge>
-
-                    <Badge variant={model.changedConfigCount > 0 ? "warning" : "outline"}>
-                        {model.changedConfigCount > 0
-                            ? `${model.changedConfigCount} unsaved changes across all tabs`
-                            : "No unsaved config changes"}
-                    </Badge>
-                </div>
+                <p className="text-sm text-muted-foreground">
+                    {model.changedConfigCount > 0
+                        ? `${model.changedConfigCount} unsaved change${model.changedConfigCount === 1 ? "" : "s"}`
+                        : "No unsaved changes"}
+                </p>
                 <div className="grid grid-cols-1 items-start gap-3">
-                    {group.items.map((item) => (
+                    {configData.items.map((item) => (
                         <ConfigEntryEditor
                             key={item.key}
                             item={item}

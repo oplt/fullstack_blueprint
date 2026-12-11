@@ -2,7 +2,7 @@
 
 Revision ID: 0001
 Revises: 
-Create Date: 2026-12-10 18:03:11.279946
+Create Date: 2026-12-11 09:40:27.189503
 
 """
 from typing import Sequence, Union
@@ -12,12 +12,32 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 import pgvector.sqlalchemy
 
-
 # revision identifiers, used by Alembic.
 revision: str = '0001'
 down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
+
+
+def _guard_baseline_downgrade() -> None:
+    # Keep online and rendered SQL rollbacks from discarding remote deletion work.
+    checks = (
+        (
+            "EXISTS (SELECT 1 FROM memory_provider_purge_targets)",
+            "Resolve remote memory purges before dropping the baseline schema",
+        ),
+        (
+            "EXISTS (SELECT 1 FROM memory_registry WHERE provider_instance_id IS NOT NULL)",
+            "Export provider identities before dropping the baseline schema",
+        ),
+    )
+    for condition, message in checks:
+        if op.get_context().as_sql:
+            op.execute(
+                f"DO $$ BEGIN IF {condition} THEN RAISE EXCEPTION '{message}'; END IF; END $$"
+            )
+        elif op.get_bind().scalar(sa.text(f"SELECT {condition}")):
+            raise RuntimeError(message)
 
 
 def upgrade() -> None:
@@ -33,30 +53,6 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_app_settings_key'), 'app_settings', ['key'], unique=True)
-    op.create_table('email_templates',
-    sa.Column('id', sa.String(), nullable=False),
-    sa.Column('key', sa.String(length=128), nullable=False),
-    sa.Column('name', sa.String(length=255), nullable=False),
-    sa.Column('subject_template', sa.String(length=500), nullable=False),
-    sa.Column('html_template', sa.Text(), nullable=False),
-    sa.Column('text_template', sa.Text(), nullable=True),
-    sa.Column('is_active', sa.Boolean(), nullable=False),
-    sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
-    sa.PrimaryKeyConstraint('id')
-    )
-    op.create_index(op.f('ix_email_templates_key'), 'email_templates', ['key'], unique=True)
-    op.create_table('feature_flags',
-    sa.Column('id', sa.String(), nullable=False),
-    sa.Column('key', sa.String(length=128), nullable=False),
-    sa.Column('name', sa.String(length=255), nullable=False),
-    sa.Column('description', sa.Text(), nullable=True),
-    sa.Column('module_key', sa.String(length=64), nullable=True),
-    sa.Column('is_enabled', sa.Boolean(), nullable=False),
-    sa.Column('rollout_percentage', sa.Integer(), nullable=False),
-    sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
-    sa.PrimaryKeyConstraint('id')
-    )
-    op.create_index(op.f('ix_feature_flags_key'), 'feature_flags', ['key'], unique=True)
     op.create_table('integration_definitions',
     sa.Column('id', sa.String(), nullable=False),
     sa.Column('key', sa.String(length=128), nullable=False),
@@ -157,21 +153,6 @@ def upgrade() -> None:
     )
     op.create_index('ix_speech_deletion_targets_due', 'speech_deletion_targets', ['status', 'next_attempt_at'], unique=False)
     op.create_index(op.f('ix_speech_deletion_targets_recording_id'), 'speech_deletion_targets', ['recording_id'], unique=False)
-    op.create_table('subscription_plans',
-    sa.Column('id', sa.String(), nullable=False),
-    sa.Column('code', sa.String(length=64), nullable=False),
-    sa.Column('name', sa.String(length=255), nullable=False),
-    sa.Column('description', sa.Text(), nullable=True),
-    sa.Column('price_cents', sa.Integer(), nullable=False),
-    sa.Column('interval', sa.String(length=32), nullable=False),
-    sa.Column('is_active', sa.Boolean(), nullable=False),
-    sa.Column('is_default', sa.Boolean(), nullable=False),
-    sa.Column('features_json', sa.JSON(), nullable=False),
-    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
-    sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
-    sa.PrimaryKeyConstraint('id')
-    )
-    op.create_index(op.f('ix_subscription_plans_code'), 'subscription_plans', ['code'], unique=True)
     op.create_table('users',
     sa.Column('id', sa.String(), nullable=False),
     sa.Column('email', sa.String(length=255), nullable=False),
@@ -692,22 +673,6 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index(op.f('ix_user_profiles_user_id'), 'user_profiles', ['user_id'], unique=True)
-    op.create_table('user_subscriptions',
-    sa.Column('id', sa.String(), nullable=False),
-    sa.Column('user_id', sa.String(), nullable=False),
-    sa.Column('plan_id', sa.String(), nullable=False),
-    sa.Column('status', sa.String(length=32), nullable=False),
-    sa.Column('cancel_at_period_end', sa.Boolean(), nullable=False),
-    sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
-    sa.Column('current_period_end', sa.DateTime(timezone=True), nullable=True),
-    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
-    sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
-    sa.ForeignKeyConstraint(['plan_id'], ['subscription_plans.id'], ondelete='CASCADE'),
-    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ondelete='CASCADE'),
-    sa.PrimaryKeyConstraint('id')
-    )
-    op.create_index(op.f('ix_user_subscriptions_plan_id'), 'user_subscriptions', ['plan_id'], unique=False)
-    op.create_index(op.f('ix_user_subscriptions_user_id'), 'user_subscriptions', ['user_id'], unique=False)
     op.create_table('webhook_endpoints',
     sa.Column('id', sa.String(), nullable=False),
     sa.Column('user_id', sa.String(), nullable=False),
@@ -1954,11 +1919,97 @@ def upgrade() -> None:
     sa.UniqueConstraint('note_id', 'version', name='uq_voice_note_versions_version')
     )
     op.create_index(op.f('ix_voice_note_versions_note_id'), 'voice_note_versions', ['note_id'], unique=False)
+    op.create_foreign_key(
+        "fk_template_active_version",
+        "ai_prompt_templates",
+        "ai_prompt_versions",
+        ["active_version_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+    op.create_foreign_key(
+        "fk_rag_documents_current_revision",
+        "rag_documents",
+        "rag_document_revisions",
+        ["current_revision_id"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION queue_memory_provider_purge() RETURNS trigger AS $$
+        DECLARE operation_id text;
+        BEGIN
+            IF OLD.status = 'deleted' OR OLD.external_memory_id LIKE 'native:%' THEN
+                RETURN OLD;
+            END IF;
+            IF OLD.external_memory_id LIKE 'proposal:%' THEN
+                BEGIN
+                    operation_id := OLD.provenance_json::jsonb ->> 'operation_id';
+                EXCEPTION WHEN others THEN
+                    operation_id := NULL;
+                END;
+                IF operation_id IS NULL THEN
+                    RETURN OLD;
+                END IF;
+                INSERT INTO memory_provider_purge_targets
+                    (external_memory_id, provider_instance_id, purge_after, purge_attempts, created_at)
+                VALUES ('operation:' || operation_id, OLD.provider_instance_id, now(), 0, now())
+                ON CONFLICT DO NOTHING;
+                RETURN OLD;
+            END IF;
+            INSERT INTO memory_provider_purge_targets
+                (external_memory_id, provider_instance_id, purge_after, purge_attempts, created_at)
+            VALUES (OLD.external_memory_id, OLD.provider_instance_id, now(), 0, now())
+            ON CONFLICT DO NOTHING;
+            RETURN OLD;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+    )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION queue_native_import_origin_purge() RETURNS trigger AS $$
+        BEGIN
+            IF OLD.purge_on_delete THEN
+                INSERT INTO memory_provider_purge_targets
+                    (external_memory_id, provider_instance_id, purge_after, purge_attempts, created_at)
+                VALUES (OLD.original_external_id, OLD.original_provider_id, now(), 0, now())
+                ON CONFLICT DO NOTHING;
+            END IF;
+            RETURN OLD;
+        END;
+        $$ LANGUAGE plpgsql
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER memory_registry_provider_purge
+        BEFORE DELETE ON memory_registry FOR EACH ROW
+        EXECUTE FUNCTION queue_memory_provider_purge()
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER native_memory_import_origin_purge
+        BEFORE DELETE ON native_memory_imports FOR EACH ROW
+        EXECUTE FUNCTION queue_native_import_origin_purge()
+        """
+    )
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     """Downgrade schema."""
+    _guard_baseline_downgrade()
+    op.execute("DROP TRIGGER native_memory_import_origin_purge ON native_memory_imports")
+    op.execute("DROP FUNCTION queue_native_import_origin_purge()")
+    op.execute("DROP TRIGGER memory_registry_provider_purge ON memory_registry")
+    op.execute("DROP FUNCTION queue_memory_provider_purge()")
+
+    op.drop_constraint("fk_rag_documents_current_revision", "rag_documents", type_="foreignkey")
+    op.drop_constraint("fk_template_active_version", "ai_prompt_templates", type_="foreignkey")
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_index(op.f('ix_voice_note_versions_note_id'), table_name='voice_note_versions')
     op.drop_table('voice_note_versions')
@@ -2190,9 +2241,6 @@ def downgrade() -> None:
     op.drop_table('ai_evaluation_cases')
     op.drop_index(op.f('ix_webhook_endpoints_user_id'), table_name='webhook_endpoints')
     op.drop_table('webhook_endpoints')
-    op.drop_index(op.f('ix_user_subscriptions_user_id'), table_name='user_subscriptions')
-    op.drop_index(op.f('ix_user_subscriptions_plan_id'), table_name='user_subscriptions')
-    op.drop_table('user_subscriptions')
     op.drop_index(op.f('ix_user_profiles_user_id'), table_name='user_profiles')
     op.drop_table('user_profiles')
     op.drop_index('uq_tenant_integration_account', table_name='tenant_integrations', postgresql_where=sa.text('provider_account_id IS NOT NULL'))
@@ -2309,8 +2357,6 @@ def downgrade() -> None:
     op.drop_table('ai_agent_definitions')
     op.drop_index(op.f('ix_users_email'), table_name='users')
     op.drop_table('users')
-    op.drop_index(op.f('ix_subscription_plans_code'), table_name='subscription_plans')
-    op.drop_table('subscription_plans')
     op.drop_index(op.f('ix_speech_deletion_targets_recording_id'), table_name='speech_deletion_targets')
     op.drop_index('ix_speech_deletion_targets_due', table_name='speech_deletion_targets')
     op.drop_table('speech_deletion_targets')
@@ -2334,10 +2380,6 @@ def downgrade() -> None:
     op.drop_table('memory_provider_purge_targets')
     op.drop_index(op.f('ix_integration_definitions_key'), table_name='integration_definitions')
     op.drop_table('integration_definitions')
-    op.drop_index(op.f('ix_feature_flags_key'), table_name='feature_flags')
-    op.drop_table('feature_flags')
-    op.drop_index(op.f('ix_email_templates_key'), table_name='email_templates')
-    op.drop_table('email_templates')
     op.drop_index(op.f('ix_app_settings_key'), table_name='app_settings')
     op.drop_table('app_settings')
     # ### end Alembic commands ###

@@ -1,81 +1,35 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
-import { getConfigSettings, listDatabaseSettings } from "@/features/admin/settingsApi";
-import type { ConfigSettingsResponse, DatabaseSetting } from "@/features/admin/settingsApi";
+import { getConfigSettings } from "@/features/admin/settingsApi";
+import type { ConfigSettingsResponse } from "@/features/admin/settingsApi";
 import { queryKeys } from "../../lib/queryKeys";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
-import { buildConfigGroups, type SettingsTabValue } from "./settingsModel";
 import { useAdminSettingsContent } from "./useAdminSettingsContent";
 import { ConfigSettingsSection } from "./ConfigSettingsSection";
-import { DatabaseSettingsSections } from "./DatabaseSettingsSections";
 
 type AdminSettingsContentProps = {
     configData: ConfigSettingsResponse;
-    databaseSettings: DatabaseSetting[];
     configErrorMessage: string;
-    databaseErrorMessage: string;
     hasConfigError: boolean;
-    hasDatabaseError: boolean;
-    activeTab: SettingsTabValue;
-    onTabChange: (tab: SettingsTabValue) => void;
 };
 
 function AdminSettingsContent(props: AdminSettingsContentProps) {
-    const model = useAdminSettingsContent(props.configData, props.databaseSettings, props.activeTab);
+    const model = useAdminSettingsContent(props.configData);
     return (
         <PageShell width="wide">
             <AdministrationTabs />
-            <PageHeader title="Configuration" description="Review environment and runtime application settings." />
+            <PageHeader
+                title="Settings"
+                description="Manage application policies, email preferences, and user-facing limits."
+            />
             {props.hasConfigError && (
                 <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                     {props.configErrorMessage}
                 </div>
             )}
-            {props.hasDatabaseError && (
-                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                    {props.databaseErrorMessage}
-                </div>
-            )}
-            <Tabs
-                value={props.activeTab}
-                onValueChange={(value) => {
-                    const nextTab =
-                        value === "database" ? value : model.configGroups.find((group) => group.id === value)?.id;
-                    if (nextTab) props.onTabChange(nextTab);
-                }}
-                className="min-w-0"
-            >
-                <TabsList
-                    variant="line"
-                    aria-label="Settings category"
-                    className="mb-4 max-w-full border-b border-border"
-                >
-                    {model.configGroups.map((group) => (
-                        <TabsTrigger key={group.id} value={group.id} className="shrink-0 px-3 py-2">
-                            {group.label}
-                        </TabsTrigger>
-                    ))}
-                    <TabsTrigger value="database" className="shrink-0 px-3 py-2">
-                        Database
-                    </TabsTrigger>
-                </TabsList>
-                {model.configGroups.map((group) => (
-                    <TabsPanel key={group.id} value={group.id}>
-                        {props.activeTab === group.id ? (
-                            <ConfigSettingsSection configData={props.configData} model={model} />
-                        ) : null}
-                    </TabsPanel>
-                ))}
-                <TabsPanel value="database">
-                    {props.activeTab === "database" ? (
-                        <DatabaseSettingsSections settings={props.databaseSettings} model={model} />
-                    ) : null}
-                </TabsPanel>
-            </Tabs>
+            <ConfigSettingsSection configData={props.configData} model={model} />
         </PageShell>
     );
 }
@@ -91,25 +45,12 @@ function AdminSettingsLoading() {
     );
 }
 
-function resolveSettingsTab(
-    activeTab: SettingsTabValue,
-    groups: ReturnType<typeof buildConfigGroups>,
-): SettingsTabValue {
-    if (activeTab === "database" || groups.some((group) => group.id === activeTab)) return activeTab;
-    return groups[0]?.id ?? "database";
-}
-
 export default function AdminSettingsPage() {
-    const [activeTab, setActiveTab] = useState<SettingsTabValue>("application");
     const config = useQuery({
         queryKey: queryKeys.settings.config,
         queryFn: ({ signal }) => getConfigSettings({ signal }),
     });
-    const database = useQuery({
-        queryKey: queryKeys.settings.database,
-        queryFn: ({ signal }) => listDatabaseSettings({ signal }),
-    });
-    if ((config.isLoading && !config.data) || (database.isLoading && !database.data)) return <AdminSettingsLoading />;
+    if (config.isLoading && !config.data) return <AdminSettingsLoading />;
     if (!config.data)
         return (
             <PageShell width="wide">
@@ -121,30 +62,14 @@ export default function AdminSettingsPage() {
                         title="Config"
                         onRetry={() => void config.refetch()}
                     />
-                    {database.isError && (
-                        <QueryErrorAlert
-                            error={database.error}
-                            fallback="Failed to load database settings."
-                            title="Database settings"
-                            onRetry={() => void database.refetch()}
-                        />
-                    )}
                 </Stack>
             </PageShell>
         );
-    const settings = database.data ?? [];
-    const groups = buildConfigGroups(config.data.items);
-    const resolvedTab = resolveSettingsTab(activeTab, groups);
     return (
         <AdminSettingsContent
             configData={config.data}
-            databaseSettings={settings}
             configErrorMessage={getQueryErrorMessage(config.error, "Failed to load config values.")}
-            databaseErrorMessage={getQueryErrorMessage(database.error, "Failed to load database settings.")}
             hasConfigError={config.isError}
-            hasDatabaseError={database.isError || !database.data}
-            activeTab={resolvedTab}
-            onTabChange={setActiveTab}
         />
     );
 }

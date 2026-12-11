@@ -15,6 +15,7 @@ from backend.core.cache import (
 )
 from backend.core.config import ENV_FILE, Settings, settings
 from backend.modules.admin.settings.config_metadata import (
+    CONFIG_EDITOR_KEYS,
     CONFIG_FIELD_METADATA,
     CONFIG_NOTICE,
     DEPRECATED_CONFIG_KEY_REPLACEMENTS,
@@ -50,33 +51,21 @@ class SettingsConfigService:
 
     @classmethod
     def _build_config_entries(cls) -> ConfigSettingsResponse:
-        env_entries = {
-            key: value
-            for key, value in cls._read_env_entries().items()
-            if key not in DEPRECATED_CONFIG_KEY_REPLACEMENTS
-        }
         items: list[ConfigEntryResponse] = []
         known_fields = Settings.model_fields
-        ordered_keys = list(env_entries)
-
-        ordered_keys.extend(key for key in known_fields if key not in env_entries)
-
-        for key in ordered_keys:
-            if key in env_entries:
-                value = env_entries[key]
-            elif key in known_fields:
-                value = cls._serialize_value(getattr(settings, key))
-            else:
-                value = ""
+        for key in CONFIG_EDITOR_KEYS:
+            if key not in known_fields:
+                continue
+            value = cls._serialize_value(getattr(settings, key))
 
             items.append(
                 ConfigEntryResponse(
                     key=key,
                     value=REDACTED_SECRET if cls._is_secret_key(key) and value else value,
                     value_type=cls._get_value_type(key),
-                    description=CONFIG_FIELD_METADATA.get(key, {}).get("description"),
-                    requires_restart=True,
-                    is_custom=key not in known_fields,
+                    description=CONFIG_FIELD_METADATA[key]["description"],
+                    requires_restart=CONFIG_FIELD_METADATA[key]["requires_restart"],
+                    is_custom=False,
                     is_secret=cls._is_secret_key(key),
                 )
             )
@@ -98,8 +87,8 @@ class SettingsConfigService:
                 )
             if key in seen_keys:
                 raise HTTPException(status_code=400, detail=f"Duplicate config key: {key}")
-            if key not in Settings.model_fields:
-                raise HTTPException(status_code=422, detail=f"Unknown config key: {key}")
+            if key not in CONFIG_EDITOR_KEYS:
+                raise HTTPException(status_code=422, detail=f"Config key is not editable: {key}")
             if "\n" in item.value or "\r" in item.value:
                 raise HTTPException(status_code=422, detail=f"Invalid value for config key: {key}")
             seen_keys.add(key)
@@ -185,16 +174,3 @@ class SettingsConfigService:
         if not key:
             return None
         return key, value
-
-    @classmethod
-    def _read_env_entries(cls) -> dict[str, str]:
-        if not ENV_FILE.exists():
-            return {}
-
-        entries: dict[str, str] = {}
-        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-            parsed = cls._parse_env_line(line)
-            if parsed:
-                key, value = parsed
-                entries[key] = value
-        return entries

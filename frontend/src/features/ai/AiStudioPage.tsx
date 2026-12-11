@@ -36,7 +36,7 @@ function visiblePanelTabs(ragEnabled: boolean) {
 
 function AiStudioMetrics({ model, ragEnabled }: { model: AiStudioModel; ragEnabled: boolean }) {
     return (
-        <MetricGrid columns={4}>
+        <MetricGrid columns={4} className="@min-[960px]/page-content:grid-cols-4">
             <StatCard
                 dense
                 label="Prompt templates"
