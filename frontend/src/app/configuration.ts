@@ -1,22 +1,18 @@
 import { createContext, useContext } from "react";
 
 import { CAPABILITY_IDS, CAPABILITY_MANIFESTS } from "@/lib/capabilities";
+import type { CapabilityId, NavigationEntry } from "@/lib/capabilityTypes";
+
+export type {
+    CapabilityAvailability,
+    CapabilityId,
+    CapabilityRoute,
+    NavigationEntry,
+    NavigationIcon,
+    ServerCapabilityState,
+} from "@/lib/capabilityTypes";
 
 /** Stable identifiers used by runtime capability configuration. */
-export type CapabilityId =
-    | "dashboard"
-    | "projects"
-    | "calendar"
-    | "meetings"
-    | "ai"
-    | "rag"
-    | "memory"
-    | "agent"
-    | "observability"
-    | "profile"
-    | "notifications"
-    | "admin";
-
 export type ConfigurationSource = "default" | "environment" | "deployment";
 export type LayoutVariant =
     | "saas-dashboard"
@@ -26,38 +22,6 @@ export type LayoutVariant =
     | "settings"
     | "public-marketing"
     | "ai-conversation";
-
-type NavigationPlacement = "primary" | "settings";
-export type NavigationIcon =
-    | "dashboard"
-    | "projects"
-    | "calendar"
-    | "ai"
-    | "search"
-    | "memory"
-    | "agent"
-    | "observability"
-    | "profile"
-    | "notifications"
-    | "admin";
-
-export type NavigationEntry = {
-    id: string;
-    capability: CapabilityId;
-    path: string;
-    label: string;
-    translationKey?: string;
-    icon: NavigationIcon;
-    placement: NavigationPlacement;
-    order: number;
-    adminOnly?: boolean;
-};
-
-export type CapabilityRoute = {
-    path: string;
-    feature?: string;
-    adminOnly?: boolean;
-};
 
 /** Build-time choices are owned by this frontend build. */
 export type BuildConfiguration = {
@@ -95,19 +59,6 @@ export type ApplicationConfigurationInput = Partial<
         "appName" | "branding" | "defaultLanguage" | "layoutVariants" | "build" | "deployment"
     >
 >;
-
-export type ServerCapabilityState = {
-    availableFeatures?: readonly string[];
-    featureFlags?: Readonly<Record<string, boolean>>;
-    permissions?: readonly string[];
-    backendEndpoints?: readonly string[];
-};
-
-export type CapabilityAvailability = {
-    capability: CapabilityId;
-    available: boolean;
-    reasons: readonly string[];
-};
 
 const ALL_CAPABILITIES: readonly CapabilityId[] = [...CAPABILITY_IDS];
 

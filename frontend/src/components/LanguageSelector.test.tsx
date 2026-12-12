@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it } from "vitest";
-import { i18nInstance, setLanguage } from "./config";
+import { i18nInstance, setLanguage } from "@/i18n/config";
 import { LanguageSelector } from "./LanguageSelector";
 
 describe("LanguageSelector", () => {

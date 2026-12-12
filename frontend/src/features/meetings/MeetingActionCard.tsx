@@ -2,7 +2,7 @@ import { CalendarClock, FileText, Pencil, UserRound } from "lucide-react";
 
 import { approvalExpired, canExecuteAction } from "./actionEligibility";
 
-import { projectPath } from "@/app/routes";
+import { projectPath } from "@/lib/routePaths";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";

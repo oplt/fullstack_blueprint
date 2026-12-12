@@ -1,6 +1,6 @@
 import { CircleCheck, Database, FileText, Sparkles } from "lucide-react";
 import { useCapabilityAvailability } from "../capabilities/hooks";
-import { useTabQueryParam } from "../../app/searchParams";
+import { useTabQueryParam } from "@/lib/searchParams";
 import { PageHeader, PageShell, PageTabs, TabsPanel } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { MetricGrid, StatCard, StatCardSkeletonGrid } from "../../components/Metrics";

@@ -8,11 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.core.features import CAPABILITY_REGISTRY
 from backend.core.processing_policy import endpoint_is_local, resolve_policy, use_policy
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.prompts import template_variables
 from backend.modules.ai.runs import AiRunService, ResolvedPrompt
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 
 from .installations import legacy_account_conflict
 from .policies import external_delivery_allowed

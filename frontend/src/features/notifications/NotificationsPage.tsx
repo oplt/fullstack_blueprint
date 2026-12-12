@@ -14,7 +14,7 @@ import { SectionCard } from "../../components/Section";
 import { StatCard } from "../../components/Metrics";
 import { WorkspaceSplit } from "../../components/ui/WorkspaceSplit";
 import { Navigate } from "react-router-dom";
-import { ROUTES } from "../../app/routes";
+import { ROUTES } from "@/lib/routePaths";
 
 // eslint-disable-next-line complexity
 export function NotificationsContent() {

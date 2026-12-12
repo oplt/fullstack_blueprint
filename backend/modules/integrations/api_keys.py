@@ -8,9 +8,9 @@ from sqlalchemy import select
 
 from backend.core.audit import AuditRepository
 from backend.core.config import settings
-from backend.core.features import CAPABILITY_REGISTRY
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.rate_limit import check_rate_limit
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 from backend.modules.identity.models import User
 from backend.modules.integrations.models import ApiKey
 from backend.modules.integrations.repository import IntegrationRepository

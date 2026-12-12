@@ -4,7 +4,7 @@ from typing import cast
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.resource_cache import invalidate_calendar_cache
+from backend.modules.calendar.cache import invalidate_calendar_cache
 from backend.modules.calendar.models import CalendarEntry
 from backend.modules.calendar.repository import CalendarRepository
 from backend.modules.calendar.schemas import (

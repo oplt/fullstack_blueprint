@@ -315,9 +315,9 @@ _db-restore:
 	@"$(BACKEND_PYTHON)" -c 'import os,re,subprocess,sys; from urllib.parse import urlsplit,unquote; u=urlsplit(os.environ["TARGET_DATABASE_URL"]); host=u.hostname; db=unquote(u.path[1:]); user=unquote(u.username or ""); password=unquote(u.password or ""); valid=u.scheme in {"postgresql","postgres","postgresql+asyncpg"} and host in {"127.0.0.1","::1"} and not u.query and not u.fragment and re.fullmatch(r"[A-Za-z0-9_]+_(test|restore)",db) and re.fullmatch(r"[A-Za-z0-9_]+",user) and bool(password); sys.exit("Refusing unsafe restore URL: use literal loopback, explicit credentials and a *_test or *_restore database, no query/fragment") if not valid else None; env={k:v for k,v in os.environ.items() if not k.startswith("PG")}; env.update(PGPASSWORD=password,PGCONNECT_TIMEOUT="5"); args=["--host",host,"--port",str(u.port or 5432),"--username",user,"--dbname",db,"--no-password"]; identity=subprocess.check_output(["psql",*args,"-XAt","-v","ON_ERROR_STOP=1","-c","SELECT current_database() || chr(124) || host(inet_server_addr())"],env=env,text=True,timeout=15).strip(); allowed={db+"|127.0.0.1",db+"|::1"}; container=os.environ.get("RESTORE_CONTAINER", ""); exec("if container:\n import json\n docker_host=os.environ.get(\"DOCKER_HOST\") or subprocess.check_output([\"docker\",\"context\",\"inspect\",\"--format\",\"{{.Endpoints.docker.Host}}\"],text=True,timeout=10).strip()\n if not docker_host.startswith(\"unix://\"): sys.exit(\"Restore requires a local Docker daemon\")\n info=json.loads(subprocess.check_output([\"docker\",\"inspect\",\"--type\",\"container\",container],text=True,timeout=10))[0]\n mappings=info[\"NetworkSettings\"][\"Ports\"].get(\"5432/tcp\") or []\n if not any(x[\"HostIp\"]==host and x[\"HostPort\"]==str(u.port or 5432) for x in mappings): sys.exit(\"Docker restore port mapping mismatch\")\n allowed={db+\"|\"+a for n in info[\"NetworkSettings\"][\"Networks\"].values() for a in (n.get(\"IPAddress\"),n.get(\"GlobalIPv6Address\")) if a}"); sys.exit("Database identity mismatch") if identity not in allowed else None; dump=os.environ["BACKUP_FILE"]; subprocess.run(["pg_restore","--list", "--",dump],env=env,check=True,stdout=subprocess.DEVNULL); subprocess.run(["pg_restore",*args,"--clean","--if-exists","--no-owner","--no-privileges","--exit-on-error","--single-transaction","--",dump],env=env,check=True)'
 
 
-STATIC_STAGES := _migration-check _backend-lock _backend-requirements _backend-ruff _backend-format _backend-type pylint-check _import-lint _architecture-policy _backend-vulture dead-deps-backend _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip _duplicate-frontend _duplicate-backend
-FAST_STAGES := _backend-ruff _backend-format _backend-type _import-lint _architecture-policy _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract
-FRONTEND_STAGES := _frontend-lint _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip
+STATIC_STAGES := _migration-check _backend-lock _backend-requirements _backend-ruff _backend-format _backend-type pylint-check _import-lint _architecture-policy _backend-vulture dead-deps-backend _frontend-lint _frontend-architecture _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip _duplicate-frontend _duplicate-backend
+FAST_STAGES := _backend-ruff _backend-format _backend-type _import-lint _architecture-policy _frontend-lint _frontend-architecture _frontend-type _frontend-format _frontend-api _openapi-contract
+FRONTEND_STAGES := _frontend-lint _frontend-architecture _frontend-type _frontend-format _frontend-api _openapi-contract _frontend-knip
 SECURITY_STAGES := _pip-audit _dependency-advisories _gitleaks-dir _gitleaks-staged _gitleaks-history _font-license _python-licenses _license-scan _config-scan _sast
 INFRA_STAGES := _compose-config _procfile-shellcheck _tracked-shellcheck _actionlint _zizmor _dockerfile-lint
 
@@ -359,6 +359,9 @@ _frontend-check:
 
 _frontend-lint:
 	cd frontend && npm run lint
+
+_frontend-architecture:
+	cd frontend && npm run architecture:test && npm run architecture:check
 
 _frontend-type:
 	cd frontend && npm run typecheck
@@ -640,8 +643,8 @@ check-types: ## Type-check frontend source.
 typecheck: ## Type-check backend source.
 	cd backend && "$(VENV_BIN)/pyright" -p pyproject.toml
 
-architecture-check: ## Validate backend import and architecture boundaries.
-	$(call run_stage_matrix,architecture-check,_import-lint _architecture-policy)
+architecture-check: ## Validate backend and frontend architecture boundaries.
+	$(call run_stage_matrix,architecture-check,_import-lint _architecture-policy _frontend-architecture)
 
 _import-lint:
 	"$(VENV_BIN)/lint-imports" --config .importlinter --no-cache

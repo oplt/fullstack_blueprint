@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { matchPath, useLocation } from "react-router-dom";
-import { ROUTES } from "@/app/routes";
+import { ROUTES } from "@/lib/routePaths";
 import { useAuth } from "@/features/identity/authContext";
 
 export type AssistantModule =

@@ -8,13 +8,12 @@ from backend.core.config import settings
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.resource_cache import (
     get_cached_model_list,
-    invalidate_calendar_cache,
-    invalidate_project_list_cache,
-    project_list_cache_key,
     set_cached_model_list,
 )
+from backend.modules.calendar.cache import invalidate_calendar_cache
 from backend.modules.identity.public import UserSummary, get_active_user
 from backend.modules.notifications.public import record_in_app_notification
+from backend.modules.projects.cache import invalidate_project_list_cache, project_list_cache_key
 from backend.modules.projects.errors import ProjectError, ProjectErrorCode
 from backend.modules.projects.models import Project, ProjectTask
 from backend.modules.projects.repository import ProjectsRepository

@@ -9,7 +9,7 @@ import DashboardPage from "./DashboardPage";
 
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn() }));
 vi.mock("@/features/notifications/api", () => ({ getNotificationCounts: vi.fn() }));
-vi.mock("../capabilities/hooks", () => ({
+vi.mock("@/features/capabilities/hooks", () => ({
     useCapabilityAvailability: () => ({ data: { available_features: ["projects"] } }),
 }));
 

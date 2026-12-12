@@ -14,7 +14,7 @@ import { layoutContentClass, layoutVariantForPath } from "./layoutVariants";
 import { listProjects } from "@/features/projects/api";
 import { queryKeys } from "../lib/queryKeys";
 import { ROUTES } from "./routes";
-import { LanguageSelector } from "../i18n/LanguageSelector";
+import { LanguageSelector } from "../components/LanguageSelector";
 import { Button } from "../components/ui/button";
 import { Sheet, SheetContent } from "../components/ui/sheet";
 import { SkipToContentLink } from "../components/ui/SkipToContentLink";

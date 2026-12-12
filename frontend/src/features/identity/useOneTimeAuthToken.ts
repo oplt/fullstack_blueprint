@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { parseRequiredParam } from "../../app/searchParams";
+import { parseRequiredParam } from "@/lib/searchParams";
 
 function tokenFromUrl(url: URL): string | null {
     const fragmentToken = new URLSearchParams(url.hash.slice(1)).get("token");

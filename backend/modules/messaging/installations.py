@@ -21,7 +21,7 @@ from backend.core.config import settings
 from backend.modules.identity.organizations.models import OrganizationMember
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.service import IntegrationRegistry, IntegrationSecretCipher
-from backend.modules.projects.repository import ProjectsRepository
+from backend.modules.projects.permissions import SqlAlchemyProjectAccessPort
 
 from .adapters import get_adapter
 from .http_client import provider_http_client
@@ -391,10 +391,10 @@ async def create_installation(  # noqa: C901, PLR0912, PLR0913
         raise HTTPException(422, "Only organization installations may carry an organization")
     if project_id and scope != "personal":
         raise HTTPException(422, "Project scope is available only for personal installations")
-    if project_id:
-        project = await ProjectsRepository(db).get_by_id_for_user(project_id, owner_user_id)
-        if project is None:
-            raise HTTPException(403, "Project access denied")
+    if project_id and not await SqlAlchemyProjectAccessPort(db).has_project_access(
+        project_id, owner_user_id
+    ):
+        raise HTTPException(403, "Project access denied")
     if not credentials_configured(provider, credentials):
         raise HTTPException(422, "Provider credentials are incomplete or invalid")
     await db.rollback()

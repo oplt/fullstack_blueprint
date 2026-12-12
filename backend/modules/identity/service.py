@@ -6,13 +6,15 @@ from backend.core.config import settings
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.resource_cache import (
     get_cached_model_list,
+    set_cached_model_list,
+)
+from backend.core.security import hash_password_async, verify_password_async
+from backend.modules.identity.cache import (
     invalidate_user_directory_cache,
     invalidate_user_profile_cache,
-    set_cached_model_list,
     user_directory_cache_key,
     user_profile_cache_key,
 )
-from backend.core.security import hash_password_async, verify_password_async
 from backend.modules.identity.models import RefreshSession, User, UserProfile
 from backend.modules.identity.repository import (
     IdentityRepository,

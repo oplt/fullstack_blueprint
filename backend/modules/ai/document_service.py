@@ -8,9 +8,9 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.core.features import CAPABILITY_REGISTRY
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.modules.ai.service import AiBaseService
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 from backend.modules.identity.models import User
 
 

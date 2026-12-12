@@ -29,7 +29,6 @@ from sqlalchemy.orm import aliased
 
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal, engine
-from backend.core.features import require_capability_enabled
 from backend.core.observability.logging import setup_logging
 from backend.core.processing_policy import (
     PolicyViolation,
@@ -39,6 +38,7 @@ from backend.core.processing_policy import (
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.runs import AiRunService
+from backend.modules.capabilities import require_capability_enabled
 from backend.modules.identity.models import User
 from backend.modules.integrations.service import IntegrationRegistry
 

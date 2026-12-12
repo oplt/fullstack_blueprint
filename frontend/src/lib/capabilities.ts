@@ -1,11 +1,10 @@
 import type {
-    ApplicationConfiguration,
-    CapabilityId,
     CapabilityAvailability,
+    CapabilityId,
     CapabilityRoute,
     NavigationEntry,
     ServerCapabilityState,
-} from "../app/configuration";
+} from "./capabilityTypes";
 
 export type CapabilityManifest = {
     id: CapabilityId;
@@ -229,7 +228,10 @@ export function serverStateFromCapabilityAvailability(
     return { availableFeatures: metadata.available_features };
 }
 
-type CapabilityConfiguration = Pick<ApplicationConfiguration, "build" | "deployment">;
+type CapabilityConfiguration = {
+    build: { enabledCapabilities: readonly CapabilityId[] };
+    deployment: { availableCapabilities: readonly CapabilityId[] };
+};
 
 function configurationReasons(capability: CapabilityId, configuration: CapabilityConfiguration): string[] {
     const reasons: string[] = [];
@@ -296,7 +298,7 @@ export function capabilityAvailability(
 
 export function visibleNavigation(
     navigation: readonly NavigationEntry[],
-    configuration: Pick<import("../app/configuration").ApplicationConfiguration, "build" | "deployment">,
+    configuration: CapabilityConfiguration,
     server: ServerCapabilityState = {},
 ): NavigationEntry[] {
     return navigation

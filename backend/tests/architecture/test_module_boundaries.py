@@ -1,7 +1,50 @@
+from graphlib import CycleError
 from pathlib import Path
 
 import pytest
+from backend.modules.capabilities import CapabilityDefinition, CapabilityRegistry
 from backend.scripts import check_architecture
+
+
+def test_public_interface_cannot_export_imported_repository(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    path = tmp_path / "public.py"
+    path.write_text("from .repository import Repo as Service\n__all__ = ['Service']")
+    assert check_architecture.public_export_violations(path)
+    path.write_text("def lookup(): pass\n__all__ = ['lookup']")
+    assert not check_architecture.public_export_violations(path)
+
+
+def test_registry_rejects_reciprocal_dependencies() -> None:
+    with pytest.raises(CycleError):
+        CapabilityRegistry(
+            (
+                CapabilityDefinition("a", "A", "", dependencies=("b",)),
+                CapabilityDefinition("b", "B", "", dependencies=("a",)),
+            )
+        )
+
+
+def test_route_refresh_is_session_specific(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    path = tmp_path / "router.py"
+    path.write_text(
+        "async def handle(connection: AsyncSession, widget):\n"
+        "    scoped = connection\n"
+        "    await scoped.refresh(widget)\n"
+        "    widget.refresh()\n"
+    )
+    assert check_architecture.check_file(path) == ["router.py:3: direct session operation"]
+
+
+def test_new_module_cannot_import_nested_foreign_implementation(tmp_path, monkeypatch):
+    root = tmp_path / "backend"
+    path = root / "modules" / "new_module" / "nested" / "service.py"
+    path.parent.mkdir(parents=True)
+    path.write_text("if TYPE_CHECKING:\n    from ...ai.providers import private as adapter")
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    monkeypatch.setattr(check_architecture, "BACKEND", root)
+    assert len(check_architecture.cross_module_boundary_violations(path)) == 1
 
 
 @pytest.mark.parametrize(

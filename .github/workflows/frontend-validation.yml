@@ -53,6 +53,9 @@ jobs:
       - name: Lint frontend
         run: npm run lint
         working-directory: frontend
+      - name: Enforce frontend architecture
+        run: npm run architecture:test && npm run architecture:check
+        working-directory: frontend
       - name: Check formatting
         run: npm run format:check
         working-directory: frontend

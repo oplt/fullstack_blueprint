@@ -540,3 +540,17 @@ configured check currently reports 88 violations, but no package script or
 frontend CI step runs it. Treat the observed violations as a migration list:
 separate legitimate app composition, shared types and test fixtures before
 turning the command into a required gate.
+
+## Incremental enforcement update (2026-12-12)
+
+The capability manifest/types cycle was removed by moving capability contracts
+to `frontend/src/lib/capabilityTypes.ts`. `src/lib/capabilities.ts` now depends
+only on neutral contract types and no longer imports the app composition layer.
+Existing imports from `src/app/configuration.ts` remain compatible through type
+re-exports. Dependency Cruiser now excludes test files from production-only
+shared/app/feature rules while retaining the dedicated production-to-test rule.
+The current graph reports 72 remaining production violations; these remain
+migration candidates and are not silently allowlisted or treated as passing.
+The exact rule/source/target identities are now recorded in
+`frontend/architecture-legacy.json`. The local `architecture:check` command and
+frontend CI reject new or stale identities while these migrations continue.

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.safe_http import validate_url
@@ -14,7 +15,7 @@ from backend.modules.integrations.service import IntegrationRegistry
 
 from .adapters import get_adapter
 from .http_client import provider_http_client
-from .installations import installation_credentials
+from .installations import installation_credentials, rotate_installation
 from .models import MessagingInstallation, now, uid
 from .providers import ProviderCredentials
 from .schemas import WebhookView
@@ -248,6 +249,14 @@ async def provision(db, row: MessagingInstallation, *, configure: bool, client=N
         state=state,
         error=error,
     )
+
+
+async def rotate_and_provision(
+    db: AsyncSession, row: MessagingInstallation, credentials: ProviderCredentials, actor_id: str
+) -> None:
+    await rotate_installation(db, row, credentials, actor_user_id=actor_id)
+    await provision(db, row, configure=True)
+    await db.refresh(row)
 
 
 async def reconcile(db, row: MessagingInstallation, *, client=None) -> WebhookView:

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ROUTES } from "../../app/routes";
+import { ROUTES } from "@/lib/routePaths";
 import { cn } from "@/lib/utils";
 
 import { forgotPassword, signIn, signUp } from "@/features/identity/authApi";

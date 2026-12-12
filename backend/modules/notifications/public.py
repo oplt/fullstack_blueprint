@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.notifications.repository import NotificationsRepository
 
+__all__ = ["record_in_app_notification"]
+
 
 async def record_in_app_notification(
     db: AsyncSession,

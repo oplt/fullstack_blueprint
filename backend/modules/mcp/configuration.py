@@ -281,7 +281,7 @@ async def discover_server_tools(
     await db.rollback()
 
     async def revalidate() -> None:
-        from backend.core.features import require_capability_enabled  # noqa: PLC0415
+        from backend.modules.capabilities import require_capability_enabled  # noqa: PLC0415
         from backend.modules.identity.models import User  # noqa: PLC0415
 
         try:

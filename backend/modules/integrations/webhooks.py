@@ -8,7 +8,6 @@ import httpx
 from fastapi import HTTPException
 
 from backend.core.config import settings
-from backend.core.features import CAPABILITY_REGISTRY
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.safe_http import (
     OutboundResolutionError,
@@ -16,6 +15,7 @@ from backend.core.safe_http import (
     safe_post,
     validate_target,
 )
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 from backend.modules.identity.models import User
 from backend.modules.integrations.models import WebhookEndpoint
 from backend.modules.integrations.repository import IntegrationRepository

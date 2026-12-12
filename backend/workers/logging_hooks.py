@@ -58,7 +58,7 @@ def close_worker_runtime(**_kwargs) -> None:
 
     shutdown_background_runtime()
     with contextlib.suppress(Exception):
-        from backend.workers.health import mark_worker_stopped  # noqa: PLC0415 - worker lifecycle
+        from backend.core.observability.worker_health import mark_worker_stopped  # noqa: PLC0415 - worker lifecycle
 
         mark_worker_stopped()
 
@@ -71,7 +71,7 @@ def setup_worker_handlers(**_kwargs) -> None:
 @worker_ready.connect
 def configure_worker_logging(**_kwargs) -> None:
     with contextlib.suppress(Exception):
-        from backend.workers.health import mark_worker_ready  # noqa: PLC0415 - worker lifecycle
+        from backend.core.observability.worker_health import mark_worker_ready  # noqa: PLC0415 - worker lifecycle
 
         mark_worker_ready()
     logger.info("Celery worker ready")
@@ -80,7 +80,7 @@ def configure_worker_logging(**_kwargs) -> None:
 @heartbeat_sent.connect
 def refresh_worker_health(**_kwargs) -> None:
     with contextlib.suppress(Exception):
-        from backend.workers.health import mark_worker_ready  # noqa: PLC0415 - worker lifecycle
+        from backend.core.observability.worker_health import mark_worker_ready  # noqa: PLC0415 - worker lifecycle
 
         mark_worker_ready()
 

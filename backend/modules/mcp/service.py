@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.core.features import require_capability_enabled
+from backend.modules.capabilities import require_capability_enabled
 from backend.modules.capabilities.models import IntegrationDefinition, TenantIntegration
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.credentials import mcp_credential_cipher

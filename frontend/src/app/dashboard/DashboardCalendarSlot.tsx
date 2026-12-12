@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import type { Project } from "@/features/projects/api";
 
 const DashboardCalendar = lazy(() =>
-    import("./DashboardCalendar").then((module) => ({ default: module.DashboardCalendar })),
+    import("@/features/calendar/DashboardCalendar").then((module) => ({ default: module.DashboardCalendar })),
 );
 
 type Props = {

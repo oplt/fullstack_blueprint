@@ -19,6 +19,8 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,css,json}\" \"scripts/**/*.{js,mjs,ts}\" \"*.{js,ts}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,css,json}\" \"scripts/**/*.{js,mjs,ts}\" \"*.{js,ts}\"",
     "design:check": "node scripts/check-design-system.mjs",
+    "architecture:check": "node scripts/check-architecture.mjs",
+    "architecture:test": "node --test scripts/check-architecture.test.mjs",
     "typecheck": "tsc -b",
     "audit": "npm audit --audit-level=high",
     "api:export": "cd .. && ${BACKEND_PYTHON:-backend/.venv/bin/python} backend/scripts/export_openapi.py --output frontend/src/lib/generated/openapi.json",

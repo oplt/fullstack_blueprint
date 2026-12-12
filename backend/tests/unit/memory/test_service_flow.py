@@ -301,7 +301,7 @@ def _service(
     )
     service.project_access = SimpleNamespace(
         filter_accessible_project_ids=AsyncMock(return_value=set()),
-        get_project_for_user=AsyncMock(return_value=object()),
+        has_project_access=AsyncMock(return_value=True),
     )
     monkeypatch.setattr(service_module, "invalidate_memory_search_cache", AsyncMock())
     return service, fake_mem0
@@ -516,7 +516,7 @@ async def test_extraction_preflight_blocks_model_call(
     service, _ = _service(monkeypatch, payload={"memories": []}, config=config)
     service.extractor.extract_with_metadata = AsyncMock()
     if blocked == "project":
-        service.project_access.get_project_for_user.return_value = None
+        service.project_access.has_project_access.return_value = False
     kwargs = {
         "user_id": "user-1",
         "agent_id": "default",

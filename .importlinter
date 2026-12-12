@@ -31,6 +31,8 @@ source_modules =
     backend.core
 forbidden_modules =
     backend.modules
+    backend.api
+    backend.workers
 
 [importlinter:contract:module-boundaries]
 name = Business modules must not depend on API composition

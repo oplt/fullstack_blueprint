@@ -3,7 +3,7 @@ import { FormField } from "../../components/ui/form-field";
 import { PageHeader } from "../../components/PageLayout";
 import { PageShell } from "../../components/PageLayout";
 import { PageTabs, TabsPanel } from "../../components/PageLayout";
-import { useTabQueryParam } from "../../app/searchParams";
+import { useTabQueryParam } from "@/lib/searchParams";
 import { useRagWorkspace } from "./useRagWorkspace";
 import { RagDocumentsPanel } from "./RagDocumentsPanel";
 import { RagIndexingPanel } from "./RagIndexingPanel";

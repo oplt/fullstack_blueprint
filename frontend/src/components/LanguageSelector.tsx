@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Check, Globe } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { setLanguage } from "./config";
-import { supportedLanguages, type SupportedLanguage } from "./resources";
-import { Button, buttonVariants } from "../components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { setLanguage } from "@/i18n/config";
+import { supportedLanguages, type SupportedLanguage } from "@/i18n/resources";
+import { Button, buttonVariants } from "./ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 const languages: Record<SupportedLanguage, { flag: string; code: string; label: string }> = {
     en: { flag: "🇬🇧", code: "EN", label: "English" },
     nl: { flag: "🇳🇱", code: "NL", label: "Nederlands" },

@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { ROUTES } from "../../app/routes";
+import { ROUTES } from "@/lib/routePaths";
 import { listProjects } from "@/features/projects/api";
 import { queryKeys } from "../../lib/queryKeys";
-import { DashboardCalendar } from "../dashboard/DashboardCalendar";
+import { DashboardCalendar } from "./DashboardCalendar";
 import { PageShell } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { useCapabilityAvailability } from "../capabilities/hooks";

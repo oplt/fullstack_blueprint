@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
-/** Small, dependency-free parsers for values that cross the URL boundary. */
+/** Parsers for values that cross the URL boundary. */
 export function parseEnumParam<T extends string>(
     value: string | null,
     allowed: readonly T[],

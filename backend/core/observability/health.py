@@ -7,8 +7,8 @@ from sqlalchemy import text
 from backend.core.cache import ping_redis, redis_client
 from backend.core.config import settings
 from backend.core.db.session import engine
+from backend.core.observability.worker_health import healthy_worker_count
 from backend.core.storage import object_storage
-from backend.workers.health import healthy_worker_count
 
 health_router = APIRouter(prefix="/health", tags=["health"])
 _HEALTH_CHECK_TIMEOUT_SECONDS = 2.0

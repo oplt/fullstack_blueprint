@@ -2350,8 +2350,7 @@ class MemoryService:
         return False
 
     async def _ensure_project_access(self, user_id: str, project_id: str) -> None:
-        project = await self.project_access.get_project_for_user(project_id, user_id)
-        if not project:
+        if not await self.project_access.has_project_access(project_id, user_id):
             raise HTTPException(status_code=403, detail="Project access denied")
 
     @staticmethod

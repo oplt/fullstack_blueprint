@@ -8,6 +8,7 @@ never grants access to a resource or replaces backend permission checks.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from graphlib import TopologicalSorter
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
@@ -70,6 +71,8 @@ class CapabilityRegistry:
         }
         if unknown_dependencies:
             raise ValueError(f"Unknown capability dependencies: {sorted(unknown_dependencies)}")
+        # Reject cycles at composition time before recursive flag evaluation.
+        TopologicalSorter({d.identifier: d.dependencies for d in definitions}).prepare()
 
     def get(self, identifier: str) -> CapabilityDefinition:
         try:

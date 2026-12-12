@@ -19,7 +19,7 @@ from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.integrations.service import IntegrationRegistry
-from backend.modules.projects.repository import ProjectsRepository
+from backend.modules.projects.permissions import SqlAlchemyProjectAccessPort
 
 from .models import MessagingInstallation, MessagingJob, MessagingLink, now
 
@@ -107,10 +107,10 @@ async def installation_policy(  # noqa: C901 - explicit scope/policy matrix
         if installation.owner_user_id != user_id:
             raise MessagingAccessDenied("personal_installation_denied")
         if installation.project_id:
-            project = await ProjectsRepository(db).get_by_id_for_user(
+            allowed = await SqlAlchemyProjectAccessPort(db).has_project_access(
                 installation.project_id, user_id
             )
-            if project is None:
+            if not allowed:
                 raise MessagingAccessDenied("project_access_denied")
         return resolve_policy()
     if installation.scope == "organization":

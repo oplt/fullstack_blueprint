@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { ExternalLink } from "lucide-react";
 import { AdministrationTabs } from "../../app/AdministrationTabs";
-import { useTabQueryParam } from "../../app/searchParams";
+import { useTabQueryParam } from "@/lib/searchParams";
 import { PageHeader, PageShell, PageTabs, PageToolbar, TabsPanel } from "../../components/PageLayout";
 import { InvestigationContextFields } from "./InvestigationContextFields";
 import { ObservabilityHealthGrid } from "./ObservabilityHealthGrid";

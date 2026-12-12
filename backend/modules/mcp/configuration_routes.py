@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
-from backend.core.features import require_capability_enabled
 from backend.modules.admin.dependencies import get_admin_user
+from backend.modules.capabilities import require_capability_enabled
 from backend.modules.identity.models import User
 from backend.modules.mcp.configuration import (
     configure_server,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createApplicationConfiguration } from "@/app/configuration";
 import type { CapabilityAvailability } from "@/features/capabilities/api";
-import { ROUTES } from "@/app/routes";
+import { ROUTES } from "@/lib/routePaths";
 import { AI_STUDIO_TABS, getVisibleAiStudioTabs, isAiStudioTabActive } from "./aiStudioTabs";
 
 function metadata(features: string[]): CapabilityAvailability {

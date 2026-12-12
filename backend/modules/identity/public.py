@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.modules.identity.models import User
 from backend.modules.identity.repository import IdentityRepository, UsersRepository
 
+__all__ = ["UserSummary", "get_active_user", "get_user", "user_summary"]
+
 
 @dataclass(frozen=True, slots=True)
 class UserSummary:

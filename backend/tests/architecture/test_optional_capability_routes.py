@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from backend.api.router import build_api_router
 from backend.core.config import settings
-from backend.core.features import CAPABILITY_REGISTRY
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 
 
 def _paths(config) -> set[str]:

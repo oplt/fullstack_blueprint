@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { FolderOpen } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Project } from "@/features/projects/api";
-import { projectPath, ROUTES } from "../../app/routes";
+import { projectPath, ROUTES } from "@/lib/routePaths";
 import { EmptyState } from "../../components/Feedback";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";

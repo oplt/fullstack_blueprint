@@ -70,12 +70,13 @@ async def queue_evaluation_run(
 
 async def enqueue_evaluation_event(db, run, *, repair_index: int | None = None) -> None:
     from backend.modules.events.domain import DomainEvent  # noqa: PLC0415
-    from backend.modules.events.service import OutboxService  # noqa: PLC0415
+    from backend.modules.events.public import record_event  # noqa: PLC0415
 
     dedupe_key = f"evaluation:{run.id}:{run.execution_attempts}"
     if repair_index is not None:
         dedupe_key = f"{dedupe_key}:repair:{repair_index}"
-    await OutboxService(db).enqueue(
+    await record_event(
+        db,
         DomainEvent(
             event_type="ai.evaluation.queued.v1",
             aggregate_type="ai_evaluation_run",
@@ -88,7 +89,7 @@ async def enqueue_evaluation_event(db, run, *, repair_index: int | None = None) 
                 "dataset_id": run.dataset_id,
                 "prompt_version_id": run.prompt_version_id,
             },
-        )
+        ),
     )
 
 
@@ -134,7 +135,7 @@ async def _repair_queued_evaluations(db, cutoff: datetime) -> None:
 
     from backend.modules.ai.models import AiEvaluationRun  # noqa: PLC0415
     from backend.modules.events.models import OutboxEvent  # noqa: PLC0415
-    from backend.modules.events.repository import OutboxRepository  # noqa: PLC0415
+    from backend.modules.events.public import latest_delivery_states  # noqa: PLC0415
 
     candidate = aliased(OutboxEvent)
     latest_id = (
@@ -169,7 +170,8 @@ async def _repair_queued_evaluations(db, cutoff: datetime) -> None:
             .with_for_update(of=AiEvaluationRun, skip_locked=True)
         )
     )
-    states = await OutboxRepository(db).latest_delivery_states(
+    states = await latest_delivery_states(
+        db,
         event_type="ai.evaluation.queued.v1",
         aggregate_type="ai_evaluation_run",
         aggregate_ids=[run.id for run in runs],

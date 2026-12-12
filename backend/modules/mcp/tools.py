@@ -12,7 +12,6 @@ from pydantic import RootModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.session import SessionLocal
-from backend.core.features import require_capability_enabled
 from backend.core.processing_policy import allows_external_tools, current_policy
 from backend.modules.agents.contracts import (
     ToolDefinition,
@@ -23,6 +22,7 @@ from backend.modules.agents.contracts import (
     TypedToolRegistry,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
+from backend.modules.capabilities import require_capability_enabled
 from backend.modules.mcp.client import check_schema, model_facing_schema
 from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.metrics import schema_bytes, tool_catalog_size

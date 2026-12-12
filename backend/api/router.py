@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from backend.api.capabilities import include_registered_router
 from backend.api.capabilities import router as capabilities_router
 from backend.core.config import Settings, settings
-from backend.core.features import CAPABILITY_REGISTRY
+from backend.modules.capabilities import CAPABILITY_REGISTRY
 from backend.modules.identity.auth_routes import router as auth_router
 from backend.modules.identity.router import profile_router, users_router
 

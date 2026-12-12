@@ -1,4 +1,4 @@
-"""Low-cardinality worker liveness markers backed by Redis TTLs."""
+"""Worker heartbeat and queue metrics shared by HTTP and worker processes."""
 
 from __future__ import annotations
 

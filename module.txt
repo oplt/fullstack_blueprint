@@ -1,0 +1,102 @@
+# MODULE AUDIT AND OPTIMIZATION
+
+## Target
+
+BACKEND SCOPE:
+`backend/modules/identity
+
+FRONTEND SCOPE:
+`frontend/src/features/identity/`
+
+Include relevant consumers, contracts, infrastructure and tests only when necessary.
+
+## Objective
+
+Analyze, repair and optimize the target module to production standards while preserving the reusable modular monolith architecture.
+
+Improve correctness, reliability, security, execution speed, user flows, maintainability and architectural boundaries.
+
+## Phase 1 — Discovery
+
+- Read applicable AGENTS.md instructions.
+- Inspect the target module and corresponding frontend functionality.
+- Identify entry points, public contracts, data ownership, dependencies and consumers.
+- Map relevant execution flows and transaction boundaries.
+- Inspect relevant tests and existing architecture decisions.
+- Identify optional capability requirements.
+
+Do not perform an unrestricted repository-wide audit.
+
+## Phase 2 — Analysis
+
+Investigate:
+
+- Bugs, logical errors and edge cases.
+- Architectural boundary violations and circular dependencies.
+- Security, authorization and tenant isolation.
+- Database queries, N+1 problems and transaction correctness.
+- Performance bottlenecks and unnecessary processing.
+- Blocking async operations, race conditions and resource leaks.
+- Retry behavior, timeouts, idempotency and failure recovery.
+- Cache correctness and invalidation.
+- Frontend state, rendering and network request efficiency.
+- API contract inconsistencies.
+- Broken or incomplete user flows.
+- Duplicate code, obsolete implementations and unnecessary abstractions.
+- Missing or excessive tests.
+- Logging, metrics and traceability.
+
+Classify findings by severity and provide concrete evidence with file paths and symbols.
+
+Distinguish confirmed defects from suspected problems.
+
+## Phase 3 — Implementation
+
+Implement justified fixes in cohesive, minimal changes.
+
+- Preserve existing public behavior unless correcting a demonstrated defect.
+- Prefer existing infrastructure, utilities and patterns.
+- Keep module internals private.
+- Use narrow public contracts for cross-module interactions when necessary.
+- Preserve transaction boundaries, tenancy and authorization.
+- Preserve feature gates across API, frontend, workers and tool registration.
+- Do not introduce speculative abstractions, microservices or competing frameworks.
+- Do not add dependencies without demonstrated need.
+- Avoid unrelated refactoring and formatting.
+- Remove redundant code only after checking consumers.
+- Measure performance before and after changes where practical.
+- Record out-of-scope issues instead of expanding the audit indefinitely.
+
+## Phase 4 — Validation
+
+Follow the repository's existing change-based validation policy.
+
+- Run focused tests for modified behavior.
+- Add regression tests for demonstrated defects when appropriate.
+- Run lint and formatting checks for changed files.
+- Validate affected consumers and public contracts.
+- Run relevant architecture, security and integration checks when their boundaries change.
+- Regenerate OpenAPI artifacts only when the API contract changes.
+- Do not repeatedly run successful checks unless subsequent changes invalidate them.
+- Do not automatically run make check, full test suites, builds or release validation.
+
+Expand validation only when the risk and affected dependencies justify it.
+
+## Phase 5 — Report
+
+Return a concise report containing:
+
+1. Module responsibilities and dependencies.
+2. Confirmed findings and severity.
+3. Root causes.
+4. Modified files and implemented fixes.
+5. Architectural improvements.
+6. Performance measurements, where available.
+7. Tests and checks executed with actual results.
+8. Remaining risks and blockers.
+9. Out-of-scope findings requiring another audit.
+10. Final module readiness status.
+
+Stop when the scoped work is sufficiently validated.
+
+Do not commit, push, expand the scope or begin another module unless explicitly instructed.

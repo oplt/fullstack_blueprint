@@ -5,10 +5,10 @@ import { SectionCard } from "@/components/Section";
 import { QueryErrorAlert } from "@/components/ui/QueryBoundary";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDateOnly } from "@/lib/formatters";
-import { CalendarCanvas } from "../calendar/CalendarCanvas";
-import { CalendarItemDrawer } from "../calendar/CalendarItemDrawer";
-import type { DashboardCalendarProps } from "@/features/calendar/calendarDisplay";
-import { useDashboardCalendar } from "../calendar/useDashboardCalendar";
+import { CalendarCanvas } from "./CalendarCanvas";
+import { CalendarItemDrawer } from "./CalendarItemDrawer";
+import type { DashboardCalendarProps } from "./calendarDisplay";
+import { useDashboardCalendar } from "./useDashboardCalendar";
 
 export function DashboardCalendar(props: DashboardCalendarProps) {
     const model = useDashboardCalendar(props);

@@ -32,7 +32,6 @@ from .installations import (
     list_installations,
     resolve_installation,
     revoke_installation,
-    rotate_installation,
     test_installation,
     whatsapp_callback_candidates,
 )
@@ -66,7 +65,7 @@ from .schemas import (
     SendRequest,
     WebhookView,
 )
-from .webhooks import provision, reconcile
+from .webhooks import provision, reconcile, rotate_and_provision
 
 logger = logging.getLogger(__name__)
 CHALLENGE_MAX_LENGTH = 128
@@ -381,9 +380,7 @@ async def rotate_installation_route(
     row = await service.installation_or_404(db, installation_id)
     if payload.expected_generation is not None and row.generation != payload.expected_generation:
         raise HTTPException(409, "Installation changed; reload before rotating")
-    await rotate_installation(db, row, payload.to_credentials(), actor_user_id=admin.id)
-    await provision(db, row, configure=True)
-    await db.refresh(row)
+    await rotate_and_provision(db, row, payload.to_credentials(), admin.id)
     return installation_view(row)
 
 

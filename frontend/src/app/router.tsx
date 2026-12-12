@@ -12,7 +12,7 @@ import { useApplicationConfiguration } from "./configuration";
 import type { CapabilityId } from "@/app/configuration";
 
 const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
-const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage"));
+const DashboardPage = lazy(() => import("./dashboard/DashboardPage"));
 const CalendarPage = lazy(() => import("../features/calendar/CalendarPage"));
 const MeetingsPage = lazy(() => import("../features/meetings/MeetingsPage"));
 const MeetingDetailPage = lazy(() => import("../features/meetings/MeetingDetailPage"));

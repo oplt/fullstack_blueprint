@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useCapabilityAvailability } from "@/features/capabilities/hooks";
 import { useApplicationConfiguration } from "@/app/configuration";
 import type { ApplicationConfiguration, CapabilityId } from "@/app/configuration";
-import { ROUTES } from "@/app/routes";
+import { ROUTES } from "@/lib/routePaths";
 import type { CapabilityAvailability } from "@/features/capabilities/api";
 import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { Plus, CirclePlus, FolderOpen, ArrowRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { projectPath } from "../../app/routes";
+import { projectPath } from "@/lib/routePaths";
 import { createProject, listProjects, type Project } from "@/features/projects/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { QUERY_STALE_TIMES } from "../../lib/queryTiming";

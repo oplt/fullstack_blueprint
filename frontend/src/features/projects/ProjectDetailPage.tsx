@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, ClipboardCheck, Calendar, ListChecks, Kanban } from "lucide-react";
-import { ROUTES } from "../../app/routes";
+import { ROUTES } from "@/lib/routePaths";
 import { PageHeader, PageShell } from "../../components/PageLayout";
 import { MetricGrid, StatCard, StatCardSkeletonGrid } from "../../components/Metrics";
 import { Skeleton } from "../../components/ui/skeleton";

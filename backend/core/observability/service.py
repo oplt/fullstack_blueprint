@@ -21,7 +21,7 @@ from backend.core.observability.schemas import (
     ObservabilityStatusItem,
     ObservabilityToolLink,
 )
-from backend.workers.health import healthy_worker_count, queue_depths
+from backend.core.observability.worker_health import healthy_worker_count, queue_depths
 
 TECHNICAL_ACCESS_REQUIRED = True
 logger = logging.getLogger(__name__)
