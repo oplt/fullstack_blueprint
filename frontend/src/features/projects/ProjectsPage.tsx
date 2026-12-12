@@ -20,6 +20,7 @@ import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout"
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { ResponsiveDrawer } from "../../components/ui/responsive-drawer";
+import { PaginationControls } from "../../components/ui/pagination";
 import { formatDate } from "@/lib/formatters";
 
 const projectSchema = z.object({
@@ -77,6 +78,7 @@ export default function ProjectsPage() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+    const [page, setPage] = useState(0);
     const {
         data: projectsPage,
         isLoading,
@@ -84,8 +86,8 @@ export default function ProjectsPage() {
         error,
         refetch,
     } = useQuery({
-        queryKey: queryKeys.projects.all,
-        queryFn: ({ signal }) => listProjects({ signal }),
+        queryKey: [...queryKeys.projects.all, "page", page],
+        queryFn: ({ signal }) => listProjects({ signal }, { limit: 50, offset: page * 50 }),
         staleTime: QUERY_STALE_TIMES.projects,
     });
     const projects = projectsPage?.items ?? [];
@@ -201,6 +203,14 @@ export default function ProjectsPage() {
                         ))}
                     </div>
                 </QueryBoundary>
+                {projectsPage && projectsPage.total > projectsPage.limit && (
+                    <PaginationControls
+                        count={projectsPage.total}
+                        page={page}
+                        rowsPerPage={projectsPage.limit}
+                        onPageChange={setPage}
+                    />
+                )}
             </SectionCard>
 
             <ResponsiveDrawer

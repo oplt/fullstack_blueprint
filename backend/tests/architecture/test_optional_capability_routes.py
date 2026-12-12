@@ -1,8 +1,10 @@
+import asyncio
 from unittest import TestCase
 from unittest.mock import patch
 
 from backend.api.router import build_api_router
 from backend.core.config import settings
+from backend.core.features import CAPABILITY_REGISTRY
 
 
 def _paths(config) -> set[str]:
@@ -29,6 +31,7 @@ class OptionalCapabilityRouteTests(TestCase):
                 "STT_ENABLED": False,
                 "NOTES_ENABLED": False,
                 "MEETINGS_ENABLED": False,
+                "INTEGRATIONS_ENABLED": False,
             }
         )
 
@@ -56,6 +59,7 @@ class OptionalCapabilityRouteTests(TestCase):
                         "/api/v1/observability",
                         "/api/v1/settings",
                         "/api/v1/admin",
+                        "/api/v1/integrations",
                     )
                 )
                 for path in paths
@@ -74,3 +78,20 @@ class OptionalCapabilityRouteTests(TestCase):
 
         config = settings.model_copy(update={"AI_ENABLED": False, "AI_MCP_ENABLED": True})
         self.assertFalse(any(path.startswith("/api/v1/agent") for path in _paths(config)))
+
+    def test_request_gate_uses_router_settings(self) -> None:
+        config = settings.model_copy(update={"AI_ENABLED": True, "INTEGRATIONS_ENABLED": True})
+        routes = build_api_router(config).routes
+        for prefix, dependency_name, capability in (
+            ("/api/v1/ai/", "require_ai_module", "ai"),
+            ("/api/v1/integrations/", "require_integrations_module", "integrations"),
+        ):
+            route = next(route for route in routes if route.path.startswith(prefix))
+            gate = next(
+                dependency.call
+                for dependency in route.dependant.dependencies
+                if getattr(dependency.call, "__name__", "") == dependency_name
+            )
+            with patch.object(CAPABILITY_REGISTRY, "require_deployment_enabled") as require:
+                asyncio.run(gate())
+            require.assert_called_once_with(capability, config)

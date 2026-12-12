@@ -373,6 +373,13 @@ def test_model_registry_defaults_follow_runtime_configuration(monkeypatch) -> No
     assert "openai_compatible:custom-embed" in keys
 
 
+def test_model_registry_respects_explicit_empty_specs() -> None:
+    registry = ModelRegistry(())
+    assert registry.all() == ()
+    with pytest.raises(AiProviderError):
+        registry.get("local", settings.AI_LOCAL_MODEL_NAME)
+
+
 def test_invalid_model_registry_configuration_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr(settings, "AI_MODEL_REGISTRY_JSON", "not-json")
     with pytest.raises(AiProviderError):

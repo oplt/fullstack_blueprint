@@ -108,6 +108,9 @@ class MeetingResponse(BaseModel):
 
 
 class MeetingDetail(MeetingResponse):
+    topics: list[str] = Field(default_factory=list)
+    open_questions: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
     unresolved_commitments: list[dict] = Field(default_factory=list)
     participants: list[ParticipantResponse] = Field(default_factory=list)
     decisions: list[DecisionResponse] = Field(default_factory=list)

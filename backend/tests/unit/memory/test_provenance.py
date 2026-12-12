@@ -239,7 +239,8 @@ async def test_unverified_source_never_reaches_extraction(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_missing_source_id_never_reaches_extraction(monkeypatch):
+@pytest.mark.parametrize("source_message_id", ["", "   "])
+async def test_blank_source_id_never_reaches_extraction(monkeypatch, source_message_id):
     service, provider = _service(monkeypatch, payload={})
     service.source_repo.resolve_chat = AsyncMock()
     service.extractor.extract_with_metadata = AsyncMock()
@@ -251,7 +252,7 @@ async def test_missing_source_id_never_reaches_extraction(monkeypatch):
             project_id=None,
             user_message="A fact.",
             assistant_message="",
-            source_message_id="",
+            source_message_id=source_message_id,
         )
         == []
     )
@@ -442,28 +443,6 @@ async def test_resolve_message_propagates_run_organization_id():
             )
             assert len(evidence) == 1
             assert evidence[0]["organization_id"] == "org-1"
-
-
-@pytest.mark.asyncio
-async def test_whitespace_source_id_never_reaches_extraction(monkeypatch):
-    service, provider = _service(monkeypatch, payload={})
-    service.source_repo.resolve_chat = AsyncMock()
-    service.extractor.extract_with_metadata = AsyncMock()
-    assert (
-        await service.process_turn_memories(
-            user_id="user-1",
-            agent_id="default",
-            run_id=None,
-            project_id=None,
-            user_message="A fact.",
-            assistant_message="",
-            source_message_id="   ",
-        )
-        == []
-    )
-    service.source_repo.resolve_chat.assert_not_awaited()
-    service.extractor.extract_with_metadata.assert_not_awaited()
-    assert provider.added == []
 
 
 @pytest.mark.asyncio

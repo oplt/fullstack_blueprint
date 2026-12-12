@@ -9,8 +9,26 @@ import { ActionBar, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { Skeleton } from "../../components/ui/skeleton";
+import { PaginationControls } from "@/components/ui/pagination";
 import { formatDateTime } from "@/lib/formatters";
 import type { IntegrationsViewModel } from "./useIntegrationsView";
+
+function ListPagination({
+    data,
+    page,
+    onPageChange,
+}: {
+    data: { total: number; limit: number } | undefined;
+    page: number;
+    onPageChange: (page: number) => void;
+}) {
+    if (!data || data.total <= data.limit) return null;
+    return <PaginationControls count={data.total} page={page} rowsPerPage={data.limit} onPageChange={onPageChange} />;
+}
+
+function lastTestedLabel(value: string | null): string {
+    return value ? `Last tested ${formatDateTime(value)}` : "Not tested yet";
+}
 
 export function ApiKeysSection({ m }: { m: IntegrationsViewModel }) {
     const q = m.apiKeysQuery;
@@ -57,9 +75,9 @@ export function ApiKeysSection({ m }: { m: IntegrationsViewModel }) {
                 </ActionBar>
                 {q.isLoading ? (
                     <Skeleton className="h-24 w-full" />
-                ) : q.data?.length ? (
+                ) : q.data?.items.length ? (
                     <div className="flex flex-col gap-2">
-                        {q.data.map((key) => (
+                        {q.data.items.map((key) => (
                             <div
                                 key={key.id}
                                 className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
@@ -91,6 +109,7 @@ export function ApiKeysSection({ m }: { m: IntegrationsViewModel }) {
                         description="Create a key when you are ready to integrate external systems or automation."
                     />
                 )}
+                <ListPagination data={q.data} page={m.apiKeyPage} onPageChange={m.setApiKeyPage} />
             </Stack>
         </SectionCard>
     );
@@ -153,9 +172,9 @@ export function WebhooksSection({ m }: { m: IntegrationsViewModel }) {
                 </ActionBar>
                 {q.isLoading ? (
                     <Skeleton className="h-36 w-full" />
-                ) : q.data?.length ? (
+                ) : q.data?.items.length ? (
                     <div className="flex flex-col gap-2">
-                        {q.data.map((webhook) => (
+                        {q.data.items.map((webhook) => (
                             <div
                                 key={webhook.id}
                                 className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-card p-4 text-sm text-card-foreground"
@@ -186,11 +205,7 @@ export function WebhooksSection({ m }: { m: IntegrationsViewModel }) {
                                         </Badge>
                                     ))}
                                 </div>
-                                <span className="text-muted-foreground">
-                                    {webhook.last_tested_at
-                                        ? `Last tested ${formatDateTime(webhook.last_tested_at)}`
-                                        : "Not tested yet"}
-                                </span>
+                                <span className="text-muted-foreground">{lastTestedLabel(webhook.last_tested_at)}</span>
                                 <ActionBar align="start">
                                     <Button onClick={() => m.testWebhookMutation.mutate(webhook.id)} type="button">
                                         <Link />
@@ -210,6 +225,7 @@ export function WebhooksSection({ m }: { m: IntegrationsViewModel }) {
                         description="Create an endpoint to push platform events into your own systems."
                     />
                 )}
+                <ListPagination data={q.data} page={m.webhookPage} onPageChange={m.setWebhookPage} />
             </Stack>
         </SectionCard>
     );

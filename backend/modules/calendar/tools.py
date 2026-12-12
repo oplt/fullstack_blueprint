@@ -23,6 +23,7 @@ from backend.modules.calendar.service import CalendarService
 from backend.modules.identity.repository import IdentityRepository
 
 _MAX_RANGE_DAYS = 90
+_MAX_BUSY_ITEMS = 50
 
 
 class CalendarRangeInput(BaseModel):
@@ -99,11 +100,13 @@ async def list_events(payload: CalendarRangeInput, context: ToolExecutionContext
     async with SessionLocal() as db:
         user = await _user(db, context)
         try:
-            items = await CalendarService(db).list_items(user, payload.start_date, end)
+            items, _ = await CalendarService(db).list_items_page(
+                user, payload.start_date, end, limit=100, offset=0
+            )
         except Exception as exc:
             raise ToolExecutionDenied("Calendar is temporarily unavailable") from exc
     return CalendarListOutput(
-        items=[item.model_dump(mode="json") for item in items[:100]],
+        items=[item.model_dump(mode="json") for item in items],
         start_date=payload.start_date.isoformat(),
         end_date=end.isoformat(),
     )
@@ -114,33 +117,41 @@ async def check_availability(payload: CalendarAvailabilityInput, context: ToolEx
     async with SessionLocal() as db:
         user = await _user(db, context)
         try:
-            items = await CalendarService(db).list_items(user, payload.day, payload.day)
+            service = CalendarService(db)
+            offset = 0
+            busy: list[dict] = []
+            window_start = datetime.combine(payload.day, payload.start_time)
+            window_end = datetime.combine(payload.day, payload.end_time)
+            while True:
+                items, total = await service.list_items_page(
+                    user, payload.day, payload.day, limit=200, offset=offset
+                )
+                for item in items:
+                    if item.start_time is None:
+                        continue
+                    item_end = item.end_time or item.start_time
+                    start = datetime.combine(item.date, item.start_time)
+                    end = datetime.combine(item.date, item_end)
+                    if start < window_end and end > window_start and len(busy) < _MAX_BUSY_ITEMS:
+                        busy.append(
+                            {
+                                "id": item.id,
+                                "title": item.title,
+                                "start_time": item.start_time.isoformat(),
+                                "end_time": item.end_time.isoformat() if item.end_time else None,
+                            }
+                        )
+                offset += len(items)
+                if offset >= total or not items or len(busy) >= _MAX_BUSY_ITEMS:
+                    break
         except Exception as exc:
             raise ToolExecutionDenied("Calendar is temporarily unavailable") from exc
-    window_start = datetime.combine(payload.day, payload.start_time)
-    window_end = datetime.combine(payload.day, payload.end_time)
-    busy: list[dict] = []
-    for item in items:
-        if item.start_time is None:
-            continue
-        item_end = item.end_time or item.start_time
-        start = datetime.combine(item.date, item.start_time)
-        end = datetime.combine(item.date, item_end)
-        if start < window_end and end > window_start:
-            busy.append(
-                {
-                    "id": item.id,
-                    "title": item.title,
-                    "start_time": item.start_time.isoformat(),
-                    "end_time": item.end_time.isoformat() if item.end_time else None,
-                }
-            )
     return CalendarAvailabilityOutput(
         day=payload.day.isoformat(),
         window_start=payload.start_time.isoformat(),
         window_end=payload.end_time.isoformat(),
         available=not busy,
-        busy=busy[:50],
+        busy=busy,
     )
 
 

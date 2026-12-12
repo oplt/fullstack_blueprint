@@ -66,10 +66,14 @@ async def test_project_member_read_model_returns_user_summary() -> None:
     result = MagicMock()
     result.tuples.return_value.all.return_value = [(member, user)]
     db.execute.return_value = result
+    db.scalar.return_value = 1
 
-    rows = await ProjectsRepository(db).list_members_with_users("project-1")
+    rows, total = await ProjectsRepository(db).list_members_with_users(
+        "project-1", limit=50, offset=0
+    )
 
     assert rows == [(member, UserSummary(id="user-2", email="a@example.test", full_name=None))]
+    assert total == 1
 
 
 @pytest.mark.asyncio

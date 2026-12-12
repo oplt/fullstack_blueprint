@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import delete, literal, select
+from sqlalchemy import delete, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.ai.models import AiWorkflowRun
@@ -36,51 +36,56 @@ async def purge_derived_content(
     retiring_meeting_ids = [meeting.id for meeting in meetings]
     invalidations: set[tuple[str, str | None]] = set()
     for meeting in meetings:
-        document_id = (meeting.metadata_json or {}).get("rag_document_id")
-        if isinstance(document_id, str):
-            document = await rag.get_document(document_id, for_update=True)
-            if document is not None and document.user_id == recording.user_id:
-                metadata = json.loads(document.metadata_json or "{}")
-                owner_meeting_id = metadata.get("meeting_id")
-                owner_meeting = (
-                    await db.get(Meeting, owner_meeting_id)
-                    if isinstance(owner_meeting_id, str)
-                    else None
-                )
-                other_meeting = await db.scalar(
-                    select(Meeting.id)
-                    .where(
-                        Meeting.user_id == recording.user_id,
-                        Meeting.deleted_at.is_(None),
-                        Meeting.id.notin_(retiring_meeting_ids),
-                        Meeting.metadata_json["rag_document_id"].as_string() == document_id,
+        for index_key in ("rag_document_id", "rag_minutes_document_id"):
+            document_id = (meeting.metadata_json or {}).get(index_key)
+            if isinstance(document_id, str):
+                document = await rag.get_document(document_id, for_update=True)
+                if document is not None and document.user_id == recording.user_id:
+                    metadata = json.loads(document.metadata_json or "{}")
+                    owner_meeting_id = metadata.get("meeting_id")
+                    owner_meeting = (
+                        await db.get(Meeting, owner_meeting_id)
+                        if isinstance(owner_meeting_id, str)
+                        else None
                     )
-                    .limit(1)
-                )
-                if (
-                    isinstance(owner_meeting_id, str)
-                    and (
-                        owner_meeting is None
-                        or owner_meeting.id in retiring_meeting_ids
-                        or owner_meeting.deleted_at is not None
+                    other_meeting = await db.scalar(
+                        select(Meeting.id)
+                        .where(
+                            Meeting.user_id == recording.user_id,
+                            Meeting.deleted_at.is_(None),
+                            Meeting.id.notin_(retiring_meeting_ids),
+                            or_(
+                                Meeting.metadata_json["rag_document_id"].as_string() == document_id,
+                                Meeting.metadata_json["rag_minutes_document_id"].as_string()
+                                == document_id,
+                            ),
+                        )
+                        .limit(1)
                     )
-                    and other_meeting is None
-                ):
-                    await rag.soft_delete_document(document)
-                    await rag.cancel_active_ingestion_jobs(document.id)
-                    await enqueue_rag_event(
-                        db,
-                        operation="cleanup",
-                        document_id=document.id,
-                        user_id=document.user_id,
-                        storage_path=document.storage_path,
-                    )
-                    invalidations.add((document.user_id, document.project_id))
-        if retain_saved and document_id:
+                    if (
+                        isinstance(owner_meeting_id, str)
+                        and (
+                            owner_meeting is None
+                            or owner_meeting.id in retiring_meeting_ids
+                            or owner_meeting.deleted_at is not None
+                        )
+                        and other_meeting is None
+                    ):
+                        await rag.soft_delete_document(document)
+                        await rag.cancel_active_ingestion_jobs(document.id)
+                        await enqueue_rag_event(
+                            db,
+                            operation="cleanup",
+                            document_id=document.id,
+                            user_id=document.user_id,
+                            storage_path=document.storage_path,
+                        )
+                        invalidations.add((document.user_id, document.project_id))
+        if retain_saved:
             meeting.metadata_json = {
                 key: value
                 for key, value in (meeting.metadata_json or {}).items()
-                if key != "rag_document_id"
+                if key not in {"rag_document_id", "rag_minutes_document_id"}
             }
     if not retain_saved:
         action_workflows = (

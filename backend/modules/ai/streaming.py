@@ -784,9 +784,16 @@ class AiStreamService:
                     source_kind="chat",
                     source_revision=content_revision(source_content),
                 )
-        except Exception:
+        except Exception as exc:
             # Memory enqueue is a degraded side effect, never a generation failure.
             from backend.modules.ai import metrics  # noqa: PLC0415
 
             metrics.agent_context_degraded_total.labels(source="memory").inc()
-            logger.warning("Assistant memory extraction queue degraded run=%s", run_id)
+            reason = type(exc).__name__.lower().replace("error", "")[:40] or "unexpected"
+            metrics.memory_enqueue_degraded_total.labels(reason=reason).inc()
+            logger.warning(
+                "Assistant memory extraction queue degraded run=%s reason=%s error_type=%s",
+                run_id,
+                reason,
+                type(exc).__name__,
+            )

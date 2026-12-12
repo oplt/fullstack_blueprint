@@ -734,6 +734,18 @@ class SpeechRepository:
         )
         return list(result.scalars().all())
 
+    async def recording_modes_for_recovery(self, recording_ids: set[str]) -> dict[str, str]:
+        if not recording_ids:
+            return {}
+        result = await self.db.execute(
+            select(SpeechRecording.id, SpeechRecording.mode).where(
+                SpeechRecording.id.in_(recording_ids),
+                SpeechRecording.deleted_at.is_(None),
+                SpeechRecording.status != "deleted",
+            )
+        )
+        return dict(result.all())
+
     async def latest_machine_transcript(self, recording_id: str) -> SpeechTranscript | None:
         result = await self.db.execute(
             select(SpeechTranscript)

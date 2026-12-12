@@ -1,81 +1,32 @@
 import asyncio
-import os
 from collections import Counter
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import pytest
-import pytest_asyncio
-from backend.core.db import session
 from backend.modules.ai import evaluations, jobs
 from backend.modules.ai.contracts import AiProviderResponse, AiUsage
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.gateway import AiModelGateway
-from backend.modules.ai.models import (
-    AiEvaluationCase,
-    AiEvaluationDataset,
-    AiEvaluationRunItem,
-    AiPromptTemplate,
-    AiPromptVersion,
-)
-from backend.modules.ai.runs import AiRunService
+from backend.modules.ai.models import AiEvaluationRunItem, AiPromptVersion
+from backend.modules.ai.repository import AiRepository
+from backend.modules.ai.runs import AiRunService, ResolvedPrompt
 from backend.modules.ai.schemas import AiEvaluationRunItemResponse, AiEvaluationRunResponse
-from backend.modules.identity.models import User
-from sqlalchemy import delete, select, update
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import select, update
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
 
-async def seed_evaluation(db, user_id):
-    user = User(id=user_id, email=f"{user_id}@example.test", password_hash=user_id)
-    db.add(user)
-    await db.flush()
-    template = AiPromptTemplate(user_id=user_id, key="test", name="test")
-    dataset = AiEvaluationDataset(user_id=user_id, name="test")
-    db.add_all([template, dataset])
-    await db.flush()
-    version = AiPromptVersion(
-        prompt_template_id=template.id,
-        version_number=1,
-        model_name="test-model",
-        user_prompt_template="question",
-        system_prompt="original",
-    )
-    db.add(version)
-    for _ in range(7):
-        db.add(AiEvaluationCase(dataset_id=dataset.id, expected_output_text="answer"))
-    await db.commit()
-    return user, dataset.id, version.id
-
-
-@pytest_asyncio.fixture
-async def evaluation_db(monkeypatch):
-    url = make_url(os.environ["DATABASE_URL"])
-    if url.port == 1 and url.database == "unused":
-        pytest.skip("Requires migrated disposable PostgreSQL")
-    engine = create_async_engine(url, pool_size=1, max_overflow=0, pool_timeout=1)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr(session, "SessionLocal", sessions)
+@pytest.fixture(autouse=True)
+def evaluation_limits(monkeypatch):
     monkeypatch.setattr(evaluations.settings, "AI_EVALUATION_CONCURRENCY", 1)
     monkeypatch.setattr(evaluations, "_EVALUATION_KEYSET_PAGE", 4)
-    user_id = uuid4().hex
-    try:
-        async with sessions() as db:
-            user, dataset_id, version_id = await seed_evaluation(db, user_id)
-            yield sessions, db, user, dataset_id, version_id
-    finally:
-        try:
-            async with sessions.begin() as cleanup:
-                await cleanup.execute(delete(User).where(User.id == user_id))
-        finally:
-            await engine.dispose()
 
 
 @pytest.mark.connection_leaks
+@pytest.mark.parametrize("evaluation_db", [1], indirect=True)
 async def test_evaluation_releases_single_connection_for_external_waits(monkeypatch, evaluation_db):
-    sessions, db, user, dataset_id, version_id = evaluation_db
+    sessions, db, user, dataset_id, version_id, _ = evaluation_db
     user_id = user.id
     calls = []
     published = {}
@@ -133,7 +84,7 @@ async def test_case_outcomes(monkeypatch, evaluation_db, outcomes, status):
     passed = outcomes.count("pass")
     successful = passed + outcomes.count("assertion")
     errored = len(outcomes) - successful
-    _, db, user, dataset_id, version_id = evaluation_db
+    _, db, user, dataset_id, version_id, _ = evaluation_db
     attempts = iter(outcomes)
     current = ""
     execute = AiRunService.run_resolved_prompt
@@ -187,7 +138,7 @@ async def test_case_outcomes(monkeypatch, evaluation_db, outcomes, status):
 
 
 async def test_cancelled_run_flushes_finished_and_interrupted_attempts(monkeypatch, evaluation_db):
-    _, db, user, dataset_id, version_id = evaluation_db
+    _, db, user, dataset_id, version_id, _ = evaluation_db
     waiting = asyncio.Event()
     calls = 0
 
@@ -232,3 +183,45 @@ async def test_cancelled_run_flushes_finished_and_interrupted_attempts(monkeypat
     )
     assert {row.outcome for row in rows} == {"passed", "cancelled"}
     assert all(row.ai_run_id for row in rows)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_database_connection_released_during_provider_call(evaluation_db):
+    """The provider call must not hold a pooled connection or transaction."""
+    sessions, db, user, _dataset_id, version_id, _ = evaluation_db
+    repo = AiRepository(db)
+    version = await repo.get_prompt_version(version_id)
+    assert version is not None
+    template = await repo.get_prompt_template_for_user(user.id, version.prompt_template_id)
+    assert template is not None
+    prompt = ResolvedPrompt.from_version(template, version)
+    engine = sessions.kw["bind"]
+    checked_out: list[int] = []
+
+    async def generate(_request):
+        checked_out.append(engine.sync_engine.pool.checkedout())
+        # With pool_size=4, a leaked connection would not fail this query, but
+        # checkedout()==0 proves the main session released it before the call.
+        async with sessions() as probe:
+            assert await probe.scalar(select(1)) == 1
+        return AiProviderResponse(
+            provider_key="local",
+            model=prompt.model_name,
+            output_text="ok",
+            usage=AiUsage(input_tokens=1, output_tokens=1),
+        )
+
+    service = AiRunService(db)
+    service.gateway = SimpleNamespace(generate=generate)
+    result = await service.run_resolved_prompt(
+        prompt,
+        variables={},
+        retrieval_query=None,
+        document_ids=[],
+        top_k=1,
+        review_required=False,
+    )
+
+    assert checked_out == [0]
+    assert result.status == "completed"

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
+from backend.core.config import settings
 from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.ai.contracts import AiProviderResponse
 from backend.modules.meetings.analysis import (
@@ -157,3 +159,59 @@ async def test_full_request_budget_rejects_before_model_dispatch():
     with pytest.raises(MeetingAnalysisUnavailable, match="budget"):
         await service.analyze(segments(), meeting_date=date(2026, 12, 1))
     assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+async def test_missing_segments_cannot_publish_empty_insights():
+    gateway = _Gateway(analysis_payload())
+    service = MeetingAnalysisService(gateway=gateway, policy=ProcessingPolicy.LOCAL_ONLY)
+
+    with pytest.raises(MeetingAnalysisUnavailable, match="requires transcript segments"):
+        await service.analyze([], meeting_date=date(2026, 12, 1))
+
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+async def test_total_budget_uses_selected_model_token_counter(monkeypatch):
+    gateway = _Gateway(analysis_payload())
+    service = MeetingAnalysisService(gateway=gateway, policy=ProcessingPolicy.LOCAL_ONLY)
+    service.provider_key = "local"
+    service.model_name = "local-model"
+    service.count_tokens = lambda _text: 51
+    monkeypatch.setattr(service, "plan_chunks", lambda _segments: [segments()])
+    monkeypatch.setattr(settings, "MEETING_ANALYSIS_MAX_TOTAL_TOKENS", 50)
+
+    with pytest.raises(MeetingAnalysisUnavailable, match="total budget"):
+        await service.analyze(segments(), meeting_date=date(2026, 12, 1))
+
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+async def test_chunk_extraction_creates_only_bounded_worker_tasks(monkeypatch):
+
+    service = MeetingAnalysisService(
+        gateway=_Gateway(analysis_payload()), policy=ProcessingPolicy.LOCAL_ONLY, concurrency=2
+    )
+    service.provider_key, service.model_name = "local", "local-model"
+    monkeypatch.setattr(service, "plan_chunks", lambda _segments: [segments()] * 100)
+    started = asyncio.Event()
+    active = set()
+
+    async def extract(**_kwargs):
+        active.add(asyncio.current_task())
+        if len(active) == 2:
+            started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(service, "_extract_chunk", extract)
+    before = asyncio.all_tasks()
+    task = asyncio.create_task(service.analyze(segments(), meeting_date=date(2026, 12, 1)))
+    await started.wait()
+    spawned = asyncio.all_tasks() - before - {task}
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(spawned) == 2
+    assert not (asyncio.all_tasks() - before)

@@ -19,3 +19,8 @@ agent_context_degraded_total = Counter(
     "Agent context degradation events",
     labelnames=("source",),
 )
+memory_enqueue_degraded_total = Counter(
+    "memory_enqueue_degraded_total",
+    "Optional assistant memory enqueue failures by bounded reason",
+    labelnames=("reason",),
+)

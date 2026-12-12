@@ -80,9 +80,21 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     },
     { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
     { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
-    { path: ROUTES.adminUsers, capability: "admin", adminOnly: true, Component: AdminUsersPage },
-    { path: ROUTES.adminSettings, capability: "admin", adminOnly: true, Component: AdminSettingsPage },
-    { path: ROUTES.adminIntegrations, capability: "admin", adminOnly: true, Component: IntegrationsPage },
+    { path: ROUTES.adminUsers, capability: "admin", feature: "admin_api", adminOnly: true, Component: AdminUsersPage },
+    {
+        path: ROUTES.adminSettings,
+        capability: "admin",
+        feature: "settings_api",
+        adminOnly: true,
+        Component: AdminSettingsPage,
+    },
+    {
+        path: ROUTES.adminIntegrations,
+        capability: "admin",
+        feature: "integrations",
+        adminOnly: true,
+        Component: IntegrationsPage,
+    },
 ];
 
 function PageLoader() {

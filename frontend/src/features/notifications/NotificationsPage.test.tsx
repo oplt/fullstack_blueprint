@@ -1,24 +1,31 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { NotificationsContent } from "./NotificationsPage";
 
 vi.mock("./useNotifications", () => ({
-    useNotifications: () => ({
-        data: [
-            {
-                id: "n1",
-                type: "system",
-                title: "Welcome",
-                body: "First notification",
-                is_read: false,
-                created_at: "2026-01-01T00:00:00Z",
-            },
-        ],
+    useNotificationsPage: (page: number) => ({
+        data: {
+            items: [
+                {
+                    id: "n1",
+                    type: "system",
+                    title: page === 0 ? "Welcome" : "Older notification",
+                    body: "First notification",
+                    is_read: false,
+                    created_at: "2026-01-01T00:00:00Z",
+                },
+            ],
+            total: 51,
+            limit: 50,
+            offset: page * 50,
+        },
         isLoading: false,
         isError: false,
         error: null,
         refetch: vi.fn(),
     }),
+    useNotificationCounts: () => ({ data: { total: 1, unread: 1 }, isLoading: false }),
 }));
 
 vi.mock("./useNotificationPreferences", () => ({
@@ -48,5 +55,14 @@ describe("NotificationsContent", () => {
         expect(screen.getByText("All notifications")).toBeInTheDocument();
         expect(screen.getByText("Channels enabled")).toBeInTheDocument();
         expect(screen.getByText("2/3")).toBeInTheDocument();
+    });
+
+    it("opens notification pages beyond the first fifty", async () => {
+        const user = userEvent.setup();
+        render(<NotificationsContent />);
+
+        expect(screen.getByText("Welcome")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Next" }));
+        expect(screen.getByText("Older notification")).toBeInTheDocument();
     });
 });

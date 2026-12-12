@@ -1,4 +1,14 @@
-import { AudioLines, Bot, FolderKanban, LayoutDashboard, Settings, ShieldCheck } from "lucide-react";
+import {
+    Activity,
+    AudioLines,
+    Bot,
+    FolderKanban,
+    LayoutDashboard,
+    Plug,
+    Settings,
+    ShieldCheck,
+    Users,
+} from "lucide-react";
 
 import { ROUTES } from "../routes";
 import type { NavigationGroupId, NavigationItem } from "./types";
@@ -69,6 +79,48 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         adminOnly: true,
         matchPrefixes: ["/admin"],
         order: 20,
+        children: [
+            {
+                id: "admin-users",
+                labelKey: "sidebar.users",
+                path: ROUTES.adminUsers,
+                icon: Users,
+                group: "management",
+                capability: "admin",
+                serverFeature: "admin_api",
+                order: 10,
+            },
+            {
+                id: "admin-settings",
+                labelKey: "sidebar.adminSettings",
+                path: ROUTES.adminSettings,
+                icon: Settings,
+                group: "management",
+                capability: "admin",
+                serverFeature: "settings_api",
+                order: 20,
+            },
+            {
+                id: "admin-integrations",
+                labelKey: "sidebar.integrations",
+                path: ROUTES.adminIntegrations,
+                icon: Plug,
+                group: "management",
+                capability: "admin",
+                serverFeature: "integrations",
+                order: 30,
+            },
+            {
+                id: "admin-observability",
+                labelKey: "sidebar.observability",
+                path: ROUTES.observability,
+                icon: Activity,
+                group: "management",
+                capability: "observability",
+                serverFeature: "observability",
+                order: 40,
+            },
+        ],
     },
 ];
 

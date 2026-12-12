@@ -152,7 +152,19 @@ class MemoryContextBuilder:
     async def recall_ranked(
         self, request: MemorySearchRequest, *, audit_commit: bool = True
     ) -> list[MemoryItem]:
-        levels = request.memory_levels or list(RETRIEVAL_ORDER)
+        if request.memory_levels is None:
+            # Prompt composition may have no authorized run or project yet.
+            # Those scopes are valid only when explicitly supplied with their
+            # corresponding ownership context; implicit recall stays global.
+            levels = [
+                level
+                for level in RETRIEVAL_ORDER
+                if level not in {MemoryLevel.SESSION, MemoryLevel.PROJECT}
+                or (level == MemoryLevel.SESSION and request.run_id)
+                or (level == MemoryLevel.PROJECT and request.project_id)
+            ]
+        else:
+            levels = request.memory_levels
         ordered_levels = [level for level in RETRIEVAL_ORDER if level in levels]
         if not ordered_levels:
             return []

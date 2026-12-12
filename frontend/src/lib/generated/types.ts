@@ -462,6 +462,9 @@ export type ApiPaths = {
   "/api/v1/notifications/{notification_id}/read": {
     patch: {"operationId":"mark_read_api_v1_notifications__notification_id__read_patch","tags":["notifications"]};
   };
+  "/api/v1/notifications/counts": {
+    get: {"operationId":"notification_counts_api_v1_notifications_counts_get","tags":["notifications"]};
+  };
   "/api/v1/notifications/preferences": {
     get: {"operationId":"get_preferences_api_v1_notifications_preferences_get","tags":["notifications"]};
     put: {"operationId":"update_preferences_api_v1_notifications_preferences_put","tags":["notifications"]};
@@ -1667,14 +1670,17 @@ export type MeetingDetail = {
     "ended_at"?: string | null;
     "id": string;
     "language"?: string | null;
+    "open_questions"?: Array<string>;
     "participants"?: Array<ParticipantResponse>;
     "project_id"?: string | null;
     "recording_id"?: string | null;
+    "risks"?: Array<string>;
     "started_at"?: string | null;
     "status": string;
     "summary"?: string | null;
     "timezone"?: string | null;
     "title": string;
+    "topics"?: Array<string>;
     "unresolved_commitments"?: Array<Record<string, unknown>>;
   };
 
@@ -1983,6 +1989,11 @@ export type NoteVersionResponse = {
     "version": number;
   };
 
+export type NotificationCountsResponse = {
+    "total": number;
+    "unread": number;
+  };
+
 export type NotificationPreferenceResponse = {
     "email_enabled": boolean;
     "locale": string;
@@ -2160,6 +2171,13 @@ export type PaginatedResponse_ApiKeyResponse_ = {
     "total": number;
   };
 
+export type PaginatedResponse_CalendarItemResponse_ = {
+    "items": Array<CalendarItemResponse>;
+    "limit": number;
+    "offset": number;
+    "total": number;
+  };
+
 export type PaginatedResponse_MemoryAuditLogResponse_ = {
     "items": Array<MemoryAuditLogResponse>;
     "limit": number;
@@ -2176,6 +2194,13 @@ export type PaginatedResponse_MemoryItemResponse_ = {
 
 export type PaginatedResponse_NotificationResponse_ = {
     "items": Array<NotificationResponse>;
+    "limit": number;
+    "offset": number;
+    "total": number;
+  };
+
+export type PaginatedResponse_ProjectMemberResponse_ = {
+    "items": Array<ProjectMemberResponse>;
     "limit": number;
     "offset": number;
     "total": number;

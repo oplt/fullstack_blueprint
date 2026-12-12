@@ -43,7 +43,7 @@ export default function MeetingDetailPage() {
             return value;
         });
     const meeting = useMeetingDetail(meetingId);
-    const analysis = useMeetingAnalysis(meetingId);
+    const analysis = useMeetingAnalysis(meetingId, meeting.data?.status);
     const { queue, retry, cancel } = useMeetingActions(meetingId);
     const [question, setQuestion] = useState("");
     const ask = useMutation({
@@ -110,6 +110,14 @@ export default function MeetingDetailPage() {
                     <TabsPanel value="overview">
                         <div className="flex flex-col gap-3 pt-2">
                             <MeetingSummary meeting={detail} />
+                            {activeAnalysis || analysisRun?.status === "failed" ? (
+                                <p role="status" className="text-sm/5 text-muted-foreground">
+                                    Showing previous insights.{" "}
+                                    {activeAnalysis
+                                        ? "Analysis is in progress; proposals are unavailable until it finishes."
+                                        : "The latest analysis failed. Review the transcript version before using previous proposals."}
+                                </p>
+                            ) : null}
                             <SectionCard
                                 title="Participants"
                                 description="Diarization labels are not verified identities."
@@ -127,7 +135,16 @@ export default function MeetingDetailPage() {
                                 {detail.recording_id && !canRecord && (
                                     <MeetingAudio recordingId={detail.recording_id} />
                                 )}
-                                <MeetingTranscript meetingId={detail.id} />
+                                <MeetingTranscript
+                                    key={detail.id}
+                                    meetingId={detail.id}
+                                    available={
+                                        !canRecord &&
+                                        (detail.status === "ready" ||
+                                            detail.status === "completed" ||
+                                            Boolean(analysisRun))
+                                    }
+                                />
                             </SectionCard>
                         </div>
                     </TabsPanel>
@@ -147,9 +164,18 @@ export default function MeetingDetailPage() {
                                 title="Action proposals"
                                 description="Review exact assignee, deadline and target before approving. Execution is separate from approval."
                             >
+                                {activeAnalysis || analysisRun?.status === "failed" ? (
+                                    <p role="status" className="text-sm/5 text-muted-foreground">
+                                        Previous proposals remain visible. Review is disabled while analysis is running;
+                                        proposals from an older transcript cannot be executed.
+                                    </p>
+                                ) : null}
                                 <MeetingActionReview
                                     meetingId={detail.id}
                                     actions={detail.actions ?? []}
+                                    participants={detail.participants ?? []}
+                                    disabled={Boolean(activeAnalysis) || detail.status === "processing"}
+                                    transcriptVersion={analysisRun?.transcript_version}
                                     unresolvedCommitments={detail.unresolved_commitments ?? []}
                                 />
                             </SectionCard>

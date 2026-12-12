@@ -28,6 +28,28 @@ function renderPage() {
 }
 
 describe("ProjectsPage create drawer", () => {
+    it("opens projects beyond the first server page", async () => {
+        vi.mocked(listProjects).mockImplementation(async (_options, pagination) => ({
+            items: [
+                {
+                    id: pagination?.offset ? "later" : "first",
+                    name: pagination?.offset ? "Later project" : "First project",
+                    description: null,
+                    created_at: "2026-01-01T00:00:00Z",
+                },
+            ],
+            total: 51,
+            limit: 50,
+            offset: pagination?.offset ?? 0,
+        }));
+        const user = userEvent.setup();
+        renderPage();
+
+        expect(await screen.findByText("First project")).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Next" }));
+        expect(await screen.findByText("Later project")).toBeInTheDocument();
+        expect(listProjects).toHaveBeenCalledWith(expect.anything(), { limit: 50, offset: 50 });
+    });
     it("opens the editor as a dialog and keeps it closed by default", async () => {
         vi.mocked(listProjects).mockResolvedValue(page([]));
         const user = userEvent.setup();

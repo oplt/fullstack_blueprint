@@ -11,6 +11,7 @@ from backend.core.pagination import (
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 from backend.modules.notifications.schemas import (
+    NotificationCountsResponse,
     NotificationPreferenceResponse,
     NotificationPreferenceUpdate,
     NotificationResponse,
@@ -18,6 +19,15 @@ from backend.modules.notifications.schemas import (
 from backend.modules.notifications.service import NotificationsService
 
 router = APIRouter()
+
+
+@router.get("/counts", response_model=NotificationCountsResponse)
+async def notification_counts(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> NotificationCountsResponse:
+    total, unread = await NotificationsService(db).counts_for_user(current_user.id)
+    return NotificationCountsResponse(total=total, unread=unread)
 
 
 @router.get("", response_model=PaginatedResponse[NotificationResponse])

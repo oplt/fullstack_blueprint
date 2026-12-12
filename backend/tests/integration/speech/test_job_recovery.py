@@ -25,6 +25,21 @@ from sqlalchemy import func, select
 
 @pytest.mark.asyncio
 @pytest.mark.integration
+async def test_recovery_modes_are_fetched_in_one_batch_and_exclude_deleted(speech_db):
+    _sessions, db, user_ids = speech_db
+    meeting_user, meeting, _ = await _seed_user_and_recording(db, mode="meeting")
+    deleted_user, deleted, _ = await _seed_user_and_recording(db)
+    user_ids.extend([meeting_user.id, deleted_user.id])
+    deleted.status = "deleted"
+    await db.commit()
+
+    modes = await SpeechRepository(db).recording_modes_for_recovery({meeting.id, deleted.id})
+
+    assert modes == {meeting.id: "meeting"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
 async def test_abandoned_job_lease_is_reclaimable(speech_db):
     sessions, db, user_ids = speech_db
     user, recording, _service = await _seed_user_and_recording(db)

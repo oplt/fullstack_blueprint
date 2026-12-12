@@ -96,7 +96,7 @@ x-memory-environment: &memory-environment
 
 services:
   postgres:
-    image: pgvector/pgvector:pg18
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg18}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-fullstack_blueprint}
       POSTGRES_USER: ${POSTGRES_USER:-fullstack_blueprint}
@@ -104,9 +104,9 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - postgres_data:${POSTGRES_DATA_MOUNT:-/var/lib/postgresql}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql -wXAtq -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -c 'SELECT 1' | grep -qx 1"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -134,8 +134,8 @@ services:
     profiles: ["storage"]
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-BlueprintMinio}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-admin123}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in infra/.env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in infra/.env}
     ports:
       - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"

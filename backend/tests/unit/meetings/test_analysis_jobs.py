@@ -7,7 +7,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.meetings import jobs
+from backend.modules.meetings import service as meetings_service
 from backend.modules.meetings.models import MeetingAnalysisRun
 from backend.modules.meetings.service import MeetingsService
 from backend.modules.speech.provider import SpeechError
@@ -134,3 +136,32 @@ async def test_finalization_race_keeps_outbox_event_retryable():
         await service.handle_transcript_finalized(
             recording_id="rec-1", user_id="user-1", transcript_id="transcript-1"
         )
+
+
+@pytest.mark.asyncio
+async def test_analysis_failure_keeps_transcript_and_sensitive_exception_out_of_logs(
+    monkeypatch, caplog
+):
+    monkeypatch.setattr(meetings_service.settings, "AI_ENABLED", True)
+    monkeypatch.setattr(
+        meetings_service,
+        "resolve_for_organization",
+        AsyncMock(return_value=ProcessingPolicy.LOCAL_ONLY),
+    )
+    monkeypatch.setattr(meetings_service, "AiModelGateway", lambda: None)
+    model = SimpleNamespace(analyze=AsyncMock(side_effect=ValueError("private transcript words")))
+    monkeypatch.setattr(meetings_service, "MeetingAnalysisService", lambda **_kwargs: model)
+    service = MeetingsService(AsyncMock())
+    meeting = _meeting()
+    meeting.timezone = "UTC"
+    transcript = _transcript()
+    transcript["text"] = "private transcript words"
+    service._owned = AsyncMock(return_value=meeting)
+    service.transcript = AsyncMock(return_value=transcript)
+    service.index_transcript = AsyncMock()
+    service.speech.get_recording = AsyncMock(return_value=None)
+    service._mark_analysis_unavailable = AsyncMock(return_value="previous insights")
+    assert await service.analyze("meeting-1", "user-1") == "previous insights"
+    assert transcript["text"] == "private transcript words"
+    assert "private transcript words" not in caplog.text
+    service.db.execute.assert_not_awaited()

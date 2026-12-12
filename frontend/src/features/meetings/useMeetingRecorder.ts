@@ -2,10 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { queryKeys } from "@/lib/queryKeys";
+import { ApiError } from "@/lib/api";
 import { useAudioRecorder } from "@/shared/speech/useAudioRecorder";
 import type { SpeechStatus } from "@/shared/speech/types";
 
-import { abortMeeting, getMeetingSegmentManifest, startMeeting, stopMeeting, uploadMeetingSegment } from "./api";
+import {
+    abortMeeting,
+    getMeeting,
+    getMeetingSegmentManifest,
+    startMeeting,
+    stopMeeting,
+    uploadMeetingSegment,
+} from "./api";
 
 const MEETING_LIMITS = {
     maxAudioMs: 2 * 60 * 60 * 1_000,
@@ -13,10 +21,82 @@ const MEETING_LIMITS = {
     maxAudioBytes: 500 * 1024 * 1024,
 };
 const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const MAX_PENDING_BYTES = UPLOAD_CHUNK_BYTES * 4;
 const CHUNK_RETRY_DELAYS_MS = [250, 500, 1_000];
+const MAX_RETRY_AFTER_MS = 5_000;
+type Chunk = { blob: Blob; sequence: number };
+type UploadSession = {
+    recordingId: string;
+    nextSequence: number;
+    ready: boolean;
+    failed: boolean;
+    failureMessage?: string;
+    controller: AbortController;
+};
 
-function delay(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+        if (signal.aborted) return resolve();
+        const timer = window.setTimeout(done, ms);
+        signal.addEventListener("abort", done, { once: true });
+        function done() {
+            window.clearTimeout(timer);
+            signal.removeEventListener("abort", done);
+            resolve();
+        }
+    });
+}
+
+async function digest(blob: Blob): Promise<string> {
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function reconcileManifest(
+    manifest: { sequence: number; sha256: string; size_bytes: number }[],
+    chunks: Chunk[],
+): Promise<number> {
+    for (const [index, segment] of manifest.entries()) {
+        const local = chunks[index];
+        if (
+            segment.sequence !== index ||
+            !local ||
+            local.sequence !== index ||
+            local.blob.size !== segment.size_bytes ||
+            (await digest(local.blob)) !== segment.sha256
+        ) {
+            throw new Error("Recorded audio does not match the segments already uploaded.");
+        }
+    }
+    return manifest.length;
+}
+
+function retryable(error: unknown): boolean {
+    return !(error instanceof ApiError) || error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
+function uploadError(error: unknown): string {
+    if (error instanceof ApiError && !retryable(error)) return error.message;
+    return "Meeting audio could not be uploaded. Keep this tab open and retry.";
+}
+
+async function prepareRecoveredUpload(
+    recordingId: string,
+    captureId: string,
+    recorder: ReturnType<typeof useAudioRecorder>,
+    signal: AbortSignal,
+) {
+    const manifest = await getMeetingSegmentManifest(recordingId, signal);
+    const upload = await recorder.recoveryUpload(captureId);
+    if (manifest.length && (!upload.chunks.length || !upload.complete)) {
+        throw new Error("This local recovery cannot safely resume the existing audio upload.");
+    }
+    const nextSequence = await reconcileManifest(manifest, upload.chunks);
+    return {
+        nextSequence,
+        chunks: upload.complete ? upload.chunks.filter((chunk) => chunk.sequence >= nextSequence) : [],
+        captured: upload.complete ? upload.chunks : [],
+    };
 }
 
 function formatDuration(ms: number) {
@@ -27,45 +107,74 @@ function formatDuration(ms: number) {
     return [hours, minutes, seconds].map((value) => String(value).padStart(2, "0")).join(":");
 }
 
+function cannotStartCapture(
+    pending: boolean,
+    uploading: boolean,
+    draining: boolean,
+    hasAudio: boolean,
+    status: SpeechStatus,
+) {
+    return pending || uploading || draining || hasAudio || status === "recording" || status === "paused";
+}
+
 export function useMeetingRecorder(meetingId: string, currentRecordingId: string | null, userId?: string) {
     const queryClient = useQueryClient();
     const [error, setError] = useState("");
-    const chunkQueue = useRef<Array<{ blob: Blob; sequence: number }>>([]);
-    const nextSequence = useRef(0);
-    const incrementalUploaded = useRef(false);
+    const chunkQueue = useRef<Chunk[]>([]);
+    const capturedChunks = useRef<Chunk[]>([]);
+    const sessionRef = useRef<UploadSession | null>(null);
+    const lifecycleRef = useRef<AbortController | null>(null);
     const drainPromise = useRef<Promise<void> | null>(null);
-    const recordingIdRef = useRef<string | null>(currentRecordingId);
     const drainChunksRef = useRef<() => Promise<void>>(async () => undefined);
+    const stopCaptureRef = useRef<() => void>(() => undefined);
+    const backpressureStop = useRef(false);
 
     const drainChunks = useCallback(async (): Promise<void> => {
         if (drainPromise.current) return drainPromise.current;
+        const session = sessionRef.current;
+        if (!session?.ready || session.failed || session.controller.signal.aborted) return;
+        // eslint-disable-next-line complexity
         const run = (async () => {
-            while (chunkQueue.current.length) {
-                const recordingId = recordingIdRef.current;
-                if (!recordingId) break;
+            while (sessionRef.current === session && !session.controller.signal.aborted && chunkQueue.current.length) {
                 const item = chunkQueue.current[0]!;
-                if (item.sequence < nextSequence.current) {
+                if (item.sequence < session.nextSequence) {
                     chunkQueue.current.shift();
                     continue;
                 }
-                if (item.sequence > nextSequence.current) break;
+                if (item.sequence > session.nextSequence) {
+                    session.failed = true;
+                    session.failureMessage = "Recorded audio has a missing segment.";
+                    setError(session.failureMessage);
+                    return;
+                }
                 let uploaded = false;
+                let retryAfter = 0;
                 for (const backoff of [0, ...CHUNK_RETRY_DELAYS_MS]) {
-                    if (backoff) await delay(backoff);
+                    if (backoff) await delay(Math.max(backoff, retryAfter), session.controller.signal);
+                    if (sessionRef.current !== session || session.controller.signal.aborted) return;
                     try {
-                        await uploadMeetingSegment(recordingId, item.blob, item.sequence);
+                        await uploadMeetingSegment(
+                            session.recordingId,
+                            item.blob,
+                            item.sequence,
+                            session.controller.signal,
+                        );
                         uploaded = true;
                         break;
-                    } catch {
+                    } catch (error) {
+                        retryAfter =
+                            error instanceof ApiError ? Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS) : 0;
+                        if (!retryable(error) || backoff === CHUNK_RETRY_DELAYS_MS.at(-1)) {
+                            session.failed = true;
+                            session.failureMessage = uploadError(error);
+                            if (!session.controller.signal.aborted) setError(session.failureMessage);
+                            return;
+                        }
                         uploaded = false;
                     }
                 }
-                if (!uploaded) {
-                    setError("Meeting audio could not be uploaded. Keep this tab open and retry.");
-                    break;
-                }
-                incrementalUploaded.current = true;
-                nextSequence.current += 1;
+                if (!uploaded || sessionRef.current !== session || session.controller.signal.aborted) return;
+                session.nextSequence += 1;
                 chunkQueue.current.shift();
             }
         })();
@@ -81,7 +190,18 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
     }, [drainChunks]);
 
     const onChunk = useCallback((blob: Blob, sequence: number) => {
-        chunkQueue.current.push({ blob, sequence });
+        if (!lifecycleRef.current || lifecycleRef.current.signal.aborted) return;
+        const chunk = { blob, sequence };
+        capturedChunks.current.push(chunk);
+        chunkQueue.current.push(chunk);
+        if (
+            !backpressureStop.current &&
+            chunkQueue.current.reduce((total, pending) => total + pending.blob.size, 0) > MAX_PENDING_BYTES
+        ) {
+            backpressureStop.current = true;
+            setError("Recording stopped because audio upload fell behind. Keep this tab open and retry the upload.");
+            stopCaptureRef.current();
+        }
         void drainChunksRef.current();
     }, []);
 
@@ -89,19 +209,19 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         recoveryScope: userId ? `user:${userId}:meeting:${meetingId}` : undefined,
         onChunk,
     });
+    useEffect(() => {
+        stopCaptureRef.current = recorder.stop;
+    }, [recorder.stop]);
     const [recordingId, setRecordingId] = useState<string | null>(currentRecordingId);
     const [pendingUpload, setPendingUpload] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [starting, setStarting] = useState(false);
     const startPending = useRef(false);
-    const uploadController = useRef<AbortController | null>(null);
+    const autoScheduled = useRef(false);
     const audio = recorder.audio;
     const reset = recorder.reset;
     const handledAudio = useRef<Blob | null>(null);
     const activeRecordingId = recordingId ?? currentRecordingId;
-    useEffect(() => {
-        recordingIdRef.current = activeRecordingId;
-    }, [activeRecordingId]);
     const [recoveries, setRecoveries] = useState<Awaited<ReturnType<typeof recorder.listRecoveries>>>([]);
     const listRecoveries = recorder.listRecoveries;
 
@@ -119,34 +239,89 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         };
     }, [listRecoveries]);
 
+    // eslint-disable-next-line complexity
     async function recover(id: string) {
-        let targetRecordingId = activeRecordingId;
-        let reservedHere = false;
+        if (startPending.current || drainPromise.current || uploading || sessionRef.current || audio) return false;
+        const signal = lifecycleRef.current?.signal;
+        if (!signal || signal.aborted) return false;
+        startPending.current = true;
+        setStarting(true);
         try {
-            if (!targetRecordingId) {
-                const meeting = await startMeeting(meetingId);
-                targetRecordingId = meeting.recording_id ?? null;
-                if (targetRecordingId) {
-                    recordingIdRef.current = targetRecordingId;
-                    setRecordingId(targetRecordingId);
-                    const manifest = await getMeetingSegmentManifest(targetRecordingId);
-                    nextSequence.current = manifest.length;
-                    reservedHere = true;
-                }
+            const latest = await getMeeting(meetingId, { signal });
+            if (signal.aborted) return false;
+            if (activeRecordingId && latest.recording_id !== activeRecordingId) {
+                throw new Error("The meeting recording changed. Reload before recovering local audio.");
             }
+            let targetRecordingId = latest.status === "recording" ? latest.recording_id : null;
+            if (latest.status === "scheduled" && !activeRecordingId) {
+                const meeting = await startMeeting(meetingId, signal);
+                if (signal.aborted) return false;
+                targetRecordingId = meeting.recording_id ?? null;
+                if (targetRecordingId) setRecordingId(targetRecordingId);
+            }
+            if (!targetRecordingId) throw new Error("Recording reservation failed");
+            const upload = await prepareRecoveredUpload(targetRecordingId, id, recorder, signal);
+            if (signal.aborted) return false;
+            setRecordingId(targetRecordingId);
+            sessionRef.current = {
+                recordingId: targetRecordingId,
+                nextSequence: upload.nextSequence,
+                ready: true,
+                failed: false,
+                controller: new AbortController(),
+            };
+            chunkQueue.current = upload.chunks;
+            capturedChunks.current = upload.captured;
+            backpressureStop.current = false;
             const recovered = await recorder.recoverRecording(id);
+            if (signal.aborted) return false;
+            autoScheduled.current = false;
+            if (recovered) setPendingUpload(true);
+            else {
+                sessionRef.current?.controller.abort();
+                sessionRef.current = null;
+                chunkQueue.current = [];
+                capturedChunks.current = [];
+            }
             if (recovered) await refreshRecoveries();
-            if (!recovered && reservedHere) await abortMeeting(meetingId, false);
             return recovered;
-        } catch {
-            if (reservedHere) {
-                try {
-                    await abortMeeting(meetingId, false);
-                } catch {
-                    /* best-effort compensation */
-                }
+        } catch (recoveryError) {
+            if (!signal.aborted) {
+                setError(recoveryError instanceof Error ? recoveryError.message : "Meeting recovery failed.");
             }
             return false;
+        } finally {
+            startPending.current = false;
+            if (!signal.aborted) setStarting(false);
+        }
+    }
+
+    async function reserveRecording(signal: AbortSignal) {
+        try {
+            const meeting = await startMeeting(meetingId, signal);
+            if (signal.aborted) return;
+            if (!meeting.recording_id) throw new Error("Recording reservation did not return an ID.");
+            setRecordingId(meeting.recording_id);
+            const manifest = await getMeetingSegmentManifest(meeting.recording_id, signal);
+            if (signal.aborted) return;
+            const nextSequence = await reconcileManifest(manifest, capturedChunks.current);
+            if (signal.aborted) return;
+            sessionRef.current = {
+                recordingId: meeting.recording_id,
+                nextSequence,
+                ready: true,
+                failed: false,
+                controller: new AbortController(),
+            };
+            void drainChunksRef.current();
+        } catch (error) {
+            if (signal.aborted) return;
+            recorder.stop();
+            setError(
+                error instanceof Error
+                    ? error.message
+                    : "Recording reservation failed. Local audio remains available for recovery.",
+            );
         }
     }
 
@@ -156,87 +331,113 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         return discarded;
     }
 
-    useEffect(() => () => uploadController.current?.abort(), []);
+    useEffect(() => {
+        const lifecycle = new AbortController();
+        lifecycleRef.current = lifecycle;
+        return () => {
+            lifecycle.abort();
+            sessionRef.current?.controller.abort();
+            if (lifecycleRef.current === lifecycle) lifecycleRef.current = null;
+        };
+    }, []);
 
     useEffect(() => {
-        if (!pendingUpload || !activeRecordingId || !audio || handledAudio.current === audio) return;
+        const session = sessionRef.current;
+        if (!pendingUpload || !session?.ready || !audio || handledAudio.current === audio) return;
         handledAudio.current = audio;
         setPendingUpload(false);
         setUploading(true);
-        setError("");
-        const controller = new AbortController();
-        uploadController.current = controller;
+        if (!session.failed) setError("");
+        // eslint-disable-next-line complexity
         void (async () => {
             try {
-                if (incrementalUploaded.current) {
-                    await drainChunksRef.current();
-                    if (chunkQueue.current.length) {
-                        throw new Error("Incremental audio upload is incomplete");
-                    }
-                } else {
-                    let sequence = 0;
+                if (!capturedChunks.current.length) {
+                    if (session.nextSequence !== 0) throw new Error("Existing audio cannot use a new segment layout.");
                     for (let offset = 0; offset < audio.size; offset += UPLOAD_CHUNK_BYTES) {
-                        await uploadMeetingSegment(
-                            activeRecordingId,
-                            audio.slice(offset, offset + UPLOAD_CHUNK_BYTES, audio.type),
-                            sequence,
-                            controller.signal,
-                        );
-                        sequence += 1;
+                        const chunk = {
+                            blob: audio.slice(offset, offset + UPLOAD_CHUNK_BYTES, audio.type),
+                            sequence: capturedChunks.current.length,
+                        };
+                        capturedChunks.current.push(chunk);
+                        chunkQueue.current.push(chunk);
                     }
+                } else if (capturedChunks.current.reduce((total, chunk) => total + chunk.blob.size, 0) !== audio.size) {
+                    throw new Error(
+                        "Recorded chunks do not cover the complete audio. The local recording was retained.",
+                    );
                 }
-                await stopMeeting(meetingId);
+                await drainChunksRef.current();
+                if (sessionRef.current !== session || session.controller.signal.aborted) return;
+                if (session.failed || chunkQueue.current.length)
+                    throw new Error(session.failureMessage ?? "Audio upload is incomplete. Retry to resume it.");
+                try {
+                    await stopMeeting(meetingId);
+                } catch (error) {
+                    const meeting = await getMeeting(meetingId).catch(() => null);
+                    if (
+                        !meeting ||
+                        meeting.recording_id !== session.recordingId ||
+                        !["processing", "ready", "completed"].includes(meeting.status)
+                    )
+                        throw error;
+                }
+                if (sessionRef.current !== session || session.controller.signal.aborted) return;
                 chunkQueue.current = [];
-                nextSequence.current = 0;
-                incrementalUploaded.current = false;
-                if (!controller.signal.aborted) reset();
+                capturedChunks.current = [];
+                sessionRef.current = null;
+                reset();
                 await Promise.all([
                     queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) }),
                     queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all }),
                 ]);
-            } catch {
-                if (controller.signal.aborted) return;
-                setError("The recording could not be uploaded. Keep this tab open and retry.");
+            } catch (error) {
+                if (session.controller.signal.aborted) return;
+                setError(
+                    error instanceof Error
+                        ? error.message
+                        : "The recording could not be uploaded. Keep this tab open and retry.",
+                );
             } finally {
-                if (!controller.signal.aborted) setUploading(false);
-                if (uploadController.current === controller) uploadController.current = null;
+                if (!session.controller.signal.aborted) setUploading(false);
             }
         })();
-    }, [activeRecordingId, meetingId, pendingUpload, queryClient, audio, reset]);
+    }, [meetingId, pendingUpload, queryClient, audio, reset]);
 
     async function start() {
-        if (startPending.current || uploadController.current || audio) return;
+        const signal = lifecycleRef.current?.signal;
+        if (!signal || signal.aborted) return;
+        if (
+            sessionRef.current ||
+            cannotStartCapture(
+                startPending.current,
+                uploading,
+                Boolean(drainPromise.current),
+                Boolean(audio),
+                recorder.status,
+            )
+        )
+            return;
         startPending.current = true;
         setStarting(true);
         setError("");
         try {
             chunkQueue.current = [];
-            nextSequence.current = 0;
-            incrementalUploaded.current = false;
+            capturedChunks.current = [];
+            backpressureStop.current = false;
+            autoScheduled.current = false;
             // Acquire the microphone and start the local capture before the
             // server reservation. A denied permission therefore cannot leave a
             // server recording stuck in "recording".
             const captured = await recorder.start();
+            if (signal.aborted) return;
             if (!captured) {
                 setError("Recording did not start. Check microphone permissions and retry.");
                 return;
             }
-            try {
-                const meeting = await startMeeting(meetingId);
-                if (meeting.recording_id) {
-                    recordingIdRef.current = meeting.recording_id;
-                    setRecordingId(meeting.recording_id);
-                    const manifest = await getMeetingSegmentManifest(meeting.recording_id);
-                    nextSequence.current = manifest.length;
-                    void drainChunksRef.current();
-                }
-            } catch {
-                recorder.reset();
-                setError("The meeting could not reserve recording. No audio was uploaded.");
-            }
+            await reserveRecording(signal);
         } finally {
             startPending.current = false;
-            setStarting(false);
+            if (!signal.aborted) setStarting(false);
         }
     }
 
@@ -246,18 +447,26 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         recorder.stop();
     }
 
-    // Automatic duration/size stop and recovered captures must schedule upload
+    // Automatic duration/size stop must schedule upload
     // without requiring a second user click.
     useEffect(() => {
-        if (recorder.status === "recorded" && activeRecordingId && !uploading && !pendingUpload) {
+        if (!starting && recorder.status === "recorded" && sessionRef.current?.ready && !autoScheduled.current) {
+            autoScheduled.current = true;
             // This schedules the durable upload step after an automatic stop.
-            // eslint-disable-next-line react-hooks/set-state-in-effect
             setPendingUpload(true);
         }
-    }, [activeRecordingId, pendingUpload, recorder.status, uploading]);
+    }, [recorder.status, starting]);
+
+    useEffect(() => {
+        if ((recorder.status === "recorded" || recorder.status === "error") && !sessionRef.current?.ready) {
+            void refreshRecoveries();
+        }
+    }, [recorder.status, refreshRecoveries]);
 
     async function retryUpload() {
-        if (!audio || !activeRecordingId || uploadController.current) return;
+        if (!audio || !sessionRef.current?.ready || uploading) return;
+        sessionRef.current.failed = false;
+        sessionRef.current.failureMessage = undefined;
         handledAudio.current = null;
         setPendingUpload(true);
     }
@@ -269,9 +478,12 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         setError("");
         try {
             await abortMeeting(meetingId, true);
+            sessionRef.current?.controller.abort();
+            sessionRef.current = null;
+            setRecordingId(null);
             chunkQueue.current = [];
-            nextSequence.current = 0;
-            incrementalUploaded.current = false;
+            capturedChunks.current = [];
+            backpressureStop.current = false;
             recorder.reset();
             await refreshRecoveries();
             await queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) });
@@ -299,6 +511,7 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         status: recorder.status as SpeechStatus,
         statusLabel: uploading ? "Uploading meeting audio" : recorder.status,
         recording,
+        hasReservation: Boolean(activeRecordingId),
         busy,
         error: error || recorder.error,
         waveformRef: recorder.waveformRef,

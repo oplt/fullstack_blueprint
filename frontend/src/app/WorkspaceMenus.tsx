@@ -2,7 +2,7 @@ import { Bell, CalendarDays } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { ROUTES } from "./routes";
-import { useNotifications } from "../features/notifications/useNotifications";
+import { useNotificationCounts } from "../features/notifications/useNotifications";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { NotificationNavBadge } from "./NotificationNavBadge";
@@ -37,9 +37,9 @@ export function CalendarMenu() {
 }
 
 export function NotificationMenu() {
-    const { data: notifications, isLoading, isError } = useNotifications();
+    const { data: counts, isLoading, isError } = useNotificationCounts();
     const { t } = useTranslation();
-    const unread = notifications?.filter((item) => !item.is_read).length ?? 0;
+    const unread = counts?.unread ?? 0;
     return (
         <Popover>
             <PopoverTrigger
@@ -64,7 +64,7 @@ export function NotificationMenu() {
                     </p>
                 ) : (
                     <p className="py-4 text-sm/5 text-muted-foreground">
-                        {t(notifications?.length ? "status.reviewNotifications" : "status.allCaughtUp")}
+                        {t(counts?.total ? "status.reviewNotifications" : "status.allCaughtUp")}
                     </p>
                 )}
                 <Link

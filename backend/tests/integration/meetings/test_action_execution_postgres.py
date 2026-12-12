@@ -3,25 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
+import wave
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from backend.core.config import settings
+from backend.core.db import session
 from backend.modules.agents import execution_ledger
+from backend.modules.ai import gateway as gateway_module
+from backend.modules.ai.contracts import AiProviderResponse
 from backend.modules.ai.models import AiToolApproval, AiToolExecution, AiWorkflowRun
 from backend.modules.identity.models import User
-from backend.modules.meetings.action_execution import (
-    action_parameters,
-    parameters_hash,
-    tool_identifier_for,
-)
-from backend.modules.meetings.models import Meeting, MeetingActionProposal
-from backend.modules.meetings.schemas import MeetingActionUpdate
+from backend.modules.meetings.jobs import execute_meeting_analysis_job
+from backend.modules.meetings.models import MeetingActionProposal
+from backend.modules.meetings.schemas import MeetingActionUpdate, MeetingCreate, ParticipantCreate
 from backend.modules.meetings.service import MeetingsService
 from backend.modules.projects.models import ProjectTask
 from backend.modules.projects.repository import ProjectsRepository
-from backend.modules.speech.models import SpeechRecording, SpeechSegment, SpeechTranscript
-from backend.modules.speech.provider import SpeechError
+from backend.modules.speech import admission
+from backend.modules.speech import service as speech_service
+from backend.modules.speech.provider import ConfigurableSpeechProvider, SpeechError
+from backend.modules.speech.schemas import TranscriptionResponse, TranscriptionSegment
+from backend.tests.fixtures.speech import FakeStorage
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -44,7 +51,156 @@ async def _seed(sessions):
         return user, project.id
 
 
+def _scripted_speech(monkeypatch):
+    storage = FakeStorage()
+    storage.check_connection_status = AsyncMock(return_value="ready")
+    monkeypatch.setattr(speech_service, "object_storage", storage)
+    for flag in (
+        "STT_ENABLED",
+        "MEETINGS_ENABLED",
+        "MEETING_ANALYSIS_ENABLED",
+        "MEETING_ANALYSIS_AUTO_START",
+        "AI_ENABLED",
+    ):
+        monkeypatch.setattr(settings, flag, True)
+    monkeypatch.setattr(settings, "RAG_ENABLED", False)
+    monkeypatch.setattr(settings, "STORAGE_PUBLIC_READ", False)
+    monkeypatch.setattr(settings, "PROCESSING_POLICY", "cloud_allowed")
+    monkeypatch.setattr(admission, "acquire_concurrency_lease", AsyncMock(return_value="lease"))
+    monkeypatch.setattr(admission, "release_concurrency_lease", AsyncMock())
+    monkeypatch.setattr(admission, "reserve_speech_quota", AsyncMock())
+    monkeypatch.setattr("backend.modules.speech.jobs.queue_recording_transcription", AsyncMock())
+    monkeypatch.setattr(MeetingsService, "_enqueue_analysis_run", AsyncMock())
+    monkeypatch.setattr(MeetingsService, "queue_meeting_memory", AsyncMock())
+    raw_text = "Alex will fix the migration."
+    speech = AsyncMock(
+        return_value=TranscriptionResponse(
+            text=raw_text,
+            provider="scripted",
+            model="scripted",
+            segments=[
+                TranscriptionSegment(text=raw_text, start_ms=0, end_ms=1000),
+            ],
+        )
+    )
+    monkeypatch.setattr(ConfigurableSpeechProvider, "transcribe", speech)
+    return raw_text, speech
+
+
+async def _capture_and_analyze(db, user, project_id, monkeypatch):
+    raw_text, speech = _scripted_speech(monkeypatch)
+    service = MeetingsService(db)
+    meeting = await service.create(
+        user_id=user.id,
+        organization_id=None,
+        payload=MeetingCreate(title="Planning", project_id=project_id),
+    )
+    started = await service.start(meeting.id, user.id, consent_acknowledged=True)
+    await service.add_participant(
+        meeting.id,
+        user.id,
+        ParticipantCreate(
+            display_name="Alex", speaker_label="Speaker 1", user_id=user.id, identity_verified=True
+        ),
+    )
+    audio = BytesIO()
+    with wave.open(audio, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\0\0" * 16000)
+    await speech_service.SpeechService(db).upload_segment(
+        recording_id=started.recording_id,
+        user_id=user.id,
+        data=audio.getvalue(),
+        content_type="audio/wav",
+        sequence=0,
+    )
+    stopped = await service.stop(meeting.id, user.id)
+    assert stopped.status == "processing"
+    job = await service.speech.get_job(
+        started.recording_id, "transcribe", f"finalize:{started.recording_id}", user_id=user.id
+    )
+    transcript = await speech_service.SpeechService(db).execute_job(job.id, user.id)
+    speech.assert_awaited_once()
+    assert transcript.text == raw_text
+    assert transcript.kind == "original"
+    canonical = await service.transcript(meeting.id, user.id)
+    assert canonical["raw_text"] == raw_text
+    provider = SimpleNamespace(key="local", base_url=None)
+    gateway = SimpleNamespace(
+        select=lambda *_args, **_kwargs: (
+            provider,
+            SimpleNamespace(context_window=32000),
+            "scripted",
+        ),
+        providers=SimpleNamespace(
+            descriptors=lambda: [{"key": "local", "available": True}], get=lambda _key: provider
+        ),
+        models=None,
+        generate=AsyncMock(
+            return_value=AiProviderResponse(
+                provider_key="local",
+                model="scripted",
+                output_json={
+                    "summary": "Migration follow-up.",
+                    "commitments": [
+                        {
+                            "title": "Fix migration",
+                            "status": "suggested",
+                            "assignee_mention": "Alex",
+                            "priority": "high",
+                            "evidence": [{"segment_id": canonical["segments"][0]["id"]}],
+                        }
+                    ],
+                },
+            )
+        ),
+    )
+    monkeypatch.setattr(gateway_module, "AiModelGateway", lambda: gateway)
+    run = await service.handle_transcript_finalized(
+        recording_id=started.recording_id, user_id=user.id, transcript_id=transcript.id
+    )
+    assert run is not None
+    gateway.generate.side_effect = ValueError("scripted model failure")
+    await execute_meeting_analysis_job(run.id)
+    await db.refresh(run)
+    assert run.status == "failed"
+    preserved = await service.transcript(meeting.id, user.id)
+    assert preserved["raw_text"] == raw_text
+    assert preserved["transcript_id"] == transcript.id
+    gateway.generate.side_effect = None
+    run = await service.create_analysis_run(meeting.id, user.id, force=True)
+    await execute_meeting_analysis_job(run.id)
+    await db.refresh(run)
+    assert run.status == "completed"
+    speech.assert_awaited_once()
+    detail = await service.get(meeting.id, user.id)
+    assert len(detail.actions) == 1
+    assert detail.actions[0].status == "proposed"
+    assert detail.actions[0].resolution_status == "needs_review"
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(ProjectTask)
+            .where(ProjectTask.project_id == project_id)
+        )
+        == 0
+    )
+    assert (
+        await db.scalar(
+            select(func.count()).select_from(AiWorkflowRun).where(AiWorkflowRun.user_id == user.id)
+        )
+        == 0
+    )
+    return meeting.id, detail.actions[0].id
+
+
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="FFmpeg is required for the recording vertical slice",
+)
 async def test_approved_action_executes_once_and_replays_without_duplication(  # noqa: PLR0915
     migrated_db, monkeypatch
 ):
@@ -52,75 +208,11 @@ async def test_approved_action_executes_once_and_replays_without_duplication(  #
     engine = create_async_engine(make_url(settings.DATABASE_URL))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(execution_ledger, "SessionLocal", sessions)
+    monkeypatch.setattr(session, "SessionLocal", sessions)
     try:
         user, project_id = await _seed(sessions)
         async with sessions() as db:
-            recording = SpeechRecording(
-                user_id=user.id, project_id=project_id, mode="meeting", status="completed"
-            )
-            db.add(recording)
-            await db.flush()
-            transcript = SpeechTranscript(
-                recording_id=recording.id, version=1, text="I will fix the migration."
-            )
-            db.add(transcript)
-            await db.flush()
-            segment = SpeechSegment(
-                transcript_id=transcript.id,
-                start_ms=0,
-                end_ms=1000,
-                text="I will fix the migration.",
-            )
-            db.add(segment)
-            await db.flush()
-            meeting = Meeting(
-                user_id=user.id,
-                project_id=project_id,
-                recording_id=recording.id,
-                title="Planning",
-                status="completed",
-            )
-            db.add(meeting)
-            await db.flush()
-            action = MeetingActionProposal(
-                meeting_id=meeting.id,
-                action_type="task.create",
-                title="Fix migration",
-                description="Repair Alembic head",
-                priority="high",
-                assignee_id=user.id,
-                status="proposed",
-                requires_approval=True,
-                action_key="logical-action",
-                revision=1,
-                transcript_version=1,
-                resolution_status="needs_review",
-                evidence_json=[
-                    {
-                        "segment_id": segment.id,
-                        "start_ms": 0,
-                        "end_ms": 1000,
-                        "text": "I will fix the migration.",
-                        "speaker": None,
-                    }
-                ],
-                idempotency_key="logical-action",
-                position=0,
-            )
-            db.add(action)
-            await db.flush()
-            parameters = action_parameters(action, meeting)
-            action.parameters_json = parameters
-            action.parameters_hash = parameters_hash(
-                meeting_id=meeting.id,
-                action_key=action.action_key,
-                revision=action.revision,
-                tool_identifier=tool_identifier_for(action.action_type),
-                parameters=parameters,
-            )
-            await db.commit()
-            meeting_id = meeting.id
-            action_id = action.id
+            meeting_id, action_id = await _capture_and_analyze(db, user, project_id, monkeypatch)
 
         async with sessions() as db:
             service = MeetingsService(db)
@@ -158,6 +250,14 @@ async def test_approved_action_executes_once_and_replays_without_duplication(  #
                 meeting_id, user.id, [action_id], expected_revisions={action_id: 3}
             )
             assert approved[0].status == "approved"
+            assert (
+                await db.scalar(
+                    select(func.count())
+                    .select_from(ProjectTask)
+                    .where(ProjectTask.project_id == project_id)
+                )
+                == 0
+            )
 
         async def execute_once():
             async with sessions() as db:

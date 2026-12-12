@@ -62,12 +62,22 @@ function AssigneeField({ m }: { m: ProjectDetailModel }) {
                 }
             >
                 <option value="">Unassigned</option>
-                {(m.usersQuery.data ?? []).map((u) => (
+                {(m.usersQuery.data?.pages.flatMap((page) => page.items) ?? []).map((u) => (
                     <option key={u.user_id} value={u.user_id}>
                         {u.full_name || u.email}
                     </option>
                 ))}
             </FormField>
+            {m.usersQuery.hasNextPage && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    disabled={m.usersQuery.isFetchingNextPage}
+                    onClick={() => void m.usersQuery.fetchNextPage()}
+                >
+                    {m.usersQuery.isFetchingNextPage ? "Loading members..." : "Load more members"}
+                </Button>
+            )}
             {m.usersQuery.isError && (
                 <QueryErrorAlert
                     error={m.usersQuery.error}

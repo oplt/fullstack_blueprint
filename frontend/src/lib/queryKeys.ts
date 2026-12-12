@@ -37,6 +37,7 @@ export const queryKeys = {
     },
     notifications: {
         all: ["notifications"] as const,
+        counts: ["notifications", "counts"] as const,
         preferences: ["notifications", "preferences"] as const,
     },
     projects: {

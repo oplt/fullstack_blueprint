@@ -11,6 +11,8 @@ from backend.tests.fixtures.speech import (
     seed_user_and_recording as _seed_user_and_recording,
 )
 
+pytestmark = [pytest.mark.security, pytest.mark.tenant_isolation]
+
 
 @pytest.mark.asyncio
 async def test_personal_and_organization_scope_are_disjoint(speech_db):

@@ -13,6 +13,7 @@ from sqlalchemy import inspect, text
 from alembic import command
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.migration, pytest.mark.integration]
+ALEMBIC_SCRIPT_LOCATION = str(Path(__file__).resolve().parents[2] / "alembic")
 
 
 async def test_baseline_preserves_data_and_foreign_keys_on_repeated_upgrade(migrated_db):
@@ -48,7 +49,7 @@ async def test_empty_baseline_can_downgrade_and_upgrade(migrated_db):
 async def test_offline_sql_preserves_extension_and_downgrade_safety():
     output = StringIO()
     config = Config(output_buffer=output)
-    config.set_main_option("script_location", str(Path(__file__).resolve().parents[2] / "alembic"))
+    config.set_main_option("script_location", ALEMBIC_SCRIPT_LOCATION)
     await asyncio.to_thread(command.upgrade, config, "head", sql=True)
     assert "CREATE EXTENSION IF NOT EXISTS vector" in output.getvalue()
     assert "ADD CONSTRAINT fk_template_active_version" in output.getvalue()

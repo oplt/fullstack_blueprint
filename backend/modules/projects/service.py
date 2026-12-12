@@ -44,8 +44,8 @@ class ProjectsService:
     ) -> Project:
         project = await self.repo.create(owner_id, name, description)
         if commit:
-            await self.db.commit()
             await self.db.refresh(project)
+            await self.db.commit()
             await invalidate_project_list_cache(owner_id)
         else:
             await self.db.flush()
@@ -61,7 +61,13 @@ class ProjectsService:
         cache_key = project_list_cache_key(user_id, limit, offset)
         cached = await get_cached_model_list(cache_key, ProjectResponse)
         if cached is not None:
-            return cached
+            items, total = cached
+            ids = {item.id for item in items}
+            if (
+                await self.repo.accessible_project_count(user_id) == total
+                and await self.repo.filter_accessible_project_ids(user_id, ids) == ids
+            ):
+                return cached
 
         projects, total = await self.repo.list_accessible_by_user(
             user_id, limit=limit, offset=offset
@@ -93,8 +99,13 @@ class ProjectsService:
             raise ProjectError(ProjectErrorCode.TASK_NOT_FOUND)
         return task
 
-    async def list_members(self, user_id: str, project_id: str) -> list[ProjectMemberResponse]:
+    async def list_members(
+        self, user_id: str, project_id: str, *, limit: int, offset: int
+    ) -> tuple[list[ProjectMemberResponse], int]:
         project = await self._require_project(user_id, project_id)
+        rows, total = await self.repo.list_members_with_users(
+            project.id, limit=limit, offset=offset
+        )
         return [
             ProjectMemberResponse(
                 user_id=user.id,
@@ -102,8 +113,14 @@ class ProjectsService:
                 full_name=user.full_name,
                 role=cast(ProjectRole, member.role),
             )
-            for member, user in await self.repo.list_members_with_users(project.id)
-        ]
+            for member, user in rows
+        ], total
+
+    async def filter_member_ids(
+        self, user_id: str, project_id: str, candidates: set[str]
+    ) -> set[str]:
+        project = await self._require_project(user_id, project_id)
+        return await self.repo.filter_project_member_ids(project.id, candidates)
 
     async def add_or_update_member(
         self,
@@ -185,18 +202,16 @@ class ProjectsService:
         await self._notify_assignment(project, task, actor, None, assignee)
         await self._notify_due_date_change(project, task, actor, None, assignee)
 
-        if commit:
-            await self.db.commit()
-        else:
-            await self.db.flush()
+        await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise ProjectError(ProjectErrorCode.CREATED_TASK_RELOAD_FAILED)
         if commit:
+            await self.db.commit()
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
-    async def update_task(  # noqa: C901, PLR0912
+    async def update_task(  # noqa: C901
         self,
         user_id: str,
         actor: UserSummary,
@@ -234,24 +249,24 @@ class ProjectsService:
             assignee = await get_active_user(self.db, task.assignee_id)
 
         if "status" in fields_set and payload.status is not None and payload.status != task.status:
+            previous_position = task.position
+            next_position = await self.repo.get_next_task_position(project.id, payload.status)
             task.status = payload.status
-            task.position = await self.repo.get_next_task_position(project.id, payload.status)
-
-        if previous_status != task.status:
-            await self._normalize_positions(project.id, previous_status)
-            await self._normalize_positions(project.id, task.status)
+            task.position = next_position
+            await self.db.flush()
+            await self.repo.shift_task_positions(
+                project.id, previous_status, start=previous_position + 1, delta=-1
+            )
         await self._notify_assignment(project, task, actor, previous_assignee_id, assignee)
         await self._notify_due_date_change(project, task, actor, previous_due_date, assignee)
         await self._notify_status_change(project, task, actor, previous_status)
 
-        if commit:
-            await self.db.commit()
-        else:
-            await self.db.flush()
+        await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise ProjectError(ProjectErrorCode.UPDATED_TASK_RELOAD_FAILED)
         if commit:
+            await self.db.commit()
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
@@ -263,11 +278,13 @@ class ProjectsService:
             raise ProjectError(ProjectErrorCode.TASK_NOT_FOUND)
 
         await self.repo.delete_task(task)
-        await self._normalize_positions(project.id, task.status)
+        await self.repo.shift_task_positions(
+            project.id, task.status, start=task.position + 1, delta=-1
+        )
         await self.db.commit()
         await self._invalidate_project_view_caches(project.id)
 
-    async def move_task(  # noqa: C901
+    async def move_task(
         self,
         user_id: str,
         actor: UserSummary,
@@ -284,44 +301,40 @@ class ProjectsService:
 
         previous_status = task.status
 
-        source = await self.repo.list_tasks_for_ordering(project.id, previous_status)
-        source.remove(task)
-        target = (
-            source
-            if payload.status == previous_status
-            else await self.repo.list_tasks_for_ordering(project.id, payload.status)
-        )
+        previous_position = task.position
         if payload.before_task_id:
             if payload.before_task_id == task.id:
                 raise ProjectError(ProjectErrorCode.TASK_CANNOT_PRECEDE_SELF)
-            anchor_index = next(
-                (index for index, row in enumerate(target) if row.id == payload.before_task_id),
-                None,
-            )
-            if anchor_index is None:
+            anchor = await self.repo.get_task_by_id(project.id, payload.before_task_id)
+            if anchor is None or anchor.status != payload.status:
                 raise ProjectError(ProjectErrorCode.ANCHOR_TASK_NOT_FOUND)
-            target.insert(anchor_index, task)
+            target_position = anchor.position
         else:
-            target.append(task)
+            target_position = await self.repo.get_next_task_position(project.id, payload.status)
 
-        for position, row in enumerate(source):
-            row.position = position
+        task.position = -1
+        await self.db.flush()
+        await self.repo.shift_task_positions(
+            project.id, previous_status, start=previous_position + 1, delta=-1
+        )
+        if previous_status == payload.status and target_position > previous_position:
+            target_position -= 1
+        await self.repo.shift_task_positions(
+            project.id, payload.status, start=target_position, delta=1
+        )
         task.status = payload.status
-        for position, row in enumerate(target):
-            row.position = position
+        task.position = target_position
 
         await self.db.flush()
         if previous_status != payload.status:
             await self._notify_status_change(project, task, actor, previous_status)
 
-        if commit:
-            await self.db.commit()
-        else:
-            await self.db.flush()
+        await self.db.flush()
         task_row = await self.repo.get_task_with_assignee(project.id, task.id)
         if not task_row:
             raise ProjectError(ProjectErrorCode.MOVED_TASK_RELOAD_FAILED)
         if commit:
+            await self.db.commit()
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
@@ -356,13 +369,6 @@ class ProjectsService:
         if not await self.repo.get_membership(project_id, assignee.id):
             raise ProjectError(ProjectErrorCode.ASSIGNEE_NOT_MEMBER)
         return assignee
-
-    async def _normalize_positions(self, project_id: str, status: str) -> None:
-        tasks = await self.repo.list_tasks_for_ordering(project_id, status)
-        for index, task in enumerate(tasks):
-            task.position = index
-
-        await self.db.flush()
 
     async def _invalidate_project_view_caches(self, project_id: str) -> None:
         user_ids = await self.repo.list_member_ids(project_id)

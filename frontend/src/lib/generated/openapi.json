@@ -6382,6 +6382,13 @@
             ],
             "title": "Language"
           },
+          "open_questions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Questions",
+            "type": "array"
+          },
           "participants": {
             "items": {
               "$ref": "#/components/schemas/ParticipantResponse"
@@ -6410,6 +6417,13 @@
               }
             ],
             "title": "Recording Id"
+          },
+          "risks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risks",
+            "type": "array"
           },
           "started_at": {
             "anyOf": [
@@ -6452,6 +6466,13 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "topics": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "array"
           },
           "unresolved_commitments": {
             "items": {
@@ -8389,6 +8410,24 @@
         "title": "NoteVersionResponse",
         "type": "object"
       },
+      "NotificationCountsResponse": {
+        "properties": {
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "unread"
+        ],
+        "title": "NotificationCountsResponse",
+        "type": "object"
+      },
       "NotificationPreferenceResponse": {
         "properties": {
           "email_enabled": {
@@ -9220,6 +9259,37 @@
         "title": "PaginatedResponse[ApiKeyResponse]",
         "type": "object"
       },
+      "PaginatedResponse_CalendarItemResponse_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedResponse[CalendarItemResponse]",
+        "type": "object"
+      },
       "PaginatedResponse_MemoryAuditLogResponse_": {
         "properties": {
           "items": {
@@ -9311,6 +9381,37 @@
           "offset"
         ],
         "title": "PaginatedResponse[NotificationResponse]",
+        "type": "object"
+      },
+      "PaginatedResponse_ProjectMemberResponse_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectMemberResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "PaginatedResponse[ProjectMemberResponse]",
         "type": "object"
       },
       "PaginatedResponse_ProjectResponse_": {
@@ -18758,6 +18859,29 @@
             }
           },
           {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -18779,11 +18903,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CalendarItemResponse"
-                  },
-                  "title": "Response List Calendar Items Api V1 Calendar Items Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/PaginatedResponse_CalendarItemResponse_"
                 }
               }
             },
@@ -26436,6 +26556,55 @@
         ]
       }
     },
+    "/api/v1/notifications/counts": {
+      "get": {
+        "operationId": "notification_counts_api_v1_notifications_counts_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationCountsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Notification Counts",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/notifications/preferences": {
       "get": {
         "operationId": "get_preferences_api_v1_notifications_preferences_get",
@@ -27503,6 +27672,29 @@
             }
           },
           {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
             "in": "cookie",
             "name": "blueprint_access",
             "required": false,
@@ -27524,11 +27716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ProjectMemberResponse"
-                  },
-                  "title": "Response List Project Members Api V1 Projects  Project Id  Members Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/PaginatedResponse_ProjectMemberResponse_"
                 }
               }
             },

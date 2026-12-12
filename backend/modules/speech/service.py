@@ -39,6 +39,7 @@ from backend.core.storage import (
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.rag.retrieval_cache import invalidate_retrieval_cache_for_document
+from backend.modules.speech import admission
 from backend.modules.speech.config import (
     RETENTION_POLICIES,
     SUPPORTED_SOURCES,
@@ -688,19 +689,40 @@ class SpeechService:
             raise SpeechError(422, "Recording has no audio")
         self._require_storage()
         limits = mode_limits(recording.mode)
+        # No read transaction or connection is retained during decoding/inference.
+        await self.db.commit()
+        recording_id, organization_id = recording.id, recording.organization_id
+
+        async def refresh_policy() -> ProcessingPolicy:
+            from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker boundary
+
+            async with SessionLocal() as context_db:
+                service = SpeechService(context_db)
+                current = await service._owned(recording_id, user_id, organization_id)
+                if organization_id and not await service.organization_membership_valid(
+                    organization_id, user_id
+                ):
+                    raise SpeechError(403, "Organization access denied")
+                return strictest(
+                    policy,
+                    recording_policy(current),
+                    await resolve_for_organization(context_db, organization_id),
+                )
+
         suffix = _suffix_for(assets[0].content_type)
         filename = f"recording.{suffix}"
         with tempfile.TemporaryDirectory(prefix="speech-window-") as directory:
             media_path = f"{directory}/media.{suffix}"
             pcm_path = f"{directory}/audio.pcm"
             await self._download_assets_to_file(assets, media_path)
-            duration = await prepare_pcm_file(
-                media_path,
-                filename,
-                pcm_path,
-                max_duration_seconds=limits.max_duration_seconds,
-                max_pcm_bytes=int(limits.max_duration_seconds * 16_000 * 2) + 64 * 1024,
-            )
+            async with admission.media_slot():
+                duration = await prepare_pcm_file(
+                    media_path,
+                    filename,
+                    pcm_path,
+                    max_duration_seconds=limits.max_duration_seconds,
+                    max_pcm_bytes=int(limits.max_duration_seconds * 16_000 * 2) + 64 * 1024,
+                )
             windows = iter_pcm_windows(
                 pcm_path,
                 window_seconds=settings.STT_WINDOW_SECONDS,
@@ -714,6 +736,7 @@ class SpeechService:
                     organization_id=recording.organization_id,
                     mode=recording.mode,
                     quota_operation_id=quota_operation_id,
+                    refresh_policy=refresh_policy,
                 )
             response = result.response
             if recording.mode == "meeting" and settings.MEETINGS_DIARIZATION_PROVIDER != "none":
@@ -1332,11 +1355,22 @@ class SpeechService:
 
     async def ensure_recording_storage(self) -> None:
         self._require_storage()
-        if not await self.storage.check_connection():
+        status = await self.storage.check_connection_status()
+        if status != "ready":
+            message = {
+                "forbidden": "Recording storage credentials cannot access the private bucket",
+                "authentication-failed": "Recording storage credentials were rejected",
+                "bucket-missing": "Recording storage bucket does not exist",
+            }.get(status, "Recording storage is temporarily unavailable")
+            kind = (
+                SpeechErrorKind.CONFIGURATION
+                if status in {"forbidden", "authentication-failed", "bucket-missing"}
+                else SpeechErrorKind.UNAVAILABLE
+            )
             raise SpeechError(
                 503,
-                "Recording storage is temporarily unavailable",
-                kind=SpeechErrorKind.UNAVAILABLE,
+                message,
+                kind=kind,
             )
 
     @staticmethod

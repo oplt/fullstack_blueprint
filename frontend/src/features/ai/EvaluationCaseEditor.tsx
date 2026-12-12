@@ -61,7 +61,7 @@ export function EvaluationCaseEditor({ model }: { model: AiStudioModel }) {
         <section className="flex min-w-0 flex-col gap-3 border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base/6 font-semibold">Evaluation cases</h3>
-                <Badge variant="secondary">{selectedDatasetCases.length}</Badge>
+                <Badge variant="secondary">{model.casesPage?.total ?? selectedDatasetCases.length}</Badge>
             </div>
             <AdvancedSettings title="Add evaluation case">
                 <Stack gap="sm" className="pt-2">

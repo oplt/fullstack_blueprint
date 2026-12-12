@@ -148,6 +148,11 @@ class MeetingsService:
         await self._refresh_processing_state(meeting, user_id)
         return MeetingDetail(
             **MeetingResponse.model_validate(meeting).model_dump(),
+            topics=list(((meeting.metadata_json or {}).get("analysis") or {}).get("topics") or []),
+            open_questions=list(
+                ((meeting.metadata_json or {}).get("analysis") or {}).get("open_questions") or []
+            ),
+            risks=list(((meeting.metadata_json or {}).get("analysis") or {}).get("risks") or []),
             unresolved_commitments=list(
                 (meeting.metadata_json or {}).get("unresolved_commitments") or []
             ),
@@ -214,14 +219,6 @@ class MeetingsService:
         consent_acknowledged: bool = False,
     ) -> MeetingResponse:
         meeting = await self._owned(meeting_id, user_id, organization_id)
-        meeting = await self.db.scalar(
-            select(Meeting)
-            .where(Meeting.id == meeting.id, Meeting.deleted_at.is_(None))
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if meeting is None:
-            raise SpeechError(404, "Meeting not found")
         if not consent_acknowledged:
             raise SpeechError(422, "Recording consent must be acknowledged")
         if meeting.status == "recording":
@@ -230,6 +227,20 @@ class MeetingsService:
             raise SpeechError(409, "Meeting cannot be started from its current state")
         speech = SpeechService(self.db)
         await speech.ensure_recording_storage()
+        # Storage probing is remote I/O. Re-read and lock only after it succeeds,
+        # then revalidate the state before creating the recording.
+        meeting = await self.db.scalar(
+            select(Meeting)
+            .where(Meeting.id == meeting_id, Meeting.deleted_at.is_(None))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if meeting is None:
+            raise SpeechError(404, "Meeting not found")
+        if meeting.status == "recording":
+            return MeetingResponse.model_validate(meeting)
+        if meeting.status not in {"scheduled", "failed"}:
+            raise SpeechError(409, "Meeting cannot be started from its current state")
         meeting.metadata_json = {
             **(meeting.metadata_json or {}),
             "recording_consent": {
@@ -417,13 +428,13 @@ class MeetingsService:
         canonical_candidates = [
             item
             for item in detail.transcripts
-            if item.kind in {"original", "revised"} and item.segments
+            if item.kind in {"original", "revised"} and (item.segments or item.text)
         ]
         if not canonical_candidates:
-            canonical_candidates = [item for item in detail.transcripts if item.segments]
-        if not canonical_candidates:
-            raise SpeechError(422, "Timestamped transcript is not ready")
+            raise SpeechError(422, "Transcript is not ready")
         canonical = max(canonical_candidates, key=lambda item: item.version)
+        originals = [item for item in detail.transcripts if item.kind == "original"]
+        original = min(originals, key=lambda item: item.version) if originals else None
         edits = [item for item in detail.transcripts if item.kind == "user_edit"]
         edited = max(edits, key=lambda item: item.version) if edits else None
         segments = [
@@ -457,6 +468,9 @@ class MeetingsService:
             "edited_transcript_id": edited.id if edited else None,
             "text": canonical.text,
             "canonical_text": canonical.text,
+            "raw_text": original.text if original else None,
+            "raw_version": original.version if original else None,
+            "corrected": canonical.created_by_user_id is not None,
             "note_text": edited.text if edited else None,
             "language": canonical.language,
             "segments": segments,
@@ -518,7 +532,7 @@ class MeetingsService:
         try:
             await self.create_analysis_run(meeting.id, user_id, organization_id, force=True)
         except Exception:
-            logger.exception(
+            logger.error(
                 "Meeting analysis could not be queued after transcript revision meeting=%s",
                 meeting.id,
             )
@@ -561,7 +575,7 @@ class MeetingsService:
             )
             return await self._mark_analysis_unavailable(meeting, str(exc), policy)
         except Exception:
-            logger.exception("Meeting analysis failed meeting=%s", meeting.id)
+            logger.error("Meeting analysis failed meeting=%s", meeting.id)
             return await self._mark_analysis_unavailable(meeting, "Meeting analysis failed", policy)
         if not analysis.decisions and not analysis.commitments and not analysis.summary:
             return await self._mark_analysis_unavailable(
@@ -712,7 +726,7 @@ class MeetingsService:
         try:
             await queue_meeting_analysis(run_id)
         except Exception:
-            logger.exception("Meeting analysis dispatch failed; recovery will retry run=%s", run_id)
+            logger.error("Meeting analysis dispatch failed; recovery will retry run=%s", run_id)
 
     async def queue_meeting_memory(self, meeting: Meeting, decisions, actions=()) -> None:
         """Queue only explicit, owner-attributable project meeting items.
@@ -740,7 +754,7 @@ class MeetingsService:
             transcript = await self.transcript(meeting.id, meeting.user_id, meeting.organization_id)
             version = int(transcript.get("transcript_version") or 0)
         except Exception:
-            logger.exception("Meeting memory source unavailable meeting=%s", meeting.id)
+            logger.error("Meeting memory source unavailable meeting=%s", meeting.id)
             return
         queued: list[tuple[str, str]] = []
         for decision in decisions:
@@ -779,7 +793,7 @@ class MeetingsService:
                     source_revision=content_revision(content),
                 )
             except Exception:
-                logger.exception(
+                logger.error(
                     "Meeting memory extraction queue degraded meeting=%s item=%s",
                     meeting.id,
                     item_id,
@@ -921,10 +935,9 @@ class MeetingsService:
                 allowed.add(participant.user_id)
         if meeting.project_id:
             try:
-                members = await ProjectsService(self.db).list_members(
-                    meeting.user_id, meeting.project_id
+                allowed &= await ProjectsService(self.db).filter_member_ids(
+                    meeting.user_id, meeting.project_id, allowed
                 )
-                allowed &= {member.user_id for member in members}
             except ProjectError:
                 allowed = {meeting.user_id}
         if meeting.organization_id:
@@ -1848,7 +1861,7 @@ class MeetingsService:
                 approval.status = "completed"
                 await self.db.commit()
             except Exception:
-                logger.exception("Meeting action execution failed action=%s", action.id)
+                logger.error("Meeting action execution failed action=%s", action.id)
                 await self.db.rollback()
                 failed_actions = await self.repo.get_actions(meeting.id, [action.id])
                 if failed_actions:

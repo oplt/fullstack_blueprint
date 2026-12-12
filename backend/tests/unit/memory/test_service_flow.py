@@ -1782,33 +1782,17 @@ async def test_read_filter_always_rejects_withdrawn_and_consent_mismatch(
 
 
 @pytest.mark.asyncio
-async def test_read_filter_rejects_foreign_provider_instance(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("provider_instance_id", ["other-instance", None])
+async def test_read_filter_rejects_unmatched_provider_instance(
+    monkeypatch: pytest.MonkeyPatch, provider_instance_id: str | None
 ) -> None:
     service, _ = _service(monkeypatch, payload={})
-    row = _registry_row(memory_id="foreign")
-    row.provider_instance_id = "other-instance"
+    row = _registry_row(memory_id="unmatched")
+    row.provider_instance_id = provider_instance_id
     service.registry_repo.get_active_by_external_ids = AsyncMock(return_value=[row])
 
     result = await service._filter_authorized_read_items(
-        "user-1", [_read_item("foreign")], levels=[MemoryLevel.USER]
-    )
-
-    assert result == []
-    service.registry_repo.quarantine.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_read_filter_rejects_unknown_provider_instance(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    service, _ = _service(monkeypatch, payload={})
-    row = _registry_row(memory_id="unknown")
-    row.provider_instance_id = None
-    service.registry_repo.get_active_by_external_ids = AsyncMock(return_value=[row])
-
-    result = await service._filter_authorized_read_items(
-        "user-1", [_read_item("unknown")], levels=[MemoryLevel.USER]
+        "user-1", [_read_item("unmatched")], levels=[MemoryLevel.USER]
     )
 
     assert result == []

@@ -106,13 +106,19 @@ async def get_project(
     return _project_to_response(project)
 
 
-@router.get("/{project_id}/members", response_model=list[ProjectMemberResponse])
+@router.get("/{project_id}/members", response_model=PaginatedResponse[ProjectMemberResponse])
 async def list_project_members(
     project_id: str,
+    pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await ProjectsService(db).list_members(current_user.id, project_id)
+    members, total = await ProjectsService(db).list_members(
+        current_user.id, project_id, limit=pagination.limit, offset=pagination.offset
+    )
+    return paginated_response(
+        members, total=total, limit=pagination.limit, offset=pagination.offset
+    )
 
 
 @router.put("/{project_id}/members/{member_user_id}", response_model=ProjectMemberResponse)

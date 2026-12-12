@@ -3,7 +3,7 @@
 import hashlib
 import hmac
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import backend.modules.messaging.router as messaging_router_module
 import httpx
@@ -155,6 +155,34 @@ def signed(raw: bytes, secret: str) -> str:
     return "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
 
 
+def accepted_receipt_job(
+    link: MessagingLink,
+    *,
+    job_id: str,
+    event_key: str,
+    message_id: str,
+    accepted_at: datetime | None = None,
+) -> MessagingJob:
+    return MessagingJob(
+        id=job_id,
+        link_id=link.id,
+        installation_id=link.installation_id,
+        installation_scope=link.installation_scope,
+        installation_generation=link.generation,
+        binding_epoch=link.binding_epoch,
+        recipient_address=link.address,
+        provider="whatsapp",
+        event_key=event_key,
+        direction="outbound",
+        text="hello",
+        status="accepted",
+        delivery_status="accepted",
+        provider_message_id=message_id,
+        provider_accepted_at=accepted_at,
+        next_attempt_at=now(),
+    )
+
+
 async def test_generic_callback_ignores_unknown_phone_under_valid_app(messaging_db):
     db, _ = messaging_db
     _link, bot = await seed_account(db, provider="whatsapp")
@@ -228,22 +256,8 @@ async def test_invalid_receipt_time_does_not_block_later_same_status(messaging_d
 async def test_read_before_delivered_keeps_earliest_delivery_evidence(messaging_db):
     db, _ = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
-    job = MessagingJob(
-        id="receipt-job",
-        link_id=link.id,
-        installation_id=link.installation_id,
-        installation_scope=link.installation_scope,
-        installation_generation=link.generation,
-        binding_epoch=link.binding_epoch,
-        recipient_address=link.address,
-        provider="whatsapp",
-        event_key="out:receipt",
-        direction="outbound",
-        text="hello",
-        status="accepted",
-        delivery_status="accepted",
-        provider_message_id="wamid.1",
-        next_attempt_at=now(),
+    job = accepted_receipt_job(
+        link, job_id="receipt-job", event_key="out:receipt", message_id="wamid.1"
     )
     db.add(job)
     await db.commit()
@@ -272,22 +286,8 @@ async def test_read_before_delivered_keeps_earliest_delivery_evidence(messaging_
 async def test_receipt_recipient_mismatch_is_not_applied(messaging_db):
     db, _ = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
-    job = MessagingJob(
-        id="recipient-job",
-        link_id=link.id,
-        installation_id=link.installation_id,
-        installation_scope=link.installation_scope,
-        installation_generation=link.generation,
-        binding_epoch=link.binding_epoch,
-        recipient_address=link.address,
-        provider="whatsapp",
-        event_key="out:recipient",
-        direction="outbound",
-        text="hello",
-        status="accepted",
-        delivery_status="accepted",
-        provider_message_id="wamid.2",
-        next_attempt_at=now(),
+    job = accepted_receipt_job(
+        link, job_id="recipient-job", event_key="out:recipient", message_id="wamid.2"
     )
     db.add(job)
     await db.commit()
@@ -563,22 +563,8 @@ async def test_receipt_before_acceptance_applies_after_job_exists(messaging_db):
     )
     assert stored.applied_at is None
 
-    job = MessagingJob(
-        id="before-job",
-        link_id=link.id,
-        installation_id=link.installation_id,
-        installation_scope=link.installation_scope,
-        installation_generation=link.generation,
-        binding_epoch=link.binding_epoch,
-        recipient_address=link.address,
-        provider="whatsapp",
-        event_key="out:before",
-        direction="outbound",
-        text="hello",
-        status="accepted",
-        delivery_status="accepted",
-        provider_message_id="wamid.before",
-        next_attempt_at=now(),
+    job = accepted_receipt_job(
+        link, job_id="before-job", event_key="out:before", message_id="wamid.before"
     )
     db.add(job)
     await db.commit()
@@ -627,23 +613,12 @@ async def test_receipt_stale_relative_to_send_time_is_quarantined(messaging_db):
     db, _ = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
     accepted_at = now()
-    job = MessagingJob(
-        id="stale-receipt-job",
-        link_id=link.id,
-        installation_id=link.installation_id,
-        installation_scope=link.installation_scope,
-        installation_generation=link.generation,
-        binding_epoch=link.binding_epoch,
-        recipient_address=link.address,
-        provider="whatsapp",
+    job = accepted_receipt_job(
+        link,
+        job_id="stale-receipt-job",
         event_key="out:stale",
-        direction="outbound",
-        text="hello",
-        status="accepted",
-        delivery_status="accepted",
-        provider_message_id="wamid.stale",
-        provider_accepted_at=accepted_at,
-        next_attempt_at=now(),
+        message_id="wamid.stale",
+        accepted_at=accepted_at,
     )
     db.add(job)
     await db.commit()
@@ -678,22 +653,8 @@ async def test_receipt_from_unrelated_account_does_not_apply(messaging_db):
     db, _ = messaging_db
     link, _bot = await seed_account(db, provider="whatsapp")
     _other_link, other_bot = await seed_account(db, "2", provider="whatsapp")
-    job = MessagingJob(
-        id="account-receipt-job",
-        link_id=link.id,
-        installation_id=link.installation_id,
-        installation_scope=link.installation_scope,
-        installation_generation=link.generation,
-        binding_epoch=link.binding_epoch,
-        recipient_address=link.address,
-        provider="whatsapp",
-        event_key="out:account",
-        direction="outbound",
-        text="hello",
-        status="accepted",
-        delivery_status="accepted",
-        provider_message_id="wamid.account",
-        next_attempt_at=now(),
+    job = accepted_receipt_job(
+        link, job_id="account-receipt-job", event_key="out:account", message_id="wamid.account"
     )
     db.add(job)
     await db.commit()
@@ -714,23 +675,12 @@ async def test_failure_after_delivery_preserves_delivery_and_records_conflict(me
     db, _ = messaging_db
     link, bot = await seed_account(db, provider="whatsapp")
     accepted_at = now()
-    job = MessagingJob(
-        id="conflict-receipt-job",
-        link_id=link.id,
-        installation_id=link.installation_id,
-        installation_scope=link.installation_scope,
-        installation_generation=link.generation,
-        binding_epoch=link.binding_epoch,
-        recipient_address=link.address,
-        provider="whatsapp",
+    job = accepted_receipt_job(
+        link,
+        job_id="conflict-receipt-job",
         event_key="out:conflict",
-        direction="outbound",
-        text="hello",
-        status="accepted",
-        delivery_status="accepted",
-        provider_message_id="wamid.conflict",
-        provider_accepted_at=accepted_at,
-        next_attempt_at=now(),
+        message_id="wamid.conflict",
+        accepted_at=accepted_at,
     )
     db.add(job)
     await db.commit()

@@ -12,6 +12,7 @@ import io
 import logging
 import time
 import wave
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,9 +22,11 @@ from backend.core.config import settings
 from backend.core.observability import prometheus_metrics
 from backend.core.processing_policy import (
     PolicyViolation,
+    ProcessingPolicy,
     current_policy,
     ensure_audio_allowed,
     stt_engine_is_remote,
+    use_policy,
 )
 from backend.modules.speech import admission
 from backend.modules.speech.config import SpeechModeLimits, mode_limits, normalize_mode
@@ -192,6 +195,7 @@ class TranscriptionEngine:
         mode: str = "meeting",
         sample_rate: int = 16_000,
         quota_operation_id: str | None = None,
+        refresh_policy: Callable[[], Awaitable[ProcessingPolicy]] | None = None,
     ) -> EngineResult:
         """Recognize bounded PCM windows under one admission/quota reservation."""
         normalized = normalize_mode(mode)
@@ -229,7 +233,9 @@ class TranscriptionEngine:
                         normalized_audio=_pcm_to_wav(pcm, sample_rate),
                         normalized_pcm=pcm,
                     )
-                    response = await self._provider_response(info)
+                    policy = await refresh_policy() if refresh_policy else current_policy()
+                    with use_policy(policy):
+                        response = await self._provider_response(info)
                     provider = response.provider or provider
                     model = response.model or model
                     language = response.language or language
@@ -376,6 +382,7 @@ class TranscriptionEngine:
                 ) from exc
 
     async def _provider_response(self, info: AudioInfo) -> Any:
+        _ensure_audio_policy()
         started = time.perf_counter()
         try:
             if info.normalized_pcm:

@@ -484,32 +484,40 @@ async def test_service_resolves_the_database_effective_catalog(monkeypatch):
     assert effective.await_count == 2
 
 
-def test_view_marks_scope_ineligible_tools_not_executable():
-    """A tool approved by the user is not executable when its required scopes are missing."""
-    policy = registry.ReadToolPolicy(required_scopes=("issues:read",))
-    server = SERVER.model_copy(update={"read_tool_policies": {"search": policy}})
-    catalog = {"test": server}
-    item = {
-        "name": "search",
-        "description": "Search",
-        "schema": SCHEMA,
-        "version": 1,
-        "fingerprint_format": 2,
-    }
-    row = SimpleNamespace(
+@pytest.fixture
+def scope_view_row():
+    return SimpleNamespace(
         id="conn-123",
         label=None,
         organization_id=None,
         server_name="test",
-        endpoint_hash=server.endpoint_hash,
+        endpoint_hash=SERVER.endpoint_hash,
         status="connected",
         generation=1,
         discovered_at=None,
         last_checked_at=None,
         error_code=None,
-        catalog=[item],
-        approved=["mcp_conn123_" + registry.digest({"name": "search"})[:24]],
+        catalog=[
+            {
+                "name": "search",
+                "description": "Search",
+                "schema": SCHEMA,
+                "version": 1,
+                "fingerprint_format": 2,
+            }
+        ],
+        approved=[],
     )
+
+
+def test_view_marks_scope_ineligible_tools_not_executable(scope_view_row):
+    """A tool approved by the user is not executable when its required scopes are missing."""
+    policy = registry.ReadToolPolicy(required_scopes=("issues:read",))
+    server = SERVER.model_copy(update={"read_tool_policies": {"search": policy}})
+    catalog = {"test": server}
+    row = scope_view_row
+    row.endpoint_hash = server.endpoint_hash
+    row.approved = ["mcp_conn123_" + registry.digest({"name": "search"})[:24]]
     service = mcp_service.McpService(None)  # type: ignore[arg-type]
     view = service.view(row, catalog, granted_scopes=[])
     assert len(view.tools) == 1
@@ -519,32 +527,13 @@ def test_view_marks_scope_ineligible_tools_not_executable():
     assert "issues:read" in tool.eligible_reason
 
 
-def test_view_marks_scope_eligible_tools_executable():
+def test_view_marks_scope_eligible_tools_executable(scope_view_row):
     """A tool is executable when its required scopes are present."""
     policy = registry.ReadToolPolicy(required_scopes=("issues:read",))
     server = SERVER.model_copy(update={"read_tool_policies": {"search": policy}})
     catalog = {"test": server}
-    item = {
-        "name": "search",
-        "description": "Search",
-        "schema": SCHEMA,
-        "version": 1,
-        "fingerprint_format": 2,
-    }
-    row = SimpleNamespace(
-        id="conn-123",
-        label=None,
-        organization_id=None,
-        server_name="test",
-        endpoint_hash=server.endpoint_hash,
-        status="connected",
-        generation=1,
-        discovered_at=None,
-        last_checked_at=None,
-        error_code=None,
-        catalog=[item],
-        approved=[],
-    )
+    row = scope_view_row
+    row.endpoint_hash = server.endpoint_hash
     service = mcp_service.McpService(None)  # type: ignore[arg-type]
     view = service.view(row, catalog, granted_scopes=["issues:read"])
     assert len(view.tools) == 1
@@ -554,30 +543,10 @@ def test_view_marks_scope_eligible_tools_executable():
     assert tool.eligible_reason is None
 
 
-def test_view_no_required_scopes_means_executable_with_empty_scopes():
+def test_view_no_required_scopes_means_executable_with_empty_scopes(scope_view_row):
     """A tool without required scopes is executable even with no integration scopes."""
     catalog = {"test": SERVER}
-    item = {
-        "name": "search",
-        "description": "Search",
-        "schema": SCHEMA,
-        "version": 1,
-        "fingerprint_format": 2,
-    }
-    row = SimpleNamespace(
-        id="conn-123",
-        server_name="test",
-        endpoint_hash=SERVER.endpoint_hash,
-        label=None,
-        organization_id=None,
-        status="connected",
-        generation=1,
-        discovered_at=None,
-        last_checked_at=None,
-        error_code=None,
-        catalog=[item],
-        approved=[],
-    )
+    row = scope_view_row
     service = mcp_service.McpService(None)  # type: ignore[arg-type]
     view = service.view(row, catalog, granted_scopes=[])
     assert len(view.tools) == 1

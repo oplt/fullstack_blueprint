@@ -112,7 +112,10 @@ async def _run(
     stdout_limit: int = _MAX_PROBE_OUTPUT_BYTES,
     overflow_status: int = 415,
     overflow_message: str = "Unsupported audio file",
+    output_path: str | None = None,
 ) -> tuple[int, bytes]:
+    if output_path is not None:
+        await _write_input(Path(output_path), b"")
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -125,6 +128,7 @@ async def _run(
         raise SpeechError(503, "Audio inspection is unavailable") from exc
 
     output = bytearray()
+    output_size = 0
     try:
         async with asyncio.timeout(timeout_seconds):
             if process.stdout is None:
@@ -133,13 +137,17 @@ async def _run(
                 # Read at most one byte beyond the remaining budget. Do not
                 # accumulate data past the configured hard output limit.
                 chunk = await process.stdout.read(
-                    min(_READ_CHUNK_BYTES, stdout_limit - len(output) + 1)
+                    min(_READ_CHUNK_BYTES, stdout_limit - output_size + 1)
                 )
                 if not chunk:
                     break
-                if len(output) + len(chunk) > stdout_limit:
+                if output_size + len(chunk) > stdout_limit:
                     raise SpeechError(overflow_status, overflow_message)
-                output.extend(chunk)
+                output_size += len(chunk)
+                if output_path is None:
+                    output.extend(chunk)
+                else:
+                    await _write_input(Path(output_path), chunk, append=True)
             returncode = await process.wait()
     except TimeoutError:
         await _terminate(process)
@@ -306,10 +314,14 @@ async def _decode_normalized(
     return duration, normalized, pcm
 
 
-async def _write_input(path: Path, audio: bytes) -> None:
+async def _write_input(path: Path, audio: bytes, *, append: bool = False) -> None:
     # Let an in-flight disk write finish before TemporaryDirectory cleans up
     # on cancellation. Otherwise the worker thread may race directory removal.
-    task = asyncio.create_task(asyncio.to_thread(path.write_bytes, audio))
+    def write() -> None:
+        with path.open("ab" if append else "wb") as handle:
+            handle.write(audio)
+
+    task = asyncio.create_task(asyncio.to_thread(write))
     try:
         await asyncio.shield(task)
     except asyncio.CancelledError:
@@ -411,24 +423,17 @@ async def prepare_pcm_file(
         "1",
         "-f",
         "s16le",
-        "-y",
-        output_path,
+        "pipe:1",
     ]
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-    except OSError as exc:
-        raise SpeechError(503, "Audio inspection is unavailable") from exc
-    try:
-        async with asyncio.timeout(settings.STT_MEDIA_INSPECTION_SECONDS):
-            returncode = await process.wait()
-    except TimeoutError:
-        await _terminate(process)
-        raise SpeechError(422, "Recording could not be decoded") from None
+    budget, status, message = _pcm_budget(max_duration_seconds, max_pcm_bytes + _WAV_HEADER_BYTES)
+    returncode, _ = await _run(
+        command,
+        timeout_seconds=settings.STT_MEDIA_INSPECTION_SECONDS,
+        stdout_limit=budget,
+        overflow_status=status,
+        overflow_message=message,
+        output_path=output_path,
+    )
     if returncode != 0:
         raise SpeechError(415, "Unsupported audio file")
     size = await asyncio.to_thread(lambda: Path(output_path).stat().st_size)

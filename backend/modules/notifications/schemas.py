@@ -14,6 +14,11 @@ class NotificationResponse(BaseModel):
     created_at: datetime
 
 
+class NotificationCountsResponse(BaseModel):
+    total: int
+    unread: int
+
+
 class NotificationPreferenceResponse(BaseModel):
     email_enabled: bool
     push_enabled: bool

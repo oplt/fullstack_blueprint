@@ -6,25 +6,43 @@ import {
     type Notification,
     type NotificationPreferences,
 } from "@/features/notifications/api";
+import type { Paginated } from "@/lib/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { useMutationErrorToast } from "../../lib/useMutationErrorToast";
 
 export function useNotificationMutations() {
     const queryClient = useQueryClient();
     const toastMutationError = useMutationErrorToast();
+    const pageFilter = {
+        predicate: (query: { queryKey: readonly unknown[] }) =>
+            query.queryKey[0] === "notifications" && query.queryKey[1] === "page",
+    };
     const markOne = useMutation({
         mutationFn: markRead,
         onMutate: async (id) => {
             await queryClient.cancelQueries({ queryKey: queryKeys.notifications.all });
-            const previous = queryClient.getQueryData<Notification[]>(queryKeys.notifications.all);
-            queryClient.setQueryData<Notification[]>(
-                queryKeys.notifications.all,
-                (old) => old?.map((item) => (item.id === id ? { ...item, is_read: true } : item)) ?? [],
+            const previous = queryClient.getQueriesData<Paginated<Notification>>(pageFilter);
+            const counts = queryClient.getQueryData<{ total: number; unread: number }>(queryKeys.notifications.counts);
+            const wasUnread = previous.some(([, page]) => page?.items.some((item) => item.id === id && !item.is_read));
+            queryClient.setQueriesData<Paginated<Notification>>(
+                pageFilter,
+                (old) =>
+                    old && {
+                        ...old,
+                        items: old.items.map((item) => (item.id === id ? { ...item, is_read: true } : item)),
+                    },
             );
-            return { previous };
+            if (counts && wasUnread) {
+                queryClient.setQueryData(queryKeys.notifications.counts, {
+                    ...counts,
+                    unread: Math.max(0, counts.unread - 1),
+                });
+            }
+            return { previous, counts };
         },
         onError: (error, _id, context) => {
-            if (context?.previous) queryClient.setQueryData(queryKeys.notifications.all, context.previous);
+            context?.previous.forEach(([key, page]) => queryClient.setQueryData(key, page));
+            if (context?.counts) queryClient.setQueryData(queryKeys.notifications.counts, context.counts);
             toastMutationError(error, "Failed to mark notification as read.");
         },
         onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all }),
@@ -33,15 +51,18 @@ export function useNotificationMutations() {
         mutationFn: markAllRead,
         onMutate: async () => {
             await queryClient.cancelQueries({ queryKey: queryKeys.notifications.all });
-            const previous = queryClient.getQueryData<Notification[]>(queryKeys.notifications.all);
-            queryClient.setQueryData<Notification[]>(
-                queryKeys.notifications.all,
-                (old) => old?.map((item) => ({ ...item, is_read: true })) ?? [],
+            const previous = queryClient.getQueriesData<Paginated<Notification>>(pageFilter);
+            const counts = queryClient.getQueryData<{ total: number; unread: number }>(queryKeys.notifications.counts);
+            queryClient.setQueriesData<Paginated<Notification>>(
+                pageFilter,
+                (old) => old && { ...old, items: old.items.map((item) => ({ ...item, is_read: true })) },
             );
-            return { previous };
+            if (counts) queryClient.setQueryData(queryKeys.notifications.counts, { ...counts, unread: 0 });
+            return { previous, counts };
         },
         onError: (error, _variables, context) => {
-            if (context?.previous) queryClient.setQueryData(queryKeys.notifications.all, context.previous);
+            context?.previous.forEach(([key, page]) => queryClient.setQueryData(key, page));
+            if (context?.counts) queryClient.setQueryData(queryKeys.notifications.counts, context.counts);
             toastMutationError(error, "Failed to mark all notifications as read.");
         },
         onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all }),

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import math
 from collections.abc import AsyncIterator
@@ -104,23 +105,14 @@ async def reserve_speech_quota(
     limits = mode_limits(mode)
     if limits.daily_user_seconds > 0 and not user_id:
         raise SpeechError(401, "Authentication required for transcription")
-    if operation_id:
-        try:
-            quota_key = (
-                f"rate_limit:speech:quota:{{{datetime.now(UTC).date().isoformat()}}}:"
-                f"{limits.mode}:{operation_id}"
-            )
-            claimed = await get_redis_client().set(
-                quota_key, "1", ex=_DAILY_QUOTA_WINDOW_SECONDS, nx=True
-            )
-            if not claimed:
-                return
-        except Exception:
-            # Fall through to the atomic quota reservation; never silently
-            # grant unlimited usage when Redis is unavailable.
-            logger.warning("Speech quota idempotency check failed; reserving normally")
     day = datetime.now(UTC).date().isoformat()
     prefix = f"rate_limit:speech:audio:{{{day}}}:{limits.mode}"
+    operation_key = (
+        f"{prefix}:operation:{user_id}:{organization_id}:"
+        f"{hashlib.sha256(operation_id.encode()).hexdigest()}"
+        if operation_id
+        else None
+    )
     try:
         reserved = await reserve_audio_quota(
             user_key=f"{prefix}:user:{user_id}" if user_id else f"{prefix}:unused:user",
@@ -131,6 +123,7 @@ async def reserve_speech_quota(
             org_limit=limits.daily_org_seconds if organization_id else 0,
             amount=max(1, math.ceil(duration_seconds)),
             window_seconds=_DAILY_QUOTA_WINDOW_SECONDS,
+            operation_key=operation_key,
         )
     except HTTPException as exc:
         raise SpeechError(
@@ -172,30 +165,32 @@ async def acquire_slot(
 ) -> SlotLease:
     await _acquire_process(semaphore, queue_timeout)
     lease: str | None = None
-    if distributed:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + queue_timeout
-        ttl = settings.STT_CONCURRENCY_SLOT_TTL_SECONDS
-        while lease is None:
-            try:
-                lease = await acquire_concurrency_lease(key, limit, ttl)
-            except Exception as exc:
-                semaphore.release()
-                raise SpeechError(
-                    503,
-                    "Speech admission service is unavailable",
-                    kind=SpeechErrorKind.UNAVAILABLE,
-                ) from exc
-            if lease is not None:
-                break
-            if loop.time() >= deadline:
-                semaphore.release()
-                raise SpeechError(
-                    429,
-                    "Too many concurrent transcription requests",
-                    kind=SpeechErrorKind.RATE_LIMIT,
-                )
-            await asyncio.sleep(0.1)
+    try:
+        if distributed:
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + queue_timeout
+            ttl = settings.STT_CONCURRENCY_SLOT_TTL_SECONDS
+            while lease is None:
+                try:
+                    lease = await acquire_concurrency_lease(key, limit, ttl)
+                except Exception as exc:
+                    raise SpeechError(
+                        503,
+                        "Speech admission service is unavailable",
+                        kind=SpeechErrorKind.UNAVAILABLE,
+                    ) from exc
+                if lease is not None:
+                    break
+                if loop.time() >= deadline:
+                    raise SpeechError(
+                        429,
+                        "Too many concurrent transcription requests",
+                        kind=SpeechErrorKind.RATE_LIMIT,
+                    )
+                await asyncio.sleep(0.1)
+    except BaseException:
+        semaphore.release()
+        raise
     handle = SlotLease(semaphore=semaphore, key=key if distributed else None, lease=lease)
     if distributed and lease is not None:
         handle.heartbeat = asyncio.create_task(

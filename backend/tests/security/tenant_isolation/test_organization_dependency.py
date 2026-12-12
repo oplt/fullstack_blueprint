@@ -10,6 +10,8 @@ from backend.modules.identity.organizations.repository import OrganizationsRepos
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+pytestmark = [pytest.mark.security, pytest.mark.tenant_isolation]
+
 
 def _user() -> User:
     return cast(User, SimpleNamespace(id="user-1"))

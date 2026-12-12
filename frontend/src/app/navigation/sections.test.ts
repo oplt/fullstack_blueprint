@@ -20,8 +20,9 @@ describe("section navigation", () => {
 
     it("shows administration tabs only to administrators", () => {
         expect(paths("administration", false, ["observability"])).toEqual([]);
-        expect(paths("administration", true, ["observability"])).toEqual([
+        expect(paths("administration", true, ["admin_api", "settings_api", "integrations", "observability"])).toEqual([
             ROUTES.adminUsers,
+            ROUTES.adminSettings,
             ROUTES.adminIntegrations,
             ROUTES.observability,
         ]);
@@ -29,5 +30,6 @@ describe("section navigation", () => {
 
     it("gates observability on its capability", () => {
         expect(paths("administration", true, [])).not.toContain(ROUTES.observability);
+        expect(paths("administration", true, ["observability"])).toEqual([ROUTES.observability]);
     });
 });

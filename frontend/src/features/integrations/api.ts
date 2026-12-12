@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, paginationParams, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type ApiKey = {
     id: string;
@@ -36,8 +36,8 @@ export type WebhookTestResult = {
     error: string | null;
 };
 
-export async function listApiKeys(options?: ApiRequestOptions): Promise<ApiKey[]> {
-    return apiFetchItems<ApiKey>("/integrations/api-keys", options);
+export function listApiKeysPage(page: number, options?: ApiRequestOptions): Promise<Paginated<ApiKey>> {
+    return apiFetch(`/integrations/api-keys?${paginationParams({ limit: 50, offset: page * 50 })}`, options);
 }
 
 export async function createApiKey(name: string): Promise<CreatedApiKey> {
@@ -53,8 +53,8 @@ export async function revokeApiKey(apiKeyId: string): Promise<ApiKey> {
     });
 }
 
-export async function listWebhooks(options?: ApiRequestOptions): Promise<WebhookEndpoint[]> {
-    return apiFetchItems<WebhookEndpoint>("/integrations/webhooks", options);
+export function listWebhooksPage(page: number, options?: ApiRequestOptions): Promise<Paginated<WebhookEndpoint>> {
+    return apiFetch(`/integrations/webhooks?${paginationParams({ limit: 50, offset: page * 50 })}`, options);
 }
 
 export async function createWebhook(payload: {

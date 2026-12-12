@@ -1,25 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, apiFetch, apiFetchItems, apiFetchStream } from "@/lib/api";
+import { ApiError, apiFetch, apiFetchStream } from "@/lib/api";
 
-describe("apiFetchItems", () => {
+describe("apiFetch", () => {
     afterEach(() => {
         vi.unstubAllGlobals();
-    });
-
-    it("returns items without changing request behavior", async () => {
-        const fetchMock = vi.fn().mockResolvedValue(
-            new Response(JSON.stringify({ items: [{ id: "item-1" }], total: 1, limit: 50, offset: 0 }), {
-                status: 200,
-                headers: { "Content-Type": "application/json" },
-            }),
-        );
-        vi.stubGlobal("fetch", fetchMock);
-
-        const items = await apiFetchItems<{ id: string }>("/items");
-
-        expect(items).toEqual([{ id: "item-1" }]);
-        expect(fetchMock).toHaveBeenCalledWith("/api/v1/items", expect.objectContaining({ credentials: "include" }));
     });
 
     it("normalizes FastAPI validation errors with status and field messages", async () => {
@@ -50,6 +35,18 @@ describe("apiFetchItems", () => {
                 ),
         );
         await expect(apiFetch("/projects")).rejects.toMatchObject({ correlationId: "request-42" });
+    });
+
+    it("bounds Retry-After from an error response", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi
+                .fn()
+                .mockResolvedValue(
+                    Response.json({ detail: "Busy" }, { status: 429, headers: { "Retry-After": "120" } }),
+                ),
+        );
+        await expect(apiFetch("/projects")).rejects.toMatchObject({ status: 429, retryAfterMs: 30_000 });
     });
 
     it.each(["invalid id", "x".repeat(129)])("ignores malformed correlation headers: %s", async (invalidId) => {
@@ -128,6 +125,26 @@ describe("apiFetchItems", () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(2);
         expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith("/auth/refresh"))).toBe(true);
+    });
+
+    it("refreshes an expired session before sending a write, without replaying it", async () => {
+        document.cookie = "blueprint_csrf=token; Path=/";
+        const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+            if (url.endsWith("/auth/me")) return new Response(null, { status: 401 });
+            if (url.endsWith("/auth/refresh")) return new Response(null, { status: 204 });
+            return Response.json({ id: "created" }, { status: 201 });
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        try {
+            await expect(apiFetch("/projects", { method: "POST", body: "{}" })).resolves.toEqual({ id: "created" });
+            expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+                "/api/v1/auth/me",
+                "/api/v1/auth/refresh",
+                "/api/v1/projects",
+            ]);
+        } finally {
+            document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+        }
     });
 
     it("still attempts rotation if the session probe fails", async () => {

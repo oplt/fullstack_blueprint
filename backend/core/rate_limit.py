@@ -41,6 +41,9 @@ end
 return removed
 """
 _RESERVE_AUDIO_QUOTA = """
+if #KEYS == 3 and redis.call('EXISTS', KEYS[3]) == 1 then
+    return 1
+end
 local user_limit = tonumber(ARGV[1])
 local org_limit = tonumber(ARGV[2])
 local amount = tonumber(ARGV[3])
@@ -70,6 +73,9 @@ if org_enabled == 1 and org_limit > 0 then
     if redis.call('TTL', KEYS[2]) < 0 then
         redis.call('EXPIRE', KEYS[2], window)
     end
+end
+if #KEYS == 3 then
+    redis.call('SET', KEYS[3], '1', 'EX', window)
 end
 return 1
 """
@@ -157,7 +163,7 @@ class ConcurrencyLimitExceeded(Exception):
     """Raised when the distributed concurrency limit is saturated."""
 
 
-async def reserve_audio_quota(
+async def reserve_audio_quota(  # noqa: PLR0913 - atomic counters and optional retry key
     *,
     user_key: str | None,
     org_key: str | None,
@@ -165,11 +171,13 @@ async def reserve_audio_quota(
     org_limit: int,
     amount: int,
     window_seconds: int,
+    operation_key: str | None = None,
 ) -> bool:
     """Atomically reserve user and organization audio seconds.
 
     Reservation either increments both enabled counters or neither, so a
-    rejected organization quota never silently consumes the user quota.
+    rejected organization quota never silently consumes the user quota. An optional
+    operation key is recorded only with a successful reservation in the same script.
     """
 
     if amount < 0:
@@ -183,9 +191,10 @@ async def reserve_audio_quota(
     try:
         reserved = await get_redis_client().eval(
             _RESERVE_AUDIO_QUOTA,
-            2,
+            3 if operation_key else 2,
             user_key or _UNUSED_KEY,
             org_key or _UNUSED_KEY,
+            *([operation_key] if operation_key else []),
             user_limit,
             org_limit,
             amount,

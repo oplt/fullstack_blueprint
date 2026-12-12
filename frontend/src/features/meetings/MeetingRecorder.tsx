@@ -7,16 +7,36 @@ import { useAuth } from "@/features/identity/authContext";
 
 import { useMeetingRecorder } from "./useMeetingRecorder";
 
-// eslint-disable-next-line complexity
 export function MeetingRecorder({ meetingId, recordingId }: { meetingId: string; recordingId: string | null }) {
-    const [consent, setConsent] = useState(false);
     const { currentUser } = useAuth();
+    return (
+        <MeetingRecorderSession
+            key={`${meetingId}:${currentUser?.id ?? ""}`}
+            meetingId={meetingId}
+            recordingId={recordingId}
+            userId={currentUser?.id}
+        />
+    );
+}
+
+// eslint-disable-next-line complexity
+function MeetingRecorderSession({
+    meetingId,
+    recordingId,
+    userId,
+}: {
+    meetingId: string;
+    recordingId: string | null;
+    userId?: string;
+}) {
+    const [consent, setConsent] = useState(false);
     const {
         waveformRef,
         statusLabel,
         formattedDuration,
         error,
         recording,
+        hasReservation,
         busy,
         audioReady,
         recoveries,
@@ -27,7 +47,7 @@ export function MeetingRecorder({ meetingId, recordingId }: { meetingId: string;
         stop,
         abort,
         retryUpload,
-    } = useMeetingRecorder(meetingId, recordingId, currentUser?.id);
+    } = useMeetingRecorder(meetingId, recordingId, userId);
     return (
         <section className="flex flex-col gap-3 rounded-lg border border-border p-3" aria-label="Meeting recorder">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -74,7 +94,7 @@ export function MeetingRecorder({ meetingId, recordingId }: { meetingId: string;
                                     type="button"
                                     size="sm"
                                     variant="secondary"
-                                    disabled={busy || recording}
+                                    disabled={busy || recording || !consent || !userId}
                                     onClick={() => void recover(item.id)}
                                 >
                                     Recover
@@ -101,13 +121,13 @@ export function MeetingRecorder({ meetingId, recordingId }: { meetingId: string;
                 ) : (
                     <Button
                         type="button"
-                        disabled={busy || audioReady || !consent || !currentUser}
+                        disabled={busy || audioReady || hasReservation || !consent || !userId}
                         onClick={() => void start()}
                     >
-                        <Mic className="size-4" /> Record meeting
+                        <Mic className="size-4" /> {hasReservation ? "Recording already reserved" : "Record meeting"}
                     </Button>
                 )}
-                {recording ? (
+                {recording || hasReservation ? (
                     <Button type="button" variant="outline" disabled={busy} onClick={() => void abort()}>
                         Cancel recording
                     </Button>

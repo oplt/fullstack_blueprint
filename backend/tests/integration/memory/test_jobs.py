@@ -543,6 +543,7 @@ async def test_queue_carries_ids_and_policy_without_raw_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     dispatch = AsyncMock()
+    monkeypatch.setattr(settings, "MEMORY_ENABLED", True)
     monkeypatch.setattr(jobs, "resolve_celery_task", lambda _: object())
     monkeypatch.setattr(jobs, "dispatch_background_job", dispatch)
 

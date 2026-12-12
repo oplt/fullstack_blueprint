@@ -4,7 +4,9 @@ import { NotificationPreferencesForm } from "./NotificationPreferencesForm";
 import { MarkAllReadButton } from "./MarkAllReadButton";
 import { EmptyState } from "../../components/Feedback";
 import { useNotificationPreferences } from "./useNotificationPreferences";
-import { useNotifications } from "./useNotifications";
+import { useNotificationCounts, useNotificationsPage } from "./useNotifications";
+import { useState } from "react";
+import { PaginationControls } from "@/components/ui/pagination";
 import { useNotificationMutations } from "./useNotificationMutations";
 import { MetricGrid } from "../../components/Metrics";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
@@ -14,8 +16,12 @@ import { WorkspaceSplit } from "../../components/ui/WorkspaceSplit";
 import { Navigate } from "react-router-dom";
 import { ROUTES } from "../../app/routes";
 
+// eslint-disable-next-line complexity
 export function NotificationsContent() {
-    const { data: notifications, isLoading, isError, error, refetch } = useNotifications();
+    const [page, setPage] = useState(0);
+    const { data: notificationsPage, isLoading, isError, error, refetch } = useNotificationsPage(page);
+    const notifications = notificationsPage?.items;
+    const counts = useNotificationCounts();
     const prefsQuery = useNotificationPreferences();
     const prefs = prefsQuery.data;
     const {
@@ -23,8 +29,8 @@ export function NotificationsContent() {
         markAll: markAllMutation,
         preferences: prefsMutation,
     } = useNotificationMutations();
-    const unreadCount = notifications?.filter((item) => !item.is_read).length ?? 0;
-    const totalCount = notifications?.length ?? 0;
+    const unreadCount = counts.data?.unread ?? 0;
+    const totalCount = counts.data?.total ?? 0;
     const enabledChannels = prefs
         ? [prefs.email_enabled, prefs.push_enabled, prefs.marketing_enabled].filter(Boolean).length
         : 0;
@@ -39,14 +45,14 @@ export function NotificationsContent() {
                     value={unreadCount}
                     description="Fresh activity that still needs attention"
                     icon={<BellRing />}
-                    loading={isLoading}
+                    loading={counts.isLoading}
                 />
                 <StatCard
                     label="All notifications"
                     value={totalCount}
                     description="Historical inbox items available for review"
                     icon={<Mail />}
-                    loading={isLoading}
+                    loading={counts.isLoading}
                     color="secondary"
                 />
                 <StatCard
@@ -96,6 +102,14 @@ export function NotificationsContent() {
                                 })}
                             </div>
                         </QueryBoundary>
+                        {notificationsPage && notificationsPage.total > notificationsPage.limit && (
+                            <PaginationControls
+                                count={notificationsPage.total}
+                                page={page}
+                                rowsPerPage={notificationsPage.limit}
+                                onPageChange={setPage}
+                            />
+                        )}
                     </SectionCard>
                 }
                 side={<NotificationPreferencesForm query={prefsQuery} mutation={prefsMutation} />}

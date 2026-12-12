@@ -381,7 +381,7 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             identifier="webhooks",
             label="Webhooks",
             description="Configured outbound event delivery endpoints.",
-            dependencies=("identity",),
+            dependencies=("integrations",),
             required_permissions=("webhooks.read", "webhooks.manage"),
             database_dependencies=("webhook_endpoints",),
             optional_integrations=("outbound_http",),
@@ -390,9 +390,18 @@ CAPABILITY_REGISTRY = CapabilityRegistry(
             identifier="api_keys",
             label="API Keys",
             description="User-managed credentials for integrations and automation.",
-            dependencies=("identity",),
+            dependencies=("integrations",),
             required_permissions=("api_keys.read", "api_keys.manage"),
             database_dependencies=("api_keys",),
+        ),
+        CapabilityDefinition(
+            identifier="integrations",
+            label="Integrations",
+            description="API keys and outbound webhook configuration.",
+            dependencies=("identity",),
+            deployment_flag="INTEGRATIONS_ENABLED",
+            router="backend.modules.integrations.router:router",
+            database_dependencies=("api_keys", "webhook_endpoints"),
         ),
     )
 )

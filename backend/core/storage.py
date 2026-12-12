@@ -16,6 +16,22 @@ class ObjectStorageError(RuntimeError):
     pass
 
 
+def _storage_error_code(exc: BaseException) -> str:
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        error = response.get("Error")
+        code = error.get("Code") if isinstance(error, dict) else None
+        if code:
+            sanitized = "".join(
+                character
+                for character in str(code).lower()
+                if character.isalnum() or character == "-"
+            )[:40]
+            if sanitized:
+                return sanitized
+    return "unavailable"
+
+
 AVATAR_CACHE_CONTROL = "public, max-age=31536000, immutable"
 PRIVATE_UPLOAD_CACHE_CONTROL = "private, max-age=3600"
 
@@ -79,13 +95,36 @@ class ObjectStorage:
         await asyncio.to_thread(_ensure_bucket)
 
     async def check_connection(self) -> bool:
+        return await self.check_connection_status() == "ready"
+
+    async def check_connection_status(self) -> str:
+        """Return a safe operational status without exposing provider details."""
+
         if not self.is_configured:
-            return False
+            return "not-configured"
         try:
             await asyncio.to_thread(self._client.head_bucket, Bucket=settings.STORAGE_BUCKET)
-            return True
-        except Exception:
-            return False
+            return "ready"
+        except Exception as exc:
+            code = _storage_error_code(exc)
+            reason = {
+                "accessdenied": "forbidden",
+                "forbidden": "forbidden",
+                "403": "forbidden",
+                "401": "authentication-failed",
+                "invalidaccesskeyid": "authentication-failed",
+                "signaturedoesnotmatch": "authentication-failed",
+                "nosuchbucket": "bucket-missing",
+                "404": "bucket-missing",
+                "notfound": "bucket-missing",
+            }.get(code, "unavailable")
+            logger.warning(
+                "Object storage health check failed reason=%s error_type=%s provider_code=%s",
+                reason,
+                type(exc).__name__,
+                code,
+            )
+            return reason
 
     async def upload_bytes(
         self,

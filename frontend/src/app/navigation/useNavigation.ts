@@ -20,6 +20,7 @@ type AvailabilityContext = {
 
 function isItemAvailable(item: NavigationItem, context: AvailabilityContext): boolean {
     if (item.adminOnly && !context.isAdmin) return false;
+    if (item.serverFeature && !context.features.includes(item.serverFeature)) return false;
     const capabilityAvailable = item.capability
         ? capabilityAvailability(item.capability, context.configuration, context.server).available
         : true;
@@ -40,6 +41,7 @@ function resolveItem(
     pathname: string,
     translate: (key: string) => string,
 ): ResolvedNavigationItem | undefined {
+    if (item.adminOnly && !context.isAdmin) return undefined;
     const childItems = [...(item.children ?? [])].sort((left, right) => left.order - right.order);
     const children = childItems
         .map((child) => resolveItem(child, context, pathname, translate))

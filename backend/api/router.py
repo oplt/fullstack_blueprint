@@ -6,14 +6,15 @@ from backend.core.config import Settings, settings
 from backend.core.features import CAPABILITY_REGISTRY
 from backend.modules.identity.auth_routes import router as auth_router
 from backend.modules.identity.router import profile_router, users_router
-from backend.modules.integrations.router import router as integrations_router
-
-
-async def require_ai_module() -> None:
-    CAPABILITY_REGISTRY.require_deployment_enabled("ai", settings)
 
 
 def build_api_router(capability_settings: Settings = settings) -> APIRouter:
+    async def require_ai_module() -> None:
+        CAPABILITY_REGISTRY.require_deployment_enabled("ai", capability_settings)
+
+    async def require_integrations_module() -> None:
+        CAPABILITY_REGISTRY.require_deployment_enabled("integrations", capability_settings)
+
     router = APIRouter(prefix="/api/v1")
     router.include_router(auth_router, prefix="/auth", tags=["auth"])
     router.include_router(capabilities_router, prefix="/capabilities", tags=["capabilities"])
@@ -58,7 +59,14 @@ def build_api_router(capability_settings: Settings = settings) -> APIRouter:
         )
     router.include_router(users_router, prefix="/users", tags=["users"])
     router.include_router(profile_router, prefix="/profile", tags=["profile"])
-    router.include_router(integrations_router, prefix="/integrations", tags=["integrations"])
+    include_registered_router(
+        router,
+        "integrations",
+        capability_settings=capability_settings,
+        prefix="/integrations",
+        tag="integrations",
+        dependencies=[Depends(require_integrations_module)],
+    )
     return router
 
 

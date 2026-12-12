@@ -233,7 +233,7 @@ class MeetingAnalysisService:
         on_chunk: Callable[[int, MeetingAnalysis], Awaitable[None]] | None = None,
     ) -> MeetingAnalysis:
         if not segments:
-            return MeetingAnalysis(summary="")
+            raise MeetingAnalysisUnavailable("Meeting analysis requires transcript segments")
         if self.model_name is None:
             self._prepare_model()
         provider_key, model = self.provider_key, self.model_name
@@ -241,31 +241,36 @@ class MeetingAnalysisService:
             raise MeetingAnalysisUnavailable("Meeting analysis model is unavailable")
         chunks = self.plan_chunks(segments)
         planned_tokens = sum(
-            len(json.dumps(chunk, ensure_ascii=False).encode()) // 4 for chunk in chunks
+            self.count_tokens(json.dumps(chunk, ensure_ascii=False)) for chunk in chunks
         )
         if planned_tokens > settings.MEETING_ANALYSIS_MAX_TOTAL_TOKENS:
             raise MeetingAnalysisUnavailable("Meeting analysis input exceeds the total budget")
         cached = cached or {}
-        semaphore = asyncio.Semaphore(self.concurrency)
 
         async def extract(index: int, chunk: list[dict]) -> tuple[int, MeetingAnalysis]:
             if index in cached:
                 validate_candidates([*cached[index].decisions, *cached[index].commitments], chunk)
                 return index, cached[index]
-            async with semaphore:
-                result = await self._extract_chunk(
-                    provider_key=provider_key,
-                    model=model,
-                    segments=chunk,
-                    meeting_date=meeting_date,
-                )
+            result = await self._extract_chunk(
+                provider_key=provider_key,
+                model=model,
+                segments=chunk,
+                meeting_date=meeting_date,
+            )
             if on_chunk is not None:
                 await on_chunk(index, result)
             return index, result
 
-        tasks = [asyncio.create_task(extract(i, chunk)) for i, chunk in enumerate(chunks)]
+        pending = iter(enumerate(chunks))
+        parts: list[tuple[int, MeetingAnalysis]] = []
+
+        async def worker() -> None:
+            for index, chunk in pending:
+                parts.append(await extract(index, chunk))
+
+        tasks = [asyncio.create_task(worker()) for _ in range(min(self.concurrency, len(chunks)))]
         try:
-            parts = await asyncio.gather(*tasks)
+            await asyncio.gather(*tasks)
         except BaseException:
             for task in tasks:
                 task.cancel()

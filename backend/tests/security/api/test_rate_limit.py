@@ -142,3 +142,26 @@ async def test_audio_quota_rejects_when_org_limit_exceeded(monkeypatch):
         amount=10,
         window_seconds=60,
     )
+
+
+@pytest.mark.asyncio
+async def test_quota_idempotency_joins_the_atomic_reservation(monkeypatch):
+    client = AsyncMock()
+    client.eval.return_value = 1
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: client)
+    assert await rate_limit.reserve_audio_quota(
+        user_key="quota:{day}:user",
+        org_key="quota:{day}:org",
+        user_limit=100,
+        org_limit=100,
+        amount=10,
+        window_seconds=60,
+        operation_key="quota:{day}:request",
+    )
+    assert client.eval.await_args.args[1:5] == (
+        3,
+        "quota:{day}:user",
+        "quota:{day}:org",
+        "quota:{day}:request",
+    )
+    client.set.assert_not_awaited()

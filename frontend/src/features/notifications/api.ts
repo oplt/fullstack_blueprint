@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, paginationParams, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type Notification = {
     id: string;
@@ -15,8 +15,12 @@ export type NotificationPreferences = {
     marketing_enabled: boolean;
 };
 
-export async function getNotifications(options?: ApiRequestOptions): Promise<Notification[]> {
-    return apiFetchItems<Notification>("/notifications", options);
+export function listNotifications(page: number, options?: ApiRequestOptions): Promise<Paginated<Notification>> {
+    return apiFetch(`/notifications?${paginationParams({ limit: 50, offset: page * 50 })}`, options);
+}
+
+export function getNotificationCounts(options?: ApiRequestOptions): Promise<{ total: number; unread: number }> {
+    return apiFetch("/notifications/counts", options);
 }
 
 export async function markRead(id: string): Promise<void> {

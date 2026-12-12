@@ -2,7 +2,7 @@ import { notify } from "../../lib/notify";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import {
     createProjectTask,
@@ -56,6 +56,7 @@ export function useProjectDetail() {
     const navigate = useNavigate();
     const client = useQueryClient();
     const [taskView, setTaskView] = useState<TaskView>("board");
+    const [taskPage, setTaskPage] = useState(0);
     const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
     const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
     const taskForm = useForm<TaskDraft>({
@@ -71,8 +72,8 @@ export function useProjectDetail() {
         enabled: Boolean(projectId),
     });
     const tasksQuery = useQuery({
-        queryKey: queryKeys.projects.tasks(projectId),
-        queryFn: ({ signal }) => listProjectTasks(projectId, { signal }),
+        queryKey: [...queryKeys.projects.tasks(projectId), "page", taskPage],
+        queryFn: ({ signal }) => listProjectTasks(projectId, { signal }, { limit: 50, offset: taskPage * 50 }),
         enabled: Boolean(projectId),
     });
     const summaryQuery = useQuery({
@@ -80,10 +81,13 @@ export function useProjectDetail() {
         queryFn: ({ signal }) => getProjectTaskSummary(projectId, { signal }),
         enabled: Boolean(projectId),
     });
-    const usersQuery = useQuery({
+    const usersQuery = useInfiniteQuery({
         queryKey: queryKeys.projects.members(projectId),
-        queryFn: ({ signal }) => listProjectMembers(projectId, { signal }),
+        queryFn: ({ signal, pageParam }) => listProjectMembers(projectId, { signal }, { limit: 50, offset: pageParam }),
         enabled: Boolean(projectId) && taskDrawerOpen,
+        initialPageParam: 0,
+        getNextPageParam: (lastPage) =>
+            lastPage.offset + lastPage.limit < lastPage.total ? lastPage.offset + lastPage.limit : undefined,
     });
     const orderedTasks = useMemo(() => sortTasks(tasksQuery.data?.items ?? []), [tasksQuery.data]);
     const selectedTask = orderedTasks.find((task) => task.id === selectedTaskId) ?? null;
@@ -141,7 +145,7 @@ export function useProjectDetail() {
                 before_task_id: vars.beforeTaskId,
             }),
         onMutate: async (vars) => {
-            const taskKey = queryKeys.projects.tasks(projectId);
+            const taskKey = [...queryKeys.projects.tasks(projectId), "page", taskPage];
             await client.cancelQueries({ queryKey: taskKey });
             const previous = client.getQueryData<Paginated<ProjectTask>>(taskKey);
             if (previous) {
@@ -150,11 +154,11 @@ export function useProjectDetail() {
                     items: moveTaskInList(previous.items, vars.taskId, vars.status, vars.beforeTaskId),
                 });
             }
-            return { previous };
+            return { previous, taskKey };
         },
         onError: (_error, _vars, context) => {
             if (context?.previous) {
-                client.setQueryData(queryKeys.projects.tasks(projectId), context.previous);
+                client.setQueryData(context.taskKey, context.previous);
             }
             notify({ message: "Failed to move task.", severity: "error" });
         },
@@ -200,6 +204,8 @@ export function useProjectDetail() {
         selectedTask,
         selectedTaskId,
         taskView,
+        taskPage,
+        setTaskPage,
         setTaskView,
         taskForm,
         taskError,

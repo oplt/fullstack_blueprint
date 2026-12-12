@@ -8,6 +8,7 @@ import { SectionCard } from "@/components/Section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PaginationControls } from "@/components/ui/pagination";
 import { queryKeys } from "@/lib/queryKeys";
 
 import { listMeetings } from "./api";
@@ -19,9 +20,10 @@ function dateLabel(value: string) {
 
 export default function MeetingsPage() {
     const [creating, setCreating] = useState(false);
+    const [page, setPage] = useState(0);
     const meetings = useQuery({
-        queryKey: queryKeys.meetings.all,
-        queryFn: ({ signal }) => listMeetings({ limit: 50 }, { signal }),
+        queryKey: [...queryKeys.meetings.all, page],
+        queryFn: ({ signal }) => listMeetings({ limit: 50, offset: page * 50 }, { signal }),
     });
 
     return (
@@ -76,6 +78,14 @@ export default function MeetingsPage() {
                                 </li>
                             ))}
                         </ul>
+                    )}
+                    {meetings.data && meetings.data.total > 50 && (
+                        <PaginationControls
+                            count={meetings.data.total}
+                            page={page}
+                            rowsPerPage={50}
+                            onPageChange={setPage}
+                        />
                     )}
                 </SectionCard>
             </Stack>

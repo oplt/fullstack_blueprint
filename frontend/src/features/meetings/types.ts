@@ -31,6 +31,9 @@ export type MeetingTranscript = {
     edited_transcript_id?: string | null;
     text: string;
     canonical_text: string;
+    raw_text: string | null;
+    raw_version: number | null;
+    corrected: boolean;
     language?: string | null;
     segments: MeetingTranscriptSegment[];
 };

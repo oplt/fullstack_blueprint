@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AdvancedSettings } from "../../components/ui/AdvancedSettings";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { ActionBar } from "../../components/PageLayout";
+import { PaginationControls } from "@/components/ui/pagination";
 import type { AiStudioModel } from "./useAiStudioView";
 
 export function VersionList({ model }: { model: AiStudioModel }) {
@@ -22,7 +23,7 @@ export function VersionList({ model }: { model: AiStudioModel }) {
         <section className="flex min-w-0 flex-col gap-3 border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base/6 font-semibold">Versions</h3>
-                <Badge variant="secondary">{selectedTemplateVersions.length}</Badge>
+                <Badge variant="secondary">{model.versionsPage?.total ?? selectedTemplateVersions.length}</Badge>
             </div>
             {versionsIsError && (
                 <QueryErrorAlert
@@ -112,6 +113,14 @@ export function VersionList({ model }: { model: AiStudioModel }) {
                         No versions yet. Create the first version for this template above.
                     </p>
                 )
+            )}
+            {model.versionsPage && model.versionsPage.total > model.versionsPage.limit && (
+                <PaginationControls
+                    count={model.versionsPage.total}
+                    page={model.versionPage}
+                    rowsPerPage={model.versionsPage.limit}
+                    onPageChange={model.setVersionPage}
+                />
             )}
         </section>
     );

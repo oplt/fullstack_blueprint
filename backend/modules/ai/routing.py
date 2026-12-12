@@ -179,7 +179,7 @@ def _provider_configured(provider_key: str) -> bool:
 
 class ModelRegistry:
     def __init__(self, specs: tuple[ModelSpec, ...] | None = None) -> None:
-        self._specs = {spec.key: spec for spec in (specs or self._load_specs())}
+        self._specs = {spec.key: spec for spec in (self._load_specs() if specs is None else specs)}
 
     @staticmethod
     def _load_specs() -> tuple[ModelSpec, ...]:

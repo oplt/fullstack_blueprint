@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
     createWave: vi.fn(),
@@ -57,6 +57,7 @@ async function mountRecorder() {
 }
 
 describe("useAudioRecorder", () => {
+    afterEach(() => vi.unstubAllGlobals());
     beforeEach(() => {
         vi.clearAllMocks();
     });
@@ -200,4 +201,52 @@ describe("useAudioRecorder", () => {
         expect(wave.destroy).toHaveBeenCalledTimes(1);
         expect(result.current.status).toBe("error");
     });
+    it.each([
+        { sequences: [0, 1], final: true, totalBytes: 4, expired: false, complete: true },
+        { sequences: [0, 1], final: false, totalBytes: 4, expired: false, complete: false },
+        { sequences: [0, 2], final: true, totalBytes: 4, expired: false, complete: false },
+        { sequences: [0, 1], final: true, totalBytes: 6, expired: false, complete: false },
+        { sequences: [0, 1], final: true, totalBytes: 4, expired: true, complete: false },
+        { sequences: [], final: true, totalBytes: undefined, legacyBlob: "abcd", expired: false, complete: false },
+        { sequences: [], final: true, totalBytes: undefined, legacyBlob: "", expired: false, complete: false },
+    ])(
+        "requires complete native recovery checkpoints: %j",
+        async ({ sequences, final, totalBytes, expired, complete, legacyBlob = "" }) => {
+            const entries = sequences.map((sequence) => ({
+                sequence,
+                blob: new Blob(["ab"]),
+                expiresAt: Date.now() + 60_000,
+                totalBytes,
+            }));
+            if (final)
+                entries.push({
+                    sequence: -1,
+                    blob: new Blob([legacyBlob]),
+                    totalBytes,
+                    expiresAt: expired ? 0 : Date.now() + 60_000,
+                });
+            const transaction = {
+                oncomplete: () => undefined,
+                objectStore: () => ({
+                    getAll: () => {
+                        queueMicrotask(() => transaction.oncomplete());
+                        return { result: entries };
+                    },
+                }),
+            };
+            const database = { transaction: () => transaction, close: vi.fn() };
+            vi.stubGlobal("indexedDB", {
+                open: () => {
+                    const request = { result: database, onsuccess: () => undefined };
+                    queueMicrotask(() => request.onsuccess());
+                    return request;
+                },
+            });
+            vi.stubGlobal("IDBKeyRange", { bound: vi.fn() });
+            const { result } = renderHook(() => useAudioRecorder(undefined, { recoveryScope: "user:meeting" }));
+            const upload = await result.current.recoveryUpload("capture");
+            expect(upload.complete).toBe(complete);
+            expect(upload.chunks.map((chunk) => chunk.sequence)).toEqual(sequences);
+        },
+    );
 });

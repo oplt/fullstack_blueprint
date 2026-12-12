@@ -14,21 +14,6 @@ class EnvFileStore:
         self.path = path
         self.lock_path = path.with_suffix(f"{path.suffix}.lock")
 
-    def update(
-        self,
-        updates: dict[str, str],
-        *,
-        parse_line: Callable[[str], tuple[str, str] | None],
-    ) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.lock_path.open("a+", encoding="utf-8") as lock_file:
-            os.chmod(self.lock_path, 0o600)
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            try:
-                self._write_atomic(self._merge(updates, parse_line=parse_line))
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-
     def update_from_current(
         self,
         transform: Callable[[dict[str, str]], dict[str, str]],
@@ -54,15 +39,6 @@ class EnvFileStore:
                 return updates
             finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-
-    def _merge(
-        self,
-        updates: dict[str, str],
-        *,
-        parse_line: Callable[[str], tuple[str, str] | None],
-    ) -> list[str]:
-        existing = self.path.read_text(encoding="utf-8").splitlines() if self.path.exists() else []
-        return self._merge_lines(existing, updates, parse_line)
 
     @staticmethod
     def _merge_lines(

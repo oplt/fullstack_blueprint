@@ -6,11 +6,29 @@ import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { recordToKeyValueItems } from "../../components/jsonDisplay";
 import { RunStatusBadge } from "../../components/RunStatus";
 import { Skeleton } from "../../components/ui/skeleton";
+import { PaginationControls } from "@/components/ui/pagination";
 import { formatDateTime } from "@/lib/formatters";
 import type { AiEvaluationRun } from "./evaluationsApi";
 import type { AiStudioModel } from "./useAiStudioView";
 
 type Props = { model: AiStudioModel };
+
+function shouldShowEmptyCases(selectedId: string, hasError: boolean): boolean {
+    return Boolean(selectedId) && !hasError;
+}
+
+function CasePagination({ model }: Props) {
+    const page = model.casesPage;
+    if (!page || page.total <= page.limit) return null;
+    return (
+        <PaginationControls
+            count={page.total}
+            page={model.casePage}
+            rowsPerPage={page.limit}
+            onPageChange={model.setCasePage}
+        />
+    );
+}
 
 function evaluationRunSummary(run: AiEvaluationRun): string {
     if (run.status === "queued") return `Queued (${run.total_cases} cases)...`;
@@ -42,7 +60,7 @@ function EvaluationCaseList({ model }: Props) {
         <section className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm/5 font-medium">Dataset cases</h4>
-                <Badge variant="secondary">{selectedDatasetCases.length}</Badge>
+                <Badge variant="secondary">{model.casesPage?.total ?? selectedDatasetCases.length}</Badge>
             </div>
             {selectedDatasetId && datasetCasesIsError && (
                 <QueryErrorAlert
@@ -84,11 +102,12 @@ function EvaluationCaseList({ model }: Props) {
                         </div>
                     ))}
                 </div>
-            ) : selectedDatasetId && !datasetCasesIsError ? (
+            ) : shouldShowEmptyCases(selectedDatasetId, datasetCasesIsError) ? (
                 <p role="status" className="text-sm text-muted-foreground">
                     No cases in this dataset yet. Add one above to benchmark the prompt.
                 </p>
             ) : null}
+            <CasePagination model={model} />
         </section>
     );
 }
@@ -101,7 +120,7 @@ function EvaluationRunList({ model }: Props) {
         <section className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm/5 font-medium">Recent evaluation runs</h4>
-                <Badge variant="secondary">{evaluationRuns.length}</Badge>
+                <Badge variant="secondary">{model.evaluationRunsPage?.total ?? evaluationRuns.length}</Badge>
             </div>
             {evaluationRunsIsError && (
                 <QueryErrorAlert
@@ -135,6 +154,14 @@ function EvaluationRunList({ model }: Props) {
                 <p role="status" className="text-sm text-muted-foreground">
                     No evaluation runs yet. Select a dataset and prompt version to start one.
                 </p>
+            )}
+            {model.evaluationRunsPage && model.evaluationRunsPage.total > model.evaluationRunsPage.limit && (
+                <PaginationControls
+                    count={model.evaluationRunsPage.total}
+                    page={model.runPage}
+                    rowsPerPage={model.evaluationRunsPage.limit}
+                    onPageChange={model.setRunPage}
+                />
             )}
         </section>
     );

@@ -1,7 +1,9 @@
+import asyncio
 import shutil
 import subprocess
 import wave
 from io import BytesIO
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from backend.core.config import settings
@@ -163,3 +165,80 @@ async def test_inspect_rejects_overlong_audio(monkeypatch):
     with pytest.raises(SpeechError) as error:
         await inspect_audio(_wav_bytes(1.0), "recording.wav")
     assert error.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_pcm_file_decode_cancellation_terminates_child(monkeypatch, tmp_path):
+
+    process = Mock(returncode=None)
+    started = asyncio.Event()
+
+    async def blocked(*_args):
+        started.set()
+        await asyncio.Event().wait()
+
+    process.wait = blocked
+    process.stdout.read = blocked
+    process.communicate = AsyncMock(return_value=(b"", b""))
+    monkeypatch.setattr(
+        media,
+        "_probe",
+        AsyncMock(
+            return_value={
+                "streams": [
+                    {
+                        "codec_type": "audio",
+                        "codec_name": "pcm_s16le",
+                        "channels": 1,
+                        "sample_rate": "16000",
+                    }
+                ]
+            }
+        ),
+    )
+    monkeypatch.setattr(media.asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
+    monkeypatch.setattr(media, "_tool", lambda name: name)
+    task = asyncio.create_task(
+        media.prepare_pcm_file(
+            "input.wav",
+            "recording.wav",
+            str(tmp_path / "output.pcm"),
+            max_duration_seconds=1,
+            max_pcm_bytes=32000,
+        )
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    process.kill.assert_called_once()
+    process.communicate.assert_awaited_once()
+
+
+@_FFMPEG_AVAILABLE
+@pytest.mark.asyncio
+async def test_pcm_file_decode_enforces_output_limit_before_writing_all_audio(tmp_path):
+    source = tmp_path / "input.wav"
+    output = tmp_path / "output.pcm"
+    source.write_bytes(_wav_bytes(1.0))
+    with pytest.raises(SpeechError) as error:
+        await media.prepare_pcm_file(
+            str(source), "recording.wav", str(output), max_duration_seconds=2, max_pcm_bytes=1000
+        )
+    assert error.value.status_code == 413
+    assert output.stat().st_size <= 1000
+
+
+@_FFMPEG_AVAILABLE
+@pytest.mark.asyncio
+async def test_pcm_spooling_and_windows_preserve_all_samples(tmp_path):
+    source = tmp_path / "input.wav"
+    output = tmp_path / "output.pcm"
+    source.write_bytes(_wav_bytes(1.0))
+    duration = await media.prepare_pcm_file(
+        str(source), "recording.wav", str(output), max_duration_seconds=2, max_pcm_bytes=40000
+    )
+    windows = list(media.iter_pcm_windows(str(output), window_seconds=0.25, overlap_seconds=0))
+    assert duration == 1.0
+    assert [offset for _pcm, offset in windows] == [0, 250, 500, 750]
+    assert b"".join(pcm for pcm, _offset in windows) == b"\0\0" * 16000

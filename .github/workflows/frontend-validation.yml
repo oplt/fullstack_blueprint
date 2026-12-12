@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Backend lint and regression tests are owned by backend-quality.yml.
   frontend:
     name: Frontend static and component checks
     runs-on: ubuntu-latest
@@ -99,52 +100,6 @@ jobs:
             echo "- Passed: lock install, audit threshold, lint, TypeScript, API contract, unit/component, axe, production build, PWA artifact, bundle budget, and Storybook checks when this job succeeds."
             echo "- Skipped: backend-dependent browser journeys are executed only in the disposable-service E2E job."
             echo "- Blocked: a failing step is reported by GitHub Actions; no unexecuted test is counted as passed."
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  backend:
-    name: Backend lint and integration tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          version: "0.13.9"
-      - name: Install locked backend dependencies
-        run: uv sync --locked --all-extras
-        working-directory: backend
-      - name: Install audio inspection dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          ffmpeg -version
-          ffprobe -version
-      - name: Check backend formatting and lint
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-        working-directory: backend
-      - name: Run backend tests
-        run: uv run pytest tests --junitxml=backend-test-results.xml
-        working-directory: backend
-      - name: Upload backend test report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: backend-test-results
-          if-no-files-found: ignore
-          retention-days: 7
-          path: backend/backend-test-results.xml
-      - name: Write validation classification
-        if: always()
-        run: |
-          {
-            echo "## Backend validation classification"
-            echo "- Passed: locked dependency installation, Ruff checks, and pytest when the job succeeds."
-            echo "- Skipped: tests marked by pytest are preserved in the test report."
-            echo "- Blocked: database-backed browser journeys are isolated in the disposable PostgreSQL/Redis E2E job."
           } >> "$GITHUB_STEP_SUMMARY"
 
   e2e:

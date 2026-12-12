@@ -47,13 +47,39 @@ async def test_missing_bucket_created_only_when_enabled(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_connection_status_classifies_access_denied_without_provider_details(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "STORAGE_BUCKET", "test-bucket")
+    storage = ObjectStorage()
+    client = Mock()
+    client.head_bucket.side_effect = ClientError(
+        {"Error": {"Code": "403", "Message": "forbidden"}}, "HeadBucket"
+    )
+    storage.__dict__["_client"] = client
+
+    assert await storage.check_connection_status() == "forbidden"
+
+
+@pytest.mark.asyncio
 async def test_recording_preflight_rejects_unreachable_private_storage(monkeypatch) -> None:
     monkeypatch.setattr(settings, "STORAGE_PUBLIC_READ", False)
     storage = Mock(is_configured=True)
-    storage.check_connection = AsyncMock(return_value=False)
+    storage.check_connection_status = AsyncMock(return_value="unavailable")
     service = SpeechService(Mock(), storage=storage)
 
     with pytest.raises(SpeechError) as error:
         await service.ensure_recording_storage()
 
     assert error.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_recording_preflight_preserves_safe_storage_reason(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "STORAGE_PUBLIC_READ", False)
+    storage = Mock(is_configured=True)
+    storage.check_connection_status = AsyncMock(return_value="forbidden")
+    service = SpeechService(Mock(), storage=storage)
+
+    with pytest.raises(SpeechError, match="credentials cannot access"):
+        await service.ensure_recording_storage()

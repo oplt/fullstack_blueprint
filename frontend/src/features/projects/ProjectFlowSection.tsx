@@ -7,6 +7,7 @@ import { SectionCard } from "../../components/Section";
 import type { ProjectTask } from "@/features/projects/api";
 import type { ProjectDetailModel } from "./useProjectDetail";
 import { TASK_STATUS_OPTIONS } from "./projectTaskModel";
+import { PaginationControls } from "@/components/ui/pagination";
 import { TaskBoardCard, TaskListCard } from "./ProjectTaskCards";
 
 type ProjectFlowSectionProps = {
@@ -134,6 +135,14 @@ export function ProjectFlowSection({ model: m, onNewTask, onSelectTask }: Projec
                     )}
                 </TabsPanel>
             </Tabs>
+            {m.tasksQuery.data && m.tasksQuery.data.total > m.tasksQuery.data.limit && (
+                <PaginationControls
+                    count={m.tasksQuery.data.total}
+                    page={m.taskPage}
+                    rowsPerPage={m.tasksQuery.data.limit}
+                    onPageChange={m.setTaskPage}
+                />
+            )}
         </SectionCard>
     );
 }

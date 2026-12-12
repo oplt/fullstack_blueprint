@@ -6,8 +6,8 @@ import {
     createApiKey,
     createWebhook,
     deleteWebhook,
-    listApiKeys,
-    listWebhooks,
+    listApiKeysPage,
+    listWebhooksPage,
     revokeApiKey,
     testWebhook,
     updateWebhook,
@@ -16,10 +16,13 @@ import {
 import { queryKeys } from "../../lib/queryKeys";
 import { useMutationErrorToast } from "../../lib/useMutationErrorToast";
 import { useCapabilityAvailability } from "../capabilities/hooks";
+import type { Paginated } from "@/lib/api";
 
 const urlSchema = z.string().url("Enter a valid URL (https://...)");
 export function useIntegrationsView() {
     const [activeTab, setActiveTab] = useState("connections");
+    const [apiKeyPage, setApiKeyPage] = useState(0);
+    const [webhookPage, setWebhookPage] = useState(0);
     const client = useQueryClient();
     const toastError = useMutationErrorToast();
     const capabilitiesQuery = useCapabilityAvailability();
@@ -29,13 +32,13 @@ export function useIntegrationsView() {
         webhooks: features.includes("webhooks"),
     };
     const apiKeysQuery = useQuery({
-        queryKey: queryKeys.integrations.apiKeys,
-        queryFn: ({ signal }) => listApiKeys({ signal }),
+        queryKey: [...queryKeys.integrations.apiKeys, apiKeyPage],
+        queryFn: ({ signal }) => listApiKeysPage(apiKeyPage, { signal }),
         enabled: enabled.apiKeys && activeTab === "api-keys",
     });
     const webhooksQuery = useQuery({
-        queryKey: queryKeys.integrations.webhooks,
-        queryFn: ({ signal }) => listWebhooks({ signal }),
+        queryKey: [...queryKeys.integrations.webhooks, webhookPage],
+        queryFn: ({ signal }) => listWebhooksPage(webhookPage, { signal }),
         enabled: enabled.webhooks && activeTab === "webhooks",
     });
     const [apiKeyName, setApiKeyName] = useState("");
@@ -76,14 +79,18 @@ export function useIntegrationsView() {
         mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) => updateWebhook(id, { is_active }),
         onMutate: async ({ id, is_active }) => {
             await client.cancelQueries({ queryKey: queryKeys.integrations.webhooks });
-            const previous = client.getQueryData<WebhookEndpoint[]>(queryKeys.integrations.webhooks);
-            client.setQueryData<WebhookEndpoint[]>(queryKeys.integrations.webhooks, (old) =>
-                old?.map((item) => (item.id === id ? { ...item, is_active } : item)),
+            const key = [...queryKeys.integrations.webhooks, webhookPage];
+            const previous = client.getQueryData<Paginated<WebhookEndpoint>>(key);
+            client.setQueryData<Paginated<WebhookEndpoint>>(
+                key,
+                (old) =>
+                    old && { ...old, items: old.items.map((item) => (item.id === id ? { ...item, is_active } : item)) },
             );
             return { previous };
         },
         onError: (e: any, _v: any, context: any) => {
-            if (context?.previous) client.setQueryData(queryKeys.integrations.webhooks, context.previous);
+            if (context?.previous)
+                client.setQueryData([...queryKeys.integrations.webhooks, webhookPage], context.previous);
             toastError(e, "Failed to update webhook.");
         },
         onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.integrations.webhooks }),
@@ -130,7 +137,11 @@ export function useIntegrationsView() {
         capabilitiesQuery,
         enabled,
         apiKeysQuery,
+        apiKeyPage,
+        setApiKeyPage,
         webhooksQuery,
+        webhookPage,
+        setWebhookPage,
         apiKeyName,
         setApiKeyName,
         apiKeyNameError,

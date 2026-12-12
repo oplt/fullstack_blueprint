@@ -9,15 +9,10 @@ import { DashboardCalendarSlot } from "./DashboardCalendarSlot";
 import { DashboardMetrics } from "./DashboardMetrics";
 import { ProjectSnapshot } from "./ProjectSnapshot";
 import { useAuth } from "../identity/useAuth";
-import { useNotifications } from "../notifications/useNotifications";
+import { useNotificationCounts } from "../notifications/useNotifications";
 import { useCapabilityAvailability } from "../capabilities/hooks";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { ResponsiveCardGrid } from "../../components/Section";
-import type { Notification } from "../notifications/api";
-
-function unreadCountOf(notifications: Notification[] | undefined): number {
-    return notifications?.filter((item) => !item.is_read).length ?? 0;
-}
 
 export default function DashboardPage() {
     const navigate = useNavigate();
@@ -35,10 +30,10 @@ export default function DashboardPage() {
         enabled: projectsEnabled,
     });
     const projects = projectsQuery.data?.items ?? [];
-    const notificationsQuery = useNotifications({ enabled: notificationsEnabled });
+    const notificationsQuery = useNotificationCounts(notificationsEnabled);
     const coreDomainPlural = "Projects";
     const coreDomainSingular = "Project";
-    const unreadCount = unreadCountOf(notificationsQuery.data);
+    const unreadCount = notificationsQuery.data?.unread ?? 0;
 
     return (
         <PageShell width="wide">

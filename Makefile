@@ -6,6 +6,7 @@ VENV_BIN := $(abspath $(VENV))
 BACKEND_PYTHON ?= $(VENV_BIN)/python
 BACKEND_PORT ?= 8000
 FRONTEND_PORT ?= 5173
+MINIO_API_PORT ?= 9000
 DEV_OPEN ?= 1
 # Local development only: reclaim occupied API/Vite ports before startup.
 DEV_KILL_PORTS ?= 1
@@ -121,6 +122,8 @@ PYTEST = "$(BACKEND_PYTHON)" -m pytest -c backend/pyproject.toml
 CORE_MARKERS := integration security migration tenant_isolation auth_security csrf_cors rate_limits connection_leaks
 AI_MARKERS := rag prompt_injection tool_authorization document_isolation memory_isolation malformed_ingestion provider_resilience embedding_compatibility ai_cost_controls answer_quality
 WORKER_MARKERS := worker worker_retries
+# Marker cohorts own these tests even when their files live in unit directories.
+UNIT_EXCLUDE_MARKERS := production $(CORE_MARKERS) $(WORKER_MARKERS) $(AI_MARKERS)
 join_or = $(subst $(space), or ,$(strip $(1)))
 empty :=
 space := $(empty) $(empty)
@@ -179,6 +182,15 @@ dev: _ports _db-check ## Start API/Vite, reclaim ports (DEV_KILL_PORTS=0 to disa
 	 1:1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker messaging-worker ;; \
 	 *) echo 'DEV_WORKER and DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
 
+dev-storage-up: ## Start the optional private MinIO development service and verify liveness.
+	@test -s infra/.env || { echo 'Set MINIO_ROOT_USER and MINIO_ROOT_PASSWORD in infra/.env first' >&2; exit 2; }
+	$(COMPOSE) --profile storage up -d minio
+	@curl --noproxy '*' --fail --silent --show-error --max-time 5 http://127.0.0.1:$(MINIO_API_PORT)/minio/health/live >/dev/null
+
+dev-storage-check: ## Check MinIO liveness and the configured backend storage bucket.
+	@curl --noproxy '*' --fail --silent --show-error --max-time 5 http://127.0.0.1:$(MINIO_API_PORT)/minio/health/live >/dev/null
+	@"$(BACKEND_PYTHON)" -c 'import asyncio; from backend.core.storage import object_storage; status=asyncio.run(object_storage.check_connection_status()); print(f"Object storage: {status}"); raise SystemExit(0 if status == "ready" else 1)'
+
 messaging-worker: ## Run the optional messaging delivery worker (MESSAGING_ENABLED=true).
 	@exec "$(BACKEND_PYTHON)" -m backend.modules.messaging.worker
 
@@ -214,7 +226,7 @@ build: _fresh-artifacts ## Build and validate frontend, Storybook and containers
 clean: ## Remove known generated artifacts; preserve env files and database volumes.
 	@rm -rf -- backend/.pytest_cache backend/.ruff_cache backend/.mypy_cache .pytest_cache .ruff_cache .mypy_cache frontend/dist frontend/coverage frontend/playwright-report frontend/test-results frontend/storybook-static frontend/node_modules/.vite .audit-artifacts
 	@# Only clean custom artifact directories inside the repository, and only known artifacts.
-	@if [[ "$(ARTIFACT_DIR)" != "$(CURDIR)/.audit-artifacts" && "$(ARTIFACT_DIR)" != "$(CURDIR)" && "$(ARTIFACT_DIR)" != / && -d "$(ARTIFACT_DIR)" && ! -L "$(ARTIFACT_DIR)" && $$(realpath -e -- "$(ARTIFACT_DIR)") == "$$(realpath -e -- "$(CURDIR)")/"* ]]; then find "$(ARTIFACT_DIR)" -maxdepth 1 -type f \( -name backend-junit.xml -o -name backend-coverage.xml -o -name backend-db-junit.xml -o -name integration-junit.xml -o -name worker-junit.xml -o -name security-junit.xml -o -name rag-junit.xml -o -name worker.log -o -name dependency-advisories.json -o -name current-openapi.json -o -name zap-report.html -o -name zap-report.json -o -name lighthouse.json -o -name e2e-services.log -o -name pwa-preview.log -o -name rag-evaluation.json -o -name production-image.log -o -name "*.sbom.json" -o -name migration-junit.xml -o -name production-junit.xml -o -name visual-regression-junit.xml -o -name security-headers-junit.xml -o -name accessibility-junit.xml -o -name design-tokens-junit.xml -o -name deptry.json -o -name jscpd-frontend.json -o -name jscpd-backend.json \) -delete; fi
+	@if [[ "$(ARTIFACT_DIR)" != "$(CURDIR)/.audit-artifacts" && "$(ARTIFACT_DIR)" != "$(CURDIR)" && "$(ARTIFACT_DIR)" != / && -d "$(ARTIFACT_DIR)" && ! -L "$(ARTIFACT_DIR)" && $$(realpath -e -- "$(ARTIFACT_DIR)") == "$$(realpath -e -- "$(CURDIR)")/"* ]]; then find "$(ARTIFACT_DIR)" -maxdepth 1 -type f \( -name backend-junit.xml -o -name backend-coverage.xml -o -name backend-db-junit.xml -o -name integration-junit.xml -o -name unmarked-junit.xml -o -name worker-junit.xml -o -name security-junit.xml -o -name rag-junit.xml -o -name worker.log -o -name dependency-advisories.json -o -name current-openapi.json -o -name zap-report.html -o -name zap-report.json -o -name lighthouse.json -o -name e2e-services.log -o -name pwa-preview.log -o -name rag-evaluation.json -o -name production-image.log -o -name "*.sbom.json" -o -name migration-junit.xml -o -name production-junit.xml -o -name visual-regression-junit.xml -o -name security-headers-junit.xml -o -name accessibility-junit.xml -o -name design-tokens-junit.xml -o -name deptry.json -o -name jscpd-frontend.json -o -name jscpd-backend.json \) -delete; fi
 
 release: ## Install, check, test, build and verify the production candidate.
 	+$(MAKE) _release-ready
@@ -450,7 +462,7 @@ _backend-unit: _local-ready
 	@mkdir -p "$(ARTIFACT_DIR)"
 	@rm -f "$(CURDIR)/.coverage" "$(ARTIFACT_DIR)/backend-coverage.xml" "$(ARTIFACT_DIR)/backend-junit.xml"
 	@env -u RAG_INTEGRATION_DATABASE_URL APP_ENV=test DATABASE_URL=postgresql+asyncpg://blueprint@127.0.0.1:1/unused REDIS_URL=redis://127.0.0.1:1/0 CELERY_BROKER_URL=redis://127.0.0.1:1/0 CELERY_RESULT_BACKEND=redis://127.0.0.1:1/0 CELERY_TASK_ALWAYS_EAGER=true JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') JWT_ALGORITHM=HS256 ACCESS_TOKEN_EXPIRE_MINUTES=15 REFRESH_TOKEN_EXPIRE_DAYS=7 LOG_TO_FILE=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false STORAGE_BUCKET= SMTP_HOST= OBSERVABILITY_ENABLED=false SENTRY_DSN= AI_MCP_ENABLED=false INTEGRATIONS_ENABLED=false ANALYTICS_ENABLED=false ANALYTICS_POSTHOG_ENABLED=false OPENAI_API_KEY='' AI_DEFAULT_PROVIDER=local AI_EMBEDDING_PROVIDER=local \
-	 ANTHROPIC_API_KEY='' $(PYTEST) backend/tests/unit backend/tests/contracts backend/tests/architecture --cov="$(CURDIR)/backend" --cov-config="$(CURDIR)/backend/pyproject.toml" --cov-branch --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
+	 ANTHROPIC_API_KEY='' $(PYTEST) backend/tests/unit backend/tests/contracts backend/tests/architecture -m "not ($(call join_or,$(UNIT_EXCLUDE_MARKERS)))" --cov="$(CURDIR)/backend" --cov-config="$(CURDIR)/backend/pyproject.toml" --cov-branch --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
 	@branch_args=(); if [[ "$(_RELEASE)" = 1 ]]; then branch_args+=(--branch-fail-under 0.8); fi; "$(BACKEND_PYTHON)" backend/scripts/check_coverage.py "$(ARTIFACT_DIR)/backend-coverage.xml" "$${branch_args[@]}"
 
 _backend-migration: _test-ready
@@ -468,7 +480,11 @@ _backend-migration: _test-ready
 
 _backend-integration: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
-	 $(call mandatory_tests,$(CORE_MARKERS),($(call join_or,$(CORE_MARKERS))) and not (production or $(call join_or,$(WORKER_MARKERS)) or $(call join_or,$(AI_MARKERS))),integration)
+	 docker exec "$$pg" createdb -U blueprint_test blueprint_memory; \
+	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U blueprint_test -d blueprint_memory -c 'CREATE EXTENSION IF NOT EXISTS vector'; \
+	 export MEMORY_INDEX_TEST_URL="$${DATABASE_URL%/*}/blueprint_memory" RAG_INTEGRATION_DATABASE_URL="$$DATABASE_URL"; \
+	 $(call mandatory_tests,$(CORE_MARKERS),($(call join_or,$(CORE_MARKERS))) and not (production or $(call join_or,$(WORKER_MARKERS)) or $(call join_or,$(AI_MARKERS))),integration); \
+	 $(PYTEST) backend/tests --ignore=backend/tests/unit --ignore=backend/tests/contracts --ignore=backend/tests/architecture --ignore=backend/tests/benchmarks -m "not ($(call join_or,$(UNIT_EXCLUDE_MARKERS)))" --junitxml="$(ARTIFACT_DIR)/unmarked-junit.xml"
 
 _backend-worker: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
@@ -709,7 +725,7 @@ pylint-check: ## Analyze backend design and architectural weaknesses.
 	@test -x "$(VENV_BIN)/pylint" || { echo 'ERROR: Pylint missing; run make backend-sync' >&2; exit 2; }
 	cd backend && "$(VENV_BIN)/pylint" --rcfile=pyproject.toml --recursive=y .
 
-.PHONY: _migration-check help doctor setup install update dev infra db \
+.PHONY: _migration-check help doctor setup install update dev dev-storage-up dev-storage-check infra db \
   fix test check check-fast build clean release _host-versions _versions \
   _dev-config _local-ready _ports _db-check _db-migrate _db-backup _db-restore _backend-check \
   _fresh-artifacts _backend-unit _backend-migration _backend-integration _backend-worker \

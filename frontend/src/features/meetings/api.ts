@@ -30,10 +30,11 @@ export async function createMeeting(payload: MeetingCreate): Promise<MeetingResp
     return apiFetch("/meetings", { method: "POST", body: JSON.stringify(payload) });
 }
 
-export async function startMeeting(meetingId: string): Promise<MeetingResponse> {
+export async function startMeeting(meetingId: string, signal?: AbortSignal): Promise<MeetingResponse> {
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}/start`, {
         method: "POST",
         body: JSON.stringify({ consent_acknowledged: true }),
+        signal,
     });
 }
 

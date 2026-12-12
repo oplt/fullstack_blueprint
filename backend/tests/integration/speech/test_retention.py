@@ -19,6 +19,7 @@ from backend.modules.notes.models import VoiceNote
 from backend.modules.rag.ingestion import DocumentIngestionService
 from backend.modules.rag.models import RagDocument
 from backend.modules.rag.repository import RagRepository
+from backend.modules.speech import deletion
 from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import (
     RecordingCreate,
@@ -239,3 +240,43 @@ async def test_shared_legacy_meeting_index_survives_one_source_deletion(speech_d
     await service.delete_recording(second_recording.id, user.id)
     await db.refresh(document)
     assert document.deleted_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shared", [False, True])
+async def test_expiry_cleans_both_indexes_and_preserves_shared_documents(monkeypatch, shared):
+
+    meeting = SimpleNamespace(
+        id="meeting",
+        metadata_json={
+            "rag_document_id": "transcript-index",
+            "rag_minutes_document_id": "minutes-index",
+            "other": True,
+        },
+    )
+    documents = [
+        SimpleNamespace(
+            id=key,
+            user_id="user",
+            project_id="project",
+            storage_path=key,
+            metadata_json='{"meeting_id": "meeting"}',
+        )
+        for key in ("transcript-index", "minutes-index")
+    ]
+    db = AsyncMock()
+    db.scalars.return_value = SimpleNamespace(all=lambda: [meeting])
+    db.get.return_value = meeting
+    db.scalar.return_value = "another-meeting" if shared else None
+    rag = AsyncMock()
+    rag.get_document.side_effect = documents
+    enqueue = AsyncMock()
+    monkeypatch.setattr(deletion, "RagRepository", lambda _db: rag)
+    monkeypatch.setattr(deletion, "enqueue_rag_event", enqueue)
+    scopes = await deletion.purge_derived_content(
+        db, SimpleNamespace(id="recording", user_id="user"), retain_saved=True
+    )
+    assert meeting.metadata_json == {"other": True}
+    assert rag.soft_delete_document.await_count == (0 if shared else 2)
+    assert enqueue.await_count == (0 if shared else 2)
+    assert scopes == (set() if shared else {("user", "project")})

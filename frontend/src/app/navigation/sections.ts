@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, Plug, UserRound, Users } from "lucide-react";
+import { Activity, Plug, Settings, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { useAuth } from "@/features/identity/useAuth";
@@ -20,6 +20,7 @@ export type SectionTabDefinition = {
     search?: string;
     icon: LucideIcon;
     capability?: CapabilityId;
+    serverFeature?: string;
     adminOnly?: boolean;
     order: number;
 };
@@ -55,8 +56,19 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             path: ROUTES.adminUsers,
             icon: Users,
             capability: "admin",
+            serverFeature: "admin_api",
             adminOnly: true,
             order: 10,
+        },
+        {
+            id: "settings",
+            labelKey: "sidebar.adminSettings",
+            path: ROUTES.adminSettings,
+            icon: Settings,
+            capability: "admin",
+            serverFeature: "settings_api",
+            adminOnly: true,
+            order: 15,
         },
         {
             id: "integrations",
@@ -64,6 +76,7 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             path: ROUTES.adminIntegrations,
             icon: Plug,
             capability: "admin",
+            serverFeature: "integrations",
             adminOnly: true,
             order: 20,
         },
@@ -88,6 +101,7 @@ type SectionAvailabilityContext = {
 export function getVisibleSectionTabs(section: SectionId, context: SectionAvailabilityContext): SectionTabDefinition[] {
     return SECTION_TABS[section].filter((tab) => {
         if (tab.adminOnly && !context.isAdmin) return false;
+        if (tab.serverFeature && !context.server.availableFeatures?.includes(tab.serverFeature)) return false;
         if (!tab.capability) return true;
         return capabilityAvailability(tab.capability, context.configuration, context.server).available;
     });

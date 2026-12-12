@@ -78,12 +78,13 @@ async def _seed_evaluation(database: AsyncSession, user_id: str):
 
 
 @pytest_asyncio.fixture
-async def evaluation_db(monkeypatch):
+async def evaluation_db(monkeypatch, request):
     """Provide an isolated evaluation session against an already migrated database."""
     url = make_url(os.environ["DATABASE_URL"])
     if url.port == 1 and url.database == "unused":
         pytest.skip("Requires migrated disposable PostgreSQL")
-    engine = create_async_engine(url, pool_size=4, max_overflow=0, pool_timeout=5)
+    pool_size = getattr(request, "param", 4)
+    engine = create_async_engine(url, pool_size=pool_size, max_overflow=0, pool_timeout=5)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(session, "SessionLocal", sessions)
     user_id = uuid4().hex

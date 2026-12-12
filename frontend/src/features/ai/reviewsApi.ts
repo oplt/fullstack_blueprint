@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, paginationParams, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type AiReviewItem = {
     id: string;
@@ -13,8 +13,8 @@ export type AiReviewItem = {
     updated_at: string;
 };
 
-export async function listAiReviews(options?: ApiRequestOptions): Promise<AiReviewItem[]> {
-    return apiFetchItems<AiReviewItem>("/ai/reviews", options);
+export function listAiReviews(page: number, options?: ApiRequestOptions): Promise<Paginated<AiReviewItem>> {
+    return apiFetch(`/ai/reviews?${paginationParams({ limit: 50, offset: page * 50 })}`, options);
 }
 
 export async function createAiReview(

@@ -12,12 +12,14 @@ export type ApiErrorDetails = {
     detail: string;
     fieldErrors: Record<string, string[]>;
     correlationId?: string;
+    retryAfterMs?: number;
 };
 
 export class ApiError extends Error {
     readonly status: number;
     readonly fieldErrors: Record<string, string[]>;
     readonly correlationId?: string;
+    readonly retryAfterMs?: number;
 
     constructor(details: ApiErrorDetails) {
         super(details.detail);
@@ -25,6 +27,7 @@ export class ApiError extends Error {
         this.status = details.status;
         this.fieldErrors = details.fieldErrors;
         this.correlationId = details.correlationId;
+        this.retryAfterMs = details.retryAfterMs;
     }
 }
 
@@ -55,6 +58,7 @@ function readCookie(name: string): string | null {
 }
 
 function request(path: string, options: RequestInit): Promise<Response> {
+    options.signal?.throwIfAborted();
     const headers = new Headers(options.headers);
     if (typeof options.body === "string" && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
@@ -182,6 +186,12 @@ function safeCorrelationId(value: unknown): string | undefined {
     return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value) ? value : undefined;
 }
 
+function retryAfterMs(value: string | null): number | undefined {
+    if (!value) return undefined;
+    const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+    return Number.isFinite(delay) ? Math.min(30_000, Math.max(0, delay)) : undefined;
+}
+
 async function parseApiError(response: Response, signal?: AbortSignal | null): Promise<ApiError> {
     const body = await response.text().catch(() => "");
     signal?.throwIfAborted();
@@ -203,6 +213,7 @@ async function parseApiError(response: Response, signal?: AbortSignal | null): P
         status: response.status,
         detail,
         fieldErrors,
+        retryAfterMs: retryAfterMs(response.headers.get("Retry-After")),
         correlationId:
             safeCorrelationId(response.headers.get("X-Correlation-ID")) ??
             safeCorrelationId(response.headers.get("X-Request-ID")) ??
@@ -252,6 +263,19 @@ function isLogoutRequest(path: string): boolean {
     return path.split("?", 1)[0].replace(/\/$/, "") === "/auth/logout";
 }
 
+async function prepareAuthenticatedWrite(path: string, options: RequestInit): Promise<void> {
+    const route = path.split("?", 1)[0].replace(/\/$/, "");
+    const method = (options.method ?? "GET").toUpperCase();
+    if (method === "GET" || method === "HEAD" || route.startsWith("/auth/") || !readCookie(CSRF_COOKIE_NAME)) {
+        return;
+    }
+    options.signal?.throwIfAborted();
+    if (!(await hasActiveSession().catch(() => false))) {
+        await waitForRefresh(options.signal, true);
+    }
+    options.signal?.throwIfAborted();
+}
+
 async function requestLogout(path: string, options: RequestInit): Promise<Response> {
     authGeneration += 1;
     logoutInProgress = true;
@@ -291,6 +315,7 @@ async function retryAfterRefresh(
 }
 
 export async function apiFetchStream(path: string, options: RequestInit = {}, retry = true): Promise<Response> {
+    await prepareAuthenticatedWrite(path, options);
     let response = isLogoutRequest(path) ? await requestLogout(path, options) : await request(path, options);
     if (response.status === 401 && retry && canRefreshRequest(path, options)) {
         response = await retryAfterRefresh(
@@ -302,9 +327,4 @@ export async function apiFetchStream(path: string, options: RequestInit = {}, re
     }
     if (!response.ok) throw await parseApiError(response, options.signal);
     return response;
-}
-
-export async function apiFetchItems<T>(path: string, options: RequestInit = {}): Promise<T[]> {
-    const page = await apiFetch<Paginated<T>>(path, options);
-    return page.items;
 }

@@ -206,7 +206,12 @@ function usePairingQueries(channel: Channel, userId: string, pair: Pair | null, 
         queryKey: key,
         queryFn: ({ signal }) => messagingApi.currentPair(channel.provider, signal),
         enabled: !pair,
-        refetchInterval: 3000,
+        refetchInterval: (query) => {
+            const current = query.state.data;
+            return current && !pairingIsTerminal(current.status) && Date.parse(current.expires_at) > Date.now()
+                ? 3000
+                : false;
+        },
         refetchIntervalInBackground: false,
         gcTime: 0,
     });

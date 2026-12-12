@@ -1,9 +1,12 @@
+import asyncio
 from io import BytesIO
+from threading import BoundedSemaphore
 from unittest.mock import AsyncMock
 
 import pytest
 from backend.core.config import settings
-from backend.modules.speech import admission
+from backend.core.processing_policy import ProcessingPolicy
+from backend.modules.speech import admission, engine
 from backend.modules.speech.engine import TranscriptionEngine
 from backend.modules.speech.media import AudioInfo
 from backend.modules.speech.provider import SpeechError
@@ -33,7 +36,10 @@ def _admission(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_transcription(monkeypatch):
+@pytest.mark.parametrize("analysis_enabled", [True, False])
+async def test_transcription(monkeypatch, analysis_enabled):
+    monkeypatch.setattr(settings, "MEETING_ANALYSIS_ENABLED", analysis_enabled)
+    monkeypatch.setattr(settings, "AI_ENABLED", analysis_enabled)
     monkeypatch.setattr(settings, "STT_ENABLED", True)
     provider = AsyncMock()
     provider.transcribe.return_value = TranscriptionResponse(
@@ -128,3 +134,70 @@ async def test_provider_queue_wait_is_bounded(monkeypatch):
     finally:
         admission._PROVIDER_CAPACITY.release()
         await file.close()
+
+
+@pytest.mark.asyncio
+async def test_denied_quota_retry_cannot_skip_reservation(monkeypatch):
+    redis = AsyncMock()
+    redis.set.side_effect = [True, False]
+    monkeypatch.setattr(admission, "get_redis_client", lambda: redis)
+    reserve = AsyncMock(return_value=False)
+    monkeypatch.setattr(admission, "reserve_audio_quota", reserve)
+    for _ in range(2):
+        with pytest.raises(SpeechError, match="Daily transcription limit"):
+            await admission.reserve_speech_quota(
+                user_id="user",
+                organization_id="org",
+                duration_seconds=10,
+                mode="meeting",
+                operation_id="same-request",
+            )
+    assert reserve.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_cancelling_distributed_admission_releases_process_capacity(monkeypatch):
+
+    capacity = BoundedSemaphore(1)
+    waiting = asyncio.Event()
+
+    async def blocked(*_args):
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(admission, "acquire_concurrency_lease", blocked)
+    task = asyncio.create_task(
+        admission.acquire_slot(
+            capacity,
+            key="test",
+            limit=1,
+            queue_timeout=1,
+        )
+    )
+    await waiting.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert capacity.acquire(blocking=False)
+
+
+@pytest.mark.asyncio
+async def test_window_policy_tightening_stops_further_remote_audio(monkeypatch):
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
+    monkeypatch.setattr(settings, "PROCESSING_POLICY", "cloud_allowed")
+    monkeypatch.setattr(engine, "stt_engine_is_remote", lambda: True)
+    provider = AsyncMock()
+    provider.transcribe.return_value = TranscriptionResponse(
+        text="first", provider="remote", model="test"
+    )
+    refresh = AsyncMock(side_effect=[ProcessingPolicy.CLOUD_ALLOWED, ProcessingPolicy.LOCAL_ONLY])
+    with pytest.raises(SpeechError, match="local_only"):
+        await TranscriptionEngine(provider).transcribe_pcm_windows(
+            [(b"\0\0", 0), (b"\0\0", 1000)],
+            total_duration_seconds=2,
+            user_id="user",
+            organization_id="org",
+            refresh_policy=refresh,
+        )
+    assert refresh.await_count == 2
+    provider.transcribe.assert_awaited_once()

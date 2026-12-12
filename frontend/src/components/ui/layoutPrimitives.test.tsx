@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { PageHeader } from "../PageLayout";
+import { ActionBar, Inline, PageHeader, Stack } from "../PageLayout";
 import { KeyValueList } from "../KeyValueList";
 import { keyValueItemsFromRecord } from "../keyValueItems";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { ResponsiveCardGrid } from "../Section";
-import { MetricGrid } from "../Metrics";
 
 function wrap(ui: React.ReactElement) {
     return render(ui);
@@ -86,21 +84,38 @@ describe("AdvancedSettings", () => {
     });
 });
 
-describe("grids", () => {
-    it("renders ResponsiveCardGrid and MetricGrid children", () => {
-        const { container } = wrap(
-            <MetricGrid>
-                <div>A</div>
-                <div>B</div>
-            </MetricGrid>,
+describe("layout primitives", () => {
+    it("composes vertical and horizontal structure with semantic spacing classes", () => {
+        render(
+            <Stack gap="sm" className="custom-stack">
+                <Inline gap="xs" justify="between" align="start">
+                    <span>One</span>
+                    <span>Two</span>
+                </Inline>
+                <ActionBar align="between">
+                    <button type="button">Cancel</button>
+                    <button type="button">Save</button>
+                </ActionBar>
+            </Stack>,
         );
-        expect(container.textContent).toContain("A");
-        wrap(
-            <ResponsiveCardGrid columns={3}>
-                <div>C</div>
-            </ResponsiveCardGrid>,
+        const stack = screen.getByText("One").closest(".custom-stack");
+        expect(stack).toHaveClass("flex", "flex-col", "gap-3");
+        expect(screen.getByText("Two").parentElement).toHaveClass(
+            "flex",
+            "flex-wrap",
+            "items-start",
+            "justify-between",
+            "gap-2",
         );
-        expect(screen.getByText("C")).toBeInTheDocument();
-        expect(screen.getByText("C").parentElement).toHaveAttribute("data-columns", "3");
+        expect(screen.getByRole("button", { name: "Save" }).parentElement).toHaveClass("justify-between");
+    });
+
+    it("supports section semantics for stacks", () => {
+        render(
+            <Stack as="section" gap="xs">
+                <p>Section content</p>
+            </Stack>,
+        );
+        expect(screen.getByText("Section content").closest("section")).toBeInTheDocument();
     });
 });

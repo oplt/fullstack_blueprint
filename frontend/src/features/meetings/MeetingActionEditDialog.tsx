@@ -13,20 +13,24 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 
-import type { MeetingAction } from "./types";
+import type { MeetingAction, MeetingParticipant } from "./types";
 
 // eslint-disable-next-line complexity
 export function MeetingActionEditDialog({
     action,
+    participants = [],
     busy,
     error,
     onOpenChange,
     onSave,
+    onApprove,
 }: {
     action: MeetingAction | null;
+    participants?: MeetingParticipant[];
     busy?: boolean;
     error?: string;
     onOpenChange: (open: boolean) => void;
+    onApprove?: () => void;
     onSave: (payload: {
         reviewed: boolean;
         title: string;
@@ -43,6 +47,13 @@ export function MeetingActionEditDialog({
     const [priority, setPriority] = useState<"low" | "medium" | "high">(
         action?.priority === "low" || action?.priority === "high" ? action.priority : "medium",
     );
+
+    const changed =
+        title !== (action?.title ?? "") ||
+        description !== (action?.description ?? "") ||
+        assignee !== (action?.assignee_id ?? "") ||
+        dueDate !== (action?.due_date ?? "") ||
+        priority !== (action?.priority ?? "medium");
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -64,7 +75,8 @@ export function MeetingActionEditDialog({
                     <DialogHeader>
                         <DialogTitle>Edit action proposal</DialogTitle>
                         <DialogDescription>
-                            Saving any change increments the revision and invalidates the current approval.
+                            Save changes before approving. Saving invalidates previous approval. Approval allows a
+                            separate Add task step.
                         </DialogDescription>
                     </DialogHeader>
                     <label className="flex flex-col gap-1 text-sm/5">
@@ -84,8 +96,20 @@ export function MeetingActionEditDialog({
                         />
                     </label>
                     <label className="flex flex-col gap-1 text-sm/5">
-                        <span className="font-medium">Assignee user ID</span>
-                        <Input value={assignee} onChange={(event) => setAssignee(event.currentTarget.value)} />
+                        <span className="font-medium">Assignee</span>
+                        <NativeSelect value={assignee} onChange={(event) => setAssignee(event.currentTarget.value)}>
+                            <option value="">Unresolved assignee</option>
+                            {assignee && !participants.some((participant) => participant.user_id === assignee) ? (
+                                <option value={assignee}>Current assignee</option>
+                            ) : null}
+                            {participants
+                                .filter((participant) => participant.user_id && participant.identity_verified)
+                                .map((participant) => (
+                                    <option key={participant.id} value={participant.user_id!}>
+                                        {participant.display_name}
+                                    </option>
+                                ))}
+                        </NativeSelect>
                     </label>
                     <label className="flex flex-col gap-1 text-sm/5">
                         <span className="font-medium">Deadline</span>
@@ -115,6 +139,15 @@ export function MeetingActionEditDialog({
                         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                             Cancel
                         </Button>
+                        {action?.status === "proposed" && onApprove ? (
+                            <Button
+                                type="button"
+                                disabled={busy || changed || action.resolution_status !== "resolved"}
+                                onClick={onApprove}
+                            >
+                                {action.action_type === "task.create" ? "Approve task" : "Approve proposal"}
+                            </Button>
+                        ) : null}
                         <Button type="submit" disabled={busy || !title.trim()}>
                             {busy ? "Saving…" : "Save proposal"}
                         </Button>

@@ -32,7 +32,7 @@ export function DashboardMetrics(props: Props) {
     } = props;
 
     return (
-        <MetricGrid>
+        <MetricGrid columns={4} className="@min-[960px]/page-content:grid-cols-4">
             <OptionalMetric enabled={projectsEnabled}>
                 <StatCard
                     label={coreDomainPlural}

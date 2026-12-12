@@ -44,7 +44,7 @@ async def test_meeting_participants_fail_closed_when_project_access_is_revoked(
     service = object.__new__(MeetingsService)
     service.db = None
     monkeypatch.setattr(
-        "backend.modules.meetings.service.ProjectsService.list_members",
+        "backend.modules.meetings.service.ProjectsService.filter_member_ids",
         AsyncMock(side_effect=ProjectError(ProjectErrorCode.PROJECT_NOT_FOUND)),
     )
     meeting = SimpleNamespace(user_id="owner", project_id="project-1", organization_id=None)

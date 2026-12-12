@@ -7,6 +7,7 @@ import { CircleCheck } from "lucide-react";
 import { EmptyState } from "../../components/Feedback";
 import { ActionBar } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
+import { PaginationControls } from "@/components/ui/pagination";
 import type { AiStudioModel } from "./useAiStudioView";
 
 type Props = { model: AiStudioModel };
@@ -29,7 +30,7 @@ export function ReviewQueueSection({ model }: Props) {
         <section className="flex min-w-0 flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-base/6 font-semibold">Review queue</h3>
-                <Badge variant="secondary">{reviews.length}</Badge>
+                <Badge variant="secondary">{model.reviewsPage?.total ?? reviews.length}</Badge>
             </div>
             {reviewsIsError && (
                 <QueryErrorAlert
@@ -132,6 +133,14 @@ export function ReviewQueueSection({ model }: Props) {
                     icon={<CircleCheck />}
                     title="No reviews queued"
                     description="Review requests created from runs will appear here."
+                />
+            )}
+            {model.reviewsPage && model.reviewsPage.total > model.reviewsPage.limit && (
+                <PaginationControls
+                    count={model.reviewsPage.total}
+                    page={model.reviewPage}
+                    rowsPerPage={model.reviewsPage.limit}
+                    onPageChange={model.setReviewPage}
                 />
             )}
         </section>

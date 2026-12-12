@@ -3,12 +3,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../lib/queryKeys";
-import { getNotifications } from "@/features/notifications/api";
+import { getNotificationCounts } from "@/features/notifications/api";
 import { listProjects } from "@/features/projects/api";
 import DashboardPage from "./DashboardPage";
 
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn() }));
-vi.mock("@/features/notifications/api", () => ({ getNotifications: vi.fn() }));
+vi.mock("@/features/notifications/api", () => ({ getNotificationCounts: vi.fn() }));
 vi.mock("../capabilities/hooks", () => ({
     useCapabilityAvailability: () => ({ data: { available_features: ["projects"] } }),
 }));
@@ -31,11 +31,13 @@ describe("minimal dashboard capability gates", () => {
         expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
         expect(screen.getByText("Projects snapshot")).toBeInTheDocument();
         expect(listProjects).toHaveBeenCalledOnce();
-        expect(getNotifications).not.toHaveBeenCalled();
+        expect(getNotificationCounts).not.toHaveBeenCalled();
         await waitFor(() =>
             expect(client.getQueryCache().find({ queryKey: queryKeys.projects.all })?.state.fetchStatus).toBe("idle"),
         );
-        expect(client.getQueryCache().find({ queryKey: queryKeys.notifications.all })?.state.fetchStatus).toBe("idle");
+        expect(client.getQueryCache().find({ queryKey: queryKeys.notifications.counts })?.state.fetchStatus).toBe(
+            "idle",
+        );
         client.clear();
     });
 });

@@ -19,6 +19,7 @@ export type NavigationItem = {
     order: number;
     path?: string;
     capability?: CapabilityId;
+    serverFeature?: string;
     /** Any-of server feature names that also reveal this item. */
     featureAny?: readonly string[];
     adminOnly?: boolean;

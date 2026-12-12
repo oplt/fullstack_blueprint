@@ -334,6 +334,7 @@ async def queue_turn_memory_extraction(**payload: str | None) -> None:
         celery_kwargs=kwargs,
         queue=settings.CELERY_TASK_DEFAULT_QUEUE,
         job_name="memory-extraction",
+        task_id=f"memory-extraction:{kwargs['source_message_id']}:{kwargs['source_revision']}",
     )
     logger.info("Queued memory extraction source_message=%s", kwargs["source_message_id"])
 

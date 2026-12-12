@@ -4,13 +4,7 @@ from typing import cast
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.config import settings
-from backend.core.resource_cache import (
-    calendar_items_cache_key,
-    get_cached_model_items,
-    invalidate_calendar_cache,
-    set_cached_model_items,
-)
+from backend.core.resource_cache import invalidate_calendar_cache
 from backend.modules.calendar.models import CalendarEntry
 from backend.modules.calendar.repository import CalendarRepository
 from backend.modules.calendar.schemas import (
@@ -35,12 +29,32 @@ class CalendarService:
         self.projects_repo = ProjectsRepository(db)
         self.projects_service = ProjectsService(db)
 
-    async def list_items(
-        self,
-        user: User,
-        start_date: date,
-        end_date: date,
-    ) -> list[CalendarItemResponse]:
+    async def list_items_page(
+        self, user: User, start_date: date, end_date: date, *, limit: int, offset: int
+    ) -> tuple[list[CalendarItemResponse], int]:
+        self._validate_range(start_date, end_date)
+        entry_count = await self.repo.count_entries_by_user_and_range(user.id, start_date, end_date)
+        task_count = await self.projects_repo.count_tasks_due_for_user(
+            user.id, start_date, end_date
+        )
+        total = entry_count + task_count
+        if offset >= total:
+            return [], total
+
+        # Each source can contribute at most offset + limit rows to the merged page.
+        source_limit = offset + limit
+        entries = await self.repo.list_entries_by_user_and_range(
+            user.id, start_date, end_date, limit=source_limit
+        )
+        tasks = await self.projects_repo.list_tasks_due_for_user(
+            user.id, start_date, end_date, limit=source_limit
+        )
+        items = [self._entry_to_response(entry) for entry in entries]
+        items.extend(self._task_to_response(task, project) for task, project in tasks)
+        items.sort(key=self._sort_key)
+        return items[offset : offset + limit], total
+
+    def _validate_range(self, start_date: date, end_date: date) -> None:
         if start_date > end_date:
             raise HTTPException(status_code=400, detail="Start date must be before end date")
         if (end_date - start_date).days > self.MAX_RANGE_DAYS:
@@ -49,29 +63,14 @@ class CalendarService:
                 detail=f"Date range cannot exceed {self.MAX_RANGE_DAYS} days",
             )
 
-        cache_key = calendar_items_cache_key(user.id, start_date, end_date)
-        cached = await get_cached_model_items(cache_key, CalendarItemResponse)
-        if cached is not None:
-            return cached
-
-        entries = await self.repo.list_entries_by_user_and_range(user.id, start_date, end_date)
-        tasks = await self.projects_repo.list_tasks_due_for_user(user.id, start_date, end_date)
-
-        items = [self._entry_to_response(entry) for entry in entries]
-        items.extend(self._task_to_response(task, project) for task, project in tasks)
-        items.sort(
-            key=lambda item: (
-                item.date.isoformat(),
-                item.start_time.isoformat() if item.start_time else "99:99:99",
-                item.created_at.isoformat(),
-            )
+    @staticmethod
+    def _sort_key(item: CalendarItemResponse) -> tuple[str, str, str, str]:
+        return (
+            item.date.isoformat(),
+            item.start_time.isoformat() if item.start_time else "99:99:99",
+            item.created_at.isoformat(),
+            item.id,
         )
-        await set_cached_model_items(
-            cache_key,
-            items,
-            ttl_seconds=settings.CACHE_CALENDAR_TTL_SECONDS,
-        )
-        return items
 
     async def create_item(
         self, user: User, payload: CalendarItemCreate, *, commit: bool = True

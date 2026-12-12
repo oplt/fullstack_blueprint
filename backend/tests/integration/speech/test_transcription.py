@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -11,6 +13,8 @@ import backend.modules.ai.models
 import backend.modules.notes.models
 import backend.modules.projects.models  # noqa: F401 - metadata for FK resolution
 import pytest
+from backend.core.db import session as db_session
+from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.identity.models import User
 from backend.modules.meetings.models import (
     Meeting,
@@ -18,9 +22,11 @@ from backend.modules.meetings.models import (
     MeetingDecision,
 )
 from backend.modules.meetings.repository import MeetingsRepository
+from backend.modules.speech import service as speech_service
 from backend.modules.speech.models import (
     SpeechJob,
 )
+from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.service import SpeechService
 from backend.tests.fixtures.speech import (
@@ -90,6 +96,7 @@ async def test_meeting_action_claim_is_atomic_and_reanalysis_preserves_history(s
     meeting = Meeting(user_id=user.id, title="Test", status="completed")
     db.add(meeting)
     await db.flush()
+    approval_hash = "a" * 64
     approved = MeetingActionProposal(
         meeting_id=meeting.id,
         action_type="task.create",
@@ -98,6 +105,10 @@ async def test_meeting_action_claim_is_atomic_and_reanalysis_preserves_history(s
         requires_approval=True,
         idempotency_key="a",
         analysis_version=0,
+        revision=1,
+        parameters_hash=approval_hash,
+        approved_by=user.id,
+        approved_at=datetime.now(UTC),
     )
     executed = MeetingActionProposal(
         meeting_id=meeting.id,
@@ -128,7 +139,14 @@ async def test_meeting_action_claim_is_atomic_and_reanalysis_preserves_history(s
 
     async def claim() -> bool:
         async with sessions() as competing:
-            ok = await MeetingsRepository(competing).claim_action(meeting.id, approved.id)
+            ok = await MeetingsRepository(competing).claim_action(
+                meeting.id,
+                approved.id,
+                revision=1,
+                parameters_hash=approval_hash,
+                approved_by=user.id,
+                approval_cutoff=datetime.now(UTC) - timedelta(hours=24),
+            )
             await competing.commit()
             return ok
 
@@ -228,3 +246,51 @@ async def test_reprocess_uses_fresh_idempotency_keys():
     await service.reprocess("tr-1", "user-1")
     assert keys[0] != keys[1]
     assert all(key.startswith("reprocess:rec-1:") for key in keys)
+
+
+@pytest.mark.asyncio
+async def test_worker_closes_read_transaction_and_rechecks_window_access(monkeypatch):
+    db = AsyncMock()
+    service = SpeechService(db, storage=_FakeStorage())
+    service.repo = AsyncMock()
+    service.repo.list_assets.return_value = [SimpleNamespace(content_type="audio/webm")]
+    service._download_assets_to_file = AsyncMock()
+    record = SimpleNamespace(
+        id="rec",
+        user_id="user",
+        organization_id="org",
+        mode="dictation",
+        retention="standard",
+        metadata_json={},
+    )
+    lookup = AsyncMock(return_value=record)
+    membership = AsyncMock(return_value=False)
+    monkeypatch.setattr(SpeechService, "_owned", lookup)
+    monkeypatch.setattr(SpeechService, "organization_membership_valid", membership)
+    monkeypatch.setattr(
+        speech_service,
+        "resolve_for_organization",
+        AsyncMock(return_value=ProcessingPolicy.CLOUD_ALLOWED),
+    )
+    monkeypatch.setattr(speech_service, "prepare_pcm_file", AsyncMock(return_value=1))
+    monkeypatch.setattr(speech_service, "iter_pcm_windows", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(speech_service.admission, "media_slot", _empty_media_slot)
+    context = AsyncMock()
+    context.__aenter__.return_value = AsyncMock()
+    monkeypatch.setattr(db_session, "SessionLocal", lambda: context)
+
+    async def infer(*_args, refresh_policy, **_kwargs):
+        db.commit.assert_awaited_once()
+        await refresh_policy()
+
+    service.engine.transcribe_pcm_windows = infer
+    with pytest.raises(SpeechError, match="Organization access denied"):
+        await service._transcribe_recording(record, "user")
+    lookup.assert_awaited_once_with("rec", "user", "org")
+    membership.assert_awaited_once_with("org", "user")
+    context.__aexit__.assert_awaited_once()
+
+
+@asynccontextmanager
+async def _empty_media_slot():
+    yield

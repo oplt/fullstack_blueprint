@@ -25,6 +25,7 @@ function useMeetingInvalidation(meetingId: string) {
 }
 
 export function useMeetingActions(meetingId: string) {
+    const queryClient = useQueryClient();
     const invalidate = useMeetingInvalidation(meetingId);
     const queue = useMutation({
         mutationFn: () => queueMeetingAnalysis(meetingId),
@@ -72,7 +73,16 @@ export function useMeetingActions(meetingId: string) {
             revisions: Record<string, number>;
             idempotencyKey: string;
         }) => executeMeetingActions(meetingId, actionIds, idempotencyKey, revisions),
-        onSuccess: invalidate,
+        onSuccess: async (result) => {
+            await invalidate();
+            if (
+                result.executed.length ||
+                result.skipped.length ||
+                result.outcomes?.some((item) => item.status === "already_executed")
+            ) {
+                await queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
+            }
+        },
         onError: (error) => {
             if (error instanceof ApiError && error.status === 409) void invalidate();
         },

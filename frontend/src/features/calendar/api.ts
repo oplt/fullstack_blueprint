@@ -20,16 +20,34 @@ export type CalendarItem = {
     created_at: string;
 };
 
+type CalendarItemsPage = { items: CalendarItem[]; total: number; limit: number; offset: number };
+
+export async function listCalendarItemsPage(
+    startDate: string,
+    endDate: string,
+    offset: number,
+    options?: ApiRequestOptions,
+): Promise<CalendarItemsPage> {
+    const params = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+        limit: "200",
+        offset: String(offset),
+    });
+    return apiFetch(`/calendar/items?${params.toString()}`, options);
+}
+
 export async function listCalendarItems(
     startDate: string,
     endDate: string,
     options?: ApiRequestOptions,
 ): Promise<CalendarItem[]> {
-    const params = new URLSearchParams({
-        start_date: startDate,
-        end_date: endDate,
-    });
-    return apiFetch(`/calendar/items?${params.toString()}`, options);
+    const items: CalendarItem[] = [];
+    for (;;) {
+        const page = await listCalendarItemsPage(startDate, endDate, items.length, options);
+        items.push(...page.items);
+        if (items.length >= page.total || page.items.length === 0) return items;
+    }
 }
 
 export async function createCalendarItem(payload: {

@@ -37,14 +37,15 @@ async def test_meeting_transcript_finalization_enqueues_durable_event(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_dictation_transcript_does_not_start_meeting_analysis(monkeypatch):
+@pytest.mark.parametrize("mode", ["dictation", "chat", "note"])
+async def test_dictation_transcript_does_not_start_meeting_analysis(monkeypatch, mode):
     service = SpeechService(AsyncMock())
     enqueue = AsyncMock()
     monkeypatch.setattr(
         "backend.modules.events.service.OutboxService",
         lambda _db: SimpleNamespace(enqueue=enqueue),
     )
-    recording = SimpleNamespace(id="rec-1", mode="dictation", organization_id=None)
+    recording = SimpleNamespace(id="rec-1", mode=mode, organization_id=None)
     transcript = SimpleNamespace(id="tr-1", version=1)
 
     await service._enqueue_transcript_finalized(recording, transcript, "user-1")

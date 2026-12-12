@@ -1,34 +1,16 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useAuth } from "@/features/identity/authContext";
+import { canExecuteAction } from "./actionEligibility";
 
-const EXECUTION_REQUEST_PREFIX = "blueprint:meeting-execution:v1";
+import {
+    readExecutionKey,
+    persistExecutionKey,
+    clearExecutionKey,
+    executionSummary,
+    executionFailureMessage,
+    hasUncertainOutcome,
+} from "./executionRequests";
 
-function executionStorageKey(meetingId: string, signature: string) {
-    return `${EXECUTION_REQUEST_PREFIX}:${meetingId}:${signature}`;
-}
-
-function readExecutionKey(meetingId: string, signature: string): string | null {
-    try {
-        return window.localStorage.getItem(executionStorageKey(meetingId, signature));
-    } catch {
-        return null;
-    }
-}
-
-function persistExecutionKey(meetingId: string, signature: string, key: string) {
-    try {
-        window.localStorage.setItem(executionStorageKey(meetingId, signature), key);
-    } catch {
-        /* storage is an optimization; the in-memory key still works */
-    }
-}
-
-function clearExecutionKey(meetingId: string, signature: string) {
-    try {
-        window.localStorage.removeItem(executionStorageKey(meetingId, signature));
-    } catch {
-        /* ignore unavailable storage */
-    }
-}
 import { CheckCheck, Play, XCircle } from "lucide-react";
 
 import { ApiError } from "@/lib/api";
@@ -37,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { MeetingActionCard } from "./MeetingActionCard";
 import { MeetingActionEditDialog } from "./MeetingActionEditDialog";
 import { MeetingEvidenceDialog } from "./MeetingEvidenceDialog";
-import type { MeetingAction, MeetingEvidence } from "./types";
+import type { MeetingAction, MeetingEvidence, MeetingParticipant } from "./types";
 import { useMeetingActions } from "./useMeetingActions";
 
 // eslint-disable-next-line complexity
@@ -45,24 +27,33 @@ export function MeetingActionReview({
     meetingId,
     actions,
     unresolvedCommitments = [],
+    participants = [],
+    disabled = false,
+    transcriptVersion,
 }: {
     meetingId: string;
     actions: MeetingAction[];
+    participants?: MeetingParticipant[];
+    disabled?: boolean;
+    transcriptVersion?: number;
     unresolvedCommitments?: { title?: string; status?: string; reason?: string }[];
 }) {
+    const { currentUser } = useAuth();
+    const storageScope = `${currentUser?.id ?? "anonymous"}:${meetingId}`;
+    const eligibleActions = actions.filter(
+        (action) => !transcriptVersion || action.transcript_version === transcriptVersion,
+    );
     const [selected, setSelected] = useState<Map<string, string>>(() => new Map());
     const [evidence, setEvidence] = useState<{ title: string; items: MeetingEvidence[] } | null>(null);
     const [message, setMessage] = useState("");
     const [editing, setEditing] = useState<MeetingAction | null>(null);
     const [editError, setEditError] = useState("");
     const executionAttempt = useRef<{ signature: string; key: string } | null>(null);
+    const executionInFlight = useRef(false);
     const { approve, decline, update, execute } = useMeetingActions(meetingId);
     // Selection and eligibility are separate: unresolved proposals can be
     // reviewed/declined, but not approved or executed until resolved.
-    const selectable = useMemo(
-        () => actions.filter((action) => action.status === "proposed" || action.status === "approved"),
-        [actions],
-    );
+    const selectable = eligibleActions.filter((action) => action.status === "proposed" || action.status === "approved");
     const selectionKey = (action: MeetingAction) =>
         `${meetingId}:${action.analysis_version}:${action.revision ?? 1}:${action.parameters_hash ?? ""}`;
     const selectedIds = selectable
@@ -77,11 +68,12 @@ export function MeetingActionReview({
             actions.find((action) => action.id === id)?.status !== "executed" &&
             actions.find((action) => action.id === id)?.status !== "executing",
     );
-    const busy = approve.isPending || decline.isPending || update.isPending || execute.isPending;
+    const busy = disabled || approve.isPending || decline.isPending || update.isPending || execute.isPending;
     const currentEditing =
-        editing && actions.find((action) => action.id === editing.id && selectionKey(action) === selectionKey(editing));
-    const approvedSelected = selectedIds.filter(
-        (id) => actions.find((action) => action.id === id)?.status === "approved",
+        editing &&
+        eligibleActions.find((action) => action.id === editing.id && selectionKey(action) === selectionKey(editing));
+    const approvedSelected = selectedIds.filter((id) =>
+        eligibleActions.some((action) => action.id === id && canExecuteAction(action)),
     );
 
     function toggle(id: string, checked: boolean) {
@@ -94,13 +86,13 @@ export function MeetingActionReview({
         });
     }
 
-    async function approveSelected() {
-        if (!proposedActions.length || busy) return;
+    async function approveActions(proposals: MeetingAction[]) {
+        if (!proposals.length || busy) return;
         setMessage("");
         try {
             await approve.mutateAsync({
-                actionIds: proposedActions.map((action) => action.id),
-                revisions: Object.fromEntries(proposedActions.map((action) => [action.id, action.revision ?? 1])),
+                actionIds: proposals.map((action) => action.id),
+                revisions: Object.fromEntries(proposals.map((action) => [action.id, action.revision ?? 1])),
             });
             setMessage("Selected proposals approved. Review the current details before execution.");
         } catch (error) {
@@ -112,16 +104,16 @@ export function MeetingActionReview({
         }
     }
 
-    async function declineSelected() {
-        if (!declinableSelected.length) return;
+    async function declineActions(actionIds: string[]) {
+        if (!actionIds.length || busy) return;
         const revisions = Object.fromEntries(
             actions
-                .filter((action) => declinableSelected.includes(action.id))
+                .filter((action) => actionIds.includes(action.id))
                 .map((action) => [action.id, action.revision ?? 1]),
         );
         setMessage("");
         try {
-            await decline.mutateAsync({ actionIds: declinableSelected, revisions });
+            await decline.mutateAsync({ actionIds, revisions });
             setSelected(new Map());
             setMessage("Selected proposals were declined.");
         } catch (error) {
@@ -133,47 +125,46 @@ export function MeetingActionReview({
         }
     }
 
-    async function executeSelected() {
-        if (!approvedSelected.length || busy) return;
+    async function executeActions(actionIds: string[]) {
+        if (!actionIds.length || busy || executionInFlight.current) return;
+        const approvedIds = [...new Set(actionIds)].sort();
+        if (approvedIds.some((id) => !eligibleActions.some((action) => action.id === id && canExecuteAction(action))))
+            return;
         const revisions = Object.fromEntries(
             actions
-                .filter((action) => approvedSelected.includes(action.id))
+                .filter((action) => approvedIds.includes(action.id))
                 .map((action) => [action.id, action.revision ?? 1]),
         );
-        const signature = JSON.stringify([meetingId, [...approvedSelected].sort(), revisions]);
+        const signature = JSON.stringify([storageScope, approvedIds.map((id) => [id, revisions[id]])]);
         if (executionAttempt.current?.signature !== signature) {
-            const key = readExecutionKey(meetingId, signature) ?? crypto.randomUUID();
+            const key = readExecutionKey(storageScope, signature) ?? crypto.randomUUID();
             executionAttempt.current = { signature, key };
-            persistExecutionKey(meetingId, signature, key);
+            persistExecutionKey(storageScope, signature, key);
         }
+        executionInFlight.current = true;
         setMessage("");
         try {
             const result = await execute.mutateAsync({
-                actionIds: approvedSelected,
+                actionIds: approvedIds,
                 revisions,
                 idempotencyKey: executionAttempt.current.key,
             });
-            executionAttempt.current = null;
-            clearExecutionKey(meetingId, signature);
+            if (!hasUncertainOutcome(result)) {
+                executionAttempt.current = null;
+                clearExecutionKey(storageScope, signature);
+            }
             setSelected(new Map());
-            const outcomes = result.outcomes ?? [];
-            const running = outcomes.filter((item) => item.status === "running").length;
-            const review = outcomes.filter((item) => item.status === "requires_review").length;
-            setMessage(
-                `${result.executed.length} executed · ${result.skipped.length} already executed · ${running} in progress · ${review} need review · ${result.failed.length} failed.`,
-            );
+            setMessage(executionSummary(result));
         } catch (error) {
             // Keep the same request key after an ambiguous 409/network failure so
             // the server can return the durable outcome instead of a duplicate.
-            setMessage(
-                error instanceof ApiError && error.status === 409
-                    ? "The request or proposal changed. Reload and review before execution; the saved request can be safely retried."
-                    : "Execution status could not be confirmed. Retry to safely check the same request.",
-            );
+            setMessage(executionFailureMessage(error));
+        } finally {
+            executionInFlight.current = false;
         }
     }
 
-    if (!actions.length) {
+    if (!actions.length && !unresolvedCommitments.length) {
         return <p className="text-sm/5 text-muted-foreground">No action proposals were extracted.</p>;
     }
 
@@ -201,7 +192,7 @@ export function MeetingActionReview({
                     type="button"
                     variant="outline"
                     disabled={!proposedActions.length || busy}
-                    onClick={() => void approveSelected()}
+                    onClick={() => void approveActions(proposedActions)}
                 >
                     <CheckCheck className="size-4" /> Approve selected
                 </Button>
@@ -209,14 +200,14 @@ export function MeetingActionReview({
                     type="button"
                     variant="outline"
                     disabled={!declinableSelected.length || busy}
-                    onClick={() => void declineSelected()}
+                    onClick={() => void declineActions(declinableSelected)}
                 >
                     <XCircle className="size-4" /> Decline selected
                 </Button>
                 <Button
                     type="button"
                     disabled={!approvedSelected.length || busy}
-                    onClick={() => void executeSelected()}
+                    onClick={() => void executeActions(approvedSelected)}
                 >
                     <Play className="size-4" /> Execute approved
                 </Button>
@@ -235,8 +226,17 @@ export function MeetingActionReview({
                         key={action.id}
                         action={action}
                         selected={selectedIds.includes(action.id)}
-                        busy={busy}
+                        busy={busy || !eligibleActions.includes(action)}
+                        assigneeName={
+                            participants.find((participant) => participant.user_id === action.assignee_id)?.display_name
+                        }
                         onSelect={(checked) => toggle(action.id, checked)}
+                        onExecute={() => void executeActions([action.id])}
+                        onDismiss={() => void declineActions([action.id])}
+                        onReview={() => {
+                            setEditError("");
+                            setEditing(action);
+                        }}
                         onEvidence={(title, items) => setEvidence({ title, items })}
                         onEdit={(selected) => {
                             setEditError("");
@@ -255,9 +255,21 @@ export function MeetingActionReview({
             <MeetingActionEditDialog
                 key={editing ? selectionKey(editing) : "none"}
                 action={currentEditing || null}
-                busy={update.isPending}
+                busy={busy}
+                participants={participants}
                 error={editError}
                 onOpenChange={(open) => !open && setEditing(null)}
+                onApprove={() => {
+                    if (
+                        !currentEditing ||
+                        busy ||
+                        currentEditing.status !== "proposed" ||
+                        currentEditing.resolution_status !== "resolved"
+                    )
+                        return;
+                    void approveActions([currentEditing]);
+                    setEditing(null);
+                }}
                 onSave={(payload) => {
                     if (!currentEditing || busy) return;
                     setEditError("");

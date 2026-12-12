@@ -1,5 +1,5 @@
 import type { AiEvaluationRunResponse } from "@/lib/generated/types";
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, paginationParams, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type AiEvaluationDataset = {
     id: string;
@@ -32,8 +32,15 @@ export async function createAiDataset(payload: { name: string; description?: str
     });
 }
 
-export async function listAiDatasetCases(datasetId: string, options?: ApiRequestOptions): Promise<AiEvaluationCase[]> {
-    return apiFetchItems<AiEvaluationCase>(`/ai/evaluation-datasets/${datasetId}/cases`, options);
+export function listAiDatasetCases(
+    datasetId: string,
+    page: number,
+    options?: ApiRequestOptions,
+): Promise<Paginated<AiEvaluationCase>> {
+    return apiFetch(
+        `/ai/evaluation-datasets/${datasetId}/cases?${paginationParams({ limit: 50, offset: page * 50 })}`,
+        options,
+    );
 }
 
 export async function createAiDatasetCase(
@@ -54,8 +61,8 @@ export async function createAiDatasetCase(
     });
 }
 
-export async function listAiEvaluationRuns(options?: ApiRequestOptions): Promise<AiEvaluationRun[]> {
-    return apiFetchItems<AiEvaluationRun>("/ai/evaluation-runs", options);
+export function listAiEvaluationRuns(page: number, options?: ApiRequestOptions): Promise<Paginated<AiEvaluationRun>> {
+    return apiFetch(`/ai/evaluation-runs?${paginationParams({ limit: 50, offset: page * 50 })}`, options);
 }
 
 export async function runAiEvaluation(datasetId: string, promptVersionId: string): Promise<AiEvaluationRun> {

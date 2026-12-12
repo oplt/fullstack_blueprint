@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchItems, type ApiRequestOptions } from "@/lib/api";
+import { apiFetch, paginationParams, type ApiRequestOptions, type Paginated } from "@/lib/api";
 
 export type AiPromptTemplate = {
     id: string;
@@ -36,8 +36,15 @@ export type AiPromptVersion = {
     created_at: string;
 };
 
-export async function listPromptVersions(templateId: string, options?: ApiRequestOptions): Promise<AiPromptVersion[]> {
-    return apiFetchItems<AiPromptVersion>(`/ai/prompts/${templateId}/versions`, options);
+export function listPromptVersions(
+    templateId: string,
+    page: number,
+    options?: ApiRequestOptions,
+): Promise<Paginated<AiPromptVersion>> {
+    return apiFetch(
+        `/ai/prompts/${templateId}/versions?${paginationParams({ limit: 50, offset: page * 50 })}`,
+        options,
+    );
 }
 
 export async function createPromptTemplate(payload: {

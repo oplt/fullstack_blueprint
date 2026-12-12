@@ -50,3 +50,18 @@ def test_multiple_messaging_processes_use_api_pool(monkeypatch):
     assert budget["worker_total"] == 24
     assert budget["messaging_total"] == 30
     assert budget["total_with_reserve"] == 89
+
+
+def test_aggregate_connection_budget_is_within_limit(record_property):
+    """API replicas plus prefork workers must fit the configured DB budget."""
+    budget = aggregate_connection_budget()
+    record_property("connection_total", budget["total"])
+    record_property("connection_total_with_reserve", budget["total_with_reserve"])
+    record_property("connection_budget", budget["budget"])
+    record_property("connection_headroom", budget["headroom"])
+    assert budget["api_per_process"] == settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW
+    assert budget["worker_per_process"] == (
+        settings.DB_WORKER_POOL_SIZE + settings.DB_WORKER_MAX_OVERFLOW
+    )
+    assert budget["headroom"] == budget["budget"] - budget["total_with_reserve"]
+    assert budget["within_budget"] is True

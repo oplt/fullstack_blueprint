@@ -27,6 +27,7 @@ type Checkpoint = {
     elapsedMs: number;
     createdAt: number;
     expiresAt: number;
+    totalBytes?: number;
 };
 
 type Recovery = {
@@ -141,7 +142,13 @@ function enqueueCheckpoint(journal: Journal, operation: () => Promise<unknown>, 
     });
 }
 
-function checkpoint(journal: Journal, blob: Blob, elapsedMs: number, final: boolean, onError: () => void) {
+function checkpoint(
+    journal: Journal,
+    blob: Blob,
+    elapsedMs: number,
+    options: { final: boolean; onError: () => void; keepChunks?: boolean; totalBytes?: number },
+) {
+    const { final, onError, keepChunks = false, totalBytes } = options;
     const entry: Checkpoint = {
         scope: journal.scope,
         id: journal.id,
@@ -150,13 +157,14 @@ function checkpoint(journal: Journal, blob: Blob, elapsedMs: number, final: bool
         elapsedMs,
         createdAt: journal.createdAt,
         expiresAt: journal.createdAt + RECOVERY_TTL_MS,
+        totalBytes,
     };
     enqueueCheckpoint(
         journal,
         () =>
             withStore("readwrite", (store) => {
-                // Replace all partial chunks atomically with the authoritative complete Blob.
-                if (final) store.delete(recordingRange(entry.scope, entry.id));
+                // Meeting uploads must retain their exact segment boundaries for recovery.
+                if (final && !keepChunks) store.delete(recordingRange(entry.scope, entry.id));
                 return store.put(entry);
             }),
         onError,
@@ -170,15 +178,20 @@ function summarize(entries: Checkpoint[]): Recovery[] {
         const previous = result.get(entry.id);
         const finalized = entry.sequence === -1;
         if (previous?.finalized) continue;
+        const bytes = recoveryBytes(entry, previous);
         result.set(entry.id, {
             id: entry.id,
             createdAt: entry.createdAt,
             elapsedMs: Math.max(entry.elapsedMs, previous?.elapsedMs ?? 0),
-            bytes: finalized ? entry.blob.size : (previous?.bytes ?? 0) + entry.blob.size,
+            bytes,
             finalized,
         });
     }
     return Array.from(result.values()).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function recoveryBytes(entry: Checkpoint, previous?: Recovery): number {
+    return entry.sequence === -1 ? (entry.totalBytes ?? entry.blob.size) : (previous?.bytes ?? 0) + entry.blob.size;
 }
 
 function nextFrame(): Promise<void> {
@@ -456,7 +469,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                     const sequence = current.chunkSequence++;
                     onChunkRef.current?.(blob, sequence, current.elapsedMs);
                     if (current.bytes <= maxAudioBytes && journal) {
-                        checkpoint(journal, blob, current.elapsedMs, false, onStorageError);
+                        checkpoint(journal, blob, current.elapsedMs, { final: false, onError: onStorageError });
                     }
                     // Allow a small margin for the final container data. A strict final size check remains mandatory.
                     const margin = Math.min(64 * 1024, Math.floor(maxAudioBytes / 20));
@@ -473,7 +486,16 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                         fail(current, blob.size ? "Recording exceeds the maximum size." : "Recording is empty.");
                         return;
                     }
-                    if (journal) checkpoint(journal, blob, current.elapsedMs, true, onStorageError);
+                    if (journal) {
+                        const incremental = Boolean(onChunkRef.current);
+                        const savedBlob = incremental && current.bytes === blob.size ? new Blob() : blob;
+                        checkpoint(journal, savedBlob, current.elapsedMs, {
+                            final: true,
+                            onError: onStorageError,
+                            keepChunks: incremental,
+                            totalBytes: blob.size,
+                        });
+                    }
                     setRecordedBytes(blob.size);
                     setElapsedMs(current.elapsedMs);
                     setAudio(blob);
@@ -547,6 +569,31 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         }
     }, [scope]);
 
+    const recoveryUpload = useCallback(
+        async (id: string) => {
+            if (!scope) return { chunks: [], complete: false };
+            const journal = journalRef.current;
+            if (journal?.id === id) await journal.tail;
+            const entries = (await withStore("readonly", (store) =>
+                store.getAll(recordingRange(scope, id)),
+            )) as Checkpoint[];
+            const valid = entries.filter((entry) => entry.expiresAt > Date.now());
+            const chunks = valid.filter((entry) => entry.sequence >= 0).sort((a, b) => a.sequence - b.sequence);
+            const final = valid.find((entry) => entry.sequence === -1);
+            const contiguous = chunks.every((entry, index) => entry.sequence === index);
+            const bytes = chunks.reduce((total, entry) => total + entry.blob.size, 0);
+            return {
+                chunks: chunks.map(({ blob, sequence }) => ({ blob, sequence })),
+                complete:
+                    chunks.length > 0 &&
+                    Boolean(final) &&
+                    contiguous &&
+                    bytes === (final?.totalBytes ?? final?.blob.size),
+            };
+        },
+        [scope],
+    );
+
     const recoverRecording = useCallback(
         // eslint-disable-next-line complexity
         async (id: string) => {
@@ -564,8 +611,8 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                     .filter((entry) => entry.expiresAt > Date.now())
                     .sort((a, b) => a.sequence - b.sequence);
                 const final = valid.find((entry) => entry.sequence === -1);
-                const parts = final ? [final] : valid;
-                if (!parts.length || (!final && parts.some((part, index) => part.sequence !== index))) {
+                const parts = final?.blob.size ? [final] : valid.filter((entry) => entry.sequence >= 0);
+                if (!parts.length || (!final?.blob.size && parts.some((part, index) => part.sequence !== index))) {
                     throw new Error("Missing recording chunks");
                 }
                 const blob =
@@ -576,7 +623,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                             type: parts.find((part) => part.blob.type)?.blob.type ?? "",
                         },
                     );
-                const duration = parts.reduce((max, part) => Math.max(max, part.elapsedMs), 0);
+                const duration = valid.reduce((max, part) => Math.max(max, part.elapsedMs), 0);
                 if (!blob.size || blob.size > maxAudioBytes || duration > maxAudioMs + CHUNK_MS) {
                     throw new Error("Recording exceeds current limits");
                 }
@@ -584,7 +631,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
                     scope,
                     id,
                     createdAt: parts[0].createdAt,
-                    nextSequence: parts.length,
+                    nextSequence: valid.filter((entry) => entry.sequence >= 0).length,
                     tail: Promise.resolve(),
                 };
                 setCaptureId(id);
@@ -641,6 +688,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         recoveryError,
         recoveries,
         listRecoveries,
+        recoveryUpload,
         recoverRecording,
         discardRecovery,
     };

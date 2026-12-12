@@ -85,14 +85,12 @@ def recover_speech_jobs_sync(*, limit: int = 100) -> None:
             await repo.fail_exhausted_jobs(limit=limit)
             await db.commit()
             jobs = await repo.list_recoverable_jobs(limit=limit)
-            records = {
-                job.recording_id: await repo.get_recording_unscoped(job.recording_id)
-                for job in jobs
-            }
+            modes = await repo.recording_modes_for_recovery({job.recording_id for job in jobs})
             pending = []
             for job in jobs:
-                recording = records[job.recording_id]
-                mode = recording.mode if recording is not None else "dictation"
+                mode = modes.get(job.recording_id)
+                if mode is None:
+                    continue  # Recording was deleted after the recoverable-job query.
                 pending.append((job.id, job.recording_id, job.user_id, mode))
             await db.rollback()
         for job_id, recording_id, user_id, mode in pending:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
+from hashlib import sha256
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +26,9 @@ class NotificationsService:
 
     async def list_for_user(self, user_id: str, *, limit: int, offset: int):
         return await self.repository.list_for_user(user_id, limit=limit, offset=offset)
+
+    async def counts_for_user(self, user_id: str) -> tuple[int, int]:
+        return await self.repository.counts_for_user(user_id)
 
     async def mark_read(self, user_id: str, notification_id: str) -> None:
         notification = await self.repository.get_by_id(notification_id)
@@ -91,23 +95,35 @@ class NotificationsService:
             selected.append(channel)
         rows: list[Notification] = []
         for channel in selected:
-            channel_dedupe = f"{dedupe_key}:{channel}" if dedupe_key else None
-            if channel_dedupe:
-                existing = await self.repository.get_by_dedupe(channel_dedupe)
-                if existing:
-                    rows.append(existing)
-                    continue
-            row = await self.repository.create(
-                user_id,
-                notification_type,
-                title,
-                body,
-                channel=channel,
-                template_key=template_key,
-                locale=locale or preferences.locale,
-                dedupe_key=channel_dedupe,
+            channel_dedupe = (
+                sha256(f"{user_id}:{channel}:{dedupe_key}".encode()).hexdigest()
+                if dedupe_key
+                else None
             )
-            await self.repository.create_delivery(row.id, channel)
+            if channel_dedupe:
+                row, created = await self.repository.create_deduped(
+                    user_id,
+                    notification_type,
+                    title,
+                    body,
+                    channel=channel,
+                    template_key=template_key,
+                    locale=locale or preferences.locale,
+                    dedupe_key=channel_dedupe,
+                )
+            else:
+                row = await self.repository.create(
+                    user_id,
+                    notification_type,
+                    title,
+                    body,
+                    channel=channel,
+                    template_key=template_key,
+                    locale=locale or preferences.locale,
+                )
+                created = True
+            if created:
+                await self.repository.create_delivery(row.id, channel)
             rows.append(row)
         await self.save()
         return rows
