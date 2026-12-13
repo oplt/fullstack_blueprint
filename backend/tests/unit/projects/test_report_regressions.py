@@ -13,6 +13,7 @@ from backend.modules.projects.schemas import (
     ProjectResponse,
     ProjectTaskCreate,
     ProjectTaskMoveRequest,
+    ProjectTaskUpdate,
 )
 from backend.modules.projects.service import ProjectsService
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -142,6 +143,45 @@ async def test_task_move_updates_only_affected_position_intervals() -> None:
     assert service.repo.shift_task_positions.await_count == 2
     assert service.repo.shift_task_positions.await_args_list[0].kwargs == {"start": 2, "delta": -1}
     assert service.repo.shift_task_positions.await_args_list[1].kwargs == {"start": 2, "delta": 1}
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_task_status_update_shifts_target_column_positions() -> None:
+    db = AsyncMock(spec=AsyncSession)
+    service = ProjectsService(db)
+    project = SimpleNamespace(id="project")
+    task = SimpleNamespace(id="task", status="todo", position=1, assignee_id=None, due_date=None)
+    actor = UserSummary(id="owner", email="owner@example.test", full_name="Owner")
+    service._require_project_editor = AsyncMock(return_value=project)
+    service.repo.lock_task_ordering = AsyncMock()
+    service.repo.get_task_by_id = AsyncMock(return_value=task)
+    service.repo.get_next_task_position = AsyncMock(return_value=3)
+    service.repo.shift_task_positions = AsyncMock()
+    service.repo.get_task_with_assignee = AsyncMock(return_value=(task, None))
+    service._notify_assignment = AsyncMock()
+    service._notify_due_date_change = AsyncMock()
+    service._notify_status_change = AsyncMock()
+
+    await service.update_task(
+        actor.id,
+        actor,
+        project.id,
+        task.id,
+        ProjectTaskUpdate(status="done"),
+        commit=False,
+    )
+
+    assert task.status == "done"
+    assert task.position == 3
+    assert service.repo.shift_task_positions.await_args_list[0].kwargs == {
+        "start": 2,
+        "delta": -1,
+    }
+    assert service.repo.shift_task_positions.await_args_list[1].kwargs == {
+        "start": 3,
+        "delta": 1,
+    }
     db.commit.assert_not_awaited()
 
 

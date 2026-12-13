@@ -4985,15 +4985,9 @@
             "title": "Description"
           },
           "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
+            "default": "",
+            "title": "Value",
+            "type": "string"
           }
         },
         "title": "DatabaseSettingUpdate",
@@ -9897,6 +9891,7 @@
           "bio": {
             "anyOf": [
               {
+                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -9908,6 +9903,7 @@
           "location": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -9919,6 +9915,7 @@
           "website": {
             "anyOf": [
               {
+                "maxLength": 500,
                 "type": "string"
               },
               {

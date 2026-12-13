@@ -1,0 +1,14 @@
+Read the check.txt file in the repository root.
+
+Analyze all reported failures, warnings, errors, security vulnerabilities, architectural violations, performance bottlenecks, resource leaks, dead code and dependency problems.
+
+- Group findings by module and root cause.
+- Prioritize security, correctness, data integrity and runtime failures.
+- Fix the underlying problems rather than suppressing warnings or weakening checks.
+- Preserve existing application functionality and architectural boundaries.
+- Work module by module.
+- Use targeted validation after each correction.
+- Do not repeatedly execute the comprehensive Taskfile during individual fixes.
+- Distinguish application defects from missing tools, configuration problems and infrastructure failures.
+- After completing the corrections, execute `task check` once and review the newly generated check.txt.
+- Report any remaining unresolved findings.

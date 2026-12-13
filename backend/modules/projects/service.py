@@ -250,12 +250,16 @@ class ProjectsService:
         if "status" in fields_set and payload.status is not None and payload.status != task.status:
             previous_position = task.position
             next_position = await self.repo.get_next_task_position(project.id, payload.status)
-            task.status = payload.status
-            task.position = next_position
+            task.position = -1
             await self.db.flush()
             await self.repo.shift_task_positions(
                 project.id, previous_status, start=previous_position + 1, delta=-1
             )
+            await self.repo.shift_task_positions(
+                project.id, payload.status, start=next_position, delta=1
+            )
+            task.status = payload.status
+            task.position = next_position
         await self._notify_assignment(project, task, actor, previous_assignee_id, assignee)
         await self._notify_due_date_change(project, task, actor, previous_due_date, assignee)
         await self._notify_status_change(project, task, actor, previous_status)

@@ -67,13 +67,8 @@ def _bounded_note(note, *, max_body: int = _MAX_SEARCH_BODY_CHARS) -> tuple[dict
     return payload, truncated
 
 
-def _require_notes() -> None:
-    if not settings.NOTES_ENABLED:
-        raise ToolExecutionDenied("Notes are disabled")
-
-
 async def search_notes(payload: NotesSearchInput, context: ToolExecutionContext):
-    _require_notes()
+
     async with SessionLocal() as db:
         try:
             notes, total = await NotesService(db).list(
@@ -89,7 +84,7 @@ async def search_notes(payload: NotesSearchInput, context: ToolExecutionContext)
 
 
 async def get_note(payload: NotesGetInput, context: ToolExecutionContext):
-    _require_notes()
+
     async with SessionLocal() as db:
         try:
             note = await NotesService(db).get(
@@ -108,7 +103,7 @@ async def _write_service(context: ToolExecutionContext):
 
 
 async def create_note(payload: NotesCreateInput, context: ToolExecutionContext):
-    _require_notes()
+
     db, owns_session = await _write_service(context)
     try:
         note = await NotesService(db).create(
@@ -125,7 +120,6 @@ async def create_note(payload: NotesCreateInput, context: ToolExecutionContext):
 
 
 async def update_note(payload: NotesUpdateInput, context: ToolExecutionContext):
-    _require_notes()
     db, owns_session = await _write_service(context)
     try:
         changes = payload.model_dump(
@@ -147,8 +141,7 @@ async def update_note(payload: NotesUpdateInput, context: ToolExecutionContext):
 
 
 def register_note_tools(registry: TypedToolRegistry) -> None:
-    if not settings.NOTES_ENABLED:
-        return
+
     read = frozenset({"ai.tool.read"})
     write = frozenset({"ai.tool.write"})
     registry.register(

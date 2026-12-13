@@ -53,6 +53,7 @@ function getRoundedBorderClasses(hasBorderTop: boolean, hasBorderBottom: boolean
 
 export function EventCalendar({
     availableViews = defaultAvailableViews,
+    initialView,
     addButton,
     eventsRevision,
     className,
@@ -81,7 +82,7 @@ export function EventCalendar({
                 <EventCalendarViews
                     controller={controller}
                     height={isHeightAuto ? "auto" : height !== undefined ? "100%" : contentHeight}
-                    initialView={availableViews[0]}
+                    initialView={initialView ?? availableViews[0]}
                     navLinkDayClick={navLinkDayClick}
                     navLinkWeekClick={navLinkWeekClick}
                     eventsRevision={eventsRevision}

@@ -69,6 +69,11 @@ dev = [
     "python-docx",
     "vulture>=2.16",
     "defusedxml>=0.7.1",
+    "pytest-timeout>=2.4.0",
+    "pytest-benchmark>=5.3.1",
+    "hypothesis>=6.170.29",
+    "schemathesis>=4,<5",
+    "mutmut>=3.9,<4",
 ]
 pdf = ["pymupdf>=1.24", "pypdf"]
 pdf-ocr = ["pymupdf>=1.24", "pypdf", "pillow>=10", "pytesseract>=0.3.13"]
@@ -241,6 +246,11 @@ dev = [
     "deptry>=0.25.1",
     "pylint>=4.1.4",
     "defusedxml>=0.7.1",
+    "pytest-timeout>=2.4.0",
+    "pytest-benchmark>=5.3.1",
+    "hypothesis>=6.170.29",
+    "schemathesis>=4,<5",
+    "mutmut>=3.9,<4",
 ]
 
 [tool.uv]
@@ -255,6 +265,8 @@ required-version = ">=0.13.9"
 
 [tool.pytest.ini_options]
 faulthandler_timeout = 30
+timeout = 120
+timeout_method = "signal"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
@@ -265,11 +277,14 @@ addopts = [
     "--import-mode=importlib",
 ]
 asyncio_mode = "strict"
+asyncio_debug = true
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     # A converted dispatch function that is called without ``await`` only
     # surfaces as a garbage-collection warning. Fail the suite instead.
     "error:coroutine .* was never awaited:RuntimeWarning",
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
 ]
 markers = [
     "unit: isolated in-process tests",

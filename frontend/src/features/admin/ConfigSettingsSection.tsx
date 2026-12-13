@@ -5,6 +5,7 @@ import { SectionCard } from "../../components/Section";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import type { AdminSettingsModel } from "./useAdminSettingsContent";
 import { ConfigEntryEditor } from "./SettingEditors";
+import { changedConfigEntries } from "./settingsModel";
 
 type Props = { configData: ConfigSettingsResponse; model: AdminSettingsModel };
 
@@ -19,10 +20,7 @@ export function ConfigSettingsSection({ configData, model }: Props) {
                     disabled={model.configMutation.isPending || model.changedConfigCount === 0}
                     onClick={() =>
                         model.configMutation.mutate({
-                            items: configData.items.map((item) => ({
-                                key: item.key,
-                                value: model.configDrafts[item.key] ?? "",
-                            })),
+                            items: changedConfigEntries(configData.items, model.configDrafts),
                         })
                     }
                     type="button"

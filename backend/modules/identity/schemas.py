@@ -116,9 +116,9 @@ class ProfileResponse(BaseModel):
 
 
 class ProfileUpdate(RequestModel):
-    bio: str | None = None
-    location: str | None = None
-    website: str | None = None
+    bio: str | None = Field(default=None, max_length=1000)
+    location: str | None = Field(default=None, max_length=255)
+    website: str | None = Field(default=None, max_length=500)
 
 
 def profile_to_response(profile: UserProfile) -> ProfileResponse:

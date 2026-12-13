@@ -53,10 +53,16 @@ class SettingsConfigService:
     def _build_config_entries(cls) -> ConfigSettingsResponse:
         items: list[ConfigEntryResponse] = []
         known_fields = Settings.model_fields
+        persisted: dict[str, str] = {}
+        if ENV_FILE.exists():
+            for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+                parsed = cls._parse_env_line(line)
+                if parsed and parsed[0] in CONFIG_EDITOR_KEYS:
+                    persisted[parsed[0]] = parsed[1]
         for key in CONFIG_EDITOR_KEYS:
             if key not in known_fields:
                 continue
-            value = cls._serialize_value(getattr(settings, key))
+            value = persisted.get(key, cls._serialize_value(getattr(settings, key)))
 
             items.append(
                 ConfigEntryResponse(

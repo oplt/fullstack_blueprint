@@ -4,6 +4,7 @@ import AdminUsersPage from "./AdminUsersPage";
 
 vi.mock("../../app/AdministrationTabs", () => ({ AdministrationTabs: () => null }));
 vi.mock("../../lib/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("../identity/useAuth", () => ({ useAuth: () => ({ currentUser: { id: "admin-1" } }) }));
 vi.mock("./useAdminUsers", () => ({
     ADMIN_USERS_PAGE_SIZE: 20,
     useAdminUsers: () => ({

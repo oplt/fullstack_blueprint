@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from typing import Any
 
@@ -15,17 +14,19 @@ from backend.modules.admin.settings.repository import SettingsRepository
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-logger = logging.getLogger(__name__)
-
 
 class SettingsService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = SettingsRepository(db)
+        self._settings_changed = False
 
     async def save(self) -> None:
         """Commit the command transaction owned by this application service."""
         await self.db.commit()
+        if self._settings_changed:
+            await invalidate_settings_related_caches()
+            self._settings_changed = False
 
     async def list_database_settings(self) -> list[AppSetting]:
         cached = await cache_get_or_load_json(
@@ -49,10 +50,8 @@ class SettingsService:
             )
 
         setting = await self.repo.create(key=key, value=value, description=description)
-        await self.db.commit()
         await self.db.refresh(setting)
-        await invalidate_settings_related_caches()
-        logger.info("Database setting created key=%s", key)
+        self._settings_changed = True
         return setting
 
     async def update_database_setting(self, setting_id: str, updates: dict[str, Any]) -> AppSetting:
@@ -63,10 +62,9 @@ class SettingsService:
         for field, value in updates.items():
             setattr(setting, field, value)
 
-        await self.db.commit()
+        await self.db.flush()
         await self.db.refresh(setting)
-        await invalidate_settings_related_caches()
-        logger.info("Database setting updated key=%s", setting.key)
+        self._settings_changed = True
         return setting
 
     async def delete_database_setting(self, setting_id: str) -> None:
@@ -74,11 +72,8 @@ class SettingsService:
         if not setting:
             raise HTTPException(status_code=404, detail="Database setting not found")
 
-        setting_key = setting.key
         await self.repo.delete(setting)
-        await self.db.commit()
-        await invalidate_settings_related_caches()
-        logger.info("Database setting deleted key=%s", setting_key)
+        self._settings_changed = True
 
     @staticmethod
     def _setting_to_cache(setting: AppSetting) -> dict:

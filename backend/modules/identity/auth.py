@@ -125,7 +125,7 @@ class IdentityService:
 
         if not session or session.is_revoked:
             raise HTTPException(status_code=401, detail="Invalid refresh token")
-        if session.expires_at < datetime.now(UTC):
+        if session.expires_at <= datetime.now(UTC):
             raise HTTPException(status_code=401, detail="Refresh token expired")
 
         user = await self.repo.get_user_by_id(session.user_id)

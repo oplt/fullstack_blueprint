@@ -38,7 +38,7 @@ class DatabaseSettingCreate(RequestModel):
 
 
 class DatabaseSettingUpdate(RequestModel):
-    value: str | None = None
+    value: str = ""
     description: str | None = Field(default=None, max_length=1000)
 
 

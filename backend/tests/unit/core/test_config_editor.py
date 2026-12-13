@@ -65,6 +65,18 @@ def test_config_editor_escapes_values_and_reports_restart_policy(monkeypatch, tm
         next(item for item in response.items if item.key == "SMTP_FROM").requires_restart
     )
     testcase.assertEqual(config_file.stat().st_mode & 0o777, 0o600)
+    testcase.assertEqual(
+        next(item.value for item in response.items if item.key == "SMTP_FROM"),
+        'quoted "value"',
+    )
+    testcase.assertEqual(
+        next(
+            item.value
+            for item in config_service.SettingsConfigService._build_config_entries().items
+            if item.key == "SMTP_FROM"
+        ),
+        'quoted "value"',
+    )
 
 
 def test_config_editor_is_disabled_in_production(monkeypatch, tmp_path):

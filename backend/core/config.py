@@ -423,8 +423,6 @@ class Settings(BaseSettings):
     MEETING_ANALYSIS_MAX_TOTAL_TOKENS: int = Field(default=200_000, ge=1_000, le=2_000_000)
 
     # Dedicated speech-adjacent domain modules.
-    NOTES_ENABLED: bool = True
-    MEETINGS_ENABLED: bool = True
     MEETINGS_DIARIZATION_PROVIDER: str = "none"
 
     # Mem0 / agent memory

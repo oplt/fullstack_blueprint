@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { reconcileConfigDrafts } from "./settingsModel";
+import { changedConfigEntries, reconcileConfigDrafts } from "./settingsModel";
 
 describe("admin settings model", () => {
+    it("submits only changed settings", () => {
+        const items = [
+            { key: "SMTP_FROM", value: "old@example.com" },
+            { key: "REQUIRE_EMAIL_VERIFICATION", value: "false" },
+        ];
+        expect(
+            changedConfigEntries(items, {
+                SMTP_FROM: "new@example.com",
+                REQUIRE_EMAIL_VERIFICATION: "false",
+            }),
+        ).toEqual([{ key: "SMTP_FROM", value: "new@example.com" }]);
+    });
+
     it("reconciles server updates without overwriting local edits", () => {
         expect(
             reconcileConfigDrafts(

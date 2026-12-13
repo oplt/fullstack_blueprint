@@ -7,7 +7,7 @@ type AdminUsersDirectoryProps = {
     users: AdminUser[];
     isMobile: boolean;
     isUpdating: boolean;
-    updatingUserId?: string;
+    currentUserId?: string;
     onStatusChange: (userId: string, isActive: boolean) => void;
 };
 
@@ -72,7 +72,7 @@ function MobileUserCard({
     );
 }
 
-function UserTable({ users, isUpdating, updatingUserId, onStatusChange }: Omit<AdminUsersDirectoryProps, "isMobile">) {
+function UserTable({ users, isUpdating, currentUserId, onStatusChange }: Omit<AdminUsersDirectoryProps, "isMobile">) {
     return (
         <div className="overflow-auto">
             <table className="w-full text-sm/5">
@@ -111,7 +111,7 @@ function UserTable({ users, isUpdating, updatingUserId, onStatusChange }: Omit<A
                             <td className="p-2 text-center">
                                 <UserStatusSwitch
                                     user={user}
-                                    disabled={isUpdating && updatingUserId === user.id}
+                                    disabled={isUpdating || currentUserId === user.id}
                                     onChange={(isActive) => onStatusChange(user.id, isActive)}
                                 />
                             </td>
@@ -131,7 +131,7 @@ export function AdminUsersDirectory(props: AdminUsersDirectoryProps) {
                     <MobileUserCard
                         key={user.id}
                         user={user}
-                        disabled={props.isUpdating && props.updatingUserId === user.id}
+                        disabled={props.isUpdating || props.currentUserId === user.id}
                         onStatusChange={(isActive) => props.onStatusChange(user.id, isActive)}
                     />
                 ))}

@@ -1450,7 +1450,7 @@ export type DatabaseSettingResponse = {
 
 export type DatabaseSettingUpdate = {
     "description"?: string | null;
-    "value"?: string | null;
+    "value"?: string;
   };
 
 export type DecisionResponse = {

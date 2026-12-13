@@ -3,10 +3,10 @@
 ## Target
 
 BACKEND SCOPE:
-`backend/modules/identity
+`backend/modules/notifications/`
 
 FRONTEND SCOPE:
-`frontend/src/features/identity/`
+`frontend/src/features/notifications/`
 
 Include relevant consumers, contracts, infrastructure and tests only when necessary.
 

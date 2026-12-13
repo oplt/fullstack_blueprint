@@ -98,7 +98,9 @@ async def update_me(
     current_user: User = Depends(get_current_user),
 ):
     service = UsersService(db)
-    updated = await service.update_profile(current_user, payload.full_name)
+    updated = current_user
+    if "full_name" in payload.model_fields_set:
+        updated = await service.update_profile(current_user, payload.full_name)
     return UserProfileResponse(
         id=updated.id,
         email=updated.email,

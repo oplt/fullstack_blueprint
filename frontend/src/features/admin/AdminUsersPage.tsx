@@ -10,9 +10,11 @@ import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { Badge } from "../../components/ui/badge";
 import { AdminUsersDirectory } from "./AdminUsersDirectory";
+import { useAuth } from "../identity/useAuth";
 
 export default function AdminUsersPage() {
     const isMobile = useIsMobile();
+    const { currentUser } = useAuth();
     const { search, setSearch, page, setPage, users, usersQuery, statusMutation, activeCount, verifiedCount } =
         useAdminUsers();
     const { data, isLoading, isError, error, refetch } = usersQuery;
@@ -73,7 +75,7 @@ export default function AdminUsersPage() {
                         users={users}
                         isMobile={isMobile}
                         isUpdating={statusMutation.isPending}
-                        updatingUserId={statusMutation.variables?.id}
+                        currentUserId={currentUser?.id}
                         onStatusChange={(id, is_active) => statusMutation.mutate({ id, is_active })}
                     />
                 </QueryBoundary>

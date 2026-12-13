@@ -40,6 +40,24 @@ describe("calendar event source", () => {
 });
 
 describe("calendar views", () => {
+    it("uses the requested initial view", () => {
+        render(
+            <EventCalendar
+                initialView="multiMonthRollingYear"
+                availableViews={["timeGridDay", "multiMonthRollingYear"]}
+                views={{
+                    multiMonthRollingYear: {
+                        type: "multiMonth",
+                        duration: { months: 12 },
+                    },
+                }}
+                buttons={{ multiMonthRollingYear: { text: "12M" } }}
+            />,
+        );
+
+        expect(screen.getByRole("tab", { name: /12M/ })).toHaveAttribute("aria-selected", "true");
+    });
+
     it("switches among day, week, month, and rolling year views", async () => {
         const viewTypes: string[] = [];
         render(

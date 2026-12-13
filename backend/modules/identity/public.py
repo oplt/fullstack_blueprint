@@ -138,6 +138,8 @@ async def set_account_active(
     if user is None:
         return None
     user.is_active = is_active
+    if not is_active:
+        await IdentityRepository(db).revoke_all_refresh_sessions_for_user(user_id)
     return _account_summary(user)
 
 

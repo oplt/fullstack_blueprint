@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateConfigSettings, type ConfigSettingsResponse } from "@/features/admin/settingsApi";
 import { queryKeys } from "../../lib/queryKeys";
 import { useMutationErrorToast } from "../../lib/useMutationErrorToast";
-import { reconcileConfigDrafts } from "./settingsModel";
+import { changedConfigEntries, reconcileConfigDrafts } from "./settingsModel";
 
 function configValues(items: ConfigSettingsResponse["items"]) {
     return Object.fromEntries(items.map((item) => [item.key, item.value]));
@@ -28,9 +28,7 @@ export function useAdminSettingsContent(configData: ConfigSettingsResponse) {
         },
         onError: (error) => toastError(error, "Failed to save config."),
     });
-    const changedConfigCount = configData.items.filter(
-        (item) => (configDrafts[item.key] ?? item.value) !== item.value,
-    ).length;
+    const changedConfigCount = changedConfigEntries(configData.items, configDrafts).length;
     return {
         changedConfigCount,
         configDrafts,
