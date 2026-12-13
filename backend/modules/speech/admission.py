@@ -28,8 +28,8 @@ from backend.core.rate_limit import (
     release_concurrency_lease,
     reserve_audio_quota,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 from backend.modules.speech.config import mode_limits
 from backend.modules.speech.provider import (
     SpeechError,
@@ -81,7 +81,7 @@ class SlotLease:
 
 
 async def enforce_speech_rate_limit(
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ) -> None:
     if not settings.STT_ENABLED or settings.STT_RATE_LIMIT_REQUESTS <= 0:
         return

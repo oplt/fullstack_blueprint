@@ -1,7 +1,7 @@
 """The squashed baseline supports scoped, distinct MCP account identities."""
 
 import pytest
-from backend.modules.capabilities.models import TenantIntegration
+from backend.modules.integrations.models import TenantIntegration
 from backend.modules.mcp.models import McpConnection
 from backend.tests.factories.integrations import seed_mcp
 from sqlalchemy import insert, text

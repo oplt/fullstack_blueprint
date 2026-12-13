@@ -117,14 +117,6 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                 retryable=False,
             )
             return
-        if not settings.AI_ENABLED:
-            await _record_failure(
-                run_id=analysis_run_id,
-                fencing_token=fencing_token,
-                message="AI analysis is unavailable",
-                retryable=False,
-            )
-            return
 
         try:
             async with maintain_analysis_lease(

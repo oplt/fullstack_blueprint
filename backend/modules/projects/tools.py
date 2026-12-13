@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from backend.core.config import settings
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
     ToolAuditPolicy,
@@ -128,8 +127,6 @@ async def _close_if_owned(db, owns_session: bool) -> None:
 
 
 async def list_projects(payload: ListProjectsInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, _user, owns_session = await _actor(_context)
     try:
         projects, _total = await ProjectsService(db).list_projects(
@@ -141,8 +138,6 @@ async def list_projects(payload: ListProjectsInput, _context):
 
 
 async def create_project(payload: CreateProjectInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, actor, owns_session = await _actor(_context)
     try:
         project = await ProjectsService(db).create_project(
@@ -163,8 +158,6 @@ async def create_project(payload: CreateProjectInput, _context):
 
 
 async def get_project(payload: ProjectRefInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, _user, owns_session = await _actor(_context)
     try:
         project = await ProjectsService(db).get_project(_context.user_id, payload.project_id)
@@ -181,8 +174,6 @@ async def get_project(payload: ProjectRefInput, _context):
 
 
 async def list_tasks(payload: ListTasksInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, _user, owns_session = await _actor(_context)
     try:
         tasks, total = await ProjectsService(db).list_tasks(
@@ -200,8 +191,6 @@ async def list_tasks(payload: ListTasksInput, _context):
 
 
 async def get_task(payload: TaskRefInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, _user, owns_session = await _actor(_context)
     try:
         service = ProjectsService(db)
@@ -215,8 +204,6 @@ async def get_task(payload: TaskRefInput, _context):
 
 
 async def create_task(payload: CreateTaskInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, actor, owns_session = await _actor(_context)
     try:
         task, assignee = await ProjectsService(db).create_task(
@@ -232,8 +219,6 @@ async def create_task(payload: CreateTaskInput, _context):
 
 
 async def update_task(payload: UpdateTaskInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, actor, owns_session = await _actor(_context)
     try:
         changes = payload.model_dump(
@@ -254,8 +239,6 @@ async def update_task(payload: UpdateTaskInput, _context):
 
 
 async def move_task(payload: MoveTaskInput, _context):
-    if not settings.PROJECTS_ENABLED:
-        raise ToolExecutionDenied("Projects are disabled")
     db, actor, owns_session = await _actor(_context)
     try:
         task, assignee = await ProjectsService(db).move_task(

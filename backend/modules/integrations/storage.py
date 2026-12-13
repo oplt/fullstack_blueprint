@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.storage import object_storage
-from backend.modules.capabilities.models import StorageObject
+from backend.modules.integrations.models import StorageObject
 
 
 class StorageProviderPort(Protocol):

@@ -27,8 +27,8 @@ from backend.core.pagination import (
 from backend.core.storage import ObjectStorageError, object_storage
 from backend.core.text_snippet import text_snippet
 from backend.modules.ai.dependencies import enforce_ai_generation_rate_limit
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 from backend.modules.rag.config import RagConfig
 from backend.modules.rag.domain import RetrievalOutcome, RetrievalRequest
 from backend.modules.rag.retrieval import RetrievalService
@@ -85,7 +85,7 @@ async def upload_document(
     file: UploadFile = File(...),
     project_id: str | None = Form(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     service = RagPipelineService(db).ingestion
@@ -107,7 +107,7 @@ async def list_documents(
     project_id: str | None = None,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     repo = RagReadService(db)
@@ -129,7 +129,7 @@ async def list_documents(
 async def get_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     repo = RagReadService(db)
@@ -143,7 +143,7 @@ async def get_document(
 async def delete_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     service = RagPipelineService(db).ingestion
@@ -162,7 +162,7 @@ async def delete_document(
 async def index_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     service = RagPipelineService(db).ingestion
@@ -187,7 +187,7 @@ async def list_document_chunks(
         description="Return truncated chunk previews (snippet) or full chunk text (full).",
     ),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     repo = RagReadService(db)
@@ -228,7 +228,7 @@ async def list_document_chunks(
 async def retrieve_chunks(
     payload: RagRetrieveRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     service = RagPipelineService(db)
@@ -351,7 +351,7 @@ async def compare_retrieval(
     payload: RagCompareRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
 ) -> RagCompareResponse:
     _require_rag_enabled()
@@ -425,7 +425,7 @@ async def compare_retrieval(
 async def ask_rag(
     payload: RagAskRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
 ):
     _require_rag_enabled()
@@ -509,7 +509,7 @@ async def get_citation_source(
     response: Response,
     revision_id: str | None = Query(default=None, max_length=80),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ) -> RagSourcePreviewResponse:
     _require_rag_enabled()
     repo = RagReadService(db)
@@ -552,7 +552,7 @@ async def get_citation_source(
 async def list_queries(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     repo = RagReadService(db)
@@ -573,7 +573,7 @@ async def list_queries(
 async def get_job(
     job_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_rag_enabled()
     repo = RagReadService(db)

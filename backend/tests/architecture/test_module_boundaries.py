@@ -1,8 +1,6 @@
-from graphlib import CycleError
 from pathlib import Path
 
 import pytest
-from backend.modules.capabilities import CapabilityDefinition, CapabilityRegistry
 from backend.scripts import check_architecture
 
 
@@ -13,16 +11,6 @@ def test_public_interface_cannot_export_imported_repository(tmp_path, monkeypatc
     assert check_architecture.public_export_violations(path)
     path.write_text("def lookup(): pass\n__all__ = ['lookup']")
     assert not check_architecture.public_export_violations(path)
-
-
-def test_registry_rejects_reciprocal_dependencies() -> None:
-    with pytest.raises(CycleError):
-        CapabilityRegistry(
-            (
-                CapabilityDefinition("a", "A", "", dependencies=("b",)),
-                CapabilityDefinition("b", "B", "", dependencies=("a",)),
-            )
-        )
 
 
 def test_route_refresh_is_session_specific(tmp_path, monkeypatch):

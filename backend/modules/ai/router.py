@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.core.config import settings
 from backend.core.db.dependencies import get_db
 from backend.modules.admin.dependencies import get_admin_user
 from backend.modules.ai.approval_routes import router as approval_router
@@ -15,8 +14,6 @@ from backend.modules.ai.providers import AiProviderRegistry
 from backend.modules.ai.review_routes import router as review_router
 from backend.modules.ai.run_routes import router as run_router
 from backend.modules.ai.schemas import (
-    AiAssistantCapabilities,
-    AiAssistantIntentMode,
     AiModuleOverviewResponse,
     AiProviderDescriptor,
     AiProviderTestResponse,
@@ -26,8 +23,8 @@ from backend.modules.ai.schemas import (
     run_to_response,
 )
 from backend.modules.ai.stream_routes import router as stream_router
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -35,7 +32,7 @@ router = APIRouter()
 @router.get("/overview", response_model=AiModuleOverviewResponse)
 async def get_overview(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiOverviewService(db)
     overview = await service.get_overview(current_user)
@@ -55,34 +52,16 @@ async def list_providers():
     return AiModelGateway.list_provider_descriptors()
 
 
-@router.get("/assistant/capabilities", response_model=AiAssistantCapabilities)
-async def assistant_capabilities(_user: User = Depends(get_current_user)):
-    """Report the unified assistant surface.
-
-    There are no semantic modes or manual MCP modes. Every request contains
-    input plus authorized context and the backend selects capabilities.
-    """
-
-    return AiAssistantCapabilities(
-        orchestration_version="3",
-        intent_modes=[AiAssistantIntentMode(id="auto", label="Auto", supported=True)],
-        external_tools=bool(settings.AI_MCP_ENABLED),
-        attachments=bool(settings.RAG_ENABLED),
-        action_approvals=True,
-    )
-
-
 @router.post("/providers/{provider_key}/test", response_model=AiProviderTestResponse)
 async def test_provider_connection(
     provider_key: str,
-    _admin: User = Depends(get_admin_user),
+    _admin: Principal = Depends(get_admin_user),
 ):
     return await AiProviderRegistry().test_connection(provider_key)
 
 
 router.include_router(prompt_router)
-if settings.RAG_ENABLED:
-    router.include_router(document_router)
+router.include_router(document_router)
 router.include_router(run_router)
 router.include_router(stream_router)
 router.include_router(approval_router)

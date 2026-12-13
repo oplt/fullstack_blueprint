@@ -1,0 +1,34 @@
+Investigate and permanently resolve the backend startup failure caused by enabled optional capabilities with missing runtime dependencies.
+
+Observed error:
+
+RuntimeError | lifecycle.py:80 in lifespan | registry.py:133 in validate_configuration
+
+The immediate failure originates from backend/modules/mcp/registry.py, where MCP is enabled but find_spec("mcp") returns None.
+
+Review the recent commits, particularly eb571eb, 2eb90b2, 50dec0a and 5ddb7c6.
+
+Required tasks:
+
+1. Identify why the installed backend environment can diverge from the enabled capabilities and locked optional dependency groups.
+2. Review Makefile, Procfile.dev, pyproject.toml, uv.lock, configuration validation and backend startup lifecycle.
+3. Introduce lightweight, centralized runtime preflight validation for enabled capabilities and their required dependencies.
+4. Integrate dependency metadata into the capability registry where architecturally appropriate.
+5. Ensure make dev fails early with actionable remediation instructions before releasing ports or starting processes.
+6. Improve startup error logging using safe, structured error codes and messages without exposing credentials or sensitive payloads.
+7. Ensure frontend readiness waiting terminates promptly when backend startup fails.
+8. Check all optional modules for equivalent dependency and configuration mismatches.
+9. Add focused regression tests for enabled capabilities with missing dependencies, disabled capabilities with missing dependencies, valid configurations and startup failure propagation.
+10. Preserve the existing module boundaries, security controls and fail-fast production behavior.
+
+Constraints:
+
+- Do not disable MCP merely to hide the failure.
+- Do not make all optional dependencies mandatory.
+- Do not automatically reinstall dependencies on every startup.
+- Do not weaken security validation or logging redaction.
+- Do not introduce unnecessary architectural abstractions.
+- Run targeted tests for affected components first. Avoid repeatedly executing the full test suite.
+- Verify that make dev reaches backend readiness with a valid environment.
+
+Report the root cause, responsible commits where verifiable, changed files, architectural decisions, test results and remaining risks.

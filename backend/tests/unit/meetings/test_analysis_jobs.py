@@ -142,7 +142,6 @@ async def test_finalization_race_keeps_outbox_event_retryable():
 async def test_analysis_failure_keeps_transcript_and_sensitive_exception_out_of_logs(
     monkeypatch, caplog
 ):
-    monkeypatch.setattr(meetings_service.settings, "AI_ENABLED", True)
     monkeypatch.setattr(
         meetings_service,
         "resolve_for_organization",

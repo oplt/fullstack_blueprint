@@ -24,7 +24,7 @@ from backend.core.processing_policy import (
 from backend.modules.agents.contracts import AgentRunState
 from backend.modules.agents.execution_ledger import PostgresExecutionLedger
 from backend.modules.agents.workflow import _state_from_json
-from backend.modules.ai.assistant import AssistantOrchestrator, assistant_tool_enabled
+from backend.modules.ai.assistant import AssistantOrchestrator
 from backend.modules.ai.assistant_context import resolve_assistant_scope
 from backend.modules.ai.contracts import AiTaskType
 from backend.modules.ai.errors import AiProviderError
@@ -36,9 +36,8 @@ from backend.modules.ai.run_checkpoints import (
     assistant_workflow_key,
 )
 from backend.modules.ai.streaming import AiStreamService
-from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
-from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import Principal, organization_role
 from backend.modules.projects.errors import ProjectError
 from backend.modules.speech.context import context_policy as speech_context_policy
 
@@ -141,7 +140,7 @@ def _validate_pending(state, approval, run_id, user_id, organization_id) -> None
 
 
 async def _claim_decision(  # noqa: C901, PLR0912
-    *, run_id: str, approval_id: str, user: User, approved: bool
+    *, run_id: str, approval_id: str, user: Principal, approved: bool
 ) -> _ApprovedRun | None:
     async with SessionLocal() as db:
         repo = AiRepository(db)
@@ -157,15 +156,10 @@ async def _claim_decision(  # noqa: C901, PLR0912
         state = _state_from_json(dict(workflow.state_json))
         config = dict((workflow.state_json or {}).get("assistant_config") or {})
         _validate_pending(state, approval, run_id, user.id, config.get("organization_id"))
-        if not assistant_tool_enabled(approval.tool_identifier):
-            raise HTTPException(
-                status_code=409,
-                detail="The requested capability is disabled",
-            )
         organization_id = config.get("organization_id")
         if organization_id:
-            membership = await OrganizationsRepository(db).get_membership(organization_id, user.id)
-            if membership is None:
+            role = await organization_role(db, organization_id, user.id)
+            if role is None:
                 raise HTTPException(status_code=403, detail="Organization access denied")
             policy = resolve_policy(
                 organization_policy=await resolve_for_organization(db, organization_id),
@@ -248,7 +242,7 @@ async def _claim_decision(  # noqa: C901, PLR0912
 
 
 async def _resume_approved(
-    *, run_id: str, user: User, approved: _ApprovedRun
+    *, run_id: str, user: Principal, approved: _ApprovedRun
 ) -> tuple[AgentRunState, str, str]:
     gateway = AiModelGateway()
     config = approved.config
@@ -612,7 +606,7 @@ async def _prior_decision(
 
 
 class AssistantApprovalService:
-    def __init__(self, user: User) -> None:
+    def __init__(self, user: Principal) -> None:
         self.user = user
 
     async def preview(self, *, run_id: str, approval_id: str) -> dict:
@@ -629,9 +623,7 @@ class AssistantApprovalService:
             config = dict(workflow.state_json.get("assistant_config") or {})
             _validate_pending(state, approval, run_id, self.user.id, config.get("organization_id"))
             call = state.pending_tool_call or {}
-            if call.get("name") != approval.tool_identifier or not assistant_tool_enabled(
-                approval.tool_identifier
-            ):
+            if call.get("name") != approval.tool_identifier:
                 raise HTTPException(status_code=409, detail="Pending operation is unavailable")
             from backend.modules.agents.tools import (  # noqa: PLC0415
                 build_default_tool_registry,
@@ -866,9 +858,9 @@ async def _recover_one_approval(  # noqa: C901, PLR0911, PLR0912, PLR0915
             return False
         await db.commit()
     async with SessionLocal() as db:
-        from backend.modules.identity.repository import IdentityRepository  # noqa: PLC0415
+        from backend.modules.identity.public import get_principal  # noqa: PLC0415
 
-        user = await IdentityRepository(db).get_user_by_id(tenant_id)
+        user = await get_principal(db, tenant_id)
     if user is None:
         await _mark_failure(run_id=state.run_id, approval_id=approval_id)
         return False

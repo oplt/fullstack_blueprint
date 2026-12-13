@@ -8,8 +8,8 @@ from backend.core.pagination import (
     paginated_response,
     pagination_params,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 from backend.modules.integrations.api_keys import ApiKeyService
 from backend.modules.integrations.schemas import (
     ApiKeyCreateRequest,
@@ -39,7 +39,7 @@ def _api_key_to_response(api_key) -> ApiKeyResponse:
 async def list_api_keys(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ApiKeyService(db)
     keys, total = await service.list_api_keys_for_user(
@@ -59,7 +59,7 @@ async def list_api_keys(
 async def create_api_key(
     payload: ApiKeyCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ApiKeyService(db)
     api_key, plaintext_key = await service.create_api_key_for_user(
@@ -77,7 +77,7 @@ async def create_api_key(
 async def revoke_api_key(
     api_key_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ApiKeyService(db)
     api_key = await service.revoke_api_key_for_user(current_user, api_key_id)
@@ -89,7 +89,7 @@ async def rotate_api_key(
     api_key_id: str,
     payload: ApiKeyRotateRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ApiKeyService(db)
     api_key, plaintext_key = await service.rotate_api_key_for_user(

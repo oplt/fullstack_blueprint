@@ -46,9 +46,6 @@ export type ApiPaths = {
   "/api/v1/agent/workflow-runs/{workflow_id}/resume": {
     post: {"operationId":"resume_agent_workflow_api_v1_agent_workflow_runs__workflow_id__resume_post","tags":["agent"]};
   };
-  "/api/v1/ai/assistant/capabilities": {
-    get: {"operationId":"assistant_capabilities_api_v1_ai_assistant_capabilities_get","tags":["ai"]};
-  };
   "/api/v1/ai/audio/transcriptions": {
     post: {"operationId":"transcribe_audio_api_v1_ai_audio_transcriptions_post","tags":["ai","speech"]};
   };
@@ -177,9 +174,6 @@ export type ApiPaths = {
   "/api/v1/calendar/items": {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
-  };
-  "/api/v1/capabilities": {
-    get: {"operationId":"list_available_capabilities_api_v1_capabilities_get","tags":["capabilities"]};
   };
   "/api/v1/integrations/api-keys": {
     get: {"operationId":"list_api_keys_api_v1_integrations_api_keys_get","tags":["integrations"]};
@@ -761,22 +755,6 @@ export type AiAgentDefinitionResponse = {
     "tool_ids": Array<string>;
     "updated_at": string;
     "version": number;
-  };
-
-export type AiAssistantCapabilities = {
-    "action_approvals"?: boolean;
-    "attachments"?: boolean;
-    "default_intent_mode"?: string;
-    "external_tools"?: boolean;
-    "intent_modes": Array<AiAssistantIntentMode>;
-    "orchestration_version"?: string;
-  };
-
-export type AiAssistantIntentMode = {
-    "id": "auto" | "chat" | "documents" | "notes" | "actions" | "meeting";
-    "label": string;
-    "reason"?: string | null;
-    "supported": boolean;
   };
 
 export type AiChunkMatchResponse = {

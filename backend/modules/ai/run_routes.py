@@ -14,8 +14,8 @@ from backend.core.pagination import (
 from backend.modules.ai.dependencies import enforce_ai_generation_rate_limit
 from backend.modules.ai.runs import AiRunService
 from backend.modules.ai.schemas import AiRunRequest, AiRunResponse, run_to_response
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -24,7 +24,7 @@ router = APIRouter()
 async def list_runs(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiRunService(db)
     runs, total = await service.list_runs(
@@ -42,7 +42,7 @@ async def list_runs(
 async def create_run(
     payload: AiRunRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
 ):
     service = AiRunService(db)

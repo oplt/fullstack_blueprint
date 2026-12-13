@@ -1,5 +1,4 @@
 import { CircleCheck, Database, FileText, Sparkles } from "lucide-react";
-import { useCapabilityAvailability } from "../capabilities/hooks";
 import { useTabQueryParam } from "@/lib/searchParams";
 import { PageHeader, PageShell, PageTabs, TabsPanel } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
@@ -111,8 +110,7 @@ function AiStudioWorkspace({ model, ragEnabled }: { model: AiStudioModel; ragEna
 
 export default function AiStudioPage() {
     const m = useAiStudioView();
-    const { data: availability } = useCapabilityAvailability();
-    const ragEnabled = availability?.available_features.includes("rag") ?? false;
+    const ragEnabled = true;
 
     if (m.isLoading)
         return (

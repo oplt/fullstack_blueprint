@@ -27,6 +27,7 @@ export const ROUTES = {
     /** Legacy top-level observability URL; redirects into administration. */
     observabilityLegacy: "/observability",
     profile: "/profile",
+    integrations: "/integrations",
     notifications: "/notifications",
     resetPassword: "/reset-password",
     verifyEmail: "/verify-email",

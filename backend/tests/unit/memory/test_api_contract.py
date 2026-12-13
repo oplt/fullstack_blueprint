@@ -87,7 +87,7 @@ def test_invalid_search_scope_is_an_http_422(payload):
     app = FastAPI()
     app.include_router(memory_router.router, prefix="/memory")
     app.dependency_overrides[memory_router.get_db] = lambda: None
-    app.dependency_overrides[memory_router.get_current_user] = lambda: SimpleNamespace(id="u")
+    app.dependency_overrides[memory_router.get_current_principal] = lambda: SimpleNamespace(id="u")
     with TestClient(app) as client:
         assert client.post("/memory/search", json=payload).status_code == 422
 

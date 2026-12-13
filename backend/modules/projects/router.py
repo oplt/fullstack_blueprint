@@ -10,9 +10,8 @@ from backend.core.pagination import (
     paginated_response,
     pagination_params,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
-from backend.modules.identity.public import UserSummary, user_summary
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal, UserSummary, user_summary
 from backend.modules.projects.models import Project, ProjectTask
 from backend.modules.projects.schemas import (
     ProjectCreate,
@@ -70,7 +69,7 @@ def _task_to_response(task: ProjectTask, assignee: UserSummary | None) -> Projec
 async def list_projects(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     projects, total = await service.list_projects(
@@ -88,7 +87,7 @@ async def list_projects(
 async def create_project(
     payload: ProjectCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     project = await service.create_project(current_user.id, payload.name, payload.description)
@@ -99,7 +98,7 @@ async def create_project(
 async def get_project(
     project_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     project = await service.get_project(current_user.id, project_id)
@@ -111,7 +110,7 @@ async def list_project_members(
     project_id: str,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     members, total = await ProjectsService(db).list_members(
         current_user.id, project_id, limit=pagination.limit, offset=pagination.offset
@@ -127,7 +126,7 @@ async def add_or_update_project_member(
     member_user_id: str,
     payload: ProjectMemberCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     if payload.user_id != member_user_id:
         raise HTTPException(status_code=422, detail="Member ID must match the request path")
@@ -139,7 +138,7 @@ async def remove_project_member(
     project_id: str,
     member_user_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     await ProjectsService(db).remove_member(current_user.id, project_id, member_user_id)
 
@@ -149,7 +148,7 @@ async def list_project_tasks(
     project_id: str,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     tasks, total = await service.list_tasks(
@@ -170,7 +169,7 @@ async def list_project_tasks(
 async def get_project_task_summary(
     project_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     return await ProjectsService(db).task_summary(current_user.id, project_id)
 
@@ -180,7 +179,7 @@ async def create_project_task(
     project_id: str,
     payload: ProjectTaskCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     task, assignee = await service.create_task(
@@ -195,7 +194,7 @@ async def update_project_task(
     task_id: str,
     payload: ProjectTaskUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     task, assignee = await service.update_task(
@@ -213,7 +212,7 @@ async def delete_project_task(
     project_id: str,
     task_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     await service.delete_task(current_user.id, project_id, task_id)
@@ -224,7 +223,7 @@ async def move_project_task(
     project_id: str,
     payload: ProjectTaskMoveRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = ProjectsService(db)
     task, assignee = await service.move_task(

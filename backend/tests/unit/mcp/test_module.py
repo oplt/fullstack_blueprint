@@ -7,7 +7,7 @@ from backend.api.router import build_api_router
 from backend.core.config import Settings, settings
 from backend.modules.agents.contracts import ToolExecutionContext, ToolExecutionDenied
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
-from backend.modules.capabilities.models import TenantIntegration
+from backend.modules.integrations.models import TenantIntegration
 from backend.modules.mcp import registry
 from backend.modules.mcp import service as mcp_service
 from backend.modules.mcp import tools as mcp_tools
@@ -95,7 +95,6 @@ def test_public_consent_requires_reviewed_connection_revision():
 
 
 def test_enabled_mcp_rejects_missing_encryption_key_at_startup(monkeypatch):
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "INTEGRATIONS_ENABLED", True)
     monkeypatch.setattr(settings, "AI_MCP_ENABLED", True)
     monkeypatch.setattr(settings, "AI_MCP_CREDENTIAL_KEY", SecretStr(""))
@@ -147,7 +146,6 @@ async def test_mcp_service_outage_is_a_transient_mcp_error(monkeypatch):
             return None
 
     monkeypatch.setattr(mcp_tools, "SessionLocal", Session)
-    monkeypatch.setattr(mcp_tools, "require_capability_enabled", lambda _identifier: None)
     monkeypatch.setattr(
         mcp_tools,
         "McpService",
@@ -406,23 +404,10 @@ def test_mcp_router_has_no_inbound_protocol_mount():
     assert "/server" not in paths
 
 
-def test_configuration_routes_are_registered_only_when_mcp_is_enabled(monkeypatch):
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
-    monkeypatch.setattr(settings, "INTEGRATIONS_ENABLED", True)
-    monkeypatch.setattr(settings, "AI_MCP_ENABLED", True)
-    enabled_paths = {
-        (method, route.path)
-        for route in build_api_router().routes
-        if hasattr(route, "methods")
-        for method in route.methods or set()
-    }
-    assert ("GET", "/api/v1/mcp/admin/servers") in enabled_paths
-    assert ("PUT", "/api/v1/mcp/admin/servers/{name}") in enabled_paths
+def test_configuration_routes_remain_registered_when_mcp_is_disabled(monkeypatch):
     monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
-    disabled_paths = {
-        route.path for route in build_api_router().routes if route.path.startswith("/api/v1/mcp")
-    }
-    assert disabled_paths == set()
+    paths = {route.path for route in build_api_router().routes}
+    assert "/api/v1/mcp/admin/servers" in paths
 
 
 def test_security_fingerprint_ignores_cosmetic_metadata_but_tracks_authorization():
@@ -746,7 +731,6 @@ async def test_connect_passes_before_session_to_discover(monkeypatch):
 async def test_connect_revalidate_rejects_config_change(monkeypatch):
     """Connect's before_session must reject when server config changes before remote I/O."""
     captured = {}
-    monkeypatch.setattr(mcp_service, "require_capability_enabled", lambda _identifier: None)
     catalog_calls = []
 
     async def fake_catalog():

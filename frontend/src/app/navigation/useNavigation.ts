@@ -3,31 +3,14 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 
 import { useAuth } from "@/features/identity/useAuth";
-import { useCapabilityAvailability } from "@/features/capabilities/hooks";
-import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 
-import { useApplicationConfiguration } from "../configuration";
-import type { ApplicationConfiguration, CapabilityId, ServerCapabilityState } from "../configuration";
 import { navigationByGroup } from "./registry";
 import type { NavigationItem, ResolvedNavigationItem } from "./types";
 
-type AvailabilityContext = {
-    isAdmin: boolean;
-    configuration: ApplicationConfiguration;
-    server: ServerCapabilityState;
-    features: readonly string[];
-};
+type AvailabilityContext = { isAdmin: boolean };
 
 function isItemAvailable(item: NavigationItem, context: AvailabilityContext): boolean {
-    if (item.adminOnly && !context.isAdmin) return false;
-    if (item.serverFeature && !context.features.includes(item.serverFeature)) return false;
-    const capabilityAvailable = item.capability
-        ? capabilityAvailability(item.capability, context.configuration, context.server).available
-        : true;
-    if (item.featureAny) {
-        return capabilityAvailable || item.featureAny.some((feature) => context.features.includes(feature));
-    }
-    return capabilityAvailable;
+    return !item.adminOnly || context.isAdmin;
 }
 
 function matchesPrefixes(pathname: string, item: NavigationItem): boolean {
@@ -93,15 +76,10 @@ export function useNavigation(): ResolvedNavigation {
     const { isAdmin } = useAuth();
     const { t } = useTranslation();
     const { pathname } = useLocation();
-    const configuration = useApplicationConfiguration();
-    const { data: metadata } = useCapabilityAvailability();
 
     return useMemo(() => {
         const context: AvailabilityContext = {
             isAdmin,
-            configuration,
-            server: serverStateFromCapabilityAvailability(metadata),
-            features: metadata?.available_features ?? [],
         };
         const workspace = navigationByGroup("workspace")
             .map((item) => resolveItem(item, context, pathname, t))
@@ -121,17 +99,5 @@ export function useNavigation(): ResolvedNavigation {
             visiblePaths: collectPaths([...workspace, ...management], new Set<string>()),
             activeLabel,
         };
-    }, [configuration, isAdmin, metadata, pathname, t]);
-}
-
-/** Whether a capability is enabled for the current user and deployment. */
-export function useCapabilityEnabled(capability: CapabilityId): boolean {
-    const configuration = useApplicationConfiguration();
-    const { data: metadata } = useCapabilityAvailability();
-    return useMemo(
-        () =>
-            capabilityAvailability(capability, configuration, serverStateFromCapabilityAvailability(metadata))
-                .available,
-        [capability, configuration, metadata],
-    );
+    }, [isAdmin, pathname, t]);
 }

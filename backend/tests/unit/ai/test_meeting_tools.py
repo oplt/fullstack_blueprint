@@ -74,7 +74,7 @@ async def test_inaccessible_meeting_never_returns_evidence(monkeypatch):
 @pytest.mark.asyncio
 async def test_meeting_egress_uses_resource_and_org_policy(monkeypatch):
     detail = SimpleNamespace(recording_id="recording-1")
-    recording = SimpleNamespace(retention="private", metadata_json={})
+    recording = SimpleNamespace(processing_policy="local_only")
     db = SimpleNamespace()
     monkeypatch.setattr(
         tools,
@@ -86,7 +86,7 @@ async def test_meeting_egress_uses_resource_and_org_policy(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        tools.SpeechRepository,
+        tools.SpeechAccess,
         "get_recording",
         AsyncMock(return_value=recording),
     )

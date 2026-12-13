@@ -37,7 +37,7 @@ from backend.core.storage import (
     object_storage,
 )
 from backend.modules.identity.organizations.policy import resolve_for_organization
-from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import organization_role
 from backend.modules.rag.retrieval_cache import invalidate_retrieval_cache_for_document
 from backend.modules.speech import admission
 from backend.modules.speech.config import (
@@ -603,9 +603,10 @@ class SpeechService:
         if recording.mode != "meeting":
             return
         from backend.modules.events.domain import DomainEvent  # noqa: PLC0415
-        from backend.modules.events.service import OutboxService  # noqa: PLC0415
+        from backend.modules.events.public import record_event  # noqa: PLC0415
 
-        await OutboxService(self.db).enqueue(
+        await record_event(
+            self.db,
             DomainEvent(
                 event_type="speech.transcript.finalized.v1",
                 aggregate_type="speech_recording",
@@ -619,14 +620,11 @@ class SpeechService:
                     "transcript_id": transcript.id,
                     "transcript_version": transcript.version,
                 },
-            )
+            ),
         )
 
     async def organization_membership_valid(self, organization_id: str, user_id: str) -> bool:
-        return (
-            await OrganizationsRepository(self.db).get_membership(organization_id, user_id)
-            is not None
-        )
+        return await organization_role(self.db, organization_id, user_id) is not None
 
     async def get_job_status(
         self, job_id: str, user_id: str, organization_id: str | None = None

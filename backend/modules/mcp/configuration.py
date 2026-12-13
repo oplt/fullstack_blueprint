@@ -281,15 +281,11 @@ async def discover_server_tools(
     await db.rollback()
 
     async def revalidate() -> None:
-        from backend.modules.capabilities import require_capability_enabled  # noqa: PLC0415
-        from backend.modules.identity.models import User  # noqa: PLC0415
+        from backend.modules.identity.public import get_principal  # noqa: PLC0415
 
         try:
             require_remote()
-            require_capability_enabled("ai")
-            admin = await db.scalar(
-                select(User).where(User.id == principal).execution_options(populate_existing=True)
-            )
+            admin = await get_principal(db, principal, refresh=True)
             if admin is None or not admin.is_active or not admin.is_admin:
                 raise HTTPException(403, "Administrator access required")
             validate_server_configuration(server)

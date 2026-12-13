@@ -2,8 +2,8 @@
 
 import pytest
 from backend.core.config import settings
-from backend.modules.capabilities.models import TenantIntegration
 from backend.modules.integrations.credentials import IntegrationSecretCipher
+from backend.modules.integrations.models import TenantIntegration
 from backend.modules.mcp import service as module
 from backend.modules.mcp.service import McpService
 from backend.tests.fixtures.mcp import seed_mcp
@@ -21,7 +21,6 @@ async def test_rewrap_is_idempotent_and_disabled_mcp_can_revoke(migrated_db, mon
     integration.encrypted_credentials = old.encrypt(old_credentials)
     await db.commit()
     monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
-    monkeypatch.setattr(settings, "AI_ENABLED", False)
     monkeypatch.setattr(
         settings, "INTEGRATION_CREDENTIAL_PREVIOUS_KEYS_JSON", SecretStr('["' + "o" * 48 + '"]')
     )

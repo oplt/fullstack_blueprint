@@ -48,7 +48,6 @@ def test_meeting_timezone_must_be_valid_iana_name():
 
 @pytest.mark.asyncio
 async def test_analysis_creates_evidence_backed_decisions(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "RAG_ENABLED", False)
     service = MeetingsService(AsyncMock())
     service.speech.get_recording = AsyncMock(return_value=None)
@@ -156,8 +155,18 @@ async def test_analysis_creates_evidence_backed_decisions(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_analysis_unavailable_marks_degraded_without_keyword_tasks(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "AI_ENABLED", False)
     monkeypatch.setattr(settings, "RAG_ENABLED", False)
+
+    class UnavailableAnalysis:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def analyze(self, *_args, **_kwargs):
+            raise RuntimeError("provider unavailable")
+
+    monkeypatch.setattr(
+        "backend.modules.meetings.service.MeetingAnalysisService", UnavailableAnalysis
+    )
     service = MeetingsService(AsyncMock())
     service.speech.get_recording = AsyncMock(return_value=None)
     meeting = _meeting()

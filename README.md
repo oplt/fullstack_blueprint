@@ -1,6 +1,6 @@
 # Fullstack Blueprint
 
-A production-ready FastAPI and React GitHub template for building a single fullstack application. Clone it, rename it, and customize its existing modules in place. The template includes authentication, organizations, projects, task management, administration, notifications, billing, integrations, and optional AI, agents, RAG, memory, and calendar capabilities.
+A production-ready FastAPI and React GitHub template for building a single fullstack application. Clone it, rename it, and customize its existing modules in place. The template includes authentication, organizations, projects, task management, administration, notifications, billing, integrations, and optional AI, agents, RAG, memory, and calendar features.
 
 The backend uses Pydantic Settings, async SQLAlchemy, PostgreSQL with pgvector, Alembic, Redis, and Celery. The frontend uses React 19, TypeScript 5.9, Vite 8, Tailwind CSS v4 with Base UI/shadcn-compatible primitives, a canonical CSS-variable design system, React Router, TanStack Query, React Hook Form, and Zod. Vitest 5, Playwright, Ruff, and pytest cover development and validation.
 
@@ -24,7 +24,7 @@ make db ACTION=migrate MIGRATE_CONFIRM=1
 make dev
 ```
 
-Before sharing or deploying the application, replace the example secrets and review the URLs, origins, cookie settings, database URL, Redis URL, email provider, storage provider, and enabled capabilities in the three `.env` files. Set `APP_NAME` and the platform branding settings for your product.
+Before sharing or deploying the application, replace the example secrets and review the URLs, origins, cookie settings, database URL, Redis URL, email provider, storage provider, and optional integrations in the three `.env` files. Set `APP_NAME` and the platform branding settings for your product.
 
 Open the frontend at `http://localhost:5173`, API docs at `http://localhost:8000/docs`, and readiness at `http://localhost:8000/health/ready`. Register and sign in from the frontend. For a development administrator, set a unique `ADMIN_SIGNUP_INVITE_CODE` in `backend/.env`, restart the API, and enter the code when registering. Keep the invite code out of client configuration and remove it when provisioning is done.
 
@@ -46,23 +46,6 @@ cd backend
 
 The baseline starts a new schema. To carry data from an earlier application, provision a separate database, map retained entities and foreign keys, and validate the transfer before switching over. Keep the original database and its migration history intact.
 
-## Optional features
-
-The optional [MCP client](backend/modules/mcp/README.md) supports curated personal
-read-only connections. See [MCP implementation status](docs/architecture/mcp-decisions.md)
-for supported behavior and remaining platform work.
-
-| Feature | Configuration |
-| --- | --- |
-| AI Studio and agents | Set `AI_ENABLED=true`. The built-in heuristic provider supports local development. Configure a supported provider and its model and credentials for production generation. |
-| RAG | Run `make backend-sync`, set `RAG_ENABLED=true`, configure private S3 storage, and choose an embedding provider. Keep dimensions at 1536 for the baseline unless you migrate and rebuild the index. RAG owns document ingestion for both its API and the AI document UI. |
-| Memory | Run `make backend-sync`, set `MEMORY_ENABLED=true`, and supply the intended hosted, self-hosted, or OSS configuration. |
-| Calendar | Enabled by default. Set `CALENDAR_ENABLED=false` to remove it from API and UI. |
-| Messaging | Set `MESSAGING_ENABLED=true`, `MESSAGING_CREDENTIAL_KEY`, and provider credentials; run `make dev DEV_MESSAGING_WORKER=1` or the Compose `messaging` profile. Administrator queue diagnostics show aggregate counts only. See [backend/modules/messaging/README.md](backend/modules/messaging/README.md). |
-| Email and worker | Add `mail` to `COMPOSE_PROFILES`, set `SMTP_HOST=localhost`, `SMTP_PORT=1025`, and `SMTP_TLS=false` for Mailpit. Use `make dev DEV_WORKER=1` with `CELERY_TASK_ALWAYS_EAGER=false` for queued email, ingestion, evaluation, and memory extraction. |
-| Object storage | Add `storage` to `COMPOSE_PROFILES`, install the `storage` extra, and run `make infra ACTION=up`. Set the bucket, endpoint, and credentials in `backend/.env`. The example Compose profile uses `http://localhost:9000`. |
-| PDF extensions | Optional `pdf` and `pdf-ocr` extras add PyMuPDF and OCR adapters. OCR also requires the Tesseract executable. |
-| Observability | Set `OBSERVABILITY_ENABLED=true`, configure the exporters and dashboard URLs, and use the supplied Prometheus, Grafana, and Tempo configuration. Set `SENTRY_DSN` to enable Sentry separately. See [observability/README.md](observability/README.md). |
 
 ## Production deployment
 

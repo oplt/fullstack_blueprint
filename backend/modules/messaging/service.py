@@ -19,8 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.modules.ai.models import AiRun
-from backend.modules.identity.models import User
 from backend.modules.identity.organizations.models import OrganizationMember
+from backend.modules.identity.public import Principal, get_principal
 
 from .adapters import registered_providers
 from .admission import (
@@ -408,7 +408,7 @@ async def _disable_link(db: AsyncSession, user_id: str, provider: Provider) -> N
 
 
 async def revoke(db: AsyncSession, user_id: str, provider: Provider):
-    await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    await get_principal(db, user_id, for_update=True)
     await _audit(db, user_id, "messaging.link_revoked", {"provider": provider})
     await db.execute(
         delete(MessagingPair).where(
@@ -655,7 +655,7 @@ async def _ingest_one(  # noqa: C901, PLR0911
             else MessagingLink.installation_id == resolved.installation_id,
         )
     )
-    if not link or not eligible(await db.get(User, link.user_id)):
+    if not link or not eligible(await get_principal(db, link.user_id)):
         await _record_inbox(
             db, resolved=resolved, event=event, outcome="ignored", error_code="unlinked"
         )
@@ -667,7 +667,7 @@ async def _ingest_one(  # noqa: C901, PLR0911
         return IngestSummary(ignored=1)
     link = await lock_link(db, link)
     if not _link_matches_event(link, resolved, event) or not eligible(
-        await db.get(User, link.user_id)
+        await get_principal(db, link.user_id)
     ):
         await _record_inbox(
             db, resolved=resolved, event=event, outcome="ignored", error_code="unlinked"
@@ -1142,12 +1142,7 @@ async def queue_outbound(  # noqa: C901, PLR0913
         MIN_BINDING_ID_LENGTH <= len(binding_id) <= MAX_BINDING_ID_LENGTH
     ):
         raise HTTPException(422, "Invalid phone binding")
-    user = await db.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    user = await get_principal(db, user_id, refresh=True, for_update=True)
     if user is None:
         raise HTTPException(403, "Account unavailable")
     payload_hash = _outbound_payload_hash(provider, binding_id, text, parent_job_id)
@@ -1307,9 +1302,7 @@ async def resend_message(  # noqa: C901, PLR0912 - explicit idempotency/authoriz
         or link.address != original.recipient_address
     ):
         raise HTTPException(409, "Original phone binding or installation changed")
-    refreshed_user = await db.scalar(
-        select(User).where(User.id == user_id).execution_options(populate_existing=True)
-    )
+    refreshed_user = await get_principal(db, user_id, refresh=True)
     if refreshed_user is None or not eligible(refreshed_user):
         raise HTTPException(403, "Account unavailable")
     try:
@@ -1485,7 +1478,7 @@ async def ai_readiness(db: AsyncSession, user_id: str) -> list[str]:
     return await readiness(db, user_id)
 
 
-async def test_ai_readiness(db: AsyncSession, user: User) -> bool:
+async def test_ai_readiness(db: AsyncSession, user: Principal) -> bool:
     from .readiness import test_inference  # noqa: PLC0415
 
     if not eligible(user):

@@ -12,8 +12,8 @@ from backend.core.pagination import (
     paginated_response,
     pagination_params,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import MemoryItem, MemoryLevel, MemorySearchRequest, MemoryStatus
 from backend.modules.memory.management import MemoryManagement
@@ -125,7 +125,7 @@ async def list_memories(  # noqa: PLR0913 - flat documented query filters
     status: MemoryStatus | Literal["all"] = MemoryStatus.ACTIVE,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -165,7 +165,7 @@ async def search_memories(
     payload: MemorySearchRequestBody,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -188,7 +188,7 @@ async def search_memories(
 async def list_audit_logs(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -209,7 +209,7 @@ async def list_audit_logs(
 async def create_memory(
     payload: MemoryWriteRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     if not MemoryConfig.from_settings().write_enabled:
@@ -259,7 +259,7 @@ async def correct_memory(
     payload: MemoryCorrectionRequest,
     if_match: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -292,7 +292,7 @@ async def correct_memory(
 )
 async def export_memories(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -373,7 +373,7 @@ async def confirm_memory(
     payload: MemoryConfirmationRequest,
     if_match: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     item = await MemoryReview(MemoryService(db)).confirm(
@@ -387,7 +387,7 @@ async def reject_memory(
     memory_id: str,
     if_match: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     item = await MemoryReview(MemoryService(db)).reject(
@@ -401,7 +401,7 @@ async def forget_memory(
     memory_id: str,
     payload: MemoryForgetRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -417,7 +417,7 @@ async def forget_memory(
 async def delete_all_memories(
     payload: MemoryDeleteAllRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -436,7 +436,7 @@ async def get_memory_history(
     memory_id: str,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -459,7 +459,7 @@ async def get_memory_history(
 async def get_memory_versions(
     memory_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     items = await MemoryService(db).get_memory_versions(
@@ -492,7 +492,7 @@ async def get_memory_versions(
 async def get_memory(
     memory_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)
@@ -504,7 +504,7 @@ async def get_memory(
 async def delete_memory(
     memory_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     _require_memory_enabled()
     service = MemoryService(db)

@@ -1,7 +1,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.modules.capabilities.models import TenantIntegration
+from backend.modules.integrations.models import TenantIntegration
 from backend.modules.mcp import service as module
 from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.models import McpConnection

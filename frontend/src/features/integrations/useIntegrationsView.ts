@@ -15,7 +15,6 @@ import {
 } from "@/features/integrations/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { useMutationErrorToast } from "../../lib/useMutationErrorToast";
-import { useCapabilityAvailability } from "../capabilities/hooks";
 import type { Paginated } from "@/lib/api";
 
 const urlSchema = z.string().url("Enter a valid URL (https://...)");
@@ -25,21 +24,15 @@ export function useIntegrationsView() {
     const [webhookPage, setWebhookPage] = useState(0);
     const client = useQueryClient();
     const toastError = useMutationErrorToast();
-    const capabilitiesQuery = useCapabilityAvailability();
-    const features = capabilitiesQuery.data?.available_features ?? [];
-    const enabled = {
-        apiKeys: features.includes("api_keys"),
-        webhooks: features.includes("webhooks"),
-    };
     const apiKeysQuery = useQuery({
         queryKey: [...queryKeys.integrations.apiKeys, apiKeyPage],
         queryFn: ({ signal }) => listApiKeysPage(apiKeyPage, { signal }),
-        enabled: enabled.apiKeys && activeTab === "api-keys",
+        enabled: activeTab === "api-keys",
     });
     const webhooksQuery = useQuery({
         queryKey: [...queryKeys.integrations.webhooks, webhookPage],
         queryFn: ({ signal }) => listWebhooksPage(webhookPage, { signal }),
-        enabled: enabled.webhooks && activeTab === "webhooks",
+        enabled: activeTab === "webhooks",
     });
     const [apiKeyName, setApiKeyName] = useState("");
     const [apiKeyNameError, setApiKeyNameError] = useState<string | null>(null);
@@ -134,8 +127,6 @@ export function useIntegrationsView() {
     return {
         activeTab,
         setActiveTab,
-        capabilitiesQuery,
-        enabled,
         apiKeysQuery,
         apiKeyPage,
         setApiKeyPage,

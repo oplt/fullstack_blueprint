@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import json
-
 from sqlalchemy import delete, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.ai.models import AiWorkflowRun
 from backend.modules.meetings.models import Meeting, MeetingActionProposal
 from backend.modules.notes.models import VoiceNote
-from backend.modules.rag.jobs import enqueue_rag_event
-from backend.modules.rag.repository import RagRepository
+from backend.modules.rag.public import lock_document_provenance, retire_document
 from backend.modules.speech.models import SpeechRecording
 
 
@@ -32,17 +29,15 @@ async def purge_derived_content(
             )
         ).all()
     )
-    rag = RagRepository(db)
     retiring_meeting_ids = [meeting.id for meeting in meetings]
     invalidations: set[tuple[str, str | None]] = set()
     for meeting in meetings:
         for index_key in ("rag_document_id", "rag_minutes_document_id"):
             document_id = (meeting.metadata_json or {}).get(index_key)
             if isinstance(document_id, str):
-                document = await rag.get_document(document_id, for_update=True)
-                if document is not None and document.user_id == recording.user_id:
-                    metadata = json.loads(document.metadata_json or "{}")
-                    owner_meeting_id = metadata.get("meeting_id")
+                document = await lock_document_provenance(db, document_id, recording.user_id)
+                if document is not None:
+                    owner_meeting_id = document.meeting_id
                     owner_meeting = (
                         await db.get(Meeting, owner_meeting_id)
                         if isinstance(owner_meeting_id, str)
@@ -71,16 +66,9 @@ async def purge_derived_content(
                         )
                         and other_meeting is None
                     ):
-                        await rag.soft_delete_document(document)
-                        await rag.cancel_active_ingestion_jobs(document.id)
-                        await enqueue_rag_event(
-                            db,
-                            operation="cleanup",
-                            document_id=document.id,
-                            user_id=document.user_id,
-                            storage_path=document.storage_path,
-                        )
-                        invalidations.add((document.user_id, document.project_id))
+                        invalidation = await retire_document(db, document.id, recording.user_id)
+                        if invalidation is not None:
+                            invalidations.add(invalidation)
         if retain_saved:
             meeting.metadata_json = {
                 key: value

@@ -16,8 +16,8 @@ from backend.modules.ai.schemas import (
     AiRetrieveRequest,
     _document_to_response,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -26,7 +26,7 @@ router = APIRouter()
 async def list_documents(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiDocumentService(db)
     documents, total = await service.list_documents(
@@ -44,7 +44,7 @@ async def list_documents(
 async def get_document(
     document_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiDocumentService(db)
     document = await service.get_document(current_user, document_id)
@@ -55,7 +55,7 @@ async def get_document(
 async def create_document(
     payload: AiDocumentCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiDocumentService(db)
     document = await service.create_document_from_text(
@@ -74,7 +74,7 @@ async def upload_document(
     file: UploadFile = File(...),
     description: str | None = Form(default=None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiDocumentService(db)
     document = await service.create_document_from_upload(current_user, file, description)
@@ -85,7 +85,7 @@ async def upload_document(
 async def retrieve_chunks(
     payload: AiRetrieveRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiDocumentService(db)
     matches = await service.retrieve_chunks(

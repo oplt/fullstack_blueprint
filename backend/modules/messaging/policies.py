@@ -15,9 +15,8 @@ from backend.core.processing_policy import (
     resolve_policy,
     strictest,
 )
-from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
-from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import Principal, organization_role
 from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.projects.permissions import SqlAlchemyProjectAccessPort
 
@@ -55,7 +54,7 @@ async def _audit(db: AsyncSession, user_id: str | None, action: str, metadata: d
     await IntegrationRegistry(db).audit(user_id or "deployment", None, user_id, action, metadata)
 
 
-def eligible(user: User | None) -> bool:
+def eligible(user: Principal | None) -> bool:
     return bool(
         user and user.is_active and (user.is_verified or not settings.REQUIRE_EMAIL_VERIFICATION)
     )
@@ -116,10 +115,8 @@ async def installation_policy(  # noqa: C901 - explicit scope/policy matrix
     if installation.scope == "organization":
         if not installation.organization_id:
             raise MessagingAccessDenied("organization_scope_missing")
-        membership = await OrganizationsRepository(db).get_membership(
-            installation.organization_id, user_id
-        )
-        if membership is None:
+        role = await organization_role(db, installation.organization_id, user_id)
+        if role is None:
             raise MessagingAccessDenied("organization_access_denied")
         return await resolve_for_organization(db, installation.organization_id)
     if installation.scope == "deployment":

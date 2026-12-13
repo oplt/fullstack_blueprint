@@ -226,22 +226,6 @@ class AiStreamRequest(RequestModel):
     mcp_connection_id: str | None = Field(default=None, max_length=64)
 
 
-class AiAssistantIntentMode(BaseModel):
-    id: Literal["auto", "chat", "documents", "notes", "actions", "meeting"]
-    label: str
-    supported: bool
-    reason: str | None = None
-
-
-class AiAssistantCapabilities(BaseModel):
-    orchestration_version: str = "3"
-    default_intent_mode: Literal["auto"] = "auto"
-    intent_modes: list[AiAssistantIntentMode]
-    attachments: bool = False
-    action_approvals: bool = False
-    external_tools: bool = False
-
-
 class AiAgentDefinitionCreate(RequestModel):
     key: str = Field(min_length=1, max_length=128, pattern=AI_KEY_PATTERN)
     name: str = Field(min_length=1, max_length=255)

@@ -23,7 +23,6 @@ async def test_concurrent_approval_claims_have_one_winner(migrated_db, monkeypat
     engine = create_async_engine(make_url(settings.DATABASE_URL))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(approval_service, "SessionLocal", sessions)
-    monkeypatch.setattr(settings, "PROJECTS_ENABLED", True)
     user_id, workflow_id, approval_id = (uuid4().hex for _ in range(3))
     expiry = datetime.now(UTC) + timedelta(minutes=5)
     state = AgentRunState(

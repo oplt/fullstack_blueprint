@@ -25,13 +25,11 @@ async def test_startup_failure_is_logged_at_its_owner_with_safe_frames(
     monkeypatch, correlated_logs
 ):
     for flag in (
-        "AI_ENABLED",
         "RAG_ENABLED",
         "MEMORY_ENABLED",
         "MESSAGING_ENABLED",
         "STT_ENABLED",
         "AI_MCP_ENABLED",
-        "OBSERVABILITY_ENABLED",
     ):
         monkeypatch.setattr(lifecycle.settings, flag, False)
     monkeypatch.setattr(lifecycle.settings, "STORAGE_BUCKET", "")

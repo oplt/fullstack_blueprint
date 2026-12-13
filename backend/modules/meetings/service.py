@@ -21,7 +21,6 @@ from backend.core.config import settings
 from backend.core.processing_policy import (
     allows_cloud_embeddings,
     provider_is_remote,
-    recording_policy,
     strictest,
     use_policy,
 )
@@ -32,10 +31,8 @@ from backend.modules.agents.contracts import (
 from backend.modules.agents.execution_ledger import PostgresExecutionLedger
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.models import AiToolApproval, AiWorkflowRun
-from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
-from backend.modules.identity.organizations.repository import OrganizationsRepository
-from backend.modules.identity.repository import IdentityRepository
+from backend.modules.identity.public import Principal, get_user, organization_role
 from backend.modules.meetings.action_execution import (
     action_parameters,
     build_execution_key,
@@ -72,11 +69,12 @@ from backend.modules.meetings.schemas import (
     ParticipantResponse,
 )
 from backend.modules.projects.errors import ProjectError
+from backend.modules.projects.public import has_project_membership
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.domain import RetrievalRequest
 from backend.modules.rag.service import RagDocumentService, RagPipelineService
 from backend.modules.speech.provider import SpeechError
-from backend.modules.speech.repository import SpeechRepository
+from backend.modules.speech.public import SpeechAccess
 from backend.modules.speech.schemas import RecordingCreate
 from backend.modules.speech.service import SpeechService
 from pydantic import TypeAdapter
@@ -100,9 +98,7 @@ class MeetingsService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.repo = MeetingsRepository(db)
-        self.speech = SpeechRepository(db)
-        self.users = IdentityRepository(db)
-        self.organizations = OrganizationsRepository(db)
+        self.speech = SpeechAccess(db)
 
     async def create(
         self, *, user_id: str, organization_id: str | None, payload: MeetingCreate
@@ -296,9 +292,9 @@ class MeetingsService:
         if meeting.status == "cancelled":
             return MeetingResponse.model_validate(meeting)
         assets = (
-            await self.speech.list_assets(meeting.recording_id, original_only=True)
+            await self.speech.has_original_audio(meeting.recording_id)
             if meeting.recording_id
-            else []
+            else False
         )
         if assets and not delete_audio:
             raise SpeechError(
@@ -311,11 +307,7 @@ class MeetingsService:
             )
             meeting.recording_id = None
         elif meeting.recording_id:
-            await self.speech.transition_recording(
-                meeting.recording_id,
-                from_statuses=("initialized", "recording"),
-                to_status="cancelled",
-            )
+            await self.speech.cancel_capture(meeting.recording_id, user_id)
         meeting.status = "cancelled"
         meeting.ended_at = datetime.now(UTC)
         await self.db.commit()
@@ -371,18 +363,18 @@ class MeetingsService:
         if payload.identity_verified and not payload.user_id:
             raise SpeechError(422, "A verified participant requires an authorized user")
         if payload.user_id:
-            participant_user = await self.users.get_user_by_id(payload.user_id)
+            participant_user = await get_user(self.db, payload.user_id)
             if participant_user is None:
                 raise SpeechError(404, "Participant user not found")
-            if meeting.organization_id and not await self.organizations.get_membership(
-                meeting.organization_id, payload.user_id
+            if meeting.organization_id and not await organization_role(
+                self.db, meeting.organization_id, payload.user_id
             ):
                 raise SpeechError(403, "Participant is outside the meeting organization")
             if meeting.project_id:
-                membership = await ProjectsService(self.db).repo.get_membership(
-                    meeting.project_id, payload.user_id
+                is_member = await has_project_membership(
+                    self.db, meeting.project_id, payload.user_id
                 )
-                if membership is None:
+                if not is_member:
                     raise SpeechError(403, "Participant is outside the meeting project")
             if (
                 not meeting.organization_id
@@ -555,9 +547,7 @@ class MeetingsService:
                 meeting.recording_id, user_id, organization_id=meeting.organization_id
             )
             if recording is not None:
-                policy = strictest(policy, recording_policy(recording))
-        if not settings.AI_ENABLED:
-            return await self._mark_analysis_unavailable(meeting, "AI analysis is disabled", policy)
+                policy = strictest(policy, recording.processing_policy)
         service = MeetingAnalysisService(
             gateway=AiModelGateway(),
             policy=policy,
@@ -943,7 +933,7 @@ class MeetingsService:
         if meeting.organization_id:
             verified = set()
             for user_id in allowed:
-                if await self.organizations.get_membership(meeting.organization_id, user_id):
+                if await organization_role(self.db, meeting.organization_id, user_id):
                     verified.add(user_id)
             allowed = verified or {meeting.user_id}
         return allowed
@@ -986,7 +976,7 @@ class MeetingsService:
                 organization_id=meeting.organization_id,
             )
             if recording is not None:
-                policy = strictest(policy, recording_policy(recording))
+                policy = strictest(policy, recording.processing_policy)
         if not allows_cloud_embeddings(policy) and provider_is_remote(
             settings.RAG_EMBEDDING_PROVIDER
         ):
@@ -1094,7 +1084,7 @@ class MeetingsService:
                 organization_id=meeting.organization_id,
             )
             if recording is not None:
-                policy = strictest(policy, recording_policy(recording))
+                policy = strictest(policy, recording.processing_policy)
         if not allows_cloud_embeddings(policy) and provider_is_remote(
             settings.RAG_EMBEDDING_PROVIDER
         ):
@@ -1596,14 +1586,12 @@ class MeetingsService:
         if priority not in {"low", "medium", "high"}:
             raise SpeechError(422, "Priority is invalid")
         if assignee_id:
-            assignee = await self.users.get_user_by_id(assignee_id)
+            assignee = await get_user(self.db, assignee_id)
             if assignee is None:
                 raise SpeechError(422, "Assignee is not an authorized user")
             if meeting.project_id:
-                membership = await ProjectsService(self.db).repo.get_membership(
-                    meeting.project_id, assignee_id
-                )
-                if membership is None:
+                is_member = await has_project_membership(self.db, meeting.project_id, assignee_id)
+                if not is_member:
                     raise SpeechError(422, "Assignee is not a member of the meeting project")
         candidate = SimpleNamespace(
             action_type=action.action_type,
@@ -1653,7 +1641,7 @@ class MeetingsService:
     async def execute(  # noqa: PLR0915
         self,
         meeting_id: str,
-        actor: User,
+        actor: Principal,
         action_ids: list[str],
         idempotency_key: str | None = None,
         organization_id: str | None = None,
@@ -1941,7 +1929,7 @@ class MeetingsService:
     async def _claim_execution_request(
         self,
         meeting: Meeting,
-        actor: User,
+        actor: Principal,
         action_ids: list[str],
         client_key: str | None,
         expected_revisions: dict[str, int] | None,
@@ -2000,7 +1988,7 @@ class MeetingsService:
         *,
         meeting: Meeting,
         action: MeetingActionProposal,
-        actor: User,
+        actor: Principal,
         execution_key: str,
         tool_identifier: str,
         tool_version: int,
@@ -2101,7 +2089,7 @@ class MeetingsService:
                         organization_id=meeting.organization_id,
                     )
                     if recording is not None:
-                        policy = strictest(policy, recording_policy(recording))
+                        policy = strictest(policy, recording.processing_policy)
                 with use_policy(policy):
                     outcome = await RagPipelineService(self.db).retrieval.retrieve(
                         RetrievalRequest(

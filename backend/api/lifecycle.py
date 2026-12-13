@@ -49,14 +49,11 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
                 from backend.modules.messaging.http_client import close_provider_http_client  # noqa: PLC0415
 
                 resources.push_async_callback(close_provider_http_client)
-            if settings.OBSERVABILITY_ENABLED:
-                from backend.core.observability.service import close_observability_http_client  # noqa: PLC0415 - observability-gated
+            from backend.core.observability.service import close_observability_http_client  # noqa: PLC0415
+            from backend.modules.ai.providers import close_ai_provider_http_clients  # noqa: PLC0415
 
-                resources.push_async_callback(close_observability_http_client)
-            if settings.AI_ENABLED or settings.RAG_ENABLED:
-                from backend.modules.ai.providers import close_ai_provider_http_clients  # noqa: PLC0415 - ai-gated
-
-                resources.push_async_callback(close_ai_provider_http_clients)
+            resources.push_async_callback(close_observability_http_client)
+            resources.push_async_callback(close_ai_provider_http_clients)
             resources.push_async_callback(asyncio.to_thread, shutdown_background_runtime)
 
             log_eager_mode_startup_warning()

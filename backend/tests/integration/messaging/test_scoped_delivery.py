@@ -4,8 +4,8 @@ from datetime import timedelta
 import pytest
 from backend.core.config import settings
 from backend.modules.ai.models import AiRun
-from backend.modules.capabilities.models import IntegrationAuditEvent
 from backend.modules.identity.models import User
+from backend.modules.integrations.models import IntegrationAuditEvent
 from backend.modules.messaging import service, worker
 from backend.modules.messaging.models import (
     MessagingInbox,

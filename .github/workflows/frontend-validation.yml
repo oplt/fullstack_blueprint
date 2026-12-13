@@ -154,9 +154,7 @@ jobs:
       RAG_ENABLED: false
       MEMORY_ENABLED: false
       OBSERVABILITY_ENABLED: false
-      ORGANIZATIONS_ENABLED: "true"
       PLATFORM_API_ENABLED: "true"
-      PROJECTS_ENABLED: "true"
       LOG_TO_FILE: false
       E2E_API_URL: http://127.0.0.1:8000
       E2E_BASE_URL: http://127.0.0.1:5173

@@ -6,18 +6,13 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.modules.identity.models import User
+from backend.modules.identity.public import get_principal
 
 from .models import MessagingInstallation, MessagingJob, MessagingLink, now
 
 
 async def lock_link(db: AsyncSession, link: MessagingLink) -> MessagingLink:
-    await db.execute(
-        select(User)
-        .where(User.id == link.user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    await get_principal(db, link.user_id, refresh=True, for_update=True)
     if link.installation_id:
         await db.execute(
             select(MessagingInstallation)

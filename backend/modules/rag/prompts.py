@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from backend.core.config import settings
-from backend.core.pagination import MAX_PAGE_LIMIT
-from backend.modules.ai.repository import AiRepository
-from backend.modules.identity.models import User
+from backend.modules.ai.prompt_public import selected_prompt
+from backend.modules.identity.public import Principal
 
 DEFAULT_RAG_ANSWER_SYSTEM_PROMPT = (
     "You are an assistant answering questions about a selected set of documents. "
@@ -81,29 +82,18 @@ def _default_prompt_spec() -> RagAnswerPromptSpec:
     )
 
 
-async def resolve_rag_answer_prompt(repo: AiRepository, user: User) -> RagAnswerPromptSpec:
+async def resolve_rag_answer_prompt(db: AsyncSession, user: Principal) -> RagAnswerPromptSpec:
     template_key = settings.RAG_ASK_PROMPT_TEMPLATE_KEY.strip()
     if not template_key:
         return _default_prompt_spec()
 
-    template = await repo.get_prompt_template_by_key_for_user(user.id, template_key)
-    if not template:
-        return _default_prompt_spec()
-
-    versions, _ = await repo.list_prompt_versions(template.id, limit=MAX_PAGE_LIMIT, offset=0)
-    version = None
-    if template.active_version_id:
-        version = next((item for item in versions if item.id == template.active_version_id), None)
-    if version is None:
-        version = next((item for item in versions if item.is_published), None)
-    if version is None and versions:
-        version = versions[0]
+    version = await selected_prompt(db, user.id, template_key)
     if version is None:
         return _default_prompt_spec()
 
     return RagAnswerPromptSpec(
-        template_id=template.id,
-        version_id=version.id,
+        template_id=version.template_id,
+        version_id=version.version_id,
         provider_key=version.provider_key,
         model_name=version.model_name,
         system_prompt=(

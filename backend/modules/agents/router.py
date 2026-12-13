@@ -26,8 +26,11 @@ from backend.modules.ai.schemas import (
     run_to_response,
     workflow_run_to_response,
 )
-from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import (
+    get_authorized_organization_id,
+    get_current_principal,
+)
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -54,7 +57,7 @@ def _agent_run_to_response(run) -> AgentRunResponse:
 async def list_agent_runs(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     runs, total = await AgentService(db).list_runs(
         current_user, limit=pagination.limit, offset=pagination.offset
@@ -71,7 +74,7 @@ async def list_agent_runs(
 async def get_agent_run(
     run_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     return _agent_run_to_response(await AgentService(db).get_run(current_user, run_id))
 
@@ -80,7 +83,7 @@ async def get_agent_run(
 async def create_agent_run(
     payload: AgentRunRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -112,7 +115,7 @@ async def create_agent_run(
 @router.get("/definitions", response_model=list[AiAgentDefinitionResponse])
 async def list_agent_definitions(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     definitions = await AgentWorkflowService(db).list_definitions(current_user)
     return [agent_definition_to_response(item) for item in definitions]
@@ -122,7 +125,7 @@ async def list_agent_definitions(
 async def create_agent_definition(
     payload: AiAgentDefinitionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     if organization_id and any(identifier.startswith("mcp_") for identifier in payload.tool_ids):
@@ -135,7 +138,7 @@ async def create_agent_definition(
 async def start_agent_workflow(
     payload: AiWorkflowRunCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -153,7 +156,7 @@ async def start_agent_workflow(
 async def get_agent_workflow(
     workflow_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     workflow = await AgentWorkflowService(db).get(current_user, workflow_id)
     return workflow_run_to_response(workflow)
@@ -167,7 +170,7 @@ async def approve_agent_workflow(
     workflow_id: str,
     approval_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -181,7 +184,7 @@ async def approve_agent_workflow(
 async def cancel_agent_workflow(
     workflow_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     workflow = await AgentWorkflowService(db).cancel(current_user, workflow_id)
     return workflow_run_to_response(workflow)
@@ -191,7 +194,7 @@ async def cancel_agent_workflow(
 async def resume_agent_workflow(
     workflow_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):

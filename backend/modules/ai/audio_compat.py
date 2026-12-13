@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import (
     get_authorized_organization_id,
-    get_current_user,
+    get_current_principal,
 )
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.speech.admission import enforce_speech_rate_limit
 from backend.modules.speech.provider import SpeechError
 from backend.modules.speech.schemas import TranscriptionResponse
@@ -34,7 +34,7 @@ router = APIRouter()
 async def transcribe_audio(
     file: Annotated[UploadFile, File()],
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptionResponse:
     try:

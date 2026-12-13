@@ -83,9 +83,9 @@ def _selected_organization(context, requested: str | None) -> str | None:
 async def _authorize_organization(db, user_id: str, organization_id: str | None) -> None:
     if organization_id is None:
         return
-    from backend.modules.identity.organizations.repository import OrganizationsRepository  # noqa: PLC0415
+    from backend.modules.identity.public import organization_role  # noqa: PLC0415
 
-    if await OrganizationsRepository(db).get_membership(organization_id, user_id) is None:
+    if await organization_role(db, organization_id, user_id) is None:
         raise ToolExecutionDenied("Organization access denied")
 
 

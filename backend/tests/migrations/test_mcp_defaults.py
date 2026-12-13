@@ -4,8 +4,8 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
-from backend.modules.capabilities.models import IntegrationDefinition, TenantIntegration
 from backend.modules.identity.models import User
+from backend.modules.integrations.models import IntegrationDefinition, TenantIntegration
 from backend.modules.mcp.models import McpConnection
 from sqlalchemy import insert, text
 

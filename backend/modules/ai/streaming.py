@@ -28,8 +28,8 @@ from backend.modules.ai.models import AiConversation, AiConversationMessage, AiR
 from backend.modules.ai.providers import BaseAiProvider
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.routing import ModelRegistry, estimate_cost_micros
-from backend.modules.identity.models import User
-from backend.modules.speech.repository import SpeechRepository
+from backend.modules.identity.public import Principal
+from backend.modules.speech.public import SpeechAccess
 
 AI_STREAM_PROTOCOL_VERSION = "1"
 MAX_AI_STREAM_EVENT_BYTES = 64 * 1024
@@ -365,7 +365,7 @@ class AiStreamService:
 
     async def ensure_conversation(
         self,
-        user: User,
+        user: Principal,
         conversation_id: str | None,
         *,
         title: str | None = None,
@@ -468,7 +468,7 @@ class AiStreamService:
         *,
         organization_id: str | None = None,
     ) -> None:
-        transcript = await SpeechRepository(self.db).get_transcript_for_user(
+        transcript = await SpeechAccess(self.db).get_transcript_for_user(
             transcript_id, user_id, organization_id=organization_id
         )
         if transcript is None or transcript.recording_id != recording_id:
@@ -556,7 +556,7 @@ class AiStreamService:
 
     async def create_run(
         self,
-        user: User,
+        user: Principal,
         *,
         provider_key: str,
         model_name: str,

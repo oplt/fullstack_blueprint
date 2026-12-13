@@ -6,7 +6,7 @@ import logging
 
 from backend.core.config import settings
 from backend.core.db.session import SessionLocal
-from backend.core.processing_policy import ensure_text_allowed, recording_policy, strictest
+from backend.core.processing_policy import ensure_text_allowed, strictest
 from backend.modules.agents.contracts import (
     ToolDefinition,
     ToolExecutionContext,
@@ -17,7 +17,7 @@ from backend.modules.agents.contracts import (
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.meetings.schemas import ActionProposalResponse, DecisionResponse
 from backend.modules.meetings.service import MeetingsService
-from backend.modules.speech.repository import SpeechRepository
+from backend.modules.speech.public import SpeechAccess
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -155,13 +155,13 @@ async def _ensure_meeting_egress(db, detail, context: ToolExecutionContext) -> N
         raise ToolExecutionDenied("Meeting processing provider is required")
     policy = await resolve_for_organization(db, context.organization_id)
     if detail.recording_id:
-        recording = await SpeechRepository(db).get_recording(
+        recording = await SpeechAccess(db).get_recording(
             detail.recording_id,
             context.user_id,
             organization_id=context.organization_id,
         )
         if recording is not None:
-            policy = strictest(policy, recording_policy(recording))
+            policy = strictest(policy, recording.processing_policy)
     from backend.modules.ai.providers import AiProviderRegistry  # noqa: PLC0415
 
     provider = AiProviderRegistry().get(context.provider_key)

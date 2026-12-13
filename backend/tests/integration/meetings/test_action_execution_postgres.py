@@ -27,6 +27,7 @@ from backend.modules.projects.repository import ProjectsRepository
 from backend.modules.speech import admission
 from backend.modules.speech import service as speech_service
 from backend.modules.speech.provider import ConfigurableSpeechProvider, SpeechError
+from backend.modules.speech.repository import SpeechRepository
 from backend.modules.speech.schemas import TranscriptionResponse, TranscriptionSegment
 from backend.tests.fixtures.speech import FakeStorage
 from sqlalchemy import func, select
@@ -60,7 +61,6 @@ def _scripted_speech(monkeypatch):
         "MEETINGS_ENABLED",
         "MEETING_ANALYSIS_ENABLED",
         "MEETING_ANALYSIS_AUTO_START",
-        "AI_ENABLED",
     ):
         monkeypatch.setattr(settings, flag, True)
     monkeypatch.setattr(settings, "RAG_ENABLED", False)
@@ -118,7 +118,7 @@ async def _capture_and_analyze(db, user, project_id, monkeypatch):
     )
     stopped = await service.stop(meeting.id, user.id)
     assert stopped.status == "processing"
-    job = await service.speech.get_job(
+    job = await SpeechRepository(db).get_job(
         started.recording_id, "transcribe", f"finalize:{started.recording_id}", user_id=user.id
     )
     transcript = await speech_service.SpeechService(db).execute_job(job.id, user.id)

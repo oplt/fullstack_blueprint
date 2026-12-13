@@ -11,12 +11,12 @@ from backend.modules.admin.schemas import (
     MetricsResponse,
 )
 from backend.modules.admin.service import AdminService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import AccountSummary, Principal
 
 router = APIRouter()
 
 
-def _user_to_response(user: User) -> AdminUserResponse:
+def _user_to_response(user: AccountSummary) -> AdminUserResponse:
     roles = ["user"]
     if user.is_admin:
         roles.append("admin")
@@ -40,7 +40,7 @@ async def list_users(
     page_size: int = Query(default=20, ge=1, le=100),
     search: str | None = Query(default=None, min_length=1),
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_admin_user),
+    _: Principal = Depends(get_admin_user),
 ):
     users, total = await AdminService(db).list_users(
         page=page,
@@ -60,7 +60,7 @@ async def list_users(
 async def get_user(
     user_id: str,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_admin_user),
+    _: Principal = Depends(get_admin_user),
 ):
     user = await AdminService(db).get_user(user_id)
     if not user:
@@ -73,7 +73,7 @@ async def update_user_status(
     user_id: str,
     payload: AdminUserStatusUpdate,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     if user_id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot change your own status")
@@ -90,7 +90,7 @@ async def update_user_status(
 @router.get("/audit-logs", response_model=list[AuditLogResponse])
 async def list_audit_logs(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_admin_user),
+    _: Principal = Depends(get_admin_user),
 ):
     logs = await AdminService(db).list_audit_logs()
     return [
@@ -110,7 +110,7 @@ async def list_audit_logs(
 @router.get("/metrics", response_model=MetricsResponse)
 async def get_metrics(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_admin_user),
+    _: Principal = Depends(get_admin_user),
 ):
     total, verified, active, notifs = await AdminService(db).metrics()
 

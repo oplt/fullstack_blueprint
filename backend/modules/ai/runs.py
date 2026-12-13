@@ -21,7 +21,7 @@ from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion, AiRun
 from backend.modules.ai.prompts import AiPromptService, _render_template
 from backend.modules.ai.service import AiBaseService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +94,7 @@ class AiRunService(AiBaseService):
 
     async def _resolve_prompt_version(
         self,
-        user: User,
+        user: Principal,
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,
@@ -106,7 +106,7 @@ class AiRunService(AiBaseService):
 
     async def run_prompt(
         self,
-        user: User,
+        user: Principal,
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,
@@ -398,7 +398,7 @@ class AiRunService(AiBaseService):
 
     async def list_runs(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,

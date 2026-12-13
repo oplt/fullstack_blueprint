@@ -18,19 +18,13 @@ describe("user session query isolation", () => {
     it.each([
         ["logout", clearUserSessionCache],
         ["sign-in", resetUserSessionCache],
-    ] as const)("preserves only the public metadata query on %s", async (_transition, reset) => {
+    ] as const)("clears private queries and mutations on %s", async (_transition, reset) => {
         const client = new QueryClient();
-        const metadata = { available_features: ["ai"] };
-        const scopedMetadataKey = [...queryKeys.capabilities, "user-1"];
-        client.setQueryData(queryKeys.capabilities, metadata);
-        client.setQueryData(scopedMetadataKey, { permissions: ["private"] });
         client.setQueryData(queryKeys.projects.all, [{ id: "private-project" }]);
         client.getMutationCache().build(client, { mutationKey: ["private-mutation"] });
 
         await reset(client);
 
-        expect(client.getQueryData(queryKeys.capabilities)).toEqual(metadata);
-        expect(client.getQueryData(scopedMetadataKey)).toBeUndefined();
         expect(client.getQueryData(queryKeys.projects.all)).toBeUndefined();
         expect(client.getMutationCache().getAll()).toHaveLength(0);
         client.clear();

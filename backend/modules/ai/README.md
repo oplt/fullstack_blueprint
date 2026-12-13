@@ -1,6 +1,6 @@
 # AI and agents
 
-Enable `AI_ENABLED=true`. This module provides prompt templates and versions, generation runs, provider metadata, usage, reviews, and evaluations. Agents run one turn at a time and persist the run and trace.
+This module provides prompt templates and versions, generation runs, provider metadata, usage, reviews, and evaluations. Agents run one turn at a time and persist the run and trace.
 
 The local heuristic provider supports development without credentials. Configure a production model and provider explicitly. Optional RAG and memory context enter generation through `PromptContextService`. The RAG module owns document storage, parsing, indexing, and retrieval. With RAG enabled, the AI document routes delegate to it through the compatibility service.
 
@@ -284,8 +284,8 @@ model capabilities and processing policy; live provider behavior still requires
 validation with the deployment's permitted models.
 
 No deployment, dependency, migration or feature-flag changes are required by
-these corrections. Existing `AI_ENABLED` and module flags remain the disable
-controls. Phase 2 durability/concurrency release gates are separate; these
+these corrections. Optional module flags remain the disable controls. Phase 2
+durability/concurrency release gates are separate; these
 Phase 1 results do not establish production readiness for autonomous writes.
 
 ## Phase 2 authorization and durable execution verification
@@ -351,7 +351,7 @@ backend/.venv/bin/python -m pytest \
 The shared fixture creates and drops isolated test databases; do not point this
 command at a production server. The disposable cluster used here was stopped.
 No migrations, dependencies, public schemas, deployment configuration or feature
-flags changed. Disable interactive AI through `AI_ENABLED` if rollback is needed.
+flags changed. Disable the configured provider if rollback is needed.
 
 These tests establish transaction/replay safety for supported native writes.
 They do not establish automatic recovery of an approval left `executing` by a
@@ -420,8 +420,8 @@ Validation executed on the working tree based on `main` / `484bcf2`:
   end-to-end testing were not performed.
 
 No dependency, migration, OpenAPI schema or deployment changes were needed. Internal tool schemas and checkpoint JSON were extended; no new
-HTTP endpoint or competing runtime was introduced. Existing `AI_ENABLED`,
-`RAG_ENABLED`, module flags and MCP controls remain the disable mechanisms.
+HTTP endpoint or competing runtime was introduced. Existing `RAG_ENABLED`,
+module flags and MCP controls remain the disable mechanisms.
 
 `calendar.update_event` remains unavailable because the calendar domain service
 has no supported update operation. `messaging.send` and other external writes

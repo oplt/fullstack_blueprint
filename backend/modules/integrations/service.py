@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.modules.capabilities.models import (
+from backend.modules.integrations.models import (
     IntegrationAuditEvent,
     IntegrationDefinition,
     TenantIntegration,

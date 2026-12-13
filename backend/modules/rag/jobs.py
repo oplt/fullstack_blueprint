@@ -192,16 +192,17 @@ async def queue_embedding_index_build(*, index_version_id: str) -> None:
 
 async def enqueue_rag_event(db, *, operation: str, document_id: str, **payload) -> None:
     from backend.modules.events.domain import DomainEvent  # noqa: PLC0415
-    from backend.modules.events.service import OutboxService  # noqa: PLC0415
+    from backend.modules.events.public import record_event  # noqa: PLC0415
 
-    await OutboxService(db).enqueue(
+    await record_event(
+        db,
         DomainEvent(
             event_type=f"rag.{operation}.queued.v1",
             aggregate_type="rag_document",
             aggregate_id=document_id,
             producer="rag",
             payload={"document_id": document_id, **payload},
-        )
+        ),
     )
 
 

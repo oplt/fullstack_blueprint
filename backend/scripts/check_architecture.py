@@ -208,10 +208,7 @@ def cross_module_boundary_violations(path: Path) -> list[str]:
         )
         if not foreign and parts[:2] != ["backend", "workers"]:
             continue
-        if module in allowed or module in {
-            "backend.modules.capabilities.CAPABILITY_REGISTRY",
-            "backend.modules.capabilities.require_capability_enabled",
-        }:
+        if module in allowed:
             continue
         violations.append(
             f"{path.relative_to(ROOT)}:{lineno}: internal cross-module import {module}"

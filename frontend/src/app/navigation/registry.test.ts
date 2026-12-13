@@ -10,7 +10,11 @@ describe("navigation registry", () => {
             "meetings",
             "ai-studio",
         ]);
-        expect(navigationByGroup("management").map((item) => item.id)).toEqual(["settings", "administration"]);
+        expect(navigationByGroup("management").map((item) => item.id)).toEqual([
+            "settings",
+            "integrations",
+            "administration",
+        ]);
     });
 
     it("keeps AI Studio as one navigation item with nested-route matching", () => {

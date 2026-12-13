@@ -72,12 +72,12 @@ async def _assert_published(db, run_id, meeting_id):
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("migrated_db")
-@pytest.mark.parametrize("failure_kind", ["publication", "privacy", "transcript", "disabled"])
+@pytest.mark.parametrize("failure_kind", ["publication", "privacy", "transcript"])
 async def test_worker_resumes_checkpoints_after_publication_failure(monkeypatch, failure_kind):
     engine = create_async_engine(make_url(settings.DATABASE_URL))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(session, "SessionLocal", sessions)
-    for flag in ("MEETINGS_ENABLED", "MEETING_ANALYSIS_ENABLED", "AI_ENABLED"):
+    for flag in ("MEETINGS_ENABLED", "MEETING_ANALYSIS_ENABLED"):
         monkeypatch.setattr(settings, flag, True)
     policy_state = {"policy": ProcessingPolicy.CLOUD_ALLOWED}
 
@@ -127,8 +127,6 @@ async def test_worker_resumes_checkpoints_after_publication_failure(monkeypatch,
             policy_state["policy"] = ProcessingPolicy.LOCAL_ONLY
         elif failure_kind == "transcript":
             transcript["transcript_digest"] = "changed"
-        elif failure_kind == "disabled":
-            monkeypatch.setattr(settings, "AI_ENABLED", False)
         return AiProviderResponse(
             provider_key="local", model="scripted", output_json={"summary": "Verified minutes"}
         )

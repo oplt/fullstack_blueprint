@@ -48,7 +48,7 @@ def setup_traces(app: Any | None = None, *, service_name: str | None = None) -> 
 
     config = load_config()
     if not config.enabled:
-        logger.info("Observability disabled by OBSERVABILITY_ENABLED")
+        logger.info("Observability tracing is disabled")
         return
     if config.traces_exporter in {"", "none", "false", "0", "off"} or not config.otlp_endpoint:
         logger.info("OpenTelemetry traces disabled by OTEL_TRACES_EXPORTER")

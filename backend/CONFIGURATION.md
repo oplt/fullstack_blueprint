@@ -1,8 +1,7 @@
 # Configuration ownership and precedence
 
-The application has one architecture. Optional capabilities change deployment
-availability and runtime behavior; they do not select a different application
-implementation.
+The application has one architecture. Deployment settings configure optional
+integrations and runtime behavior.
 
 ## Ownership
 
@@ -12,8 +11,6 @@ implementation.
   the admin module.
 - AI, RAG, and memory settings remain owned by their respective modules and
   are projected from the validated deployment settings.
-- Capability availability is authoritative in `core/features.py`. The public
-  capabilities endpoint exposes deployment availability to clients.
 - User preferences remain identity-owned.
 
 ## Deterministic precedence
@@ -21,10 +18,9 @@ implementation.
 1. Deployment environment values are loaded into `Settings` and validate the
    process configuration.
 2. Database-backed runtime settings override the corresponding runtime
-   defaults, but cannot change deployment-disabled capability flags or secrets.
-3. The capability registry evaluates deployment flags and dependencies.
-4. Frontends consume the public capabilities response and do not infer
-   authoritative availability independently.
+   defaults, but cannot change deployment secrets.
+3. API routes remain registered; server-side settings and authorization govern
+   operations that require configured integrations or administrator access.
 
 The configuration editor only writes validated `.env` values in development.
 It is disabled in production; secret values are redacted in responses and are
@@ -37,7 +33,6 @@ and dimensions aligned between generation, RAG embeddings, model discovery and
 memory.
 
 ```dotenv
-AI_ENABLED=true
 AI_DEFAULT_PROVIDER=openai_compatible
 AI_EMBEDDING_PROVIDER=openai_compatible
 AI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1

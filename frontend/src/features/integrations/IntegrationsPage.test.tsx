@@ -14,21 +14,13 @@ vi.mock("./IntegrationsSections", () => ({
 }));
 vi.mock("@/features/messaging", () => ({ MessagingSettings: () => <div>Manage messaging bridges</div> }));
 vi.mock("./mcp/McpConnectionsPanel", () => ({
-    default: ({ enabled, view = "connections" }: { enabled: boolean; view?: string }) => (
-        <div>{view === "activity" ? "MCP activity" : enabled ? "MCP connections panel" : "MCP disabled catalog"}</div>
+    default: ({ view = "connections" }: { view?: string }) => (
+        <div>{view === "activity" ? "MCP activity" : "MCP connections panel"}</div>
     ),
 }));
 
-function mockIntegrations(features: string[] = [], enabled = { apiKeys: false, webhooks: false }) {
-    vi.mocked(useIntegrationsView).mockReturnValue({
-        capabilitiesQuery: {
-            isLoading: false,
-            data: { available_features: features },
-            error: null,
-            refetch: vi.fn(),
-        },
-        enabled,
-    } as unknown as ReturnType<typeof useIntegrationsView>);
+function mockIntegrations() {
+    vi.mocked(useIntegrationsView).mockReturnValue({} as unknown as ReturnType<typeof useIntegrationsView>);
     const model = vi.mocked(useIntegrationsView)();
     vi.mocked(useIntegrationsView).mockImplementation(() => {
         const [activeTab, setActiveTab] = useState("connections");
@@ -48,7 +40,7 @@ describe("IntegrationsPage", () => {
     beforeEach(() => mockIntegrations());
 
     it("opens Connections by default with the five reference tabs", () => {
-        mockIntegrations(["mcp"]);
+        mockIntegrations();
         renderPage();
         expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");
@@ -57,7 +49,7 @@ describe("IntegrationsPage", () => {
     });
 
     it("switches to the API keys, Webhooks and Activity views", async () => {
-        mockIntegrations(["mcp"], { apiKeys: true, webhooks: true });
+        mockIntegrations();
         renderPage();
         const user = userEvent.setup();
         await user.click(screen.getByRole("tab", { name: "API keys" }));
@@ -69,7 +61,7 @@ describe("IntegrationsPage", () => {
     });
 
     it("shows Messaging as a first-level tab without platform settings", async () => {
-        mockIntegrations(["messaging"], { apiKeys: false, webhooks: false });
+        mockIntegrations();
         renderPage();
         const user = userEvent.setup();
         await user.click(screen.getByRole("tab", { name: "Messaging" }));
@@ -79,12 +71,10 @@ describe("IntegrationsPage", () => {
         expect(screen.queryByText("Platform settings")).not.toBeInTheDocument();
     });
 
-    it("keeps the catalog visible when MCP is disabled and gates API keys", async () => {
-        mockIntegrations([], { apiKeys: false, webhooks: false });
+    it("keeps integration sections available", async () => {
         renderPage();
-        expect(screen.getByText("MCP disabled catalog")).toBeVisible();
+        expect(screen.getByText("MCP connections panel")).toBeVisible();
         await userEvent.setup().click(screen.getByRole("tab", { name: "API keys" }));
-        expect(screen.getByText("API keys are disabled.")).toBeVisible();
-        expect(screen.queryByText("Manage API keys")).not.toBeInTheDocument();
+        expect(screen.getByText("Manage API keys")).toBeVisible();
     });
 });

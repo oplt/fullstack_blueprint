@@ -2,17 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ available: true }));
 vi.mock("@/features/identity/authContext", () => ({ useAuth: () => ({ isAuthenticated: true }) }));
-vi.mock("@/app/configuration", () => ({ useApplicationConfiguration: () => ({}) }));
-vi.mock("@/features/capabilities/hooks", () => ({ useCapabilityAvailability: () => ({ data: null }) }));
 vi.mock("@/features/integrations/mcp/api", () => ({ listConnections: vi.fn().mockResolvedValue([]) }));
-vi.mock("@/lib/capabilities", () => ({
-    capabilityAvailability: () => ({ available: mocks.available, reasons: [] }),
-    serverStateFromCapabilityAvailability: () => ({}),
-}));
 
 import { AiAssistantProvider } from "./AiAssistantContext.tsx";
 import { AiAssistantHost } from "./AiAssistantHost.tsx";
@@ -34,10 +27,6 @@ function renderHost(path = "/dashboard") {
 }
 
 describe("AiAssistantHost", () => {
-    beforeEach(() => {
-        mocks.available = true;
-    });
-
     it("shows the global bottom-left launcher when AI is available", async () => {
         renderHost();
         const launcher = screen.getByRole("button", { name: "Open AI Assistant" });
@@ -73,11 +62,5 @@ describe("AiAssistantHost", () => {
         await userEvent.click(toggle);
         await waitFor(() => expect(panel).not.toHaveAttribute("hidden"));
         expect(panel).toHaveAttribute("data-presentation", "floating");
-    });
-
-    it("does not mount assistant UI when AI is disabled", () => {
-        mocks.available = false;
-        renderHost();
-        expect(screen.queryByRole("button", { name: "Open AI Assistant" })).toBeNull();
     });
 });

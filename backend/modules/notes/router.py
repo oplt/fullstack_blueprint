@@ -5,9 +5,9 @@ from __future__ import annotations
 from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import (
     get_authorized_organization_id,
-    get_current_user,
+    get_current_principal,
 )
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.notes.schemas import (
     NoteActionsResponse,
     NoteClassifyResponse,
@@ -36,7 +36,7 @@ def _service(db: AsyncSession) -> NotesService:
 @router.get("", response_model=NoteListResponse)
 async def list_notes(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
     category: str | None = Query(default=None, max_length=32),
     status: str | None = Query(default=None, max_length=16),
@@ -58,7 +58,7 @@ async def list_notes(
 async def search_notes(
     q: str = Query(min_length=1, max_length=200),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -77,7 +77,7 @@ async def search_notes(
 async def create_note(
     payload: NoteCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteResponse:
     return await _service(db).create(
@@ -91,7 +91,7 @@ async def create_note(
 async def create_note_from_transcript(
     transcript_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteResponse:
     try:
@@ -108,7 +108,7 @@ async def create_note_from_transcript(
 async def enrich_note(
     note_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteEnrichmentResponse:
     try:
@@ -121,7 +121,7 @@ async def enrich_note(
 async def get_note(
     note_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteDetail:
     try:
@@ -135,7 +135,7 @@ async def update_note(
     note_id: str,
     payload: NoteUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteResponse:
     try:
@@ -148,7 +148,7 @@ async def update_note(
 async def delete_note(
     note_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> None:
     try:
@@ -162,7 +162,7 @@ async def transform_note(
     note_id: str,
     payload: NoteTransformRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteTransformResponse:
     try:
@@ -175,7 +175,7 @@ async def transform_note(
 async def classify_note(
     note_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteClassifyResponse:
     try:
@@ -188,7 +188,7 @@ async def classify_note(
 async def related_notes(
     note_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
     limit: int = Query(default=5, ge=1, le=20),
 ) -> list[RelatedNoteResponse]:
@@ -204,7 +204,7 @@ async def related_notes(
 async def propose_note_actions(
     note_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> NoteActionsResponse:
     try:

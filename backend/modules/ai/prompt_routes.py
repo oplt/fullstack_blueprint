@@ -19,8 +19,8 @@ from backend.modules.ai.schemas import (
     _prompt_template_to_response,
     _prompt_version_to_response,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -29,7 +29,7 @@ router = APIRouter()
 async def list_prompt_templates(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiPromptService(db)
     templates, total = await service.list_prompt_templates(
@@ -47,7 +47,7 @@ async def list_prompt_templates(
 async def create_prompt_template(
     payload: AiPromptTemplateCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiPromptService(db)
     template = await service.create_prompt_template(
@@ -61,7 +61,7 @@ async def update_prompt_template(
     template_id: str,
     payload: AiPromptTemplateUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiPromptService(db)
     template = await service.update_prompt_template(
@@ -80,7 +80,7 @@ async def list_prompt_versions(
     template_id: str,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiPromptService(db)
     versions, total = await service.list_prompt_versions(
@@ -106,7 +106,7 @@ async def create_prompt_version(
     template_id: str,
     payload: AiPromptVersionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiPromptService(db)
     version = await service.create_prompt_version(current_user, template_id, payload.model_dump())
@@ -122,7 +122,7 @@ async def update_prompt_version(
     version_id: str,
     payload: AiPromptVersionUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiPromptService(db)
     version = await service.update_prompt_version(

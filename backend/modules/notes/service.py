@@ -13,16 +13,14 @@ import re
 from datetime import UTC, datetime
 from typing import Literal
 
-from backend.core.config import settings
 from backend.core.processing_policy import (
     allows_cloud_text,
-    recording_policy,
     strictest,
     use_policy,
 )
 from backend.modules.ai.contracts import AiMessage, AiMessageRole, AiProviderRequest, AiTaskType
 from backend.modules.ai.gateway import AiModelGateway
-from backend.modules.ai.repository import AiRepository
+from backend.modules.ai.public import owns_conversation
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.notes.models import VoiceNote
 from backend.modules.notes.repository import NotesRepository
@@ -42,7 +40,7 @@ from backend.modules.notes.schemas import (
 from backend.modules.projects.errors import ProjectError
 from backend.modules.projects.service import ProjectsService
 from backend.modules.speech.provider import SpeechError
-from backend.modules.speech.repository import SpeechRepository
+from backend.modules.speech.public import SpeechAccess
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -128,9 +126,8 @@ class NotesService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.repo = NotesRepository(db)
-        self.speech = SpeechRepository(db)
+        self.speech = SpeechAccess(db)
         self.projects = ProjectsService(db)
-        self.ai = AiRepository(db)
 
     async def create(
         self,
@@ -360,7 +357,7 @@ class NotesService:
                 note.recording_id, user_id, organization_id=organization_id
             )
             if recording is not None:
-                policy = strictest(policy, recording_policy(recording))
+                policy = strictest(policy, recording.processing_policy)
         enrichment, source = await self._llm_enrich(note, policy)
         note.title = enrichment.title
         note.summary = enrichment.summary
@@ -393,7 +390,7 @@ class NotesService:
             improved_text=transform_text(note.body, "improved") or note.body,
             suggested_actions=[],
         )
-        if not settings.AI_ENABLED or not allows_cloud_text(policy):
+        if not allows_cloud_text(policy):
             return fallback, "fallback"
         try:
             gateway = AiModelGateway()
@@ -469,9 +466,7 @@ class NotesService:
                 and recording.organization_id != organization_id
             ):
                 raise SpeechError(403, "Recording belongs to another organization")
-        if conversation_id and not await self.ai.get_conversation_for_user(
-            user_id, conversation_id
-        ):
+        if conversation_id and not await owns_conversation(self.db, user_id, conversation_id):
             raise SpeechError(404, "Conversation not found")
         if project_id:
             try:

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from backend.core.db.dependencies import get_db
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.models import User
 from backend.modules.messaging import router as messaging_router
 from backend.modules.messaging.models import MessagingJob, MessagingLink, now
@@ -51,7 +51,7 @@ async def test_diagnostics_exclude_message_content_and_unknown_error_text(migrat
         yield db
 
     app.dependency_overrides[get_db] = database
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=True)
+    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(is_admin=True)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app), base_url="http://test"
     ) as client:
@@ -74,7 +74,7 @@ async def test_diagnostics_requires_administrator():
         yield None
 
     app.dependency_overrides[get_db] = database
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(is_admin=False)
+    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(is_admin=False)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app), base_url="http://test"
     ) as client:
@@ -108,7 +108,7 @@ async def test_health_separates_worker_provider_and_link_state(migrated_db, monk
         yield db
 
     app.dependency_overrides[get_db] = database
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(
         id="health-owner", is_admin=False
     )
     async with httpx.AsyncClient(

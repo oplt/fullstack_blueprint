@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from backend.modules.ai.approval_service import AssistantApprovalService
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -39,7 +39,7 @@ class AssistantApprovalPreview(BaseModel):
 
 @router.get("/runs/{run_id}/approvals/{approval_id}", response_model=AssistantApprovalPreview)
 async def preview_assistant_approval(
-    run_id: str, approval_id: str, current_user: User = Depends(get_current_user)
+    run_id: str, approval_id: str, current_user: Principal = Depends(get_current_principal)
 ):
     return await AssistantApprovalService(current_user).preview(
         run_id=run_id, approval_id=approval_id
@@ -54,7 +54,7 @@ async def decide_assistant_approval(
     run_id: str,
     approval_id: str,
     payload: AssistantApprovalDecision,
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     outcome = await AssistantApprovalService(current_user).decide(
         run_id=run_id,

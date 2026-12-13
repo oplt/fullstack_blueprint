@@ -3,18 +3,14 @@ import { SettingsTabs } from "../../app/SettingsTabs";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { Skeleton } from "../../components/ui/skeleton";
-import { useCapabilityAvailability } from "../capabilities/hooks";
 import { NotificationsContent } from "../notifications/NotificationsPage";
 import { ProfileSummary, SessionsSection } from "./ProfileSections";
 import { useProfileView } from "./useProfileView";
 
-// eslint-disable-next-line complexity
 export default function ProfilePage() {
     const m = useProfileView();
     const [searchParams] = useSearchParams();
-    const { data: metadata } = useCapabilityAvailability();
-    const notificationsEnabled = metadata?.available_features?.includes("notifications") ?? false;
-    const showNotifications = searchParams.get("tab") === "notifications" && notificationsEnabled;
+    const showNotifications = searchParams.get("tab") === "notifications";
     if (m.userQuery.isLoading || m.profileQuery.isLoading)
         return (
             <PageShell width="wide">

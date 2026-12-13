@@ -1,19 +1,20 @@
-import type { LayoutVariant, CapabilityId } from "@/app/configuration";
+import type { LayoutVariant } from "@/app/configuration";
 export type { LayoutVariant } from "@/app/configuration";
 
-type LayoutRule = { path: string; variant: LayoutVariant; capability?: CapabilityId; childrenOnly?: boolean };
+type LayoutRule = { path: string; variant: LayoutVariant; page?: string; childrenOnly?: boolean };
 
 /** Ordered by specificity; the first matching rule wins. */
 const rules: readonly LayoutRule[] = [
-    { path: "/ai", variant: "saas-dashboard", capability: "ai" },
-    { path: "/agent", variant: "ai-conversation", capability: "agent" },
-    { path: "/rag", variant: "split-panel-workspace", capability: "rag" },
-    { path: "/projects", variant: "split-panel-workspace", capability: "projects", childrenOnly: true },
-    { path: "/profile", variant: "settings", capability: "profile" },
-    { path: "/admin", variant: "settings", capability: "admin" },
-    { path: "/calendar", variant: "full-width-workspace", capability: "calendar" },
-    { path: "/meetings", variant: "full-width-workspace", capability: "meetings" },
-    { path: "/notifications", variant: "full-width-workspace", capability: "notifications" },
+    { path: "/ai", variant: "saas-dashboard", page: "ai" },
+    { path: "/agent", variant: "ai-conversation", page: "agent" },
+    { path: "/rag", variant: "split-panel-workspace", page: "rag" },
+    { path: "/projects", variant: "split-panel-workspace", page: "projects", childrenOnly: true },
+    { path: "/profile", variant: "settings", page: "profile" },
+    { path: "/integrations", variant: "settings", page: "integrations" },
+    { path: "/admin", variant: "settings", page: "admin" },
+    { path: "/calendar", variant: "full-width-workspace", page: "calendar" },
+    { path: "/meetings", variant: "full-width-workspace", page: "meetings" },
+    { path: "/notifications", variant: "full-width-workspace", page: "notifications" },
     { path: "/reset-password", variant: "authentication" },
     { path: "/verify-email", variant: "authentication" },
 ];
@@ -25,12 +26,12 @@ function matchesRule(pathname: string, rule: LayoutRule): boolean {
 
 export function layoutVariantForPath(
     pathname: string,
-    overrides: Partial<Record<CapabilityId, LayoutVariant>> = {},
+    overrides: Partial<Record<string, LayoutVariant>> = {},
 ): LayoutVariant {
     if (pathname === "/") return "public-marketing";
     const rule = rules.find((candidate) => matchesRule(pathname, candidate));
     if (!rule) return "saas-dashboard";
-    return rule.capability ? (overrides[rule.capability] ?? rule.variant) : rule.variant;
+    return rule.page ? (overrides[rule.page] ?? rule.variant) : rule.variant;
 }
 
 export function layoutContentClass(variant: LayoutVariant): string {

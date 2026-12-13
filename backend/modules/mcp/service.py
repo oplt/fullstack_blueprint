@@ -15,10 +15,9 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.modules.capabilities import require_capability_enabled
-from backend.modules.capabilities.models import IntegrationDefinition, TenantIntegration
-from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import organization_role
 from backend.modules.integrations.credentials import mcp_credential_cipher
+from backend.modules.integrations.models import IntegrationDefinition, TenantIntegration
 from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.mcp import client
 from backend.modules.mcp.configuration import _CATALOG_LOCK, effective_catalog
@@ -89,10 +88,10 @@ async def resolve_owner_scope(
         return McpOwnerScope.personal(actor_id)
     if not settings.AI_MCP_ORGANIZATION_INTEGRATIONS:
         raise HTTPException(403, "Organization-owned MCP integrations are disabled")
-    membership = await OrganizationsRepository(db).get_membership(organization_id, actor_id)
-    if membership is None:
+    role = await organization_role(db, organization_id, actor_id)
+    if role is None:
         raise HTTPException(403, "Organization access denied")
-    if manage and membership.role not in ORGANIZATION_MANAGER_ROLES:
+    if manage and role not in ORGANIZATION_MANAGER_ROLES:
         raise HTTPException(
             403, "Organization integration management requires an owner or admin role"
         )
@@ -420,7 +419,6 @@ class McpService:
         """Reject an explicit account before starting a model response."""
         scope = _personal_scope(owner)
         require_remote()
-        require_capability_enabled("ai")
         row = await self.repo.refresh(scope, cid)
         if row is None:
             raise HTTPException(404, "MCP connection not found")
@@ -448,10 +446,8 @@ class McpService:
             raise HTTPException(409, "Selected connection requires review or reconnection")
         # Acting principal must currently belong to the credential tenant scope.
         if scope.organization_id is not None:
-            membership = await OrganizationsRepository(db=self.db).get_membership(
-                scope.organization_id, scope.actor_id or ""
-            )
-            if membership is None:
+            role = await organization_role(self.db, scope.organization_id, scope.actor_id or "")
+            if role is None:
                 raise HTTPException(403, "Organization access denied")
         if not any(
             tool_id(cid, item) in row.approved
@@ -495,7 +491,6 @@ class McpService:
                 """
                 try:
                     require_remote()
-                    require_capability_enabled("ai")
                     current_catalog = await self.catalog()
                     current_server = current_catalog.get(server.name)
                     if (
@@ -752,7 +747,6 @@ class McpService:
         scope = _personal_scope(owner)
         try:
             require_remote()
-            require_capability_enabled("ai")
             row = await self.repo.refresh(scope, cid)
             catalog = await self.catalog()
             server = catalog.get(row.server_name) if row is not None else None
@@ -1113,7 +1107,6 @@ class McpService:
     ) -> tuple[McpConnection, Server, dict]:
         owner = _personal_scope(owner).tenant_id
         require_remote()
-        require_capability_enabled("ai")
         if lock and integration_id is not None:
             await self.db.execute(
                 text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": _CATALOG_LOCK}

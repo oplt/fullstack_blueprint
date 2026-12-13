@@ -1,6 +1,6 @@
 # Blueprint frontend
 
-Product presets, typed capability manifests, branding and generated-application configuration live in [`docs/frontend/CONFIGURATION.md`](../docs/frontend/CONFIGURATION.md). Use `AppProviders`' `configuration` prop for Copier-generated overrides; use `VITE_BLUEPRINT_CAPABILITIES` for build-time capability selection.
+Branding and application configuration live in [`docs/frontend/CONFIGURATION.md`](../docs/frontend/CONFIGURATION.md). Use `AppProviders`' `configuration` prop for generated overrides.
 
 React and TypeScript frontend using Vite, the canonical CSS-variable design system, and shared Tailwind/Base UI primitives. See [`DESIGN.md`](../DESIGN.md) for the token contract and the [repository README](../README.md) for setup and development commands.
 
@@ -28,7 +28,7 @@ The API contract workflow exports FastAPI with all optional routers enabled, the
 
 ## Source layout and references
 
-- `src/app` owns providers, routes, capability gating, and the authenticated shell.
+- `src/app` owns providers, routes, and the authenticated shell.
 - `src/components/ui` owns reusable Base UI/shadcn-compatible primitives; `src/components` owns domain-neutral compositions.
 - `src/features/<domain>` owns pages, hooks, and domain components; route entries are lazy and registered centrally.
 - `src/features/ai/studio` is a composition layer for the nested `/ai/*` routes; RAG, memory, agents, MCP, models, conversations and usage stay in their own feature modules. See [the AI Studio decision record](../docs/architecture/ai-studio.md).

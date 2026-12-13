@@ -5,7 +5,7 @@ from time import perf_counter
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import MemorySearchRequest
 from backend.modules.memory.service import MemoryService
@@ -117,7 +117,7 @@ class RagAnswerService:
         self,
         query: str,
         *,
-        user: User,
+        user: Principal,
         project_id: str | None,
         run_id: str | None = None,
         agent_id: str | None = None,
@@ -173,7 +173,7 @@ class RagAnswerService:
         query: str,
         *,
         outcome: RetrievalOutcome,
-        user: User,
+        user: Principal,
         project_id: str | None,
         run_id: str | None = None,
         agent_id: str | None = None,

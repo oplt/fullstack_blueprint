@@ -94,8 +94,6 @@ async def enqueue_evaluation_event(db, run, *, repair_index: int | None = None) 
 
 
 async def publish_evaluation_event(event) -> None:
-    if not settings.AI_ENABLED:
-        raise RuntimeError("AI is disabled")
     await queue_evaluation_run(**event.payload)
 
 

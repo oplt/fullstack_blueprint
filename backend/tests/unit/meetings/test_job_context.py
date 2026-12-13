@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.core.config import settings
 from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.meetings.job_context import (
     chunk_digest,
@@ -34,7 +33,6 @@ def test_only_transient_failures_are_retryable():
 
 @pytest.mark.asyncio
 async def test_worker_rechecks_organization_membership(monkeypatch):
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(
         "backend.modules.meetings.job_context.resolve_for_organization",
         AsyncMock(return_value=ProcessingPolicy.LOCAL_ONLY),

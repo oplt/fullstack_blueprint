@@ -6,10 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusDot } from "@/components/ui/StatusDot";
 import { cn } from "@/lib/utils";
-import { useApplicationConfiguration } from "@/app/configuration";
-import { capabilityAvailability, serverStateFromCapabilityAvailability } from "@/lib/capabilities";
 import { useAuth } from "@/features/identity/authContext";
-import { useCapabilityAvailability } from "@/features/capabilities/hooks";
 import { useAssistantContext } from "./AiAssistantContext";
 
 const AiChatWindow = lazy(() => import("./AiChatWindow").then((module) => ({ default: module.AiChatWindow })));
@@ -29,8 +26,6 @@ const fullscreenPanelClass =
 export function AiAssistantHost() {
     const { t } = useTranslation();
     const { isAuthenticated, currentUser } = useAuth();
-    const configuration = useApplicationConfiguration();
-    const { data: metadata } = useCapabilityAvailability();
     const {
         pageContext,
         includePageContext,
@@ -40,11 +35,6 @@ export function AiAssistantHost() {
         requestedChatId,
         consumeRequestedChat,
     } = useAssistantContext();
-    const available = capabilityAvailability(
-        "ai",
-        configuration,
-        serverStateFromCapabilityAvailability(metadata),
-    ).available;
     const [activated, setActivated] = useState(false);
     const [activity, setActivity] = useState({ generating: false, speechStatus: "idle" });
 
@@ -52,17 +42,12 @@ export function AiAssistantHost() {
         if (mode !== "collapsed") setActivated(true);
     }, [mode]);
 
-    if (!isAuthenticated || !available) return null;
+    if (!isAuthenticated) return null;
     const expanded = mode !== "collapsed";
     const presentation = mode === "collapsed" ? "floating" : mode;
 
-    const speechEnabled = metadata?.available_features.includes("speech") === true;
-    const speechLimits = metadata?.speech
-        ? {
-              maxAudioMs: Math.round(metadata.speech.max_duration_seconds * 1000),
-              maxAudioBytes: metadata.speech.max_audio_bytes,
-          }
-        : undefined;
+    const speechEnabled = true;
+    const speechLimits = undefined;
     const recordingActive = activity.speechStatus === "recording" || activity.speechStatus === "paused";
     const showPanel = activated && expanded;
 
@@ -127,7 +112,7 @@ export function AiAssistantHost() {
                         }
                     >
                         <AiChatWindow
-                            mcpEnabled={metadata?.available_features?.includes("mcp") === true}
+                            mcpEnabled={true}
                             mcpOwnerId={currentUser?.id}
                             presentation={presentation}
                             speechEnabled={speechEnabled}

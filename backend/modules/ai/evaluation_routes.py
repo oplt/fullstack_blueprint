@@ -20,8 +20,8 @@ from backend.modules.ai.schemas import (
     _dataset_case_to_response,
     _dataset_to_response,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ router = APIRouter()
 async def list_datasets(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     datasets, total = await service.list_datasets(
@@ -48,7 +48,7 @@ async def list_datasets(
 async def create_dataset(
     payload: AiEvaluationDatasetCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     dataset = await service.create_dataset(current_user, payload.name, payload.description)
@@ -60,7 +60,7 @@ async def update_dataset(
     dataset_id: str,
     payload: AiEvaluationDatasetUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     dataset = await service.update_dataset(
@@ -77,7 +77,7 @@ async def list_dataset_cases(
     dataset_id: str,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     cases, total = await service.list_dataset_cases(
@@ -103,7 +103,7 @@ async def create_dataset_case(
     dataset_id: str,
     payload: AiEvaluationCaseCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     case = await service.create_dataset_case(current_user, dataset_id, payload.model_dump())
@@ -114,7 +114,7 @@ async def create_dataset_case(
 async def list_evaluation_runs(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     runs, total = await service.list_evaluation_runs(
@@ -137,7 +137,7 @@ async def run_evaluation(
     dataset_id: str,
     payload: AiEvaluationRunRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiEvaluationService(db)
     evaluation_run = await service.queue_evaluation(

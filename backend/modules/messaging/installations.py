@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.modules.identity.organizations.models import OrganizationMember
-from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import organization_role
 from backend.modules.integrations.service import IntegrationRegistry, IntegrationSecretCipher
 from backend.modules.projects.permissions import SqlAlchemyProjectAccessPort
 
@@ -197,10 +197,8 @@ async def ensure_installation_manager(
     if actor_user_id is None:
         return
     if installation.scope == "organization":
-        membership = await OrganizationsRepository(db).get_membership(
-            installation.organization_id or "", actor_user_id
-        )
-        if membership is None or membership.role not in {"owner", "admin"}:
+        role = await organization_role(db, installation.organization_id or "", actor_user_id)
+        if role is None or role not in {"owner", "admin"}:
             raise HTTPException(403, "Organization administrator access required")
     elif installation.scope == "personal" and installation.owner_user_id != actor_user_id:
         raise HTTPException(403, "Installation owner access required")
@@ -382,10 +380,8 @@ async def create_installation(  # noqa: C901, PLR0912, PLR0913
     if scope == "organization":
         if not organization_id:
             raise HTTPException(422, "Organization installation requires an organization")
-        membership = await OrganizationsRepository(db).get_membership(
-            organization_id, owner_user_id
-        )
-        if membership is None or membership.role not in {"owner", "admin"}:
+        role = await organization_role(db, organization_id, owner_user_id)
+        if role is None or role not in {"owner", "admin"}:
             raise HTTPException(403, "Organization administrator access required")
     elif organization_id:
         raise HTTPException(422, "Only organization installations may carry an organization")

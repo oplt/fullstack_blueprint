@@ -39,7 +39,6 @@ def _admission(monkeypatch):
 @pytest.mark.parametrize("analysis_enabled", [True, False])
 async def test_transcription(monkeypatch, analysis_enabled):
     monkeypatch.setattr(settings, "MEETING_ANALYSIS_ENABLED", analysis_enabled)
-    monkeypatch.setattr(settings, "AI_ENABLED", analysis_enabled)
     monkeypatch.setattr(settings, "STT_ENABLED", True)
     provider = AsyncMock()
     provider.transcribe.return_value = TranscriptionResponse(

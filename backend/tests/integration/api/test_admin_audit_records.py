@@ -3,7 +3,7 @@ import pytest
 from backend.core.audit.repository import AuditRepository
 from backend.core.db.dependencies import get_db
 from backend.modules.admin.router import router
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.models import User
 from fastapi import FastAPI
 
@@ -20,7 +20,7 @@ async def test_only_admin_reads_committed_audit_records(migrated_db):
     app.include_router(router, prefix="/admin")
     user = User(is_admin=False)
     app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_current_principal] = lambda: user
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:

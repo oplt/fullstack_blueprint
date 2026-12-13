@@ -174,24 +174,6 @@ async def test_approval_must_match_the_pending_action(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_disabled_capability_blocks_approval(monkeypatch):
-    session = _Session()
-    repo = _Repo(workflow=_workflow(_state()), approval=_approval(), session=session)
-    _install(monkeypatch, repo, session)
-    monkeypatch.setattr(approval_service, "assistant_tool_enabled", lambda _identifier: False)
-
-    with pytest.raises(HTTPException) as error:
-        await approval_service._claim_decision(
-            run_id="run-1",
-            approval_id="approval-1",
-            user=SimpleNamespace(id="user-1"),
-            approved=True,
-        )
-    assert error.value.status_code == 409
-    repo.approved.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_revoked_organization_membership_blocks_approval(monkeypatch):
     session = _Session()
     repo = _Repo(

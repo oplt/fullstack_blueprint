@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
 from backend.core.rate_limit import check_rate_limit
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 from . import service
 from .adapters import get_adapter, registered_providers
@@ -105,13 +105,13 @@ def parse_body(raw: bytes) -> dict:
         raise HTTPException(400, "Invalid webhook") from None
 
 
-async def admin_user(user: User = Depends(get_current_user)) -> User:
+async def admin_user(user: Principal = Depends(get_current_principal)) -> Principal:
     if not user.is_admin:
         raise HTTPException(403, "Administrator access required")
     return user
 
 
-async def _limit_provider_probe(admin: User) -> None:
+async def _limit_provider_probe(admin: Principal) -> None:
     await check_rate_limit(f"messaging:provider-probe:{admin.id}", 10, 300)
 
 
@@ -146,25 +146,31 @@ def installation_view(row: MessagingInstallation) -> InstallationView:
 
 @router.post("/readiness/test", response_model=bool)
 async def test_ai_readiness(
-    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+    db: AsyncSession = Depends(get_db), user: Principal = Depends(get_current_principal)
 ):
     await check_rate_limit(f"messaging:readiness-test:{user.id}", 3, 300)
     return await service.test_ai_readiness(db, user)
 
 
 @router.get("/readiness", response_model=list[str])
-async def ai_readiness(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def ai_readiness(
+    db: AsyncSession = Depends(get_db), user: Principal = Depends(get_current_principal)
+):
     return await service.ai_readiness(db, user.id)
 
 
 @router.get("/channels", response_model=list[Channel])
-async def channels(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def channels(
+    db: AsyncSession = Depends(get_db), user: Principal = Depends(get_current_principal)
+):
     return await service.list_channels(db, user.id)
 
 
 @router.post("/pair", response_model=PairResponse)
 async def pair(
-    payload: PairRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+    payload: PairRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Principal = Depends(get_current_principal),
 ):
     await check_rate_limit(f"messaging:pair:{user.id}", 5, 300)
     token, expiry, pair_id, destination = await service.create_pair(
@@ -177,7 +183,9 @@ async def pair(
 
 @router.get("/pair/current/{provider}", response_model=PairView | None)
 async def current_pair_view(
-    provider: Provider, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+    provider: Provider,
+    db: AsyncSession = Depends(get_db),
+    user: Principal = Depends(get_current_principal),
 ):
     row = await service.current_pair(db, user.id, provider)
     if row is None:
@@ -196,7 +204,7 @@ async def current_pair_view(
 async def pair_view(
     pair_id: str,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
 ):
     pair = await service.pair_status(db, user.id, pair_id)
     return PairView(
@@ -213,7 +221,7 @@ async def pair_view(
 async def pair_confirm(
     pair_id: str,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
 ):
     await check_rate_limit(f"messaging:pair-confirm:{user.id}", 10, 300)
     await service.confirm_pair(db, user.id, pair_id)
@@ -224,7 +232,7 @@ async def pair_confirm(
 async def pair_cancel(
     pair_id: str,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
 ):
     await service.cancel_pair(db, user.id, pair_id)
     return Response(status_code=204)
@@ -232,7 +240,9 @@ async def pair_cancel(
 
 @router.delete("/channels/{provider}", status_code=204)
 async def disconnect(
-    provider: Provider, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+    provider: Provider,
+    db: AsyncSession = Depends(get_db),
+    user: Principal = Depends(get_current_principal),
 ):
     await service.revoke(db, user.id, provider)
     return Response(status_code=204)
@@ -240,7 +250,9 @@ async def disconnect(
 
 @router.post("/messages", response_model=JobResponse, status_code=202)
 async def send(
-    payload: SendRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+    payload: SendRequest,
+    db: AsyncSession = Depends(get_db),
+    user: Principal = Depends(get_current_principal),
 ):
     await check_rate_limit(f"messaging:send:{user.id}", 20, 60)
     return await service.queue_outbound(
@@ -263,7 +275,7 @@ async def messages(  # noqa: PLR0913, PLR0917
     installation_id: UUID | None = None,
     delivery_status: Literal["accepted", "delivered", "read", "failed", "uncertain"] | None = None,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
 ):
     return await service.list_messages(
         db,
@@ -283,7 +295,7 @@ async def resend_message(
     job_id: str,
     payload: ResendRequest,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
 ):
     await check_rate_limit(f"messaging:resend:{user.id}", 10, 60)
     job = await service.resend_message(
@@ -303,7 +315,7 @@ async def resend_message(
 async def cancel_message(
     job_id: str,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
 ):
     await check_rate_limit(f"messaging:cancel:{user.id}", 20, 60)
     job = await service.cancel_message(db, user_id=user.id, job_id=job_id)
@@ -313,14 +325,14 @@ async def cancel_message(
 
 
 @router.get("/diagnostics", response_model=QueueDiagnostics)
-async def diagnostics(db: AsyncSession = Depends(get_db), _admin: User = Depends(admin_user)):
+async def diagnostics(db: AsyncSession = Depends(get_db), _admin: Principal = Depends(admin_user)):
     return await service.queue_diagnostics(db)
 
 
 @router.get("/installations", response_model=list[InstallationView])
 async def installations(
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(admin_user),
+    _admin: Principal = Depends(admin_user),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ):
@@ -333,7 +345,7 @@ async def installations(
 async def create_installation_route(
     payload: InstallationCreate,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(admin_user),
+    admin: Principal = Depends(admin_user),
 ):
     await check_rate_limit(f"messaging:installation:{admin.id}", 10, 3600)
     credentials = payload.to_credentials()
@@ -358,7 +370,7 @@ async def create_installation_route(
 async def test_installation_route(
     installation_id: str,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(admin_user),
+    admin: Principal = Depends(admin_user),
 ):
     await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
@@ -374,7 +386,7 @@ async def rotate_installation_route(
     installation_id: str,
     payload: InstallationRotate,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(admin_user),
+    admin: Principal = Depends(admin_user),
 ):
     await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
@@ -386,7 +398,7 @@ async def rotate_installation_route(
 
 @router.post("/installations/{installation_id}/webhook", response_model=WebhookView)
 async def configure_webhook(
-    installation_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(admin_user)
+    installation_id: str, db: AsyncSession = Depends(get_db), admin: Principal = Depends(admin_user)
 ):
     await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
@@ -396,7 +408,7 @@ async def configure_webhook(
 
 @router.get("/installations/{installation_id}/webhook", response_model=WebhookView)
 async def inspect_webhook(
-    installation_id: str, db: AsyncSession = Depends(get_db), admin: User = Depends(admin_user)
+    installation_id: str, db: AsyncSession = Depends(get_db), admin: Principal = Depends(admin_user)
 ):
     await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
@@ -408,7 +420,7 @@ async def inspect_webhook(
 async def reconcile_webhook(
     installation_id: str,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(admin_user),
+    admin: Principal = Depends(admin_user),
 ):
     await _limit_provider_probe(admin)
     row = await service.installation_or_404(db, installation_id)
@@ -420,7 +432,7 @@ async def reconcile_webhook(
 async def finalize_revocation_route(
     installation_id: str,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(admin_user),
+    admin: Principal = Depends(admin_user),
 ):
     row = await service.installation_or_404(db, installation_id)
     await finalize_revocation(db, row, actor_user_id=admin.id)
@@ -431,7 +443,7 @@ async def finalize_revocation_route(
 async def revoke_installation_route(
     installation_id: str,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(admin_user),
+    admin: Principal = Depends(admin_user),
 ):
     row = await service.installation_or_404(db, installation_id)
     await revoke_installation(db, row, actor_user_id=admin.id)
@@ -440,7 +452,7 @@ async def revoke_installation_route(
 
 @router.get("/health", response_model=MessagingHealth)
 async def messaging_health(
-    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+    db: AsyncSession = Depends(get_db), user: Principal = Depends(get_current_principal)
 ):
     reasons = await service.ai_readiness(db, user.id)
     channels = await service.list_channels(db, user.id)

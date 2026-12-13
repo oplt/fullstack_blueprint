@@ -6,19 +6,10 @@ import { queryKeys } from "../../lib/queryKeys";
 import { DashboardCalendar } from "./DashboardCalendar";
 import { PageShell } from "../../components/PageLayout";
 import { QueryBoundary } from "../../components/ui/QueryBoundary";
-import { useCapabilityAvailability } from "../capabilities/hooks";
-import { useApplicationConfiguration } from "../../app/configuration";
-import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../../lib/capabilities";
 
 export default function CalendarPage() {
     const navigate = useNavigate();
-    const { data: serverAvailability } = useCapabilityAvailability();
-    const configuration = useApplicationConfiguration();
-    const projectsEnabled = capabilityAvailability(
-        "projects",
-        configuration,
-        serverStateFromCapabilityAvailability(serverAvailability),
-    ).available;
+    const projectsEnabled = true;
     const {
         data: projectsPage,
         isLoading: projectsLoading,

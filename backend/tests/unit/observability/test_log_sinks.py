@@ -89,7 +89,6 @@ def test_api_and_worker_share_sinks_and_preserve_task_correlation(tmp_path):
         LOG_FILE_PATH=str(logfile),
         LOG_LEVEL="INFO",
         LOG_FORMAT="json",
-        OBSERVABILITY_ENABLED="false",
         CELERY_BROKER_URL="memory://",
         CELERY_RESULT_BACKEND="cache+memory://",
         CELERY_TASK_ALWAYS_EAGER="false",
@@ -143,6 +142,7 @@ async def unavailable():
     raise RuntimeError('private-canary')
 
 lifecycle.ping_redis = unavailable
+lifecycle.settings.STORAGE_BUCKET = ''
 server = LifespanOn(Config(app, lifespan='on', log_config=None))
 asyncio.run(server.startup())
 assert server.startup_failed
@@ -152,8 +152,6 @@ assert server.startup_failed
         LOG_TO_CONSOLE="true",
         LOG_TO_FILE="false",
         LOG_FORMAT="json",
-        OBSERVABILITY_ENABLED="false",
-        AI_ENABLED="false",
         RAG_ENABLED="false",
         MEMORY_ENABLED="false",
         MESSAGING_ENABLED="false",

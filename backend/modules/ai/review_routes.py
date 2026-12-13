@@ -18,8 +18,8 @@ from backend.modules.ai.schemas import (
     _feedback_to_response,
     _review_to_response,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -28,7 +28,7 @@ router = APIRouter()
 async def list_reviews(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiReviewService(db)
     reviews, total = await service.list_reviews(
@@ -47,7 +47,7 @@ async def create_review(
     run_id: str,
     payload: AiReviewCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiReviewService(db)
     review = await service.create_review(current_user, run_id, payload.assigned_to_user_id)
@@ -59,7 +59,7 @@ async def decide_review(
     review_id: str,
     payload: AiReviewDecision,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiReviewService(db)
     review = await service.decide_review(current_user, review_id, payload.model_dump())
@@ -71,7 +71,7 @@ async def list_feedback(
     run_id: str,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiReviewService(db)
     feedback_items, total = await service.list_feedback(
@@ -93,7 +93,7 @@ async def create_feedback(
     run_id: str,
     payload: AiFeedbackCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = AiReviewService(db)
     feedback = await service.add_feedback(

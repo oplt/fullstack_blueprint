@@ -15,9 +15,7 @@ from backend.modules.speech.provider import SpeechError
 
 
 def require_analysis_enabled() -> None:
-    if not (
-        settings.MEETINGS_ENABLED and settings.MEETING_ANALYSIS_ENABLED and settings.AI_ENABLED
-    ):
+    if not (settings.MEETINGS_ENABLED and settings.MEETING_ANALYSIS_ENABLED):
         raise SpeechError(409, "Meeting analysis is disabled")
 
 

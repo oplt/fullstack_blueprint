@@ -24,7 +24,7 @@ import { McpConnectionDetails } from "./McpConnectionDetails";
 import { useMcpRefresh } from "./useMcpConnections";
 
 type View = "connections" | "activity";
-type Props = { enabled?: boolean; view?: View };
+type Props = { view?: View };
 type CatalogProps = {
     owner: string;
     servers: readonly McpServer[];
@@ -36,8 +36,6 @@ type CatalogProps = {
     configurationUnavailable?: boolean;
     onRetryConfiguration?: () => void;
 };
-const emptyServers: readonly McpServer[] = [];
-const emptyConnections: readonly McpConnection[] = [];
 
 function ServiceCard({ entry, onSelect }: { entry: CatalogEntry; onSelect: () => void }) {
     const Icon = entry.icon;
@@ -191,7 +189,7 @@ function SelectedService({
                 <p className="text-sm text-muted-foreground">
                     {enabled
                         ? "Ask your administrator to configure this service before connecting."
-                        : "MCP is currently disabled. Ask your administrator to enable the MCP deployment capability."}
+                        : "MCP is currently disabled. Ask your administrator to configure MCP integration."}
                 </p>
                 <Button type="button" variant="outline" onClick={close}>
                     Close
@@ -227,7 +225,7 @@ function Catalog({
         <div className="flex min-w-0 flex-col gap-4">
             {!enabled && (
                 <p role="status" className="text-xs text-muted-foreground">
-                    MCP is currently disabled. Enable the deployment capability before saving server settings.
+                    MCP is currently disabled. Configure MCP integration before saving server settings.
                 </p>
             )}
             {configurationUnavailable && (
@@ -361,22 +359,8 @@ function ConnectedCatalog({ owner, view, isAdmin }: { owner: string; view: View;
     );
 }
 
-export default function McpConnectionsPanel({ enabled = true, view = "connections" }: Props) {
+export default function McpConnectionsPanel({ view = "connections" }: Props) {
     const { currentUser, isAdmin } = useAuth();
     if (!currentUser) return <p role="status">Sign in to manage integrations.</p>;
-    if (!enabled) {
-        if (view === "activity") return <p role="status">MCP is currently disabled.</p>;
-        return (
-            <Catalog
-                owner={currentUser.id}
-                servers={emptyServers}
-                connections={emptyConnections}
-                configurations={[]}
-                isAdmin={isAdmin}
-                enabled={false}
-                onChanged={async () => {}}
-            />
-        );
-    }
     return <ConnectedCatalog key={`${currentUser.id}:${view}`} owner={currentUser.id} isAdmin={isAdmin} view={view} />;
 }

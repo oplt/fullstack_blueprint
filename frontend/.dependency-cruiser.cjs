@@ -2,7 +2,7 @@
 const TEST =
     "(?:^|/)(?:__tests__|tests|test|mocks|__mocks__|__fixtures__|fixtures|test-utils)(?:/|$)|[.](?:test|spec|stories)[.](?:[cm]?[jt]s|[jt]sx)$|(?:^|/)setupTests[.][jt]sx?$";
 const SRC = "^src/";
-const FOUNDATION = "^src/(?:api|i18n|lib|types|utils)/";
+const FOUNDATION = "^src/(?:api|config|hooks|i18n|lib|types|utils)/";
 const SHARED = [FOUNDATION, "^src/(?:shared|components)/"];
 const UI_PRIMITIVES = "^src/components/ui/";
 const LAYOUT = "^src/components/(?:layout/|(?:PageLayout|Section|Metrics)\\.)";

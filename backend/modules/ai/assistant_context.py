@@ -14,8 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.modules.identity.models import User
-from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import Principal, organization_role
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.models import RagDocument
 
@@ -23,7 +22,7 @@ READ_PERMISSION = "ai.tool.read"
 WRITE_PERMISSION = "ai.tool.write"
 
 
-def assistant_permissions(_user: User) -> frozenset[str]:
+def assistant_permissions(_user: Principal) -> frozenset[str]:
     """Capabilities the authenticated user may propose through the assistant.
 
     Domain services still enforce ownership, roles and organization access; the
@@ -44,7 +43,7 @@ class AssistantExecutionScope:
     restricted_external_context: bool = False
 
     @classmethod
-    def personal(cls, user: User) -> AssistantExecutionScope:
+    def personal(cls, user: Principal) -> AssistantExecutionScope:
         return cls(
             user_id=user.id,
             tenant_id=user.id,
@@ -55,7 +54,7 @@ class AssistantExecutionScope:
 
 async def resolve_assistant_scope(
     db: AsyncSession,
-    user: User,
+    user: Principal,
     *,
     organization_id: str | None = None,
     project_id: str | None = None,
@@ -65,10 +64,10 @@ async def resolve_assistant_scope(
 
     permissions = assistant_permissions(user)
     if organization_id:
-        membership = await OrganizationsRepository(db).get_membership(organization_id, user.id)
-        if membership is None:
+        role = await organization_role(db, organization_id, user.id)
+        if role is None:
             raise HTTPException(status_code=403, detail="Organization access denied")
-        if membership.role not in {"owner", "admin"}:
+        if role not in {"owner", "admin"}:
             permissions = frozenset({READ_PERMISSION})
     if project_id:
         if organization_id:

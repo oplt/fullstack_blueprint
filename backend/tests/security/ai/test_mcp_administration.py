@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from backend.core.db.dependencies import get_db
-from backend.modules.identity.dependencies import get_current_user
+from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.mcp.configuration_routes import router
 from fastapi import FastAPI
 
@@ -24,7 +24,9 @@ from fastapi import FastAPI
 async def test_regular_users_cannot_manage_mcp_servers(method, path, payload):
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id="user", is_admin=False)
+    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(
+        id="user", is_admin=False
+    )
 
     async def database():
         yield None

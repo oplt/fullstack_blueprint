@@ -7,7 +7,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from backend.core.config import settings
 from backend.core.db.session import SessionLocal
 from backend.modules.agents.contracts import (
     ApprovalRequirement,
@@ -20,7 +19,7 @@ from backend.modules.agents.contracts import (
 )
 from backend.modules.calendar.schemas import CalendarItemCreate
 from backend.modules.calendar.service import CalendarService
-from backend.modules.identity.repository import IdentityRepository
+from backend.modules.identity.public import get_user
 
 _MAX_RANGE_DAYS = 90
 _MAX_BUSY_ITEMS = 50
@@ -80,22 +79,16 @@ class CalendarEventOutput(BaseModel):
     item: dict
 
 
-def _require_calendar() -> None:
-    if not settings.CALENDAR_ENABLED:
-        raise ToolExecutionDenied("Calendar is disabled")
-
-
 async def _user(db, context: ToolExecutionContext):
     if context.organization_id is not None:
         raise ToolExecutionDenied("Calendar is personal-only in organization scope")
-    user = await IdentityRepository(db).get_user_by_id(context.user_id)
+    user = await get_user(db, context.user_id)
     if user is None:
         raise ToolExecutionDenied("Authenticated user not found")
     return user
 
 
 async def list_events(payload: CalendarRangeInput, context: ToolExecutionContext):
-    _require_calendar()
     end = payload.end_date or payload.start_date
     async with SessionLocal() as db:
         user = await _user(db, context)
@@ -113,7 +106,6 @@ async def list_events(payload: CalendarRangeInput, context: ToolExecutionContext
 
 
 async def check_availability(payload: CalendarAvailabilityInput, context: ToolExecutionContext):
-    _require_calendar()
     async with SessionLocal() as db:
         user = await _user(db, context)
         try:
@@ -156,7 +148,6 @@ async def check_availability(payload: CalendarAvailabilityInput, context: ToolEx
 
 
 async def create_event(payload: CalendarCreateEventInput, context: ToolExecutionContext):
-    _require_calendar()
     if context.db is not None:
         db, owns_session = context.db, False
     else:
@@ -182,8 +173,6 @@ async def create_event(payload: CalendarCreateEventInput, context: ToolExecution
 
 
 def register_calendar_tools(registry: TypedToolRegistry) -> None:
-    if not settings.CALENDAR_ENABLED:
-        return
     read = frozenset({"ai.tool.read"})
     write = frozenset({"ai.tool.write"})
     registry.register(

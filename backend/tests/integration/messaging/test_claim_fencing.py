@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.core.config import settings
 from backend.modules.messaging import worker
 from backend.modules.messaging.models import MessagingJob, now
 from backend.modules.messaging.providers import DeliveryError
@@ -126,7 +125,6 @@ async def test_failed_ai_run_reset_cannot_clear_reclaimed_run(messaging_db, monk
 
 
 def configure_ai_generation(monkeypatch, *, pause_inference=None):
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(worker, "endpoint_is_local", lambda _url: True)
     monkeypatch.setattr(worker, "ensure_text_allowed", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
@@ -143,7 +141,6 @@ def configure_ai_generation(monkeypatch, *, pause_inference=None):
         return SimpleNamespace(id="run-1", output_text="answer")
 
     inference = AsyncMock(side_effect=run_prompt)
-    monkeypatch.setattr(worker, "require_capability_enabled", lambda _identifier: None)
     monkeypatch.setattr(
         worker, "AiRunService", lambda _db: SimpleNamespace(run_resolved_prompt=inference)
     )

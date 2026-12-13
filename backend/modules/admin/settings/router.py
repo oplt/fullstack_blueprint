@@ -10,7 +10,7 @@ from backend.modules.admin.settings.schemas import (
     DatabaseSettingUpdate,
 )
 from backend.modules.admin.settings.service import SettingsService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +18,7 @@ router = APIRouter()
 
 
 @router.get("/config", response_model=ConfigSettingsResponse)
-async def get_config_settings(_: User = Depends(get_admin_user)):
+async def get_config_settings(_: Principal = Depends(get_admin_user)):
     return await SettingsConfigService.list_config_entries()
 
 
@@ -27,7 +27,7 @@ async def update_config_settings(
     payload: ConfigSettingsUpdateRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     response = await SettingsConfigService.update_config_entries(payload.items)
     await log_request_audit_event(
@@ -44,7 +44,7 @@ async def update_config_settings(
 @router.get("/database", response_model=list[DatabaseSettingResponse])
 async def list_database_settings(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_admin_user),
+    _: Principal = Depends(get_admin_user),
 ):
     service = SettingsService(db)
     return await service.list_database_settings()
@@ -55,7 +55,7 @@ async def create_database_setting(
     payload: DatabaseSettingCreate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     service = SettingsService(db)
     setting = await service.create_database_setting(payload.key, payload.value, payload.description)
@@ -77,7 +77,7 @@ async def update_database_setting(
     payload: DatabaseSettingUpdate,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     service = SettingsService(db)
     setting = await service.update_database_setting(
@@ -100,7 +100,7 @@ async def delete_database_setting(
     setting_id: str,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     service = SettingsService(db)
     await service.delete_database_setting(setting_id)

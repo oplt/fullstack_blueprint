@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.modules.identity.models import User
+from backend.modules.identity.public import get_principal
 
 from .installations import (
     ResolvedInstallation,
@@ -45,12 +45,7 @@ async def create_pair(  # noqa: C901, PLR0912
         raise HTTPException(503, "Channel unavailable")
     ensure_external_delivery_allowed()
     # Serialize pairing creation/revocation for the same owner.
-    user = await db.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    user = await get_principal(db, user_id, refresh=True, for_update=True)
     if not eligible(user):
         raise HTTPException(403, "Account unavailable")
     existing = await db.scalar(
@@ -210,12 +205,7 @@ async def confirm_pair(  # noqa: C901
     db: AsyncSession, user_id: str, pair_id: str
 ) -> MessagingLink:
     ensure_external_delivery_allowed()
-    user = await db.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    user = await get_principal(db, user_id, refresh=True, for_update=True)
     if not eligible(user):
         raise HTTPException(403, "Account unavailable")
     # Global order: owner -> installation -> pair/link -> job.
@@ -355,12 +345,7 @@ async def _accept_pair(
     )
     if not owner:
         raise ValueError("unknown pairing token")
-    await db.execute(
-        select(User)
-        .where(User.id == owner)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    await get_principal(db, owner, refresh=True, for_update=True)
     if resolved.installation_id:
         current = await db.scalar(
             select(MessagingInstallation)
@@ -381,7 +366,7 @@ async def _accept_pair(
     )
     if pair is None or pair.installation_id != resolved.installation_id:
         raise ValueError("unknown pairing token")
-    user = await db.get(User, owner)
+    user = await get_principal(db, owner)
     _validate_pair_proof(user, pair, resolved, event)
     if pair.status == "pending_confirmation":
         if pair.remote_address != event.address:

@@ -1,309 +1,102 @@
-MISSION
-=======
-Implement, not merely recommend, the architectural improvements described in:
-  4.2 Backend architecture enforcement is incomplete
-  4.3 Frontend architecture enforcement
-  5. Recommended target architecture
-
-Make the existing FastAPI/React application a maintainable, reusable, production-ready modular monolith with explicit, testable module ownership and dependency boundaries. Preserve its functionality, deployment model, public contracts, data integrity, optional capabilities, and existing security guarantees. Improve the architecture incrementally rather than redesigning the application.
-
-This is an implementation task. Discover actual violations, fix confirmed architectural defects, add or strengthen automated enforcement, validate affected behavior, and document the resulting architecture. Do not stop at an architecture report or a list of recommendations. Do not claim completion for work that was only planned.
-
-1. EXECUTION RULES AND EXISTING SOURCES OF TRUTH
-==============================================
-
-Read applicable instructions first:
-- AGENTS.md
-- backend/AGENTS.md and frontend/AGENTS.md, where present and relevant
-- Applicable nested AGENTS.md files
-- docs/architecture/architecture-audit.md
-- docs/architecture/target-architecture.md
-- Relevant architecture decision documents under docs/architecture/
-
-Inspect these existing enforcement and composition files:
-- .importlinter
-- backend/scripts/check_architecture.py
-- backend/tests/architecture/
-- frontend/.dependency-cruiser.cjs
-- frontend/eslint.config.js
-- frontend/package.json and relevant TypeScript configuration
-- Makefile and relevant .github/workflows/ files
-- backend/api/ and backend/workers/ composition entry points
-- Existing capability registry and generated OpenAPI workflow
-
-Verify paths and contents against the current checkout. Historical architecture audit findings are hypotheses until revalidated. Do not undo boundary improvements already implemented. Preserve unrelated user changes and do not reset, commit, push, merge, or modify remote state unless explicitly authorized.
-
-Follow the existing change-based validation policy in AGENTS.md. Do not automatically execute make setup, make check, full test suites, coverage, production builds, Storybook builds, or full E2E suites. This architecture task does justify repository-wide dependency analysis and the relevant architecture gates, but not repeated unrelated broad validation.
-
-Keep the current stack, one deployable application, shared PostgreSQL schema, Redis, Celery, existing provider integrations, and feature gates. No microservices, new message broker, blanket CQRS, generic repository framework, service locator, duplicated dependency registry, or speculative abstraction. Do not mechanically force every module into Clean Architecture or create empty layers, wrappers, interfaces, or barrel files merely to meet a naming convention.
-
-2. BASELINE DISCOVERY AND MIGRATION PLAN
-=======================================
-
-Before editing:
-- Record git revision, working-tree status, and existing architecture checks and their CI integration.
-- Inventory actual backend modules, frontend features, nested subsystems, shared infrastructure, composition roots, migrations, jobs, tests, and generated contracts.
-- Build backend and frontend production dependency graphs using existing tools. Reuse scanner output rather than repeatedly rereading the entire repository. Inspect dynamic imports, registry strings, worker registration, ORM relationships, and runtime dependencies separately when static analysis cannot resolve them.
-- Run the existing backend architecture checker, Import Linter, and Dependency Cruiser once for a baseline using installed tooling and the correct working directories. Capture commands, exit codes, violation counts, cycles, and concrete source/target paths. Distinguish tool/setup failures from genuine violations.
-- Classify each violation: unintended internal dependency; valid public contract dependency; necessary composition wiring; documented persistence exception; test-only dependency; tooling/configuration false positive; or unresolved dynamic/runtime dependency.
-- Identify strongly connected components, high fan-in/high fan-out modules, and contracts required to break inappropriate coupling. Package-level reciprocal imports are not automatically Python import-time cycles; distinguish the two.
-- Determine the order of migration from the actual graph, authorization and transaction semantics. Identify the smallest cohesive migration batches and affected tests. Fix foundational boundaries before spreading new conventions to dependent modules.
-
-Record the baseline and plan in a concise architecture migration report. Continue with implementation without requiring approval for ordinary in-scope changes. If a change would require destructive migrations, incompatible public API behavior, or a substantial product decision, preserve existing behavior, document the blocker, and continue with safe work.
-
-3. BACKEND — TARGET BOUNDARIES AND ENFORCEMENT
-=============================================
-
-3.1 Dependency and ownership policy
-
-Use the existing modular architecture:
-
-  API / worker / application composition
-      -> documented module entry points and public contracts
-      -> module application services and domain rules
-      -> own repositories and provider adapters
-      -> shared technical primitives in backend/core
-
-A module owns its business rules, authorization decisions, data access, entities, feature-specific configuration, cache policy, and lifecycle operations. Core provides generic technical mechanisms and must not import or encode feature-specific policy. API and workers compose modules and may wire concrete implementations where necessary. Alembic may register ORM metadata across modules; this is a composition concern, not permission for feature code to access arbitrary persistence internals.
-
-Establish these enforceable rules:
-- backend/core must not import backend/modules or higher-level composition packages. Inspect and correct any necessary dependency direction problems instead of hiding them with local imports.
-- backend/modules must not import backend/api or depend on worker/composition implementation. If existing code requires queue or dispatch mechanics, use the existing lower-level infrastructure or explicit wiring rather than moving feature behavior into core.
-- Within a module, routers adapt requests and responses, services own use cases, repositories own persistence and SQL, and pure domain logic remains independent of FastAPI, Celery, Redis, SQLAlchemy infrastructure, and provider SDKs as appropriate to the existing design.
-- A module may consume another module only via a documented, narrow public operation, typed DTO, contract, or explicitly approved composition seam. Prevent direct imports of another module's internal services, repositories, models, routers, provider implementations, private helpers, and nested implementation packages.
-- A file named public.py or contracts.py is not automatically public in its entirety. Public exports must be deliberate. Do not re-export repositories, ORM entities, internal services, or arbitrary helpers to circumvent rules. Treat a module's package __init__.py similarly.
-- No new inappropriate dependency cycles. Identify and resolve existing cycles through actual ownership, orchestration, narrow contracts, callbacks or existing events as warranted. Avoid an artificial indirection that hides the same cycle.
-- Preserve explicitly justified persistence joins and foreign keys when required for integrity or efficient authorized reads. Do not replace efficient SQL joins with N+1 service calls. Keep tenant filters in SQL before pagination/limits, and return stable read DTOs instead of exposing foreign ORM objects.
-
-3.2 Implement public seams and migrate existing violations
-
-Use projects as the first reference slice. Inspect the already implemented projects boundary work, including identity/public.py, notifications/public.py, projects/permissions.py, projects/errors.py, and their tests, where present. Retain correct existing implementations and extend only missing pieces.
-
-For each migration batch:
-- Identify the owner of the business operation and its current consumers.
-- Define the smallest required typed public operation or contract. Reuse existing public APIs where suitable.
-- Move responsibility to the correct owner, then migrate consumers. Do not introduce a forwarding facade that merely exposes the old internal implementation.
-- Preserve input/output semantics, authorization, error mapping, transaction behavior, ordering, and performance.
-- Verify both inbound and outbound module dependencies and relevant consumers.
-- Add focused boundary and behavior regressions where necessary.
-
-Pay particular attention to historical audit candidates (verify each on HEAD):
-- backend/modules/projects/: identity and notifications dependencies, project-access contract, transaction ownership and project/task distinction.
-- backend/modules/calendar/service.py: project internals and task integration.
-- backend/modules/memory/sources.py: foreign ORM models and source provenance.
-- backend/modules/speech/deletion.py: cross-module retention and deletion coordination.
-- backend/modules/ai/jobs.py: event persistence internals.
-- AI, agents, RAG, memory, speech, meetings, messaging and events: reciprocal dependencies, tool registration, job dispatch, provider ownership and lifecycle interactions.
-- backend/core/resource_cache.py: domain-specific cache keys/invalidation. Move feature policy only with its consumers; keep generic cache mechanisms in core and preserve key compatibility, tenant isolation and post-commit invalidation.
-- backend/core/features.py and backend/modules/capabilities/: clarify registry ownership and separate deployment evaluation, runtime gates, readiness, authorization and HTTP error mapping. Maintain exactly one authoritative registry.
-- backend/modules/messaging/router.py and other route adapters: ensure session operations are not performed directly in routes outside explicitly approved infrastructure adapters.
-
-Do not remove the projects scope required by RAG, memory, calendar, meetings, AI or other consumers. Project membership/authorization is a platform concern; task CRUD is reference functionality. Separate their responsibilities and public access contract where justified. Do not split tables, routes, or packages simply for aesthetics.
+# MODULE AUDIT AND OPTIMIZATION
 
-3.3 Transactions, errors and asynchronous processing
+## Target
 
-- Preserve the existing shared-session atomicity for operations spanning modules. For example, task creation and required in-app notification persistence must commit or roll back together when that is the existing contract.
-- The outer use case owns commit/rollback. Nested public operations must not commit the caller's transaction unless explicitly designed and documented otherwise. Preserve existing standalone transaction semantics.
-- Keep cache invalidation and external dispatch after the owning commit or through existing durable outbox mechanisms where needed. Preserve idempotency, retries, deduplication, and failure recovery.
-- Translate typed application errors to existing HTTP status codes and response payloads at the transport boundary where that removes concrete coupling. Do not mechanically replace every HTTPException or add generic error wrappers without benefit.
-- For upload/transcription and other streaming entry points, preserve streaming behavior, cancellation, limits, and cleanup when separating transport types from application operations.
-- Use direct in-process calls for synchronous coordination and existing outbox/events for genuinely asynchronous workflows. Do not replace every cross-module operation with events.
+BACKEND SCOPE:
+`backend/modules/identity
 
-3.4 Strengthen the existing backend architecture checks
+FRONTEND SCOPE:
+`frontend/src/features/identity/`
 
-Extend .importlinter, backend/scripts/check_architecture.py, and backend/tests/architecture/ in complementary ways; avoid duplicate scanners doing the same work. Use Import Linter for graph-level constraints and the custom checker for repository-specific rules that cannot be expressed well there.
+Include relevant consumers, contracts, infrastructure and tests only when necessary.
 
-Implement or extend enforcement to cover all actual business modules, not just projects:
-- Public-contract-only cross-module access, including absolute, relative, aliased, nested-package, package-level, wildcard, and TYPE_CHECKING imports. Do not silently exempt type-only imports when they expose internal ORM types.
-- Explicit public export validation where necessary, including accidental re-exports of internal symbols.
-- Forbidden dependencies from core/domain/application to inappropriate higher-level layers, based on actual layer roles. Do not incorrectly classify repository adapters or HTTP dependencies used by legitimate composition entry points.
-- Router persistence operations including refresh, add, add_all, delete, flush, execute, scalar, scalars, commit, rollback, and other relevant session operations/aliases. Inspect current checker coverage before extending it. Be precise about database session objects to avoid flagging unrelated methods with the same names. Document static-analysis limitations; do not claim perfect dynamic detection.
-- Direct imports of other modules' private provider implementations and forbidden internal dependencies through nested packages.
-- Relevant graph cycles and capability dependency cycles, with appropriate distinctions between runtime and static/type-only relationships.
+## Objective
 
-Add positive and negative regression cases for the enforcement itself: valid own-module imports, valid public imports, legitimate composition and approved persistence exceptions, invalid foreign internals, relative/aliased/wildcard imports, re-exports, transport coupling, route persistence and relevant cycle cases.
+Analyze, repair and optimize the target module to production standards while preserving the reusable modular monolith architecture.
 
-Use a narrowly scoped exception mechanism only where necessary. An exception must identify the exact source, target or rule, owner, rationale, risk, and removal condition. Temporary legacy exceptions must be visible and reduce over time; adding new unreviewed exceptions or expanding existing ones must fail the gate. Do not suppress a whole module, broad directory, or all rules. Never delete or weaken tests to make violations disappear. Avoid baseline mechanisms that let new violations pass just because total counts did not increase.
+Improve correctness, reliability, security, execution speed, user flows, maintainability and architectural boundaries.
 
-4. FRONTEND — TARGET BOUNDARIES AND ENFORCEMENT
-==============================================
+## Phase 1 — Discovery
 
-4.1 Dependency direction and ownership
+- Read applicable AGENTS.md instructions.
+- Inspect the target module and corresponding frontend functionality.
+- Identify entry points, public contracts, data ownership, dependencies and consumers.
+- Map relevant execution flows and transaction boundaries.
+- Inspect relevant tests and existing architecture decisions.
+- Identify optional capability requirements.
 
-Maintain the existing React application and shared UI design system:
+Do not perform an unrestricted repository-wide audit.
 
-  frontend/src/app (routing, providers, navigation, capability composition)
-      -> frontend/src/features (feature workflows, pages, state, feature API)
-      -> shared UI, generic infrastructure and generated API contracts
+## Phase 2 — Analysis
 
-The app composition layer owns cross-feature screens and injects callbacks or narrow stable view contracts when required. A feature must not depend on app implementation or other features' private hooks, components, state, or services. Shared layers must not depend on features or app composition. Generic transport must not depend on feature-specific state or UI.
+Investigate:
 
-- Inspect actual paths, not theoretical folders. Include src/components (not only components/ui), src/shared, src/lib, src/api, src/types, src/i18n and any other actual foundational directories in the applicable rules. Classify layout or composition components according to their real role.
-- Keep app-level composition above features; generic route builders or stable lower-level configuration contracts may be extracted when needed. Do not make a generic shared package into a dumping ground for domain logic.
-- Keep feature-specific request wrappers, query keys, validation, types, components and hooks owned by their feature, using a consistent existing convention. If current API wrappers live centrally, migrate incrementally where ownership is unclear; do not perform a mass relocation solely for symmetry.
-- Reuse the authenticated API transport and generated OpenAPI types. Do not create a second client, manually edit generated artifacts, or duplicate backend authorization/business rules in the UI.
-- Maintain identity-scoped query caches, logout cleanup, CSRF, tenant separation, feature gates, loading/error/empty states, accessibility, localization, and lazy route boundaries. Avoid barrel exports or eager imports that enlarge chunks or reintroduce cycles.
-- Only introduce a feature public entry point when another legitimate consumer requires it. Prefer app composition or lower-level shared contracts over cross-feature dependencies. If a public cross-feature contract is genuinely necessary, permit only its narrow documented path, not all imports from that feature.
+- Bugs, logical errors and edge cases.
+- Architectural boundary violations and circular dependencies.
+- Security, authorization and tenant isolation.
+- Database queries, N+1 problems and transaction correctness.
+- Performance bottlenecks and unnecessary processing.
+- Blocking async operations, race conditions and resource leaks.
+- Retry behavior, timeouts, idempotency and failure recovery.
+- Cache correctness and invalidation.
+- Frontend state, rendering and network request efficiency.
+- API contract inconsistencies.
+- Broken or incomplete user flows.
+- Duplicate code, obsolete implementations and unnecessary abstractions.
+- Missing or excessive tests.
+- Logging, metrics and traceability.
 
-4.2 Fix dependency violations
+Classify findings by severity and provide concrete evidence with file paths and symbols.
 
-Use frontend/.dependency-cruiser.cjs and actual scanner results to find and resolve:
-- Circular dependencies, including the historical src/lib/capabilities.ts <-> src/app/configuration.ts cycle if still present.
-- Feature-to-app imports and shared-to-feature/app imports.
-- Cross-feature imports, notably historical relationships involving AI, RAG, agents, projects, calendar, dashboard, identity, notifications, messaging and capabilities.
-- Foundation-to-UI dependencies and UI primitive-to-layout dependencies where inappropriate.
-- Production imports of test, mock, fixture or dev-only implementation; unresolved aliases; accidental Node-only dependencies in browser runtime.
+Distinguish confirmed defects from suspected problems.
 
-For each violation, determine ownership first. Move genuine generic utilities downward; compose business features upward; inject narrowly typed callbacks or stable contracts; consolidate genuinely duplicated functionality only when ownership and semantics agree. Preserve lazy loading, UI behavior and query semantics. Do not move feature-specific logic into shared simply to satisfy Dependency Cruiser.
+## Phase 3 — Implementation
 
-4.3 Improve and integrate Dependency Cruiser enforcement
+Implement justified fixes in cohesive, minimal changes.
 
-- Update existing rules to match the real source tree and all relevant import forms (relative paths, TypeScript aliases, index/barrel exports, nested features, type-only dependencies, and dynamic imports where the tool supports them).
-- Ensure tsconfig and resolver settings match the application's actual configuration. Verify that rule filters do not skip production modules unexpectedly.
-- Distinguish production code from tests, stories, mocks and fixtures precisely. Allow legitimate test dependencies without permitting production code to import test infrastructure; do not broadly exclude tests from unrelated correctness rules.
-- Preserve existing rules for cycles, unresolved imports, undeclared runtime dependencies, deprecated dependencies, browser Node dependencies and production-to-test imports; set warning/error severity based on actual risk and avoid weakening useful gates.
-- Add targeted fixtures or regression checks proving prohibited imports fail and valid dependencies pass, using existing tooling or a small deterministic test where needed.
-- Add or reuse a stable npm architecture-check command (e.g. architecture:check) using the existing local Dependency Cruiser version. Do not add a competing graph framework.
-- Make architecture failures exit nonzero and surface actionable rule names, sources, targets, and remediation hints. Keep necessary exceptions exact and documented under the same policy as backend exceptions.
-- Inspect any ESLint import restrictions and align them with the graph policy rather than introducing conflicting duplicated enforcement.
+- Preserve existing public behavior unless correcting a demonstrated defect.
+- Prefer existing infrastructure, utilities and patterns.
+- Keep module internals private.
+- Use narrow public contracts for cross-module interactions when necessary.
+- Preserve transaction boundaries, tenancy and authorization.
+- Preserve feature gates across API, frontend, workers and tool registration.
+- Do not introduce speculative abstractions, microservices or competing frameworks.
+- Do not add dependencies without demonstrated need.
+- Avoid unrelated refactoring and formatting.
+- Remove redundant code only after checking consumers.
+- Measure performance before and after changes where practical.
+- Record out-of-scope issues instead of expanding the audit indefinitely.
 
-5. TARGET MODULAR ARCHITECTURE — IMPLEMENTATION GUIDELINES
-=========================================================
+## Phase 4 — Validation
 
-5.1 Module ownership and public contract
-
-For each actual module/feature, record only useful information near its public entry point or in a central module map:
-- Responsibility and owned data/behavior.
-- Public entry points and typed contracts, including authorization and transaction semantics.
-- Allowed dependency directions and legitimate composition seams.
-- Internal implementation that consumers must not import.
-- Feature/capability flags, required capabilities, provider readiness and integration points.
-- Relevant tests and documented exceptions.
+Follow the repository's existing change-based validation policy.
 
-Suggested backend shape for simple CRUD (not mandatory):
-  backend/modules/<module>/{router.py, service.py, repository.py, models.py, schemas.py}
-  Add public.py, contracts.py, policies.py, errors.py or jobs.py only if warranted.
-
-For complex modules, retain existing cohesive files or group them into subsystems only when doing so materially improves ownership, dependency isolation or testability. In particular, AI gateway/providers, AI streaming, agents/tools, RAG ingestion/retrieval, memory extraction/retrieval, speech and meetings may benefit from narrower internal seams. Avoid large file moves unrelated to a proven boundary issue.
-
-Suggested frontend shape (not mandatory):
-  frontend/src/features/<feature>/{api.ts, types.ts, hooks/, components/, pages/}
-  Add schemas.ts or a deliberately limited index.ts only when required.
-
-5.2 Composition and optional capabilities
-
-- Maintain the existing capability registry as the single source of dependency/availability definitions. Keep deployment enabled, runtime enabled, operational/configured, authorized, and build inclusion distinct.
-- Ensure route mounting, request guards, worker jobs, scheduler, agent tools, provider initialization, frontend navigation and fetch behavior use consistent availability rules. Server-side authorization remains authoritative.
-- Preserve behavior when features are disabled, their dependencies are absent, or provider credentials are not configured. Disabled features must not accidentally initialize providers or dispatch work.
-- Do not interpret feature disabling as physical removal from dependencies or database schema. Preserve current migration history and supported deployment configurations.
-- Keep generated OpenAPI artifacts synchronized when contracts actually change. Use existing generation/check scripts only for relevant changes; never manually edit generated files.
-
-5.3 Critical cross-module invariants
-
-Trace and validate the affected parts of these flows whenever a migration changes a participating contract:
-- Identity/organization membership -> projects -> optional feature authorization.
-- Project task writes -> notification/event records -> transaction commit -> cache invalidation or dispatch.
-- AI conversation -> memory/RAG context -> provider -> streaming frontend.
-- Agents -> tool registration/execution -> approval and domain authorization.
-- Document upload -> RAG ingestion -> object storage -> worker/indexing -> retrieval.
-- Speech transcription -> meetings analysis -> proposed actions -> authorized execution.
-- Messaging -> AI/memory -> external delivery, retry and deduplication.
-- Account/resource deletion -> dependent data, storage, indexes, caches and retention policy.
-- Capability disabling -> API, workers, tools, provider startup, frontend routes and requests.
-
-This is not a request to implement new product workflows or audit every unrelated business defect. Record out-of-scope issues separately. Prioritize security, data integrity and contract correctness over cosmetic architecture improvements.
-
-6. MIGRATION ORDER AND EXECUTION STRATEGY
-========================================
-
-Use actual dependency results to refine this proposed order. Treat strongly coupled modules as one cohesive batch when needed:
-
-A. Establish baseline, module map, architecture rule tests and safe enforcement strategy.
-B. Stabilize core infrastructure, identity/organizations, projects/public permissions, notifications and capability/composition seams. Use projects as the reference implementation and preserve working staged changes.
-C. Migrate events/workers, integrations, admin, calendar, notes and their frontend counterparts where dependent boundaries are affected.
-D. Migrate the tightly coupled AI/agents/MCP/RAG/memory/speech/meetings/messaging subsystems in dependency-aware batches. Stabilize shared contracts first; do not attempt arbitrary parallel refactors of the same contracts.
-E. Resolve remaining frontend graph violations and shared/app/feature ownership issues, preferably alongside the corresponding backend slice rather than creating duplicate work.
-F. Finalize architecture gates in local tooling and CI, update architecture documentation and complete the affected integration checks.
-
-For every batch: inspect relevant scope -> confirm violations -> define contracts -> implement cohesive fixes -> validate affected behavior and architecture -> update report -> move to the next batch. Reuse scanner output and earlier decisions. If parallelizing, assign non-overlapping write scopes and use separate worktrees only when supported and appropriate. Never parallelize changes to the same contracts, generated artifacts, migrations, shared core or enforcement files without coordination.
-
-If the full migration cannot be safely completed in the available execution context, deliver a coherent validated subset. Record exact remaining violations, affected files, prerequisites and next batch; do not mark the overall task complete or reduce check coverage to hide residual violations.
-
-7. LOCAL AND CI ENFORCEMENT
-===========================
-
-Inspect existing Makefile and CI architecture checks before editing them. Reuse their conventions and existing commands. Do not create redundant jobs or reinstall dependencies solely to execute checks already available.
-
-- Ensure the backend custom checker, Import Linter and frontend Dependency Cruiser are invoked by the appropriate comprehensive validation target and CI gate. If they already are, improve only what is missing.
-- Provide or reuse focused architecture-only commands so agents can run relevant architecture checks without make check or a full test suite. A convenience make target may exist for humans/CI, but agents should follow AGENTS.md and use direct scoped commands by default.
-- Make mandatory rules fail on new violations and unexpected exceptions. Ideally reach zero unjustified violations. If residual legacy violations cannot be safely fixed in this pass, use an exact, explicitly reported ratchet/allowlist that rejects new violation identities and stale entries; do not make a known-broken gate unconditionally blocking without a safe migration strategy.
-- Preserve comprehensive release gates and branch-protection intent. Do not weaken existing lint, type, security, migration, coverage, or contract checks.
-- Ensure deterministic execution, correct working directories, useful diagnostics, and CI failure propagation. Reuse caches and existing installed tools when possible.
-
-8. VALIDATION AND PERFORMANCE SAFEGUARDS
-========================================
-
-Examples to adapt to the actual checkout (verify tool paths and arguments first):
-
-From repository root:
-  backend/.venv/bin/python backend/scripts/check_architecture.py
-  backend/.venv/bin/lint-imports --config .importlinter --no-cache
-  backend/.venv/bin/python -m pytest -c backend/pyproject.toml backend/tests/architecture/test_module_boundaries.py
-  backend/.venv/bin/ruff check <changed-python-files>
-  backend/.venv/bin/ruff format --check <changed-python-files>
-  backend/.venv/bin/python -m pytest -c backend/pyproject.toml <affected-test-paths>
-
-From frontend/:
-  ./node_modules/.bin/depcruise --config .dependency-cruiser.cjs src --output-type err
-  npm test -- <affected-test-paths>
-  ./node_modules/.bin/eslint <changed-files>
-  ./node_modules/.bin/prettier --check <changed-files>
-  npm run typecheck
-
-Use the actual supported Import Linter invocation and existing architecture script aliases if different. Run relevant backend type checks using the repository's configured tool when affected by contract changes.
-
-Validation policy:
-- Baseline architecture scans at discovery; run relevant architecture checks after cohesive boundary changes and final checks at completion. Do not rerun every successful suite after every file edit.
-- Focused unit/regression tests for changed logic, positive/negative rule tests, and affected consumer tests.
-- Relevant integration/security tests for transaction, tenant isolation, authorization, caching, deletion, events, jobs, and feature-gate changes. Use disposable services and preserve user data; do not reset existing databases or remove volumes.
-- Frontend type checks for affected shared interfaces, relevant Vitest tests and selected browser tests for changed cross-feature UI flows when necessary.
-- When the API contract changes, run npm run api:generate:all and npm run api:check according to AGENTS.md, and validate affected consumers. Avoid unnecessary API changes in this architecture task.
-- Run migration checks only when schema/persistence changes require them; no migration is required merely for import refactoring.
-- Where an architectural change affects a known hot path, verify that it does not introduce additional queries, network calls, blocking work, serialization, eager imports, or unnecessary rerenders. Compare before/after metrics when practical. Distinguish measured results from suspected regressions; do not invent performance improvements.
-- Use relevant bundle/build or benchmark checks if changes materially affect bundle boundaries or runtime performance. Do not automatically run all performance tools.
-- A failed or unavailable tool is not a passing check. Report exact commands, exit status, relevant output, and reasons for checks not run. Do not weaken assertions, change thresholds, or skip tests merely to obtain a green result.
-
-9. DELIVERABLES AND ACCEPTANCE CRITERIA
-======================================
-
-Implement the necessary source and configuration changes, not just documentation. Update the existing architecture documents to reflect actual ownership, enforced rules, remaining exceptions and migration progress. Add docs/architecture/module-map.md only if the existing documentation does not already provide a maintained equivalent. Avoid duplicate sources of truth.
-
-Create or update a concise report (suggested: reports/architecture-boundary-migration.md) containing:
-- Starting revision and baseline commands/results.
-- Actual module inventory, dependency direction and ownership map.
-- Confirmed violations with severity, file path, symbol or import edge, root cause, and implemented fix.
-- Files changed and purpose, grouped by migration batch.
-- New/updated architecture rules and their regression tests.
-- Before/after counts from equivalent scanner configurations; if rule coverage changed, separately explain the comparison. Report remaining violation identities and documented exceptions.
-- Relevant behavioral, security, integration, type and performance validation results.
-- CI/local enforcement changes and how to execute architecture-only checks.
-- Remaining risks, blockers, skipped checks and next migration batch if incomplete.
-
-Definition of done (all applicable conditions must be satisfied or explicitly marked incomplete):
-[ ] INCOMPLETE: Module ownership is mapped in architecture docs, but many cross-module dependencies do not yet follow the documented direction.
-[x] Static cross-module imports in every production business module are checked against exact public seams and the legacy inventory.
-[x] Core composition dependencies, domain adapter dependencies, projects application transport imports and direct route-session operations have executable rules.
-[ ] INCOMPLETE: Projects has typed public operations; many other modules still expose or import internal repositories and ORM entities.
-[ ] INCOMPLETE: 439 existing static dependencies are tracked by exact file and target. Individual migration and business justification remain incomplete.
-[ ] INCOMPLETE: Frontend rules resolve existing aliases and relative imports, but shared directory coverage needs expansion.
-[x] Frontend cycle removed; 72 exact residual edges are reported and ratcheted in frontend/architecture-legacy.json.
-[x] Backend and frontend architecture checks run locally and in their respective CI workflows.
-[x] Positive and negative tests exercise the backend import and public-interface rules, session operations, capability cycles and frontend ratchet.
-[ ] INCOMPLETE: Focused capability tests pass, but affected integration and security flows have not been comprehensively validated.
-[x] No new framework, dependency, empty layer, or full-suite rerun was introduced in this batch.
-[x] Affected diff reviewed; pre-existing unrelated changes were preserved.
-[x] The migration report distinguishes verified completion from deferred work.
-
-Finish with a concise summary of implemented changes, baseline versus final architecture results, remaining exceptions, validation outcomes and production-readiness implications. Use PASS / PARTIAL / BLOCKED for backend enforcement, frontend enforcement, target architecture migration, CI integration, and affected behavior validation. Do not use PASS when the necessary checks were not executed or the stated scope remains incomplete.
-
-Stop after the scoped architecture work is implemented and sufficiently validated. Leave unrelated module-level bug hunts and broad performance optimization for subsequent targeted module audits.
+- Run focused tests for modified behavior.
+- Add regression tests for demonstrated defects when appropriate.
+- Run lint and formatting checks for changed files.
+- Validate affected consumers and public contracts.
+- Run relevant architecture, security and integration checks when their boundaries change.
+- Regenerate OpenAPI artifacts only when the API contract changes.
+- Do not repeatedly run successful checks unless subsequent changes invalidate them.
+- Do not automatically run make check, full test suites, builds or release validation.
+
+Expand validation only when the risk and affected dependencies justify it.
+
+## Phase 5 — Report
+
+Return a concise report containing:
+
+1. Module responsibilities and dependencies.
+2. Confirmed findings and severity.
+3. Root causes.
+4. Modified files and implemented fixes.
+5. Architectural improvements.
+6. Performance measurements, where available.
+7. Tests and checks executed with actual results.
+8. Remaining risks and blockers.
+9. Out-of-scope findings requiring another audit.
+10. Final module readiness status.
+
+Stop when the scoped work is sufficiently validated.
+
+Do not commit, push, expand the scope or begin another module unless explicitly instructed.

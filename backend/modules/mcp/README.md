@@ -12,7 +12,6 @@ Install the existing backend `mcp` extra with uv when provisioning an MCP
 deployment. The SDK remains optional in core deployments. Set these server-side:
 
 ```dotenv
-AI_ENABLED=true
 INTEGRATIONS_ENABLED=true
 AI_MCP_ENABLED=true
 AI_MCP_ALLOWED_HOSTS=["tools.example.com"]
@@ -23,7 +22,7 @@ The endpoint above is illustrative; replace it with an actual reviewed server.
 Supply `INTEGRATION_CREDENTIAL_KEY` through the deployment's secret manager (at
 least 32 characters). `AI_MCP_CREDENTIAL_KEY` remains a supported fallback for
 existing installations. Enabled deployments validate keys, server configuration,
-and SDK availability at startup. Enable AI with `AI_ENABLED=true`.
+and SDK availability at startup.
 `AI_MCP_ENABLED` defaults to false. There are no supported write/OAuth/server
 enablement flags; setting invented environment variables does not enable them.
 

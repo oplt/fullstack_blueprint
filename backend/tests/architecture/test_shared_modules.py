@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 from backend.modules.admin.analytics import sanitize_properties
-from backend.modules.capabilities.search import SearchResult, SearchService
 from backend.modules.integrations.service import IntegrationSecretCipher, OutboundUrlPolicy
 from backend.modules.integrations.storage import LocalStorageProvider
 from backend.modules.integrations.webhook_jobs import sign_webhook_payload, verify_webhook_signature
@@ -31,25 +30,6 @@ def test_integration_secrets_are_reversible_but_not_plaintext() -> None:
 async def test_outbound_policy_rejects_private_ip() -> None:
     with pytest.raises(Exception, match="private"):
         await OutboundUrlPolicy.validate("https://127.0.0.1")
-
-
-@pytest.mark.asyncio
-async def test_search_service_enforces_tenant_boundary() -> None:
-    class Provider:
-        async def search(
-            self,
-            query: str,
-            *,
-            tenant_id: str,
-            limit: int,  # noqa: ARG002 - SearchPort contract
-        ) -> list[SearchResult]:
-            return [
-                SearchResult("doc", "one", query, "safe", 1.0, tenant_id),
-                SearchResult("doc", "two", query, "foreign", 0.9, "other-tenant"),
-            ]
-
-    results = await SearchService(Provider()).search("needle", tenant_id="tenant-a")
-    assert [item.resource_id for item in results] == ["one"]
 
 
 @pytest.mark.asyncio

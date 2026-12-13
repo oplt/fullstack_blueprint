@@ -32,10 +32,6 @@ docker compose --project-directory . -f infra/docker-compose.yml --env-file infr
 
 Make a normal request with `X-Request-ID: smoke-request-1`, for example:
 
-```sh
-curl -i -H 'X-Request-ID: smoke-request-1' http://localhost:8000/api/v1/capabilities
-```
-
 Find `event=request_complete` and `correlation_id=smoke-request-1` in the output;
 the response returns that ID in `X-Request-ID` and `X-Correlation-ID`. IDs accept
 1–128 ASCII letters, digits, dots, underscores or hyphens, starting with a letter

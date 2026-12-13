@@ -122,7 +122,7 @@ def validate_server_configuration(server: Server, *, allowed_hosts: set[str] | N
 
 
 def enabled() -> bool:
-    return bool(settings.AI_ENABLED and settings.AI_MCP_ENABLED and settings.INTEGRATIONS_ENABLED)
+    return bool(settings.AI_MCP_ENABLED and settings.INTEGRATIONS_ENABLED)
 
 
 def validate_configuration() -> None:

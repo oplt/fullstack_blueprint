@@ -7,9 +7,9 @@ from typing import NoReturn
 from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import (
     get_authorized_organization_id,
-    get_current_user,
+    get_current_principal,
 )
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.meetings.schemas import (
     ActionProposalResponse,
     AnalyzeResponse,
@@ -51,7 +51,7 @@ def _raise(exc: SpeechError) -> NoReturn:
 async def create_meeting(
     payload: MeetingCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingResponse:
     return await _service(db).create(
@@ -64,7 +64,7 @@ async def create_meeting(
 @router.get("", response_model=MeetingListResponse)
 async def list_meetings(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
     status: str | None = Query(default=None, max_length=24),
     limit: int = Query(default=20, ge=1, le=100),
@@ -84,7 +84,7 @@ async def list_meetings(
 async def get_meeting(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingDetail:
     try:
@@ -98,7 +98,7 @@ async def start_meeting(
     meeting_id: str,
     payload: MeetingStartRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingResponse:
     try:
@@ -117,7 +117,7 @@ async def abort_meeting(
     meeting_id: str,
     payload: MeetingAbortRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingResponse:
     try:
@@ -135,7 +135,7 @@ async def abort_meeting(
 async def stop_meeting(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingResponse:
     try:
@@ -149,7 +149,7 @@ async def revise_meeting_transcript(
     meeting_id: str,
     payload: MeetingTranscriptPatch,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> dict:
     try:
@@ -164,7 +164,7 @@ async def revise_meeting_transcript(
 async def get_meeting_transcript(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> dict:
     try:
@@ -177,7 +177,7 @@ async def get_meeting_transcript(
 async def analyze_meeting(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> AnalyzeResponse:
     """Queue analysis for legacy clients; previous results stay visible."""
@@ -206,7 +206,7 @@ async def analyze_meeting(
 async def queue_analysis(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingAnalysisRunResponse:
     try:
@@ -224,7 +224,7 @@ async def queue_analysis(
 async def retry_analysis(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingAnalysisRunResponse:
     try:
@@ -240,7 +240,7 @@ async def retry_analysis(
 async def latest_analysis_status(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingAnalysisRunResponse:
     try:
@@ -257,7 +257,7 @@ async def analysis_status(
     meeting_id: str,
     run_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingAnalysisRunResponse:
     try:
@@ -277,7 +277,7 @@ async def cancel_analysis(
     meeting_id: str,
     run_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingAnalysisRunResponse:
     try:
@@ -293,7 +293,7 @@ async def cancel_analysis(
 async def list_decisions(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> list[DecisionResponse]:
     try:
@@ -307,7 +307,7 @@ async def list_decisions(
 async def list_actions(
     meeting_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> list[ActionProposalResponse]:
     try:
@@ -322,7 +322,7 @@ async def approve_actions(
     meeting_id: str,
     payload: ApproveActionsRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> list[ActionProposalResponse]:
     try:
@@ -342,7 +342,7 @@ async def decline_actions(
     meeting_id: str,
     payload: ApproveActionsRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> list[ActionProposalResponse]:
     try:
@@ -366,7 +366,7 @@ async def update_action(
     action_id: str,
     payload: MeetingActionUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> ActionProposalResponse:
     try:
@@ -386,7 +386,7 @@ async def execute_actions(
     meeting_id: str,
     payload: ExecuteActionsRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> ExecuteActionsResponse:
     try:
@@ -407,7 +407,7 @@ async def ask_meeting(
     meeting_id: str,
     payload: AskMeetingRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> AskMeetingResponse:
     try:
@@ -423,7 +423,7 @@ async def add_participant(
     meeting_id: str,
     payload: ParticipantCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> ParticipantResponse:
     try:

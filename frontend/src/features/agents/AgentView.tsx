@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useCapabilityAvailability } from "../capabilities/hooks";
 import { PageHeader } from "../../components/PageLayout";
 import { PageShell } from "../../components/PageLayout";
 import { PageTabs, TabsPanel } from "../../components/PageLayout";
@@ -9,18 +8,13 @@ import { AgentConfigurationPanel } from "./AgentConfigurationPanel";
 import { AgentRunPanel } from "./AgentRunPanel";
 import { AgentRunDetails } from "./AgentRunDetails";
 import { buildAgentTraceSteps } from "./agentTraceModel";
-import { useApplicationConfiguration } from "../../app/configuration";
-import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../../lib/capabilities";
 import { McpWorkflowConfiguration } from "./McpWorkflowConfiguration";
 
 const AGENT_TABS = ["configure", "run", "trace", "sources", "output"] as const;
 
 export default function AgentView({ owner }: { owner?: string }) {
-    const { data: availability } = useCapabilityAvailability();
-    const configuration = useApplicationConfiguration();
-    const serverState = serverStateFromCapabilityAvailability(availability);
-    const ragEnabled = capabilityAvailability("rag", configuration, serverState).available;
-    const projectsEnabled = capabilityAvailability("projects", configuration, serverState).available;
+    const ragEnabled = true;
+    const projectsEnabled = true;
 
     const [agentId, setAgentId] = useState("default");
     const [projectId, setProjectId] = useState("");
@@ -124,9 +118,7 @@ export default function AgentView({ owner }: { owner?: string }) {
                         selectedTemplate={selectedTemplate}
                         onContinue={() => setTab("run")}
                     />
-                    {tab === "configure" && owner && availability?.available_features.includes("mcp") && (
-                        <McpWorkflowConfiguration owner={owner} />
-                    )}
+                    {tab === "configure" && owner && <McpWorkflowConfiguration owner={owner} />}
                 </TabsPanel>
                 <TabsPanel value="run">
                     <AgentRunPanel

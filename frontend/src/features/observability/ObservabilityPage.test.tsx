@@ -12,10 +12,6 @@ vi.mock("../identity/useAuth", () => ({
     useAuth: vi.fn(() => ({ isAdmin: true })),
 }));
 
-vi.mock("../capabilities/hooks", () => ({
-    useCapabilityAvailability: vi.fn(() => ({ data: { available_features: ["observability"] } })),
-}));
-
 vi.mock("./api", () => ({
     getObservabilityLinks: vi.fn(),
     getObservabilityStatus: vi.fn(),

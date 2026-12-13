@@ -7,11 +7,11 @@ import pytest_asyncio
 from backend.modules.agents.contracts import TypedToolRegistry
 from backend.modules.agents.workflow import AgentWorkflowService
 from backend.modules.ai.schemas import AiAgentDefinitionCreate
-from backend.modules.capabilities.models import (
+from backend.modules.identity.models import User
+from backend.modules.integrations.models import (
     IntegrationAuditEvent,
     TenantIntegration,
 )
-from backend.modules.identity.models import User
 from backend.modules.integrations.service import IntegrationRegistry
 from backend.modules.mcp import service as module
 from backend.modules.mcp import tools
@@ -179,7 +179,6 @@ async def test_dispatch_uses_rotated_credentials_despite_cached_integration(
         "configuration",
         "processing_policy",
         "consent_removed",
-        "module_disabled",
     ],
 )
 async def test_final_guard_blocks_changed_authorization_before_remote_call(
@@ -212,8 +211,6 @@ async def test_final_guard_blocks_changed_authorization_before_remote_call(
                     )
                 )
                 await other.commit()
-        elif change == "module_disabled":
-            monkeypatch.setattr(module.settings, "AI_ENABLED", False)
         else:
             async with AsyncSession(db.bind) as other:
                 if change == "revoke":
@@ -395,7 +392,6 @@ async def test_workflow_binds_server_reviewed_descriptor_and_rejects_new_revisio
     await db.rollback()
     monkeypatch.setattr(tools, "SessionLocal", lambda: AsyncSession(db.bind))
 
-    monkeypatch.setattr(tools, "require_capability_enabled", lambda _identifier: None)
     registry = TypedToolRegistry()
     await tools.register_mcp_tools(
         registry, "owner", allowed_ids={identifier}, expected_fingerprints=fingerprints
@@ -548,7 +544,7 @@ async def _disconnect_later(db, done: asyncio.Event):
 
 
 @pytest.mark.parametrize("operation", ["discover", "test"])
-@pytest.mark.parametrize("interference", ["revoked", "rotated", "module_disabled"])
+@pytest.mark.parametrize("interference", ["revoked", "rotated"])
 async def test_health_operation_revalidates_after_admission_wait(
     connection, monkeypatch, operation, interference
 ):
@@ -573,8 +569,6 @@ async def test_health_operation_revalidates_after_admission_wait(
                     "connection",
                     CredentialUpdateRequest(bearer_token="replacement-token"),  # noqa: S106
                 )
-        else:
-            monkeypatch.setattr(module.settings, "AI_ENABLED", False)
         await before_session()
         network_calls.append(True)
         return CATALOG

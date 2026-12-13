@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.rag.domain import RetrievedChunk
 
 if TYPE_CHECKING:
@@ -34,11 +34,11 @@ class RagGenerationResult:
 
 
 class GenerationPort(Protocol):
-    async def prepare_rag_answer(self, user: User) -> RagGenerationPlan: ...
+    async def prepare_rag_answer(self, user: Principal) -> RagGenerationPlan: ...
 
     async def run_rag_answer(  # noqa: PLR0913 - explicit generation and provenance options
         self,
-        user: User,
+        user: Principal,
         *,
         query: str,
         combined_context: str,
@@ -62,7 +62,7 @@ class AiRunGenerationPort:
 
         return RagAnswerRunService(self._db)
 
-    async def prepare_rag_answer(self, user: User) -> RagGenerationPlan:
+    async def prepare_rag_answer(self, user: Principal) -> RagGenerationPlan:
         from backend.core.config import settings  # noqa: PLC0415 - avoids import cycle
         from backend.modules.ai.errors import AiProviderError  # noqa: PLC0415 - avoids import cycle
         from backend.modules.ai.routing import ModelRegistry  # noqa: PLC0415 - avoids import cycle
@@ -71,7 +71,7 @@ class AiRunGenerationPort:
         )
         from backend.modules.rag.prompts import resolve_rag_answer_prompt  # noqa: PLC0415 - avoids import cycle
 
-        prompt = await resolve_rag_answer_prompt(self._get_service().repo, user)
+        prompt = await resolve_rag_answer_prompt(self._db, user)
         try:
             model = ModelRegistry().get(prompt.provider_key, prompt.model_name)
         except AiProviderError as exc:
@@ -90,7 +90,7 @@ class AiRunGenerationPort:
 
     async def run_rag_answer(  # noqa: PLR0913 - implements the generation port
         self,
-        user: User,
+        user: Principal,
         *,
         query: str,
         combined_context: str,

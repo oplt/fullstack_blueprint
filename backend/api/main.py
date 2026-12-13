@@ -15,6 +15,7 @@ from backend.core.middleware.public_rate_limit import PublicRateLimitMiddleware
 from backend.core.middleware.request_limits import RequestBodyLimitMiddleware
 from backend.core.middleware.request_logging import RequestLoggingMiddleware
 from backend.core.middleware.security_headers import SecurityHeadersMiddleware
+from backend.core.observability import setup_observability
 from backend.core.observability.health import health_router
 from backend.core.observability.logging import setup_logging
 
@@ -67,8 +68,4 @@ def _openapi() -> dict:
 
 app.openapi = _openapi
 
-# Metrics and OTLP instrumentation must register before the ASGI app starts.
-if settings.OBSERVABILITY_ENABLED:
-    from backend.core.observability import setup_observability
-
-    setup_observability(app)
+setup_observability(app)

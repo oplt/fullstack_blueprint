@@ -22,7 +22,6 @@ from backend.modules.agents.contracts import (
     TypedToolRegistry,
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
-from backend.modules.capabilities import require_capability_enabled
 from backend.modules.mcp.client import check_schema, model_facing_schema
 from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.metrics import schema_bytes, tool_catalog_size
@@ -72,7 +71,6 @@ def handler(owner: str, cid: str, identifier: str, fingerprint: str):
             raise ToolExecutionDenied("MCP personal connection access denied")
         try:
             async with SessionLocal() as db:
-                require_capability_enabled("ai")
                 result = await McpService(db).execute(
                     owner,
                     cid,
@@ -232,7 +230,6 @@ async def register_mcp_tools(  # noqa: C901, PLR0912, PLR0913, PLR0915
             raise HTTPException(403, "MCP tools are disabled by capability or processing policy")
         return []
     async with SessionLocal() as db:
-        require_capability_enabled("ai")
         svc = McpService(db)
         servers = await svc.catalog()
         rows = (

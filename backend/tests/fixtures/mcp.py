@@ -11,7 +11,6 @@ __all__ = ["enable_mcp", "seed_mcp"]
 
 @pytest.fixture
 def enable_mcp(monkeypatch):
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "AI_MCP_ENABLED", True)
     monkeypatch.setattr(settings, "INTEGRATIONS_ENABLED", True)
     monkeypatch.setattr(settings, "AI_MCP_CREDENTIAL_KEY", SecretStr("x" * 48))

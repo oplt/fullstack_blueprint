@@ -19,11 +19,10 @@ from pydantic import ValidationError
 
 
 def messaging_paths() -> set[str]:
-    config = settings.model_copy(update={"MESSAGING_ENABLED": True})
-    return {route.path for route in build_api_router(config).routes if "/messaging" in route.path}
+    return {route.path for route in build_api_router().routes if "/messaging" in route.path}
 
 
-def test_messaging_routes_are_registered_when_enabled() -> None:
+def test_messaging_routes_are_registered() -> None:
     paths = messaging_paths()
     assert "/api/v1/messaging/installations" in paths
     assert "/api/v1/messaging/pair/{pair_id}/confirm" in paths
@@ -31,10 +30,9 @@ def test_messaging_routes_are_registered_when_enabled() -> None:
     assert "/api/v1/messaging/webhooks/whatsapp/{installation_id}" in paths
 
 
-def test_messaging_routes_disappear_when_disabled() -> None:
-    config = settings.model_copy(update={"MESSAGING_ENABLED": False})
-    paths = {route.path for route in build_api_router(config).routes}
-    assert not any(path.startswith("/api/v1/messaging") for path in paths)
+def test_messaging_routes_remain_registered_when_disabled(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "MESSAGING_ENABLED", False)
+    assert messaging_paths()
 
 
 def test_send_schema_rejects_extra_fields_and_bad_request_ids() -> None:

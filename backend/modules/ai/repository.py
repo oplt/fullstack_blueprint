@@ -290,6 +290,28 @@ class AiRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def set_workflow_result(
+        self,
+        workflow_id: str,
+        *,
+        status: str,
+        last_error: str | None,
+        completed_at: datetime,
+    ) -> bool:
+        result = await self.db.execute(
+            update(AiWorkflowRun)
+            .where(
+                AiWorkflowRun.id == workflow_id,
+                AiWorkflowRun.status.in_(
+                    {"pending", "running", "awaiting_approval", "completed", "failed"}
+                ),
+                AiWorkflowRun.cancellation_requested.is_(False),
+            )
+            .values(status=status, last_error=last_error, completed_at=completed_at)
+            .returning(AiWorkflowRun.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def create_workflow_run(self, **kwargs) -> AiWorkflowRun:
         workflow = AiWorkflowRun(**kwargs)
         self.db.add(workflow)
@@ -463,6 +485,15 @@ class AiRepository:
         self.db.add(execution)
         await self.db.flush()
         return execution
+
+    async def update_tool_execution(self, idempotency_key: str, **values) -> bool:
+        result = await self.db.execute(
+            update(AiToolExecution)
+            .where(AiToolExecution.idempotency_key == idempotency_key)
+            .values(**values)
+            .returning(AiToolExecution.id)
+        )
+        return result.scalar_one_or_none() is not None
 
     async def list_tool_executions_for_approval(self, approval_id: str, *, limit: int = 10):
         result = await self.db.execute(

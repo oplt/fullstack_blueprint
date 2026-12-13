@@ -18,7 +18,7 @@ import type { NavigationGroupId, NavigationItem } from "./types";
  *
  * Feature modules register their navigation metadata here instead of the
  * sidebar hardcoding a list of application features. Visibility is resolved at
- * runtime by `useNavigation` using capabilities, roles and server availability.
+ * runtime by `useNavigation` using the user role.
  */
 export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
     {
@@ -27,7 +27,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.dashboard,
         icon: LayoutDashboard,
         group: "workspace",
-        capability: "dashboard",
         order: 10,
     },
     {
@@ -36,7 +35,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.projects,
         icon: FolderKanban,
         group: "workspace",
-        capability: "projects",
         order: 20,
     },
     {
@@ -45,7 +43,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.meetings,
         icon: AudioLines,
         group: "workspace",
-        capability: "meetings",
         matchPrefixes: [ROUTES.meetings],
         order: 30,
     },
@@ -55,7 +52,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.ai,
         icon: Bot,
         group: "workspace",
-        capability: "ai",
         matchPrefixes: [ROUTES.ai],
         order: 40,
     },
@@ -65,9 +61,16 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.profile,
         icon: Settings,
         group: "management",
-        capability: "profile",
         matchPrefixes: [ROUTES.profile, ROUTES.notifications],
         order: 10,
+    },
+    {
+        id: "integrations",
+        labelKey: "sidebar.integrations",
+        path: ROUTES.integrations,
+        icon: Plug,
+        group: "management",
+        order: 15,
     },
     {
         id: "administration",
@@ -75,7 +78,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         path: ROUTES.adminUsers,
         icon: ShieldCheck,
         group: "management",
-        capability: "admin",
         adminOnly: true,
         matchPrefixes: ["/admin"],
         order: 20,
@@ -86,8 +88,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
                 path: ROUTES.adminUsers,
                 icon: Users,
                 group: "management",
-                capability: "admin",
-                serverFeature: "admin_api",
                 order: 10,
             },
             {
@@ -96,8 +96,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
                 path: ROUTES.adminSettings,
                 icon: Settings,
                 group: "management",
-                capability: "admin",
-                serverFeature: "settings_api",
                 order: 20,
             },
             {
@@ -106,8 +104,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
                 path: ROUTES.adminIntegrations,
                 icon: Plug,
                 group: "management",
-                capability: "admin",
-                serverFeature: "integrations",
                 order: 30,
             },
             {
@@ -116,8 +112,6 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
                 path: ROUTES.observability,
                 icon: Activity,
                 group: "management",
-                capability: "observability",
-                serverFeature: "observability",
                 order: 40,
             },
         ],

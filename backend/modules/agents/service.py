@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.modules.agents.context import AgentPromptContextBuilder
 from backend.modules.ai import metrics
 from backend.modules.ai.runs import AiRunService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.memory.config import MemoryConfig
 from backend.modules.memory.domain import WorkingMemoryContext
 from backend.modules.memory.jobs import queue_turn_memory_extraction
@@ -39,7 +39,7 @@ class AgentService:
 
     async def run_agent_prompt(
         self,
-        user: User,
+        user: Principal,
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,
@@ -157,10 +157,10 @@ class AgentService:
         metrics.agent_run_latency_ms.observe((perf_counter() - started) * 1000)
         return run, resolved_run_id, working
 
-    async def list_runs(self, user: User, *, limit: int, offset: int):
+    async def list_runs(self, user: Principal, *, limit: int, offset: int):
         return await self.ai.repo.list_agent_runs_for_user(user.id, limit=limit, offset=offset)
 
-    async def get_run(self, user: User, run_id: str):
+    async def get_run(self, user: Principal, run_id: str):
         run = await self.ai.repo.get_agent_run_for_user(user.id, run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="Agent run not found")

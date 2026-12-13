@@ -36,7 +36,7 @@ Required for production:
 
 - `MESSAGING_ENABLED=true`
 - `MESSAGING_CREDENTIAL_KEY` (>= 32 random characters, dedicated, not `JWT_SECRET`)
-- A running messaging worker and `AI_ENABLED=true` with `AI_COMPATIBLE_BASE_URL` pointing to a trusted inference endpoint reachable from the worker container (use a container hostname, not `127.0.0.1`).
+- A running messaging worker with `AI_COMPATIBLE_BASE_URL` pointing to a trusted inference endpoint reachable from the worker container (use a container hostname, not `127.0.0.1`).
 
 Provider credentials can be supplied either by an administrator through **Integrations → Messaging bridges** (encrypted installations) or, for existing deployments, through the legacy environment singleton. Explicit installations are preferred. One shared legacy-eligibility helper is used by webhook resolution, worker credential lookup, pairing and channel status: environment credentials are rejected whenever any explicit installation (including a revoked one) has ever claimed the same stable account scope. The operator-managed `MESSAGING_LEGACY_GENERATION` marker is stored on legacy links and pairs; increment it after rotating same-account environment tokens/secrets to invalidate old links, pending pairs and queued sends until the user re-pairs. The marker is not derived from or exposed as a token fingerprint, and the account scope remains the stable bot/phone ID. Readiness reports `legacy_account_conflict` when both configurations claim the same account.
 
@@ -52,7 +52,6 @@ cloudflared tunnel --url http://127.0.0.1:8000
 # backend/.env
 MESSAGING_ENABLED=true
 MESSAGING_CREDENTIAL_KEY=<long random value>
-AI_ENABLED=true
 AI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1
 
 make dev DEV_MESSAGING_WORKER=1

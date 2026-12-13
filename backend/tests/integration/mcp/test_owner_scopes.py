@@ -14,9 +14,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from backend.core.config import settings
-from backend.modules.capabilities.models import TenantIntegration
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.models import Organization, OrganizationMember
+from backend.modules.integrations.models import TenantIntegration
 from backend.modules.mcp import service as module
 from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.registry import MAX_ACCOUNTS_PER_SERVER, tool_id
@@ -283,7 +283,7 @@ async def test_routes_never_fall_back_to_personal_scope(migrated_db, organizatio
 
     import httpx  # noqa: PLC0415
     from backend.core.db.dependencies import get_db  # noqa: PLC0415
-    from backend.modules.identity.dependencies import get_current_user  # noqa: PLC0415
+    from backend.modules.identity.dependencies import get_current_principal  # noqa: PLC0415
     from backend.modules.mcp import router  # noqa: PLC0415
     from fastapi import FastAPI  # noqa: PLC0415
 
@@ -292,7 +292,7 @@ async def test_routes_never_fall_back_to_personal_scope(migrated_db, organizatio
     app = FastAPI()
     app.include_router(router.router)
     app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=OWNER)
+    app.dependency_overrides[get_current_principal] = lambda: SimpleNamespace(id=OWNER)
     svc = McpService(db)
     svc.list_connections = AsyncMock()
     app.dependency_overrides[router.service] = lambda: svc

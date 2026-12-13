@@ -56,8 +56,11 @@ from backend.modules.ai.routing import RoutingPolicy
 from backend.modules.ai.run_checkpoints import AssistantCheckpointWriter
 from backend.modules.ai.schemas import AiPageContext, AiStreamHistoryMessage, AiStreamRequest
 from backend.modules.ai.streaming import AiStreamService, sse_encode
-from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import (
+    get_authorized_organization_id,
+    get_current_principal,
+)
+from backend.modules.identity.public import Principal
 from backend.modules.projects.errors import ProjectError
 from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.prompt_context_service import PromptContextService
@@ -254,7 +257,7 @@ async def _duplicate_turn_response(
 async def assistant_turn_status(
     client_request_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     """Authoritative reload point for a turn after disconnect or reload."""
@@ -284,7 +287,7 @@ async def stream_ai_run(
     payload: AiStreamRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -716,7 +719,7 @@ async def stream_ai_run(
 
 async def _validate_page_context(
     db: AsyncSession,
-    user: User,
+    user: Principal,
     page: AiPageContext | None,
     *,
     organization_id: str | None = None,
@@ -767,7 +770,7 @@ async def _validate_page_context(
 
 async def _resolve_assistant_context(
     db: AsyncSession,
-    user: User,
+    user: Principal,
     prompt: str,
     page: AiPageContext | None,
     *,
@@ -900,7 +903,9 @@ def _source_metadata(chunks, transcript_sources: list[dict]) -> list[dict]:
     return sources
 
 
-async def _project_context(db: AsyncSession, user: User, page: AiPageContext | None) -> str | None:
+async def _project_context(
+    db: AsyncSession, user: Principal, page: AiPageContext | None
+) -> str | None:
     if page is None or not page.project_id:
         return None
     service = ProjectsService(db)
@@ -967,7 +972,7 @@ async def _generate_agent_stream(
     messages: list[AiMessage],
     model: str,
     provider_key: str,
-    user: User,
+    user: Principal,
     policy,
     scope,
     mcp_connection_id: str | None = None,
@@ -1320,7 +1325,7 @@ async def _generate_stream_inner(
 async def get_pending_conversation_approval(
     conversation_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ):
     """Reload a pending approval even when the local chat cache was lost."""
@@ -1341,7 +1346,7 @@ async def get_pending_conversation_approval(
 async def list_conversation_messages(
     conversation_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
     limit: int = 100,
 ):

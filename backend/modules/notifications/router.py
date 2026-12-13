@@ -8,8 +8,8 @@ from backend.core.pagination import (
     paginated_response,
     pagination_params,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 from backend.modules.notifications.schemas import (
     NotificationCountsResponse,
     NotificationPreferenceResponse,
@@ -24,7 +24,7 @@ router = APIRouter()
 @router.get("/counts", response_model=NotificationCountsResponse)
 async def notification_counts(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ) -> NotificationCountsResponse:
     total, unread = await NotificationsService(db).counts_for_user(current_user.id)
     return NotificationCountsResponse(total=total, unread=unread)
@@ -34,7 +34,7 @@ async def notification_counts(
 async def list_notifications(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = NotificationsService(db)
     items, total = await service.list_for_user(
@@ -64,7 +64,7 @@ async def list_notifications(
 async def mark_read(
     notification_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     await NotificationsService(db).mark_read(current_user.id, notification_id)
 
@@ -72,7 +72,7 @@ async def mark_read(
 @router.patch("/read-all", status_code=204)
 async def mark_all_read(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     await NotificationsService(db).mark_all_read(current_user.id)
 
@@ -80,7 +80,7 @@ async def mark_all_read(
 @router.get("/preferences", response_model=NotificationPreferenceResponse)
 async def get_preferences(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     prefs = await NotificationsService(db).get_preferences(current_user.id)
     return NotificationPreferenceResponse(
@@ -95,7 +95,7 @@ async def get_preferences(
 async def update_preferences(
     payload: NotificationPreferenceUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     prefs = await NotificationsService(db).update_preferences(
         current_user.id,

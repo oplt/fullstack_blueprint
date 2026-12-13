@@ -6,7 +6,7 @@ from backend.core.config import settings
 from backend.modules.ai.document_service import configured_retrieval
 from backend.modules.ai.gateway import AiModelGateway
 from backend.modules.ai.repository import AiRepository
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 
 
 class AiOverviewService:
@@ -14,7 +14,7 @@ class AiOverviewService:
         self.db = db
         self.repo = AiRepository(db)
 
-    async def get_overview(self, user: User):
+    async def get_overview(self, user: Principal):
         templates, runs, datasets = await self.repo.overview_summaries(user.id)
         documents = []
         if settings.RAG_ENABLED:

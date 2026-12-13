@@ -6,7 +6,7 @@ from fastapi import HTTPException
 
 from backend.modules.ai.models import AiRun
 from backend.modules.ai.runs import AiRunService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.rag.contracts import RAG_MESSAGE_TOKEN_RESERVE, RagGenerationPlan
 from backend.modules.rag.prompts import resolve_rag_answer_prompt
 
@@ -14,7 +14,7 @@ from backend.modules.rag.prompts import resolve_rag_answer_prompt
 class RagAnswerRunService(AiRunService):
     async def run_rag_answer(
         self,
-        user: User,
+        user: Principal,
         *,
         query: str,
         combined_context: str,
@@ -28,7 +28,7 @@ class RagAnswerRunService(AiRunService):
         plan: RagGenerationPlan | None = None,
         output_capture: list[str | None] | None = None,
     ) -> AiRun:
-        prompt_spec = plan.prompt if plan else await resolve_rag_answer_prompt(self.repo, user)
+        prompt_spec = plan.prompt if plan else await resolve_rag_answer_prompt(self.db, user)
 
         reference_context = combined_context.strip()
         rendered_system_prompt = prompt_spec.system_prompt

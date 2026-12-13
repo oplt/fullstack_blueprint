@@ -12,8 +12,8 @@ from backend.core.pagination import (
 )
 from backend.modules.calendar.schemas import CalendarItemCreate, CalendarItemResponse
 from backend.modules.calendar.service import CalendarService
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 
 router = APIRouter()
 
@@ -24,7 +24,7 @@ async def list_calendar_items(
     end_date: date,
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = CalendarService(db)
     items, total = await service.list_items_page(
@@ -37,7 +37,7 @@ async def list_calendar_items(
 async def create_calendar_item(
     payload: CalendarItemCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = CalendarService(db)
     return await service.create_item(current_user, payload)

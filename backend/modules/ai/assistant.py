@@ -35,7 +35,7 @@ from backend.modules.ai.contracts import (
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.gateway import AiModelGateway
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 
 logger = logging.getLogger(__name__)
 MIN_TOOL_TERM_LENGTH = 3
@@ -47,28 +47,6 @@ class AssistantToolset:
     tool_ids: list[str] = field(default_factory=list)
     descriptors: list[ToolDescriptor] = field(default_factory=list)
     external_degraded: bool = False
-
-
-def _feature_enabled(identifier: str) -> bool:  # noqa: PLR0911
-    if identifier.startswith("projects."):
-        return settings.PROJECTS_ENABLED
-    if identifier.startswith("speech."):
-        return settings.STT_ENABLED
-    if identifier.startswith("rag."):
-        return settings.RAG_ENABLED
-    if identifier.startswith("meetings."):
-        return settings.MEETINGS_ENABLED
-    if identifier.startswith("notes."):
-        return settings.NOTES_ENABLED
-    if identifier.startswith("calendar."):
-        return settings.CALENDAR_ENABLED
-    return True
-
-
-def assistant_tool_enabled(identifier: str) -> bool:
-    """Whether the tool's owning optional module is currently enabled."""
-
-    return _feature_enabled(identifier)
 
 
 def _personal_only_in_organization_scope(identifier: str) -> bool:
@@ -85,7 +63,7 @@ def _prompt_terms(prompt: str) -> set[str]:
 
 
 async def discover_assistant_tools(  # noqa: C901, PLR0912, PLR0915
-    user: User,
+    user: Principal,
     *,
     mcp_connection_id: str | None = None,
     scope: AssistantExecutionScope | None = None,
@@ -103,9 +81,7 @@ async def discover_assistant_tools(  # noqa: C901, PLR0912, PLR0915
     registry = build_default_tool_registry()
     scope = scope or AssistantExecutionScope.personal(user)
     identifiers = [
-        descriptor.identifier
-        for descriptor in registry.descriptors()
-        if not descriptor.external and _feature_enabled(descriptor.identifier)
+        descriptor.identifier for descriptor in registry.descriptors() if not descriptor.external
     ]
     if scope.organization_id is not None:
         identifiers = [
@@ -128,7 +104,6 @@ async def discover_assistant_tools(  # noqa: C901, PLR0912, PLR0915
         raise HTTPException(403, "External tools cannot receive application context")
     if (
         not scope.restricted_external_context
-        and settings.AI_ENABLED
         and settings.AI_MCP_ENABLED
         and settings.INTEGRATIONS_ENABLED
     ):
@@ -332,7 +307,7 @@ class AssistantOrchestrator:
         self,
         *,
         gateway: AiModelGateway,
-        user: User,
+        user: Principal,
         policy: ProcessingPolicy,
         toolset: AssistantToolset | None = None,
         scope: AssistantExecutionScope | None = None,
@@ -532,7 +507,7 @@ async def run_assistant_turn(
     model: str,
     provider_key: str,
     run_id: str,
-    user: User,
+    user: Principal,
     policy: ProcessingPolicy,
     mcp_connection_id: str | None = None,
     **kwargs,

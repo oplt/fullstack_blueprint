@@ -31,11 +31,11 @@ from backend.core.db.dependencies import get_db
 from backend.core.processing_policy import recording_policy, resolve_policy, strictest
 from backend.modules.identity.dependencies import (
     get_authorized_organization_id,
-    get_current_user,
-    get_websocket_user,
+    get_current_principal,
+    get_websocket_principal,
 )
-from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
+from backend.modules.identity.public import Principal
 from backend.modules.speech.admission import enforce_speech_rate_limit
 from backend.modules.speech.config import normalize_mode
 from backend.modules.speech.context import refresh_live_policy
@@ -81,7 +81,7 @@ def _service(db: AsyncSession) -> SpeechService:
 async def create_recording(
     payload: RecordingCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> RecordingResponse:
     try:
@@ -97,7 +97,7 @@ async def create_recording(
 @router.get("/recordings", response_model=RecordingListResponse)
 async def list_recordings(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
     mode: str | None = Query(default=None),
     conversation_id: str | None = Query(default=None),
@@ -124,7 +124,7 @@ async def list_recordings(
 async def get_recording(
     recording_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> RecordingDetail:
     try:
@@ -140,7 +140,7 @@ async def get_recording(
 async def list_segments(
     recording_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> list[AudioAssetResponse]:
     try:
@@ -164,7 +164,7 @@ async def upload_segment(
     sequence: Annotated[int, Form(ge=0)] = 0,
     track_id: Annotated[str, Form(max_length=64)] = "track-0",
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> SegmentUploadResponse:
     limit = settings.STT_MAX_SEGMENT_BYTES
@@ -201,7 +201,7 @@ async def finalize_recording(
     idempotency_key: IdempotencyKey = None,
     transcribe: bool = Query(default=True),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> FinalizeResponse:
     try:
@@ -220,7 +220,7 @@ async def finalize_recording(
 async def get_recording_audio(
     recording_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> RecordingAudioResponse:
     try:
@@ -236,7 +236,7 @@ async def get_recording_audio(
 async def delete_recording(
     recording_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> None:
     try:
@@ -260,7 +260,7 @@ async def transcribe_upload(
     ] = None,
     idempotency_key: IdempotencyKey = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptionResponse:
     if file.size is not None and file.size > settings.STT_MAX_AUDIO_BYTES:
@@ -289,7 +289,7 @@ async def transcribe_upload(
 async def get_speech_job(
     job_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> JobResponse:
     try:
@@ -302,7 +302,7 @@ async def get_speech_job(
 async def get_transcript(
     transcript_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptResponse:
     try:
@@ -316,7 +316,7 @@ async def update_transcript(
     transcript_id: str,
     payload: TranscriptPatch,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptResponse:
     try:
@@ -339,7 +339,7 @@ async def reprocess_transcript(
     transcript_id: str,
     idempotency_key: IdempotencyKey = None,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptResponse:
     del idempotency_key  # reprocess intentionally creates a new transcript version
@@ -353,7 +353,7 @@ async def reprocess_transcript(
 async def create_live_transcription_session(
     payload: LiveSessionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> LiveSessionResponse:
     if not settings.STT_LIVE_ENABLED:
@@ -389,7 +389,7 @@ async def live_transcription(
     websocket: WebSocket,
     session_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_websocket_user),
+    current_user: Principal = Depends(get_websocket_principal),
 ) -> None:
     if not settings.STT_LIVE_ENABLED:
         await websocket.close(code=4404)

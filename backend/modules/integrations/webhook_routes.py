@@ -8,8 +8,8 @@ from backend.core.pagination import (
     paginated_response,
     pagination_params,
 )
-from backend.modules.identity.dependencies import get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.identity.public import Principal
 from backend.modules.integrations.schemas import (
     WebhookEndpointCreate,
     WebhookEndpointCreateResponse,
@@ -40,7 +40,7 @@ def _webhook_to_response(webhook) -> WebhookEndpointResponse:
 async def list_webhooks(
     pagination: PaginationParams = Depends(pagination_params),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = WebhookService(db)
     webhooks, total = await service.list_webhooks_for_user(
@@ -60,7 +60,7 @@ async def list_webhooks(
 async def create_webhook(
     payload: WebhookEndpointCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = WebhookService(db)
     webhook = await service.create_webhook_for_user(
@@ -78,7 +78,7 @@ async def update_webhook(
     webhook_id: str,
     payload: WebhookEndpointUpdate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = WebhookService(db)
     updates = payload.model_dump(exclude_unset=True)
@@ -92,7 +92,7 @@ async def update_webhook(
 async def delete_webhook(
     webhook_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = WebhookService(db)
     await service.delete_webhook_for_user(current_user, webhook_id)
@@ -103,7 +103,7 @@ async def delete_webhook(
 async def test_webhook(
     webhook_id: str,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Principal = Depends(get_current_principal),
 ):
     service = WebhookService(db)
     return WebhookTestResponse(**(await service.test_webhook_for_user(current_user, webhook_id)))

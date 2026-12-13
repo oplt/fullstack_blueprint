@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from sqlalchemy import ColumnElement, and_, func, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.modules.capabilities.models import IntegrationAuditEvent, TenantIntegration
+from backend.modules.integrations.models import IntegrationAuditEvent, TenantIntegration
 from backend.modules.mcp.models import McpConnection
 
 

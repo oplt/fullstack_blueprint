@@ -72,16 +72,7 @@ def test_diagnostic_tools_are_not_exposed_to_the_assistant() -> None:
     assert {"core.echo", "core.join"} <= diagnostic
 
 
-def test_optional_module_tools_respect_feature_flags(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "MEETINGS_ENABLED", False)
-    monkeypatch.setattr(settings, "NOTES_ENABLED", False)
-    monkeypatch.setattr(settings, "CALENDAR_ENABLED", False)
-    identifiers = {schema["name"] for schema in build_default_tool_registry().schemas()}
-    assert not any(name.startswith(("meetings.", "notes.", "calendar.")) for name in identifiers)
-
-    monkeypatch.setattr(settings, "MEETINGS_ENABLED", True)
-    monkeypatch.setattr(settings, "NOTES_ENABLED", True)
-    monkeypatch.setattr(settings, "CALENDAR_ENABLED", True)
+def test_module_tools_are_available() -> None:
     identifiers = {schema["name"] for schema in build_default_tool_registry().schemas()}
     assert {
         "meetings.search",
@@ -437,7 +428,6 @@ def _discovery_registry(identifiers: list[str]):
 async def test_explicit_mcp_account_cannot_fall_back_to_native_tools(monkeypatch, enabled):
     from backend.modules.mcp import tools  # noqa: PLC0415
 
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
     monkeypatch.setattr(settings, "INTEGRATIONS_ENABLED", True)
     monkeypatch.setattr(settings, "AI_MCP_ENABLED", enabled)
     monkeypatch.setattr(tools, "register_mcp_tools", AsyncMock(return_value=[]))
@@ -453,10 +443,6 @@ async def test_explicit_mcp_account_cannot_fall_back_to_native_tools(monkeypatch
 
 @pytest.mark.asyncio
 async def test_discovery_omits_personal_only_tools_in_organization_scope(monkeypatch):
-    monkeypatch.setattr(settings, "AI_MCP_ENABLED", False)
-    monkeypatch.setattr(settings, "PROJECTS_ENABLED", True)
-    monkeypatch.setattr(settings, "CALENDAR_ENABLED", True)
-    monkeypatch.setattr(settings, "NOTES_ENABLED", True)
     monkeypatch.setattr(
         assistant,
         "build_default_tool_registry",

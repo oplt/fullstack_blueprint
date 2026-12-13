@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
-from backend.modules.capabilities import require_capability_enabled
-from backend.modules.identity.dependencies import get_authorized_organization_id, get_current_user
-from backend.modules.identity.models import User
+from backend.modules.identity.dependencies import (
+    get_authorized_organization_id,
+    get_current_principal,
+)
+from backend.modules.identity.public import Principal
 from backend.modules.mcp.configuration_routes import (
     router as configuration_router,
 )
@@ -37,25 +39,26 @@ router.include_router(configuration_router)
 async def service(db: AsyncSession = Depends(get_db)) -> McpService:
     if not enabled():
         raise HTTPException(404, "MCP is disabled")
-    require_capability_enabled("ai")
     return McpService(db)
 
 
 @router.get("/servers", response_model=list[ServerView])
-async def list_servers(_user: User = Depends(get_current_user), svc: McpService = Depends(service)):
+async def list_servers(
+    _user: Principal = Depends(get_current_principal), svc: McpService = Depends(service)
+):
     return await svc.server_views()
 
 
 @router.get("/connections", response_model=list[ConnectionView])
 async def list_connections(
-    user: User = Depends(get_current_user), svc: McpService = Depends(service)
+    user: Principal = Depends(get_current_principal), svc: McpService = Depends(service)
 ):
     return await svc.list_connections(user.id)
 
 
 @router.get("/connections/page", response_model=ConnectionPage)
 async def connection_page(
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     archived: bool = False,
     cursor: str | None = Query(None, max_length=64),
@@ -67,7 +70,7 @@ async def connection_page(
 @router.post("/connections", response_model=ConnectionView, status_code=201)
 async def connect(
     payload: ConnectRequest,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -77,7 +80,7 @@ async def connect(
 @router.post("/connections/{cid}/discover", response_model=ConnectionView)
 async def discover(
     cid: str,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -87,7 +90,7 @@ async def discover(
 @router.post("/connections/{cid}/test", response_model=ConnectionView)
 async def test_connection(
     cid: str,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -98,7 +101,7 @@ async def test_connection(
 async def rotate_credentials(
     cid: str,
     payload: CredentialUpdateRequest,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -109,7 +112,7 @@ async def rotate_credentials(
 async def consent(
     cid: str,
     payload: ToolConsent,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     _organization_id: str | None = Depends(get_authorized_organization_id),
 ):
@@ -118,14 +121,14 @@ async def consent(
 
 @router.delete("/connections/{cid}", status_code=204)
 async def disconnect(
-    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+    cid: str, user: Principal = Depends(get_current_principal), svc: McpService = Depends(service)
 ):
     await svc.disconnect(user.id, cid)
 
 
 @router.get("/connections/{cid}/activity", response_model=list[AuditView])
 async def activity(
-    cid: str, user: User = Depends(get_current_user), svc: McpService = Depends(service)
+    cid: str, user: Principal = Depends(get_current_principal), svc: McpService = Depends(service)
 ):
     return (await svc.activities(user.id, cid, cursor=None, limit=50)).items
 
@@ -133,7 +136,7 @@ async def activity(
 @router.get("/connections/{cid}/activity/page", response_model=AuditPage)
 async def activity_page(
     cid: str,
-    user: User = Depends(get_current_user),
+    user: Principal = Depends(get_current_principal),
     svc: McpService = Depends(service),
     cursor: str | None = Query(None, max_length=64),
     limit: int = Query(20, ge=1, le=50),

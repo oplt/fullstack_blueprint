@@ -53,7 +53,7 @@ def load_config() -> ObservabilityConfig:
     )
 
     return ObservabilityConfig(
-        enabled=settings.OBSERVABILITY_ENABLED,
+        enabled=True,
         service_name=env_str("OTEL_SERVICE_NAME", settings.OTEL_SERVICE_NAME or settings.APP_NAME),
         environment=settings.APP_ENV or env_str("APP_ENV", "local"),
         otlp_endpoint=env_str(

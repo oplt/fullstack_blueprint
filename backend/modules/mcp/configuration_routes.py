@@ -5,8 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
 from backend.modules.admin.dependencies import get_admin_user
-from backend.modules.capabilities import require_capability_enabled
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.mcp.configuration import (
     configure_server,
     disable_configuration,
@@ -29,7 +28,6 @@ router = APIRouter(prefix="/admin/servers")
 async def _baseline(_db: AsyncSession):
     if not enabled():
         raise HTTPException(404, "MCP is disabled")
-    require_capability_enabled("ai")
     try:
         return servers(for_review=True)
     except ValueError as exc:
@@ -39,7 +37,7 @@ async def _baseline(_db: AsyncSession):
 @router.get("", response_model=list[ServerConfigurationView])
 async def get_configurations(
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(get_admin_user),
+    _admin: Principal = Depends(get_admin_user),
 ):
     return await list_configurations(db, await _baseline(db))
 
@@ -50,7 +48,7 @@ async def put_configuration(
     payload: ServerConfigurationWrite,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     actor = admin.id
     return await configure_server(db, await _baseline(db), name, payload, actor, request)
@@ -60,7 +58,7 @@ async def put_configuration(
 async def discover_configuration(
     payload: ServerDiscoveryRequest,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     await _baseline(db)
     tools = await discover_server_tools(db, payload, principal=admin.id)
@@ -80,7 +78,7 @@ async def discover_configuration(
 async def get_configuration(
     name: str,
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(get_admin_user),
+    _admin: Principal = Depends(get_admin_user),
 ):
     rows = await list_configurations(db, await _baseline(db))
     current = next((row for row in rows if row.name == name), None)
@@ -95,7 +93,7 @@ async def disable_server(
     payload: ServerRevisionRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     return await disable_configuration(
         db, await _baseline(db), name, payload.expected_revision, admin.id, request
@@ -121,7 +119,7 @@ async def delete_configuration(
     payload: ServerRevisionRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     return await _remove(name, payload, request, db, admin)
 
@@ -132,6 +130,6 @@ async def reset_configuration(
     payload: ServerRevisionRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    admin: User = Depends(get_admin_user),
+    admin: Principal = Depends(get_admin_user),
 ):
     return await _remove(name, payload, request, db, admin, reset_override=True)

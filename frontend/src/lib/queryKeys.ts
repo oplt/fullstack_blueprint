@@ -19,7 +19,6 @@ export type RagQueryListParams = {
 };
 
 export const queryKeys = {
-    capabilities: ["capabilities"] as const,
     assistant: {
         approval: (runId: string, approvalId: string) => ["assistant", "approval", runId, approvalId] as const,
         pendingApproval: (conversationId: string) => ["assistant", "pending-approval", conversationId] as const,
@@ -139,16 +138,7 @@ export async function invalidateAiOverview(queryClient: QueryClient) {
     await queryClient.invalidateQueries({ queryKey: queryKeys.ai.overview });
 }
 
-const identityScopedQueries: QueryFilters = {
-    predicate: ({ queryKey }) => {
-        // Capability availability is deployment-wide and contains no user data.
-        const capabilitiesKey = queryKeys.capabilities;
-        return (
-            queryKey.length !== capabilitiesKey.length ||
-            !capabilitiesKey.every((part, index) => part === queryKey[index])
-        );
-    },
-};
+const identityScopedQueries: QueryFilters = { predicate: () => true };
 
 function isAuthSessionQuery(query: Query): boolean {
     const authKey = queryKeys.auth.me;

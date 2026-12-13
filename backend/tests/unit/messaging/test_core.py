@@ -129,28 +129,3 @@ async def test_readiness_test_requires_expected_response(monkeypatch, output, ex
     db = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
 
     assert await messaging_readiness.test_inference(db, SimpleNamespace(id="owner")) is expected
-
-
-@pytest.mark.asyncio
-async def test_readiness_reports_disabled_ai_capability(monkeypatch):
-    monkeypatch.setattr(settings, "MESSAGING_ENABLED", True)
-    monkeypatch.setattr(settings, "AI_ENABLED", True)
-    monkeypatch.setattr(settings, "AI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8000/v1")
-    monkeypatch.setattr(messaging_readiness, "external_delivery_allowed", lambda: True)
-    monkeypatch.setattr(
-        messaging_readiness.CAPABILITY_REGISTRY,
-        "deployment_enabled",
-        lambda identifier, _settings: identifier != "ai",
-    )
-    monkeypatch.setattr(
-        messaging_readiness,
-        "_messaging_prompt_row",
-        AsyncMock(
-            return_value=(
-                SimpleNamespace(),
-                AiPromptVersion(user_prompt_template="{{user_message}}", system_prompt="Help"),
-            )
-        ),
-    )
-
-    assert "ai_module_disabled" in await messaging_readiness.readiness(object(), "owner")

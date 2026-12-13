@@ -28,7 +28,8 @@ class RagAnswerPromptTest(unittest.IsolatedAsyncioTestCase):
         repo.get_prompt_template_by_key_for_user = AsyncMock(return_value=None)
         user = User(id="user-1", email="a@example.com", password_hash="x")
 
-        spec = await resolve_rag_answer_prompt(repo, user)
+        with patch("backend.modules.ai.prompt_public.AiRepository", return_value=repo):
+            spec = await resolve_rag_answer_prompt(AsyncMock(), user)
 
         self.assertIsNone(spec.template_id)
         self.assertEqual(
@@ -55,11 +56,14 @@ class RagAnswerPromptTest(unittest.IsolatedAsyncioTestCase):
         repo.list_prompt_versions = AsyncMock(return_value=([active], 1))
         user = User(id="user-1", email="a@example.com", password_hash="x")
 
-        with patch(
-            "backend.modules.rag.prompts.settings.RAG_ASK_PROMPT_TEMPLATE_KEY",
-            "rag-answer",
+        with (
+            patch(
+                "backend.modules.rag.prompts.settings.RAG_ASK_PROMPT_TEMPLATE_KEY",
+                "rag-answer",
+            ),
+            patch("backend.modules.ai.prompt_public.AiRepository", return_value=repo),
         ):
-            spec = await resolve_rag_answer_prompt(repo, user)
+            spec = await resolve_rag_answer_prompt(AsyncMock(), user)
 
         repo.list_prompt_versions.assert_awaited_once_with("tpl-1", limit=200, offset=0)
         self.assertEqual(spec.template_id, "tpl-1")

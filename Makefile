@@ -175,6 +175,7 @@ update: ## Refresh lockfiles and requirements; UPGRADE=1 upgrades allowed versio
 	@echo 'Review lockfile changes, then run make install and make check.'
 
 dev: _ports _db-check ## Start API/Vite, reclaim ports (DEV_KILL_PORTS=0 to disable), optionally Celery (DEV_WORKER=1) and messaging (DEV_MESSAGING_WORKER=1).
+	@$(MAKE) _dev-storage
 	@case "$$DEV_WORKER:$$DEV_MESSAGING_WORKER" in \
 	 0:0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend ;; \
 	 1:0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker ;; \
@@ -182,10 +183,19 @@ dev: _ports _db-check ## Start API/Vite, reclaim ports (DEV_KILL_PORTS=0 to disa
 	 1:1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker messaging-worker ;; \
 	 *) echo 'DEV_WORKER and DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
 
+_dev-storage:
+	@if "$(BACKEND_PYTHON)" -c 'import sys; from urllib.parse import urlsplit; from backend.core.config import settings; endpoint=urlsplit(settings.STORAGE_ENDPOINT_URL); sys.exit(0 if settings.STORAGE_PROVIDER == "s3" and settings.STORAGE_REQUIRED and settings.STORAGE_BUCKET and endpoint.hostname in {"127.0.0.1", "localhost", "::1"} and endpoint.port == int(sys.argv[1]) else 1)' "$(MINIO_API_PORT)"; then \
+	  $(MAKE) dev-storage-up dev-storage-check; \
+	fi
+
 dev-storage-up: ## Start the optional private MinIO development service and verify liveness.
 	@test -s infra/.env || { echo 'Set MINIO_ROOT_USER and MINIO_ROOT_PASSWORD in infra/.env first' >&2; exit 2; }
 	$(COMPOSE) --profile storage up -d minio
-	@curl --noproxy '*' --fail --silent --show-error --max-time 5 http://127.0.0.1:$(MINIO_API_PORT)/minio/health/live >/dev/null
+	@for attempt in {1..20}; do \
+	  if curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:$(MINIO_API_PORT)/minio/health/live >/dev/null; then exit 0; fi; \
+	  sleep .5; \
+	done; \
+	echo 'MinIO did not become ready on port $(MINIO_API_PORT)' >&2; exit 1
 
 dev-storage-check: ## Check MinIO liveness and the configured backend storage bucket.
 	@curl --noproxy '*' --fail --silent --show-error --max-time 5 http://127.0.0.1:$(MINIO_API_PORT)/minio/health/live >/dev/null
@@ -541,7 +551,7 @@ _frontend-e2e: _test-ready $(FRONTEND_BUILD_STAMP)
 	@$(isolated_services); \
 	 export APP_ENV=dev BACKEND_PORT=$(E2E_BACKEND_PORT) FRONTEND_PORT=$(E2E_FRONTEND_PORT) DEV_OPEN=0 DEV_WORKER=0 BACKEND_RELOAD=0 DEV_READY_TIMEOUT=90 E2E_RELAX_RATE_LIMITS=true; \
 	 export FRONTEND_URL="http://127.0.0.1:$$FRONTEND_PORT" CORS_ALLOWED_ORIGINS="http://127.0.0.1:$$FRONTEND_PORT,http://localhost:$$FRONTEND_PORT" E2E_API_URL="http://127.0.0.1:$$BACKEND_PORT" E2E_BASE_URL="http://127.0.0.1:$$FRONTEND_PORT"; \
-	 export E2E_WORKERS=1 PROJECTS_ENABLED=true ADMIN_API_ENABLED=false VITE_API_BASE=/api/v1 VITE_CSRF_COOKIE_NAME=blueprint_csrf VITE_CSRF_HEADER_NAME=X-CSRF-Token CSRF_COOKIE_NAME=blueprint_csrf CSRF_HEADER_NAME=X-CSRF-Token ACCESS_COOKIE_NAME=blueprint_access REFRESH_COOKIE_NAME=blueprint_refresh E2E_ACCESS_COOKIE=blueprint_access E2E_CSRF_COOKIE=blueprint_csrf; \
+	 export E2E_WORKERS=1 ADMIN_API_ENABLED=false VITE_API_BASE=/api/v1 VITE_CSRF_COOKIE_NAME=blueprint_csrf VITE_CSRF_HEADER_NAME=X-CSRF-Token CSRF_COOKIE_NAME=blueprint_csrf CSRF_HEADER_NAME=X-CSRF-Token ACCESS_COOKIE_NAME=blueprint_access REFRESH_COOKIE_NAME=blueprint_refresh E2E_ACCESS_COOKIE=blueprint_access E2E_CSRF_COOKIE=blueprint_csrf; \
 	 $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 mkdir -p "$(ARTIFACT_DIR)"; setsid "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend >"$(ARTIFACT_DIR)/e2e-services.log" 2>&1 & app_pid=$$!; \
 	 wait_http "$$app_pid" 120 "$$E2E_API_URL/health/ready" "$$E2E_BASE_URL/" || { tail -n 80 "$(ARTIFACT_DIR)/e2e-services.log" >&2; exit 1; }; \

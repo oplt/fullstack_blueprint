@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.modules.capabilities.models import IntegrationDefinition, TenantIntegration
+from backend.modules.integrations.models import IntegrationDefinition, TenantIntegration
 from backend.modules.mcp import service as module
 from backend.modules.mcp.models import McpConnection
 from backend.modules.mcp.registry import revision_catalog, tool_id, tool_revision_hash

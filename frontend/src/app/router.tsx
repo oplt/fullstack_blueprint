@@ -4,12 +4,8 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "re
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useAuth } from "../features/identity/useAuth";
-import { useCapabilityAvailability } from "../features/capabilities/hooks";
 import AuthHomePage from "../features/identity/AuthHomePage";
 import { AI_LEGACY_REDIRECTS, ROUTES } from "./routes";
-import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../lib/capabilities";
-import { useApplicationConfiguration } from "./configuration";
-import type { CapabilityId } from "@/app/configuration";
 
 const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
 const DashboardPage = lazy(() => import("./dashboard/DashboardPage"));
@@ -46,52 +42,45 @@ const AgentView = lazy(() =>
 
 type ManagedRoute = {
     path: string;
-    capability: CapabilityId;
-    feature?: string;
     adminOnly?: boolean;
     Component: LazyExoticComponent<ComponentType>;
 };
 
-/** Nested AI Studio tabs; each route owns its capability and feature gate. */
+/** Nested AI Studio routes. */
 const AI_STUDIO_ROUTES: readonly (Omit<ManagedRoute, "path" | "adminOnly"> & { path: string })[] = [
-    { path: "", capability: "ai", feature: "ai", Component: AiStudioPage },
-    { path: "models", capability: "ai", Component: AiModelsPage },
-    { path: "rag", capability: "rag", feature: "rag", Component: RagView },
-    { path: "memory", capability: "memory", feature: "memory", Component: MemoryView },
-    { path: "agents", capability: "agent", feature: "agents", Component: AgentView },
-    { path: "conversations", capability: "ai", Component: AiConversationsPage },
-    { path: "usage", capability: "ai", Component: AiUsagePage },
+    { path: "", Component: AiStudioPage },
+    { path: "models", Component: AiModelsPage },
+    { path: "rag", Component: RagView },
+    { path: "memory", Component: MemoryView },
+    { path: "agents", Component: AgentView },
+    { path: "conversations", Component: AiConversationsPage },
+    { path: "usage", Component: AiUsagePage },
 ];
 
-/** Single source of truth for protected, capability-gated application routes. */
+/** Single source of truth for authenticated application routes. */
 const MANAGED_ROUTES: ManagedRoute[] = [
-    { path: ROUTES.dashboard, capability: "dashboard", Component: DashboardPage },
-    { path: ROUTES.calendar, capability: "calendar", feature: "calendar", Component: CalendarPage },
-    { path: ROUTES.meetings, capability: "meetings", feature: "meetings", Component: MeetingsPage },
-    { path: ROUTES.meeting, capability: "meetings", feature: "meetings", Component: MeetingDetailPage },
-    { path: ROUTES.projects, capability: "projects", Component: ProjectsPage },
-    { path: ROUTES.project, capability: "projects", Component: ProjectDetailPage },
+    { path: ROUTES.dashboard, Component: DashboardPage },
+    { path: ROUTES.calendar, Component: CalendarPage },
+    { path: ROUTES.meetings, Component: MeetingsPage },
+    { path: ROUTES.meeting, Component: MeetingDetailPage },
+    { path: ROUTES.projects, Component: ProjectsPage },
+    { path: ROUTES.project, Component: ProjectDetailPage },
     {
         path: ROUTES.observability,
-        capability: "observability",
-        feature: "observability",
         adminOnly: true,
         Component: ObservabilityPage,
     },
-    { path: ROUTES.profile, capability: "profile", Component: ProfilePage },
-    { path: ROUTES.notifications, capability: "notifications", Component: NotificationsPage },
-    { path: ROUTES.adminUsers, capability: "admin", feature: "admin_api", adminOnly: true, Component: AdminUsersPage },
+    { path: ROUTES.profile, Component: ProfilePage },
+    { path: ROUTES.integrations, Component: IntegrationsPage },
+    { path: ROUTES.notifications, Component: NotificationsPage },
+    { path: ROUTES.adminUsers, adminOnly: true, Component: AdminUsersPage },
     {
         path: ROUTES.adminSettings,
-        capability: "admin",
-        feature: "settings_api",
         adminOnly: true,
         Component: AdminSettingsPage,
     },
     {
         path: ROUTES.adminIntegrations,
-        capability: "admin",
-        feature: "integrations",
         adminOnly: true,
         Component: IntegrationsPage,
     },
@@ -126,52 +115,6 @@ function NotFoundPage() {
     );
 }
 
-function UnavailablePage({ message }: { message: string }) {
-    return (
-        <div className="flex gap-4 items-center p-8" role="status">
-            <div className="min-w-0">
-                <h1>Feature unavailable</h1>
-                <p className="text-muted-foreground">{message}</p>
-            </div>
-            <Button render={<Link to={ROUTES.dashboard} />} nativeButton={false} type="button">
-                Back to dashboard
-            </Button>
-        </div>
-    );
-}
-
-function CapabilityPage({
-    feature,
-    capability,
-    children,
-}: {
-    feature?: string;
-    capability: CapabilityId;
-    children: React.ReactNode;
-}) {
-    const { data, isPending, isError, refetch } = useCapabilityAvailability();
-    const configuration = useApplicationConfiguration();
-    if (isPending) return <PageLoader />;
-    if (isError) {
-        return (
-            <div className="flex gap-4 items-center p-8">
-                <span role="alert">Could not load application settings.</span>
-                <Button onClick={() => void refetch()} type="button">
-                    Retry
-                </Button>
-            </div>
-        );
-    }
-    const availability = capabilityAvailability(capability, configuration, serverStateFromCapabilityAvailability(data));
-    if (!availability.available) {
-        return <UnavailablePage message={availability.reasons[0] ?? "This feature is disabled for this deployment."} />;
-    }
-    if (feature && data?.available_features?.includes(feature) !== true) {
-        return <UnavailablePage message="This feature is not enabled for this deployment." />;
-    }
-    return <SuspensePage>{children}</SuspensePage>;
-}
-
 type AuthState = {
     isReady: boolean;
     isAuthenticated: boolean;
@@ -186,28 +129,18 @@ function ManagedRouteElement({ route, auth }: { route: ManagedRoute; auth: AuthS
             <route.Component />
         </SuspensePage>
     );
-    if (route.adminOnly) {
-        return (
-            <CapabilityPage capability="admin">
-                <ProtectedRoute
-                    isReady={auth.isReady}
-                    isAuthenticated={auth.isAuthenticated}
-                    authStatus={auth.authStatus}
-                    retryAuth={auth.retryAuth}
-                    isAdmin={auth.isAdmin}
-                    requireAdmin
-                >
-                    <CapabilityPage capability={route.capability} feature={route.feature}>
-                        {page}
-                    </CapabilityPage>
-                </ProtectedRoute>
-            </CapabilityPage>
-        );
-    }
+    if (!route.adminOnly) return page;
     return (
-        <CapabilityPage feature={route.feature} capability={route.capability}>
+        <ProtectedRoute
+            isReady={auth.isReady}
+            isAuthenticated={auth.isAuthenticated}
+            authStatus={auth.authStatus}
+            retryAuth={auth.retryAuth}
+            isAdmin={auth.isAdmin}
+            requireAdmin
+        >
             {page}
-        </CapabilityPage>
+        </ProtectedRoute>
     );
 }
 
@@ -259,20 +192,16 @@ export function AppRouter() {
                     <Route
                         path={ROUTES.ai}
                         element={
-                            <CapabilityPage capability="ai" feature="ai">
-                                <SuspensePage>
-                                    <AiStudioLayout />
-                                </SuspensePage>
-                            </CapabilityPage>
+                            <SuspensePage>
+                                <AiStudioLayout />
+                            </SuspensePage>
                         }
                     >
                         {AI_STUDIO_ROUTES.map((route) => {
                             const element = (
-                                <CapabilityPage capability={route.capability} feature={route.feature}>
-                                    <SuspensePage>
-                                        <route.Component />
-                                    </SuspensePage>
-                                </CapabilityPage>
+                                <SuspensePage>
+                                    <route.Component />
+                                </SuspensePage>
                             );
                             return route.path ? (
                                 <Route key={route.path} path={route.path} element={element} />

@@ -38,8 +38,7 @@ from backend.core.processing_policy import (
 )
 from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.ai.runs import AiRunService
-from backend.modules.capabilities import require_capability_enabled
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal, get_principal
 from backend.modules.integrations.service import IntegrationRegistry
 
 from .adapters import get_adapter
@@ -617,7 +616,7 @@ async def claim() -> tuple[str, str] | None:
 
 async def _load_claim(
     db, job_id: str, token: str, expected: tuple[str, ...]
-) -> tuple[MessagingJob, MessagingLink, User] | None:
+) -> tuple[MessagingJob, MessagingLink, Principal] | None:
     """Load and validate a claim without decrypting provider credentials."""
     job = await db.scalar(
         select(MessagingJob)
@@ -633,13 +632,7 @@ async def _load_claim(
     if job is None:
         return None
     link = await db.get(MessagingLink, job.link_id)
-    user = (
-        await db.scalar(
-            select(User).where(User.id == link.user_id).execution_options(populate_existing=True)
-        )
-        if link
-        else None
-    )
+    user = await get_principal(db, link.user_id, refresh=True) if link else None
     if (
         link is None
         or user is None
@@ -669,7 +662,7 @@ async def _load_claim(
 
 async def _load_claimed(
     db, job_id: str, token: str, expected: tuple[str, ...]
-) -> tuple[MessagingJob, MessagingLink, User, ProviderCredentials] | None:
+) -> tuple[MessagingJob, MessagingLink, Principal, ProviderCredentials] | None:
     loaded = await _load_claim(db, job_id, token, expected)
     if loaded is None:
         return None
@@ -951,14 +944,13 @@ async def generate(job_id: str, token: str) -> bool:  # noqa: C901, PLR0911, PLR
                 await db.rollback()
                 await _fail_generation(job_id, token, "empty_message", retryable=False)
                 return False
-            if not settings.AI_ENABLED or not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
+            if not endpoint_is_local(settings.AI_COMPATIBLE_BASE_URL):
                 await db.rollback()
                 await _fail_generation(job_id, token, "local_ai_unavailable", retryable=False)
                 return False
             resumed = await _resume_generation(db, job, user.id, token)
             if resumed is not None:
                 return resumed
-            require_capability_enabled("ai")
             # Validate the exact version this job will execute. A pinned stale
             # version fails closed instead of silently repinning to the active one.
             snapshot = await messaging_prompt_snapshot(
@@ -1213,9 +1205,7 @@ async def _authorize_send(  # noqa: PLR0911
             await _terminalize_ready_send(db, job_id, token, "attempts_exhausted")
             return None
         link = await lock_link(db, link)
-        refreshed_user = await db.scalar(
-            select(User).where(User.id == link.user_id).execution_options(populate_existing=True)
-        )
+        refreshed_user = await get_principal(db, link.user_id, refresh=True)
         if (
             link.status != "active"
             or (

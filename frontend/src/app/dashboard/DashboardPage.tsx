@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { listProjects } from "@/features/projects/api";
-import { capabilityAvailability, serverStateFromCapabilityAvailability } from "../../lib/capabilities";
-import { useApplicationConfiguration } from "../configuration";
 import { ROUTES } from "@/lib/routePaths";
 import { queryKeys } from "../../lib/queryKeys";
 import { DashboardCalendarSlot } from "./DashboardCalendarSlot";
@@ -10,19 +8,15 @@ import { DashboardMetrics } from "@/features/dashboard/DashboardMetrics";
 import { ProjectSnapshot } from "@/features/dashboard/ProjectSnapshot";
 import { useAuth } from "@/features/identity/useAuth";
 import { useNotificationCounts } from "@/features/notifications/useNotifications";
-import { useCapabilityAvailability } from "@/features/capabilities/hooks";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { ResponsiveCardGrid } from "../../components/Section";
 
 export default function DashboardPage() {
     const navigate = useNavigate();
     const { currentUser } = useAuth();
-    const { data: availability } = useCapabilityAvailability();
-    const configuration = useApplicationConfiguration();
-    const serverState = serverStateFromCapabilityAvailability(availability);
-    const projectsEnabled = capabilityAvailability("projects", configuration, serverState).available;
-    const notificationsEnabled = capabilityAvailability("notifications", configuration, serverState).available;
-    const calendarEnabled = capabilityAvailability("calendar", configuration, serverState).available;
+    const projectsEnabled = true;
+    const notificationsEnabled = true;
+    const calendarEnabled = true;
 
     const projectsQuery = useQuery({
         queryKey: queryKeys.projects.all,

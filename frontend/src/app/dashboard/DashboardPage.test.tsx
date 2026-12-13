@@ -9,14 +9,12 @@ import DashboardPage from "./DashboardPage";
 
 vi.mock("@/features/projects/api", () => ({ listProjects: vi.fn() }));
 vi.mock("@/features/notifications/api", () => ({ getNotificationCounts: vi.fn() }));
-vi.mock("@/features/capabilities/hooks", () => ({
-    useCapabilityAvailability: () => ({ data: { available_features: ["projects"] } }),
-}));
 
-describe("minimal dashboard capability gates", () => {
+describe("dashboard data", () => {
     afterEach(() => vi.clearAllMocks());
 
-    it("keeps core projects available and hides disabled notifications", async () => {
+    it("loads project and notification summaries", async () => {
+        vi.mocked(getNotificationCounts).mockResolvedValue({ total: 0, unread: 0 });
         vi.mocked(listProjects).mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         render(
@@ -31,7 +29,7 @@ describe("minimal dashboard capability gates", () => {
         expect(screen.queryByText("Recent activity")).not.toBeInTheDocument();
         expect(screen.getByText("Projects snapshot")).toBeInTheDocument();
         expect(listProjects).toHaveBeenCalledOnce();
-        expect(getNotificationCounts).not.toHaveBeenCalled();
+        expect(getNotificationCounts).toHaveBeenCalledOnce();
         await waitFor(() =>
             expect(client.getQueryCache().find({ queryKey: queryKeys.projects.all })?.state.fetchStatus).toBe("idle"),
         );

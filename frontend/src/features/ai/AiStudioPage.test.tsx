@@ -4,10 +4,8 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AiStudioPage from "./AiStudioPage";
 import { useAiStudioView } from "./useAiStudioView";
-import { useCapabilityAvailability } from "../capabilities/hooks";
 
 vi.mock("./useAiStudioView", () => ({ useAiStudioView: vi.fn() }));
-vi.mock("../capabilities/hooks", () => ({ useCapabilityAvailability: vi.fn() }));
 vi.mock("./PromptLibraryPanel", () => ({ PromptLibraryPanel: () => <div>Prompt library panel</div> }));
 vi.mock("./RetrievalDocumentsPanel", () => ({ RetrievalDocumentsPanel: () => <div>Retrieval documents panel</div> }));
 vi.mock("./VersionBuilderPanel", () => ({ VersionBuilderPanel: () => <div>Version builder panel</div> }));
@@ -28,11 +26,8 @@ const model = {
     datasets: [],
 };
 
-function renderPage(features: string[] = ["ai", "rag"]) {
+function renderPage() {
     vi.mocked(useAiStudioView).mockReturnValue(model as unknown as ReturnType<typeof useAiStudioView>);
-    vi.mocked(useCapabilityAvailability).mockReturnValue({
-        data: { available_features: features },
-    } as unknown as ReturnType<typeof useCapabilityAvailability>);
     return render(
         <MemoryRouter initialEntries={["/ai"]}>
             <AiStudioPage />
@@ -61,10 +56,8 @@ describe("AI Studio panel tabs", () => {
         expect(screen.getByText("Reviews and evaluations panel")).toBeVisible();
     });
 
-    it("hides the documents tab when RAG is disabled", () => {
-        renderPage(["ai"]);
-
-        expect(screen.queryByRole("tab", { name: "Documents" })).not.toBeInTheDocument();
-        expect(screen.getByRole("tab", { name: "Prompts" })).toHaveAttribute("aria-selected", "true");
+    it("shows the documents tab", () => {
+        renderPage();
+        expect(screen.getByRole("tab", { name: "Documents" })).toBeInTheDocument();
     });
 });

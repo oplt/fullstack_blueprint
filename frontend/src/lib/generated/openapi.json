@@ -804,90 +804,6 @@
         "title": "AiAgentDefinitionResponse",
         "type": "object"
       },
-      "AiAssistantCapabilities": {
-        "properties": {
-          "action_approvals": {
-            "default": false,
-            "title": "Action Approvals",
-            "type": "boolean"
-          },
-          "attachments": {
-            "default": false,
-            "title": "Attachments",
-            "type": "boolean"
-          },
-          "default_intent_mode": {
-            "const": "auto",
-            "default": "auto",
-            "title": "Default Intent Mode",
-            "type": "string"
-          },
-          "external_tools": {
-            "default": false,
-            "title": "External Tools",
-            "type": "boolean"
-          },
-          "intent_modes": {
-            "items": {
-              "$ref": "#/components/schemas/AiAssistantIntentMode"
-            },
-            "title": "Intent Modes",
-            "type": "array"
-          },
-          "orchestration_version": {
-            "default": "3",
-            "title": "Orchestration Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "intent_modes"
-        ],
-        "title": "AiAssistantCapabilities",
-        "type": "object"
-      },
-      "AiAssistantIntentMode": {
-        "properties": {
-          "id": {
-            "enum": [
-              "auto",
-              "chat",
-              "documents",
-              "notes",
-              "actions",
-              "meeting"
-            ],
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "supported": {
-            "title": "Supported",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "supported"
-        ],
-        "title": "AiAssistantIntentMode",
-        "type": "object"
-      },
       "AiChunkMatchResponse": {
         "properties": {
           "chunk_id": {
@@ -15924,56 +15840,6 @@
         ]
       }
     },
-    "/api/v1/ai/assistant/capabilities": {
-      "get": {
-        "description": "Report the unified assistant surface.\n\nThere are no semantic modes or manual MCP modes. Every request contains\ninput plus authorized context and the backend selects capabilities.",
-        "operationId": "assistant_capabilities_api_v1_ai_assistant_capabilities_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "blueprint_access",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Blueprint Access"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AiAssistantCapabilities"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Assistant Capabilities",
-        "tags": [
-          "ai"
-        ]
-      }
-    },
     "/api/v1/ai/audio/transcriptions": {
       "post": {
         "operationId": "transcribe_audio_api_v1_ai_audio_transcriptions_post",
@@ -18980,25 +18846,6 @@
         "summary": "Create Calendar Item",
         "tags": [
           "calendar"
-        ]
-      }
-    },
-    "/api/v1/capabilities": {
-      "get": {
-        "operationId": "list_available_capabilities_api_v1_capabilities_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Available Capabilities",
-        "tags": [
-          "capabilities"
         ]
       }
     },

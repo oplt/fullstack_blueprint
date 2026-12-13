@@ -12,12 +12,15 @@ from backend.modules.calendar.schemas import (
     CalendarItemResponse,
     CalendarItemType,
 )
-from backend.modules.identity.models import User
-from backend.modules.identity.public import user_summary
-from backend.modules.projects.models import Project, ProjectTask
-from backend.modules.projects.repository import ProjectsRepository
-from backend.modules.projects.schemas import ProjectTaskCreate, TaskPriority, TaskStatus
-from backend.modules.projects.service import ProjectsService
+from backend.modules.identity.public import UserSummary
+from backend.modules.projects.public import (
+    CalendarTaskCommand,
+    ProjectCalendarTask,
+    count_due_tasks,
+    create_calendar_task,
+    list_due_tasks,
+)
+from backend.modules.projects.schemas import TaskPriority, TaskStatus
 
 
 class CalendarService:
@@ -26,17 +29,13 @@ class CalendarService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repo = CalendarRepository(db)
-        self.projects_repo = ProjectsRepository(db)
-        self.projects_service = ProjectsService(db)
 
     async def list_items_page(
-        self, user: User, start_date: date, end_date: date, *, limit: int, offset: int
+        self, user: UserSummary, start_date: date, end_date: date, *, limit: int, offset: int
     ) -> tuple[list[CalendarItemResponse], int]:
         self._validate_range(start_date, end_date)
         entry_count = await self.repo.count_entries_by_user_and_range(user.id, start_date, end_date)
-        task_count = await self.projects_repo.count_tasks_due_for_user(
-            user.id, start_date, end_date
-        )
+        task_count = await count_due_tasks(self.db, user.id, start_date, end_date)
         total = entry_count + task_count
         if offset >= total:
             return [], total
@@ -46,11 +45,9 @@ class CalendarService:
         entries = await self.repo.list_entries_by_user_and_range(
             user.id, start_date, end_date, limit=source_limit
         )
-        tasks = await self.projects_repo.list_tasks_due_for_user(
-            user.id, start_date, end_date, limit=source_limit
-        )
+        tasks = await list_due_tasks(self.db, user.id, start_date, end_date, limit=source_limit)
         items = [self._entry_to_response(entry) for entry in entries]
-        items.extend(self._task_to_response(task, project) for task, project in tasks)
+        items.extend(self._task_to_response(task) for task in tasks)
         items.sort(key=self._sort_key)
         return items[offset : offset + limit], total
 
@@ -73,7 +70,7 @@ class CalendarService:
         )
 
     async def create_item(
-        self, user: User, payload: CalendarItemCreate, *, commit: bool = True
+        self, user: UserSummary, payload: CalendarItemCreate, *, commit: bool = True
     ) -> CalendarItemResponse:
         if payload.type == "task":
             response = await self._create_task_item(user, payload, commit=commit)
@@ -84,7 +81,7 @@ class CalendarService:
 
     async def _create_entry_item(
         self,
-        user: User,
+        user: UserSummary,
         payload: CalendarItemCreate,
         *,
         commit: bool = True,
@@ -121,7 +118,7 @@ class CalendarService:
 
     async def _create_task_item(
         self,
-        user: User,
+        user: UserSummary,
         payload: CalendarItemCreate,
         *,
         commit: bool = True,
@@ -129,22 +126,21 @@ class CalendarService:
         if not payload.project_id:
             raise HTTPException(status_code=400, detail="Project is required when creating a task")
 
-        task, _ = await self.projects_service.create_task(
+        task = await create_calendar_task(
+            self.db,
             user.id,
-            user_summary(user),
+            user,
             payload.project_id,
-            ProjectTaskCreate(
+            CalendarTaskCommand(
                 title=payload.title.strip(),
                 description=payload.description.strip() if payload.description else None,
-                status="todo",
-                priority=payload.priority or "medium",
                 due_date=payload.date,
+                priority=payload.priority or "medium",
                 assignee_id=payload.assignee_id or user.id,
             ),
             commit=commit,
         )
-        project = await self.projects_service.get_project(user.id, payload.project_id)
-        return self._task_to_response(task, project)
+        return self._task_to_response(task)
 
     @staticmethod
     def _entry_to_response(entry: CalendarEntry) -> CalendarItemResponse:
@@ -161,10 +157,7 @@ class CalendarService:
         )
 
     @staticmethod
-    def _task_to_response(task: ProjectTask, project: Project) -> CalendarItemResponse:
-        if not task.due_date:
-            raise HTTPException(status_code=500, detail="Task is missing a due date")
-
+    def _task_to_response(task: ProjectCalendarTask) -> CalendarItemResponse:
         return CalendarItemResponse(
             id=task.id,
             source="task",
@@ -172,8 +165,8 @@ class CalendarService:
             title=task.title,
             description=task.description,
             date=task.due_date,
-            project_id=project.id,
-            project_name=project.name,
+            project_id=task.project_id,
+            project_name=task.project_name,
             priority=cast(TaskPriority, task.priority),
             status=cast(TaskStatus, task.status),
             created_at=task.created_at,

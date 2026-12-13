@@ -6,11 +6,11 @@ from fastapi import HTTPException
 
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.modules.ai.service import AiBaseService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 
 
 class AiReviewService(AiBaseService):
-    async def create_review(self, user: User, run_id: str, assigned_to_user_id: str | None):
+    async def create_review(self, user: Principal, run_id: str, assigned_to_user_id: str | None):
         run = await self.repo.get_run_for_user(user.id, run_id)
         if not run:
             raise HTTPException(status_code=404, detail="AI run not found")
@@ -27,14 +27,14 @@ class AiReviewService(AiBaseService):
 
     async def list_reviews(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ):
         return await self.repo.list_reviews_for_user(user.id, limit=limit, offset=offset)
 
-    async def decide_review(self, user: User, review_id: str, payload: dict[str, Any]):
+    async def decide_review(self, user: Principal, review_id: str, payload: dict[str, Any]):
         review = await self.repo.get_review(review_id)
         if not review:
             raise HTTPException(status_code=404, detail="Review item not found")
@@ -59,7 +59,7 @@ class AiReviewService(AiBaseService):
 
     async def add_feedback(
         self,
-        user: User,
+        user: Principal,
         run_id: str,
         rating: int,
         comment: str | None,
@@ -81,7 +81,7 @@ class AiReviewService(AiBaseService):
 
     async def list_feedback(
         self,
-        user: User,
+        user: Principal,
         run_id: str,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,

@@ -18,8 +18,7 @@ from backend.modules.ai.models import AiEvaluationRun
 from backend.modules.ai.repository import AiRepository
 from backend.modules.ai.runs import AiRunService, ResolvedPrompt
 from backend.modules.ai.service import AiBaseService
-from backend.modules.identity.models import User
-from backend.modules.identity.repository import IdentityRepository
+from backend.modules.identity.public import Principal, get_user
 
 _EVALUATION_KEYSET_PAGE = 200
 _EVALUATION_PERSIST_BATCH = 200
@@ -225,14 +224,14 @@ logger = logging.getLogger(__name__)
 class AiEvaluationService(AiBaseService):
     async def list_datasets(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ):
         return await self.repo.list_datasets_for_user(user.id, limit=limit, offset=offset)
 
-    async def create_dataset(self, user: User, name: str, description: str | None):
+    async def create_dataset(self, user: Principal, name: str, description: str | None):
         dataset = await self.repo.create_dataset(
             user_id=user.id, name=name, description=description
         )
@@ -240,7 +239,7 @@ class AiEvaluationService(AiBaseService):
         await self.db.refresh(dataset)
         return dataset
 
-    async def update_dataset(self, user: User, dataset_id: str, updates: dict[str, Any]):
+    async def update_dataset(self, user: Principal, dataset_id: str, updates: dict[str, Any]):
         dataset = await self.repo.get_dataset_for_user(user.id, dataset_id)
         if not dataset:
             raise HTTPException(status_code=404, detail="Evaluation dataset not found")
@@ -252,7 +251,7 @@ class AiEvaluationService(AiBaseService):
 
     async def list_dataset_cases(
         self,
-        user: User,
+        user: Principal,
         dataset_id: str,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
@@ -263,7 +262,7 @@ class AiEvaluationService(AiBaseService):
             raise HTTPException(status_code=404, detail="Evaluation dataset not found")
         return await self.repo.list_dataset_cases(dataset.id, limit=limit, offset=offset)
 
-    async def create_dataset_case(self, user: User, dataset_id: str, payload: dict[str, Any]):
+    async def create_dataset_case(self, user: Principal, dataset_id: str, payload: dict[str, Any]):
         dataset = await self.repo.get_dataset_for_user(user.id, dataset_id)
         if not dataset:
             raise HTTPException(status_code=404, detail="Evaluation dataset not found")
@@ -339,7 +338,7 @@ class AiEvaluationService(AiBaseService):
             )
 
     async def queue_evaluation(
-        self, user: User, dataset_id: str, prompt_version_id: str
+        self, user: Principal, dataset_id: str, prompt_version_id: str
     ) -> AiEvaluationRun:
         dataset = await self.repo.get_dataset_for_user(user.id, dataset_id)
         if not dataset:
@@ -368,7 +367,7 @@ class AiEvaluationService(AiBaseService):
         return evaluation_run
 
     async def _execution_prompt(self, user_id, dataset_id, prompt_version_id) -> ResolvedPrompt:
-        user = await IdentityRepository(self.db).get_user_by_id(user_id)
+        user = await get_user(self.db, user_id)
         if not user:
             raise ValueError("User not found for evaluation run")
 
@@ -562,7 +561,7 @@ class AiEvaluationService(AiBaseService):
 
     async def list_evaluation_runs(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,

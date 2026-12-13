@@ -15,8 +15,7 @@ from backend.core.safe_http import (
     safe_post,
     validate_target,
 )
-from backend.modules.capabilities import CAPABILITY_REGISTRY
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.integrations.models import WebhookEndpoint
 from backend.modules.integrations.repository import IntegrationRepository
 from backend.modules.integrations.webhook_jobs import sign_webhook_payload
@@ -31,23 +30,21 @@ class WebhookService:
 
     async def list_webhooks_for_user(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> tuple[list[WebhookEndpoint], int]:
-        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         return await self.repo.list_webhooks_for_user(user.id, limit=limit, offset=offset)
 
     async def create_webhook_for_user(
         self,
-        user: User,
+        user: Principal,
         *,
         target_url: str,
         description: str | None,
         events: list[str],
     ) -> WebhookEndpoint:
-        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         await self._validate_webhook_target(target_url)
         webhook = await self.repo.create_webhook(
             user_id=user.id,
@@ -63,9 +60,8 @@ class WebhookService:
         return webhook
 
     async def update_webhook_for_user(
-        self, user: User, webhook_id: str, payload: dict
+        self, user: Principal, webhook_id: str, payload: dict
     ) -> WebhookEndpoint:
-        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
         webhook = await self.repo.get_webhook_for_user(user.id, webhook_id)
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")
@@ -86,8 +82,7 @@ class WebhookService:
         )
         return webhook
 
-    async def delete_webhook_for_user(self, user: User, webhook_id: str) -> None:
-        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
+    async def delete_webhook_for_user(self, user: Principal, webhook_id: str) -> None:
         webhook = await self.repo.get_webhook_for_user(user.id, webhook_id)
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")
@@ -95,8 +90,7 @@ class WebhookService:
         await self.db.commit()
         logger.info("Webhook deleted user=%s webhook=%s", user.id, webhook_id)
 
-    async def test_webhook_for_user(self, user: User, webhook_id: str) -> dict:
-        CAPABILITY_REGISTRY.require_deployment_enabled("webhooks", settings)
+    async def test_webhook_for_user(self, user: Principal, webhook_id: str) -> dict:
         webhook = await self.repo.get_webhook_for_user(user.id, webhook_id)
         if not webhook:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")

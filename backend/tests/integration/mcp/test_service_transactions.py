@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.modules.capabilities.models import IntegrationAuditEvent
+from backend.modules.integrations.models import IntegrationAuditEvent
 from backend.modules.mcp import service as mcp_service
 from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.models import McpConnection

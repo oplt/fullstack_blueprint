@@ -12,6 +12,7 @@ from backend.core.security import decode_token
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
+from backend.modules.identity.public import Principal, principal_from_user
 from backend.modules.identity.repository import IdentityRepository
 
 logger = logging.getLogger("backend.authz")
@@ -92,3 +93,11 @@ async def get_authorized_organization_id(
     policy = await resolve_for_organization(db, organization_id)
     with use_policy(policy):
         yield organization_id
+
+
+async def get_current_principal(user: User = Depends(get_current_user)) -> Principal:
+    return principal_from_user(user)
+
+
+async def get_websocket_principal(user: User = Depends(get_websocket_user)) -> Principal:
+    return principal_from_user(user)

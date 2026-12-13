@@ -207,7 +207,7 @@ periodic recovery and outbox dispatch remain required for production recovery;
 eager mode is a development convenience, not a substitute for Celery/beat.
 
 To disable new analysis, use `MEETING_ANALYSIS_ENABLED` and
-`MEETING_ANALYSIS_AUTO_START`; `MEETINGS_ENABLED` and `AI_ENABLED` remain enforced
+`MEETING_ANALYSIS_AUTO_START`; `MEETINGS_ENABLED` remains enforced
 by workers. Application rollback can leave the additive column in place. If a
 schema downgrade is required, stop affected workers first: downgrading to `0024`
 drops model checkpoints, so later retries may repeat inference. Meeting records,

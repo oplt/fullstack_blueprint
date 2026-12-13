@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.modules.capabilities.models import DataLifecycleJob
+from backend.modules.admin.models import DataLifecycleJob
 
 LifecycleRunner = Callable[[DataLifecycleJob], Awaitable[None]]
 

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.modules.ai.models import AiPromptTemplate, AiPromptVersion
 from backend.modules.ai.service import AiBaseService
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 
 PLACEHOLDER_PATTERN = re.compile(r"{{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*}}")
 
@@ -35,7 +35,7 @@ def _render_template(template: str, variables: dict[str, Any]) -> str:
 class AiPromptService(AiBaseService):
     async def list_prompt_templates(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
@@ -43,7 +43,7 @@ class AiPromptService(AiBaseService):
         return await self.repo.list_prompt_templates_for_user(user.id, limit=limit, offset=offset)
 
     async def create_prompt_template(
-        self, user: User, key: str, name: str, description: str | None
+        self, user: Principal, key: str, name: str, description: str | None
     ):
         existing = await self.repo.get_prompt_template_by_key_for_user(user.id, key)
         if existing:
@@ -61,7 +61,9 @@ class AiPromptService(AiBaseService):
         await self.db.refresh(template)
         return template
 
-    async def update_prompt_template(self, user: User, template_id: str, updates: dict[str, Any]):
+    async def update_prompt_template(
+        self, user: Principal, template_id: str, updates: dict[str, Any]
+    ):
         template = await self.repo.get_prompt_template_for_user(user.id, template_id)
         if not template:
             raise HTTPException(status_code=404, detail="Prompt template not found")
@@ -83,7 +85,9 @@ class AiPromptService(AiBaseService):
         await self.db.refresh(template)
         return template
 
-    async def create_prompt_version(self, user: User, template_id: str, payload: dict[str, Any]):
+    async def create_prompt_version(
+        self, user: Principal, template_id: str, payload: dict[str, Any]
+    ):
         template = await self.repo.get_prompt_template_for_user(user.id, template_id)
         if not template:
             raise HTTPException(status_code=404, detail="Prompt template not found")
@@ -112,7 +116,7 @@ class AiPromptService(AiBaseService):
         return version
 
     async def update_prompt_version(
-        self, user: User, template_id: str, version_id: str, updates: dict[str, Any]
+        self, user: Principal, template_id: str, version_id: str, updates: dict[str, Any]
     ):
         template = await self.repo.get_prompt_template_for_user(user.id, template_id)
         if not template:
@@ -131,7 +135,7 @@ class AiPromptService(AiBaseService):
 
     async def list_prompt_versions(
         self,
-        user: User,
+        user: Principal,
         template_id: str,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
@@ -144,7 +148,7 @@ class AiPromptService(AiBaseService):
 
     async def _resolve_prompt_version(
         self,
-        user: User,
+        user: Principal,
         *,
         prompt_template_key: str | None,
         prompt_version_id: str | None,

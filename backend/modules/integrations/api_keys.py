@@ -7,11 +7,9 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from backend.core.audit import AuditRepository
-from backend.core.config import settings
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.core.rate_limit import check_rate_limit
-from backend.modules.capabilities import CAPABILITY_REGISTRY
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 from backend.modules.integrations.models import ApiKey
 from backend.modules.integrations.repository import IntegrationRepository
 
@@ -23,17 +21,16 @@ class ApiKeyService:
 
     async def list_api_keys_for_user(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> tuple[list[ApiKey], int]:
-        CAPABILITY_REGISTRY.require_deployment_enabled("api_keys", settings)
         return await self.repo.list_api_keys_for_user(user.id, limit=limit, offset=offset)
 
     async def create_api_key_for_user(
         self,
-        user: User,
+        user: Principal,
         name: str,
         *,
         scopes: list[str] | None = None,
@@ -42,7 +39,6 @@ class ApiKeyService:
         rate_limit_per_minute: int = 60,
         rotated_from_id: str | None = None,
     ) -> tuple[ApiKey, str]:
-        CAPABILITY_REGISTRY.require_deployment_enabled("api_keys", settings)
         raw_token = f"gap_{secrets.token_urlsafe(32)}"
         api_key = await self.repo.create_api_key(
             user_id=user.id,
@@ -68,13 +64,12 @@ class ApiKeyService:
 
     async def rotate_api_key_for_user(
         self,
-        user: User,
+        user: Principal,
         api_key_id: str,
         *,
         expires_at: datetime | None = None,
         rate_limit_per_minute: int = 60,
     ) -> tuple[ApiKey, str]:
-        CAPABILITY_REGISTRY.require_deployment_enabled("api_keys", settings)
         previous = await self.repo.get_api_key_for_user(user.id, api_key_id)
         if not previous:
             raise HTTPException(status_code=404, detail="API key not found")
@@ -101,8 +96,7 @@ class ApiKeyService:
         await self.db.refresh(replacement)
         return replacement, plaintext
 
-    async def revoke_api_key_for_user(self, user: User, api_key_id: str) -> ApiKey:
-        CAPABILITY_REGISTRY.require_deployment_enabled("api_keys", settings)
+    async def revoke_api_key_for_user(self, user: Principal, api_key_id: str) -> ApiKey:
         api_key = await self.repo.get_api_key_for_user(user.id, api_key_id)
         if not api_key:
             raise HTTPException(status_code=404, detail="API key not found")

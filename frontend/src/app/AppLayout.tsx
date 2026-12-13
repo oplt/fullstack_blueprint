@@ -20,7 +20,7 @@ import { Sheet, SheetContent } from "../components/ui/sheet";
 import { SkipToContentLink } from "../components/ui/SkipToContentLink";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
 import { useApplicationConfiguration } from "./configuration";
-import { useCapabilityEnabled, useNavigation } from "./navigation/useNavigation";
+import { useNavigation } from "./navigation/useNavigation";
 import { getActiveSectionTab, useSectionTabs } from "./navigation/sections";
 import { AiAssistantProvider } from "@/features/ai/workspace/AiAssistantContext";
 import { AiAssistantHost } from "@/features/ai/workspace/AiAssistantHost";
@@ -92,8 +92,8 @@ export function AppLayout() {
     const applicationConfiguration = useApplicationConfiguration();
     const { navigation, commands, title } = useShellChrome(location.pathname, location.search);
     const projectsEnabled = navigation.visiblePaths.has(ROUTES.projects);
-    const calendarEnabled = useCapabilityEnabled("calendar");
-    const notificationsEnabled = useCapabilityEnabled("notifications");
+    const calendarEnabled = true;
+    const notificationsEnabled = true;
     const [collapsed, setCollapsed] = useState(() => readPreference(SIDEBAR_KEY) === "true");
     const projectQuery = useQuery({
         queryKey: queryKeys.projects.all,

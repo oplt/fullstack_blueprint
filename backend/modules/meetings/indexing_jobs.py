@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from backend.core.processing_policy import use_policy
 from backend.modules.events.domain import DomainEvent
-from backend.modules.events.service import OutboxService
+from backend.modules.events.public import record_event
 from backend.modules.meetings.analysis_contracts import MeetingAnalysis
 from backend.modules.meetings.job_context import current_meeting_policy
 
 
 async def enqueue_minutes_indexing(db, run_id: str) -> None:
-    await OutboxService(db).enqueue(
+    await record_event(
+        db,
         DomainEvent(
             event_type="meetings.analysis.published.v1",
             aggregate_type="meeting_analysis_run",
@@ -18,7 +19,7 @@ async def enqueue_minutes_indexing(db, run_id: str) -> None:
             producer="meetings",
             dedupe_key=f"meeting-analysis-published:{run_id}",
             payload={"analysis_run_id": run_id},
-        )
+        ),
     )
 
 

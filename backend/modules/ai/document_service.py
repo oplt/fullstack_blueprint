@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from importlib import import_module
 from typing import Any, Protocol
 
 from fastapi import HTTPException, UploadFile
@@ -10,8 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.core.pagination import DEFAULT_PAGE_LIMIT
 from backend.modules.ai.service import AiBaseService
-from backend.modules.capabilities import CAPABILITY_REGISTRY
-from backend.modules.identity.models import User
+from backend.modules.identity.public import Principal
 
 
 class DocumentPort(Protocol):
@@ -86,13 +84,11 @@ class RetrievalCapability(Protocol):
 
 
 def configured_retrieval(db: AsyncSession) -> RetrievalCapability:
-    target = CAPABILITY_REGISTRY.get("rag").ai_retrieval_factory
-    if not settings.RAG_ENABLED or not target:
+    if not settings.RAG_ENABLED:
         raise HTTPException(status_code=503, detail="RAG is disabled")
-    module, factory = target.split(":")
-    # Registry-controlled factory reference, never request input.
-    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
-    return getattr(import_module(module), factory)(db)
+    from backend.modules.rag.public import create_ai_retrieval  # noqa: PLC0415
+
+    return create_ai_retrieval(db)
 
 
 class AiDocumentService(AiBaseService):
@@ -112,7 +108,7 @@ class AiDocumentService(AiBaseService):
 
     async def list_documents(
         self,
-        user: User,
+        user: Principal,
         *,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
@@ -122,13 +118,13 @@ class AiDocumentService(AiBaseService):
             user.id, limit=limit, offset=offset
         )
 
-    async def get_document(self, user: User, document_id: str):
+    async def get_document(self, user: Principal, document_id: str):
         self._require_rag_documents()
         return await self.retrieval_capability().documents.get_document(user.id, document_id)
 
     async def create_document_from_text(
         self,
-        user: User,
+        user: Principal,
         *,
         title: str,
         description: str | None,
@@ -157,7 +153,7 @@ class AiDocumentService(AiBaseService):
         )
 
     async def create_document_from_upload(
-        self, user: User, file: UploadFile, description: str | None
+        self, user: Principal, file: UploadFile, description: str | None
     ):
         self._require_rag_documents()
         return await self.retrieval_capability().documents.create_from_upload(
@@ -168,7 +164,7 @@ class AiDocumentService(AiBaseService):
 
     async def retrieve_chunks(
         self,
-        user: User,
+        user: Principal,
         *,
         query: str,
         document_ids: list[str],

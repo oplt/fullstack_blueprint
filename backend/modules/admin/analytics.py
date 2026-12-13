@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.modules.capabilities.models import AnalyticsEvent
+from backend.modules.admin.models import AnalyticsEvent
 
 _SENSITIVE_KEY = re.compile(r"(password|secret|token|key|prompt|content|body)", re.I)
 AnalyticsSink = Callable[[str, dict[str, Any]], Awaitable[None]]

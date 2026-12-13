@@ -1,19 +1,5 @@
 import { createContext, useContext } from "react";
 
-import { CAPABILITY_IDS, CAPABILITY_MANIFESTS } from "@/lib/capabilities";
-import type { CapabilityId, NavigationEntry } from "@/lib/capabilityTypes";
-
-export type {
-    CapabilityAvailability,
-    CapabilityId,
-    CapabilityRoute,
-    NavigationEntry,
-    NavigationIcon,
-    ServerCapabilityState,
-} from "@/lib/capabilityTypes";
-
-/** Stable identifiers used by runtime capability configuration. */
-export type ConfigurationSource = "default" | "environment" | "deployment";
 export type LayoutVariant =
     | "saas-dashboard"
     | "full-width-workspace"
@@ -22,19 +8,6 @@ export type LayoutVariant =
     | "settings"
     | "public-marketing"
     | "ai-conversation";
-
-/** Build-time choices are owned by this frontend build. */
-export type BuildConfiguration = {
-    enabledCapabilities: readonly CapabilityId[];
-    source: ConfigurationSource;
-};
-
-/** Deployment availability is an operational choice, not a user permission. */
-export type DeploymentConfiguration = {
-    availableCapabilities: readonly CapabilityId[];
-    environment: "development" | "test" | "staging" | "production" | "custom";
-    source: ConfigurationSource;
-};
 
 type BrandingConfiguration = {
     logo?: string;
@@ -46,71 +19,23 @@ export type ApplicationConfiguration = {
     appName: string;
     branding: BrandingConfiguration;
     defaultLanguage: "en" | "nl" | "fr";
-    navigation: readonly NavigationEntry[];
-    enabledCapabilities: readonly CapabilityId[];
-    layoutVariants: Partial<Record<CapabilityId, LayoutVariant>>;
-    build: BuildConfiguration;
-    deployment: DeploymentConfiguration;
+    layoutVariants: Partial<Record<string, LayoutVariant>>;
 };
 
-export type ApplicationConfigurationInput = Partial<
-    Pick<
-        ApplicationConfiguration,
-        "appName" | "branding" | "defaultLanguage" | "layoutVariants" | "build" | "deployment"
-    >
->;
-
-const ALL_CAPABILITIES: readonly CapabilityId[] = [...CAPABILITY_IDS];
-
-const DEFAULT_NAVIGATION = Object.values(CAPABILITY_MANIFESTS)
-    .flatMap((manifest) => manifest.navigation)
-    .sort((left, right) => left.order - right.order);
-
-const DEFAULT_LAYOUT_VARIANTS: Partial<Record<CapabilityId, LayoutVariant>> = {
-    dashboard: "saas-dashboard",
-    projects: "split-panel-workspace",
-    calendar: "full-width-workspace",
-    ai: "saas-dashboard",
-    rag: "split-panel-workspace",
-    agent: "ai-conversation",
-    profile: "settings",
-};
+export type ApplicationConfigurationInput = Partial<ApplicationConfiguration>;
 
 export function createApplicationConfiguration(input: ApplicationConfigurationInput = {}): ApplicationConfiguration {
     return {
-        appName: "Fullstack Blueprint",
-        branding: {},
-        defaultLanguage: "en",
-
-        ...input,
-
-        navigation: DEFAULT_NAVIGATION,
-
-        enabledCapabilities: ALL_CAPABILITIES,
-
-        layoutVariants: {
-            ...DEFAULT_LAYOUT_VARIANTS,
-            ...input.layoutVariants,
-        },
-
-        build: {
-            enabledCapabilities: ALL_CAPABILITIES,
-            source: "default",
-            ...input.build,
-        },
-
-        deployment: {
-            availableCapabilities: ALL_CAPABILITIES,
-            environment: "custom",
-            source: "default",
-            ...input.deployment,
-        },
+        appName: input.appName ?? "Fullstack Blueprint",
+        branding: input.branding ?? {},
+        defaultLanguage: input.defaultLanguage ?? "en",
+        layoutVariants: input.layoutVariants ?? {},
     };
 }
 
-const defaultApplicationConfiguration: ApplicationConfiguration = createApplicationConfiguration();
-
-export const ApplicationConfigurationContext = createContext<ApplicationConfiguration>(defaultApplicationConfiguration);
+export const ApplicationConfigurationContext = createContext<ApplicationConfiguration>(
+    createApplicationConfiguration(),
+);
 
 export function useApplicationConfiguration(): ApplicationConfiguration {
     return useContext(ApplicationConfigurationContext);
