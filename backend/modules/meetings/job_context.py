@@ -14,13 +14,9 @@ from backend.modules.projects.service import ProjectsService
 from backend.modules.speech.provider import SpeechError
 
 
-def require_analysis_enabled() -> None:
-    if not (settings.MEETINGS_ENABLED and settings.MEETING_ANALYSIS_ENABLED):
-        raise SpeechError(409, "Meeting analysis is disabled")
 
 
 async def current_meeting_policy(service, meeting):
-    require_analysis_enabled()
     await service._owned(meeting.id, meeting.user_id, meeting.organization_id)
     if meeting.organization_id and not await service.organizations.get_membership(
         meeting.organization_id, meeting.user_id

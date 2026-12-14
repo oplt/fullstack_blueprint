@@ -9,6 +9,7 @@ import backend.modules.ai.models
 import backend.modules.notes.models
 import backend.modules.projects.models  # noqa: F401 - metadata for FK resolution
 import pytest
+from backend.core.config import settings
 from backend.modules.speech.models import (
     SpeechJob,
 )
@@ -68,6 +69,76 @@ async def test_duplicate_finalize_creates_one_job(speech_db, monkeypatch):
         (await db.scalars(select(SpeechJob).where(SpeechJob.recording_id == recording.id))).all()
     )
     assert len(jobs) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_failed_dispatch_is_visible_and_duplicate_finalize_retries(speech_db, monkeypatch):
+    _sessions, db, user_ids = speech_db
+    user, recording, service = await _seed_user_and_recording(db)
+    user_ids.append(user.id)
+    await service.upload_segment(
+        recording_id=recording.id,
+        user_id=user.id,
+        data=b"\x1a\x45\xdf\xa3one",
+        content_type="audio/webm",
+        sequence=0,
+    )
+    dispatch = AsyncMock(side_effect=RuntimeError("broker unavailable"))
+    monkeypatch.setattr("backend.modules.speech.jobs.queue_recording_transcription", dispatch)
+
+    first = await service.finalize(recording_id=recording.id, user_id=user.id)
+    job = await db.get(SpeechJob, first.job_id)
+    await db.refresh(job)
+    assert first.recording.status == "queued"
+    assert first.recording.error_code == "dispatch_unavailable"
+    assert job.status == "pending" and job.attempts == 0
+    assert job.error_code == "dispatch_unavailable"
+    assert job.next_attempt_at is None
+
+    dispatch.reset_mock(side_effect=True)
+    dispatch.side_effect = None
+    await db.execute(
+        SpeechJob.__table__.update()
+        .where(SpeechJob.id == job.id)
+        .values(
+            next_attempt_at=datetime.now(UTC) - timedelta(seconds=1),
+            updated_at=datetime.now(UTC)
+            - timedelta(seconds=settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS + 1),
+        )
+    )
+    await db.commit()
+    second = await service.finalize(recording_id=recording.id, user_id=user.id)
+    await db.refresh(job)
+    assert second.job_id == first.job_id
+    assert second.recording.error_code is None
+    assert job.error_code is None
+    assert job.next_attempt_at is None
+    assert await SpeechRepository(db).claim_job(job.id) == 1
+    dispatch.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_dispatch_outcome_cannot_overwrite_claimed_job(speech_db):
+    _sessions, db, user_ids = speech_db
+    user, recording, _service = await _seed_user_and_recording(db)
+    user_ids.append(user.id)
+    repo = SpeechRepository(db)
+    job, _ = await repo.get_or_create_job(
+        await repo.get_recording(recording.id, user.id),
+        idempotency_key="publish-race",
+        job_type="transcribe",
+    )
+    await db.commit()
+    assert await repo.claim_job(job.id) == 1
+    await db.commit()
+
+    assert await repo.record_dispatch_outcome(job.id, failed=True) is False
+    await db.commit()
+    await db.refresh(job)
+    assert job.status == "running"
+    assert job.error_code is None
 
 
 @pytest.mark.asyncio

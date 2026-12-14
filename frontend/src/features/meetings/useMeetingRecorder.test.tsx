@@ -8,6 +8,7 @@ import { abortMeeting, getMeeting, startMeeting } from "./api";
 import { useMeetingRecorder } from "./useMeetingRecorder";
 const mocks = vi.hoisted(() => ({
     upload: vi.fn(),
+    batch: vi.fn(),
     stop: vi.fn(),
     stopCapture: vi.fn(),
     audio: null as Blob | null,
@@ -26,6 +27,7 @@ vi.mock("./api", () => ({
     getMeeting: vi.fn(),
     stopMeeting: mocks.stop,
     uploadMeetingSegment: mocks.upload,
+    uploadMeetingSegments: mocks.batch,
     getMeetingSegmentManifest: mocks.manifest,
     abortMeeting: vi.fn(),
 }));
@@ -53,6 +55,7 @@ vi.mock("@/shared/speech/useAudioRecorder", () => ({
 describe("meeting recording upload recovery", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.batch.mockResolvedValue(undefined);
         mocks.audio = null;
         mocks.status = "recorded";
         mocks.startCapture.mockResolvedValue(true);
@@ -60,6 +63,7 @@ describe("meeting recording upload recovery", () => {
             id: "meeting",
             title: "Meeting",
             status: "recording",
+            processing: { stage: "recording" },
             created_at: new Date().toISOString(),
             recording_id: "recording",
             participants: [],
@@ -89,6 +93,7 @@ describe("meeting recording upload recovery", () => {
             id: "meeting",
             title: "Meeting",
             status: "recording",
+            processing: { stage: "recording" },
             created_at: new Date().toISOString(),
             recording_id: "new-recording",
             participants: [],
@@ -119,6 +124,7 @@ describe("meeting recording upload recovery", () => {
                             id: "meeting",
                             title: "Meeting",
                             status: "recording",
+                            processing: { stage: "recording" },
                             created_at: new Date().toISOString(),
                             recording_id: "recording",
                             participants: [],
@@ -235,6 +241,69 @@ describe("meeting recording upload recovery", () => {
         });
         await waitFor(() => expect(mocks.upload).toHaveBeenCalledWith("recording", chunk, 0, expect.any(AbortSignal)));
     });
+    it("batches later capture fragments without changing their sequence or bytes", async () => {
+        mocks.status = "idle";
+        mocks.upload.mockResolvedValue(undefined);
+        mocks.batch.mockRejectedValueOnce(new Error("Acknowledgment lost"));
+        vi.mocked(startMeeting).mockResolvedValueOnce({
+            id: "meeting",
+            title: "Meeting",
+            status: "recording",
+            created_at: new Date().toISOString(),
+            recording_id: "recording",
+        });
+        const client = new QueryClient();
+        const { result } = renderHook(() => useMeetingRecorder("meeting", null), {
+            wrapper: ({ children }: { children: ReactNode }) => (
+                <QueryClientProvider client={client}>{children}</QueryClientProvider>
+            ),
+        });
+        await act(async () => result.current.start());
+        const chunks = Array.from({ length: 6 }, (_, index) => new Blob([`audio-${index}`], { type: "audio/webm" }));
+        act(() => chunks.forEach((chunk, sequence) => mocks.onChunk?.(chunk, sequence)));
+
+        await waitFor(() => expect(mocks.batch).toHaveBeenCalledTimes(2));
+        expect(mocks.upload.mock.calls[0]?.slice(0, 3)).toEqual(["recording", chunks[0], 0]);
+        expect(mocks.batch.mock.calls[0]?.[0]).toBe("recording");
+        expect(mocks.batch.mock.calls[0]?.[1]).toEqual(
+            chunks.slice(1).map((blob, index) => ({ blob, sequence: index + 1 })),
+        );
+        expect(mocks.batch.mock.calls[1]?.[1]).toEqual(mocks.batch.mock.calls[0]?.[1]);
+    });
+
+    it("reduces upload requests across a synthetic minute of one-second fragments", async () => {
+        mocks.status = "idle";
+        mocks.upload.mockResolvedValue(undefined);
+        vi.mocked(startMeeting).mockResolvedValueOnce({
+            id: "meeting",
+            title: "Meeting",
+            status: "recording",
+            created_at: new Date().toISOString(),
+            recording_id: "recording",
+        });
+        const client = new QueryClient();
+        const { result, unmount } = renderHook(() => useMeetingRecorder("meeting", null), {
+            wrapper: ({ children }: { children: ReactNode }) => (
+                <QueryClientProvider client={client}>{children}</QueryClientProvider>
+            ),
+        });
+        await act(async () => result.current.start());
+        vi.useFakeTimers();
+        try {
+            for (let sequence = 0; sequence < 60; sequence += 1) {
+                await act(async () => {
+                    mocks.onChunk?.(new Blob(["audio"], { type: "audio/webm" }), sequence);
+                    await vi.advanceTimersByTimeAsync(1_000);
+                });
+            }
+            expect(mocks.upload.mock.calls.length + mocks.batch.mock.calls.length).toBeLessThanOrEqual(16);
+            expect(mocks.stopCapture).not.toHaveBeenCalled();
+        } finally {
+            unmount();
+            vi.useRealTimers();
+        }
+    });
+
     it("does not replace an active upload session with a second capture", async () => {
         mocks.status = "idle";
         vi.mocked(startMeeting).mockResolvedValueOnce({
@@ -486,6 +555,7 @@ describe("meeting recording upload recovery", () => {
             id: "meeting",
             title: "Meeting",
             status: "processing",
+            processing: { stage: "queued" },
             created_at: new Date().toISOString(),
             recording_id: "recording",
             participants: [],

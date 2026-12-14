@@ -44,13 +44,17 @@ def _transcript():
 
 
 @pytest.mark.asyncio
-async def test_queue_dispatches_to_the_meeting_analysis_queue(monkeypatch):
+async def test_queue_dispatches_to_the_meeting_analysis_queue(monkeypatch, caplog):
     dispatch = AsyncMock()
     monkeypatch.setattr(jobs, "dispatch_background_job", dispatch)
     monkeypatch.setattr(jobs, "resolve_celery_task", lambda _name: "task")
-    await jobs.queue_meeting_analysis("run-1")
+    with caplog.at_level("INFO", logger=jobs.__name__):
+        await jobs.queue_meeting_analysis("run-1")
     assert dispatch.await_args.kwargs["queue"] == "meeting-analysis"
     assert dispatch.await_args.kwargs["kwargs"] == {"analysis_run_id": "run-1"}
+    assert any(
+        getattr(record, "event", None) == "meeting_analysis_queued" for record in caplog.records
+    )
 
 
 @pytest.mark.asyncio

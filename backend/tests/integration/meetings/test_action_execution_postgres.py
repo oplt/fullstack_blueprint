@@ -58,7 +58,6 @@ def _scripted_speech(monkeypatch):
     monkeypatch.setattr(speech_service, "object_storage", storage)
     for flag in (
         "STT_ENABLED",
-        "MEETINGS_ENABLED",
         "MEETING_ANALYSIS_ENABLED",
         "MEETING_ANALYSIS_AUTO_START",
     ):

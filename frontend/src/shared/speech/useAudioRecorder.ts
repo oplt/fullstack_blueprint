@@ -171,21 +171,40 @@ function checkpoint(
     );
 }
 
-function summarize(entries: Checkpoint[]): Recovery[] {
+function addRecoveryEntry(result: Map<string, Recovery>, entry: Checkpoint): void {
+    if (entry.expiresAt <= Date.now()) return;
+    const previous = result.get(entry.id);
+    const finalized = entry.sequence === -1;
+    if (previous?.finalized) return;
+    result.set(entry.id, {
+        id: entry.id,
+        createdAt: entry.createdAt,
+        elapsedMs: Math.max(entry.elapsedMs, previous?.elapsedMs ?? 0),
+        bytes: recoveryBytes(entry, previous),
+        finalized,
+    });
+}
+
+async function recoverySummaries(scope: string): Promise<Recovery[]> {
+    const db = await openRecoveryDb();
     const result = new Map<string, Recovery>();
-    for (const entry of entries) {
-        if (entry.expiresAt <= Date.now()) continue;
-        const previous = result.get(entry.id);
-        const finalized = entry.sequence === -1;
-        if (previous?.finalized) continue;
-        const bytes = recoveryBytes(entry, previous);
-        result.set(entry.id, {
-            id: entry.id,
-            createdAt: entry.createdAt,
-            elapsedMs: Math.max(entry.elapsedMs, previous?.elapsedMs ?? 0),
-            bytes,
-            finalized,
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const transaction = db.transaction(STORE, "readonly");
+            transaction.oncomplete = () => resolve();
+            transaction.onabort = () => reject(transaction.error ?? new Error("Recovery transaction aborted"));
+            transaction.onerror = () => reject(transaction.error ?? new Error("Recovery transaction failed"));
+            const request = transaction.objectStore(STORE).index("scope").openCursor(IDBKeyRange.only(scope));
+            request.onerror = () => reject(request.error ?? new Error("Recovery cursor failed"));
+            request.onsuccess = () => {
+                const cursor = request.result;
+                if (!cursor) return;
+                addRecoveryEntry(result, cursor.value as Checkpoint);
+                cursor.continue();
+            };
         });
+    } finally {
+        db.close();
     }
     return Array.from(result.values()).sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -451,7 +470,8 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
             const isCurrent = () => sessionRef.current === current && !current.disposed;
             const onStorageError = () => {
                 if (mountedRef.current && attemptRef.current === attempt) {
-                    setRecoveryError("Local audio recovery is unavailable. The recording can still be transcribed.");
+                    setRecoveryError("Local audio recovery is unavailable. Keep this tab open until upload finishes.");
+                    if (onChunkRef.current && current.started && !current.finishing) current.stop();
                 }
             };
             if (journal) enqueueCheckpoint(journal, pruneExpired, onStorageError);
@@ -556,10 +576,7 @@ export function useAudioRecorder(limits?: SpeechLimits, options?: RecoveryOption
         try {
             await journalRef.current?.tail;
             await pruneExpired();
-            const entries = (await withStore("readonly", (store) =>
-                store.index("scope").getAll(scope),
-            )) as Checkpoint[];
-            const items = summarize(entries);
+            const items = await recoverySummaries(scope);
             if (mountedRef.current && attemptRef.current === attempt) setRecoveries(items);
             return items;
         } catch {

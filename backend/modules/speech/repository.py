@@ -18,6 +18,7 @@ from backend.modules.speech.models import (
     SpeechSegment,
     SpeechTranscript,
 )
+from backend.modules.speech.provider import SpeechError, SpeechErrorKind
 
 MAX_SPEECH_JOB_ATTEMPTS = 3
 JOB_LEASE_SECONDS = 120
@@ -149,20 +150,24 @@ class SpeechRepository:
         return result.scalar_one_or_none() is not None
 
     async def set_recording_status(
-        self, recording_id: str, status: str, *, error_code: str | None = None
+        self,
+        recording_id: str,
+        status: str,
+        *,
+        error_code: str | None = None,
+        expected_transcript_version: int | None = None,
     ) -> None:
         values: dict[str, Any] = {"status": status, "updated_at": datetime.now(UTC)}
         if error_code is not None:
             values["error_code"] = error_code
-        await self.db.execute(
-            update(SpeechRecording)
-            .where(
-                SpeechRecording.id == recording_id,
-                SpeechRecording.deleted_at.is_(None),
-                SpeechRecording.status != "deleted",
-            )
-            .values(**values)
-        )
+        conditions = [
+            SpeechRecording.id == recording_id,
+            SpeechRecording.deleted_at.is_(None),
+            SpeechRecording.status != "deleted",
+        ]
+        if expected_transcript_version is not None:
+            conditions.append(SpeechRecording.transcript_version == expected_transcript_version)
+        await self.db.execute(update(SpeechRecording).where(*conditions).values(**values))
 
     async def list_recordings(
         self,
@@ -262,14 +267,23 @@ class SpeechRepository:
         )
         return list(result.scalars().all())
 
-    async def next_transcript_version(self, recording_id: str) -> int:
+    async def next_transcript_version(
+        self, recording_id: str, *, expected_version: int | None = None
+    ) -> int:
+        statement = update(SpeechRecording).where(SpeechRecording.id == recording_id)
+        if expected_version is not None:
+            statement = statement.where(SpeechRecording.transcript_version == expected_version)
         value = await self.db.execute(
-            update(SpeechRecording)
-            .where(SpeechRecording.id == recording_id)
-            .values(transcript_version=SpeechRecording.transcript_version + 1)
-            .returning(SpeechRecording.transcript_version)
+            statement.values(transcript_version=SpeechRecording.transcript_version + 1).returning(
+                SpeechRecording.transcript_version
+            )
         )
-        return int(value.scalar_one())
+        version = value.scalar_one_or_none()
+        if version is None:
+            raise SpeechError(
+                409, "Transcript changed during transcription", kind=SpeechErrorKind.INVALID_REQUEST
+            )
+        return int(version)
 
     async def add_transcript(
         self,
@@ -285,10 +299,13 @@ class SpeechRepository:
         processing_ms: int | None,
         created_by_user_id: str | None,
         parent_transcript_id: str | None = None,
+        expected_version: int | None = None,
     ) -> SpeechTranscript:
         transcript = SpeechTranscript(
             recording_id=recording.id,
-            version=await self.next_transcript_version(recording.id),
+            version=await self.next_transcript_version(
+                recording.id, expected_version=expected_version
+            ),
             kind=kind,
             status=status,
             text=text,
@@ -486,6 +503,29 @@ class SpeechRepository:
         if existing is None:
             raise RuntimeError("Speech job conflict could not be resolved")
         return existing, False
+
+    async def record_dispatch_outcome(self, job_id: str, *, failed: bool) -> bool:
+        """Record broker outcome only while the worker has not claimed the job."""
+        now = datetime.now(UTC)
+        result = await self.db.execute(
+            update(SpeechJob)
+            .where(SpeechJob.id == job_id, SpeechJob.status == "pending")
+            .values(
+                error_code="dispatch_unavailable" if failed else None,
+                next_attempt_at=None,
+                updated_at=now,
+            )
+            .returning(SpeechJob.recording_id)
+        )
+        recording_id = result.scalar_one_or_none()
+        if recording_id is None:
+            return False
+        await self.db.execute(
+            update(SpeechRecording)
+            .where(SpeechRecording.id == recording_id, SpeechRecording.status == "queued")
+            .values(error_code="dispatch_unavailable" if failed else None, updated_at=now)
+        )
+        return True
 
     async def claim_job(self, job_id: str) -> int | None:
         now = datetime.now(UTC)
@@ -728,6 +768,8 @@ class SpeechRepository:
                     | ((SpeechJob.status == "running") & (SpeechJob.lease_expires_at < now))
                 ),
                 (SpeechJob.next_attempt_at.is_(None) | (SpeechJob.next_attempt_at <= now)),
+                SpeechJob.updated_at
+                <= now - timedelta(seconds=settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS),
             )
             .order_by(SpeechJob.created_at.asc())
             .limit(limit)

@@ -1663,6 +1663,10 @@ async def main():
         from prometheus_client import start_http_server  # noqa: PLC0415
 
         metrics_server, _thread = start_http_server(settings.MESSAGING_METRICS_PORT)
+    logger.info(
+        "messaging_worker_started",
+        extra={"event": "messaging_worker_started", "outcome": "started"},
+    )
     try:
         await supervise(
             claim=claim,
@@ -1681,8 +1685,12 @@ async def main():
 
         await get_redis_client().aclose()
         await close_ai_provider_http_clients()
+        logger.info(
+            "messaging_worker_stopped",
+            extra={"event": "messaging_worker_stopped", "outcome": "stopped"},
+        )
 
 
 if __name__ == "__main__":
-    setup_logging()
+    setup_logging(service="messaging")
     asyncio.run(main())

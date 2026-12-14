@@ -20,7 +20,7 @@
 
 ## Global Validation Policy
 
-**Use direct, change-based validation by default. Do not use Makefile commands for routine AI-assisted development.**
+**Use direct, change-based validation by default. **
 
 1. Identify files changed by the task, affected behavior and relevant dependencies.
 2. Run the smallest sufficient set of existing tests. Prefer individual test files or cases; expand to the affected module when needed.
@@ -60,9 +60,8 @@ Paths must be selected for the actual change. Do not omit a required path filter
 
 ### Expensive Operations
 
-- Do not automatically run `make setup`, `make check`, `make test`, `make test-backend`, `make test-frontend`, `make build` or `make release`. Makefile commands are intended for environment management, comprehensive validation and release operations.
 - Do not run full test suites, production or Storybook builds, repository-wide scans, coverage reports, E2E suites, benchmarks or live provider evaluations for isolated changes.
-- Expand to comprehensive validation only for explicit requests, release preparation or changes whose risk or breadth genuinely requires it. Prefer direct tools even then, unless an aggregate Makefile operation is appropriate.
+- Expand to comprehensive validation only for explicit requests, release preparation or changes whose risk or breadth genuinely requires it. Prefer direct tools even then.
 - Leave routine full regression and release gates to CI or the designated release process. Do not weaken, bypass or remove them to accelerate development.
 - Reuse existing environments, dependencies and services. Do not reinstall dependencies, install browsers or start infrastructure unless necessary.
 

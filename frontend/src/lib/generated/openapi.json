@@ -4154,6 +4154,29 @@
         "title": "Body_upload_segment_api_v1_speech_recordings__recording_id__segments_post",
         "type": "object"
       },
+      "Body_upload_segment_batch_api_v1_speech_recordings__recording_id__segments_batch_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "start_sequence": {
+            "minimum": 0.0,
+            "title": "Start Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "start_sequence"
+        ],
+        "title": "Body_upload_segment_batch_api_v1_speech_recordings__recording_id__segments_batch_post",
+        "type": "object"
+      },
       "CalendarItemCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6306,6 +6329,9 @@
             "title": "Participants",
             "type": "array"
           },
+          "processing": {
+            "$ref": "#/components/schemas/MeetingProcessingStatus"
+          },
           "project_id": {
             "anyOf": [
               {
@@ -6397,7 +6423,8 @@
           "id",
           "title",
           "status",
-          "created_at"
+          "created_at",
+          "processing"
         ],
         "title": "MeetingDetail",
         "type": "object"
@@ -6421,6 +6448,84 @@
           "total"
         ],
         "title": "MeetingListResponse",
+        "type": "object"
+      },
+      "MeetingProcessingStatus": {
+        "properties": {
+          "analysis_expected": {
+            "default": false,
+            "title": "Analysis Expected",
+            "type": "boolean"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "speech_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Job Id"
+          },
+          "stage": {
+            "enum": [
+              "scheduled",
+              "recording",
+              "queued",
+              "transcribing",
+              "transcript_ready",
+              "analyzing",
+              "completed",
+              "failed",
+              "no_speech",
+              "cancelled"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "transcript_available": {
+            "default": false,
+            "title": "Transcript Available",
+            "type": "boolean"
+          },
+          "transcript_version": {
+            "default": 0,
+            "title": "Transcript Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stage"
+        ],
+        "title": "MeetingProcessingStatus",
         "type": "object"
       },
       "MeetingResponse": {
@@ -30082,6 +30187,94 @@
           }
         },
         "summary": "Upload Segment",
+        "tags": [
+          "speech"
+        ]
+      }
+    },
+    "/api/v1/speech/recordings/{recording_id}/segments/batch": {
+      "post": {
+        "operationId": "upload_segment_batch_api_v1_speech_recordings__recording_id__segments_batch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Organization-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Organization-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "blueprint_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Blueprint Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_segment_batch_api_v1_speech_recordings__recording_id__segments_batch_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SegmentUploadResponse"
+                  },
+                  "title": "Response Upload Segment Batch Api V1 Speech Recordings  Recording Id  Segments Batch Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Segment Batch",
         "tags": [
           "speech"
         ]

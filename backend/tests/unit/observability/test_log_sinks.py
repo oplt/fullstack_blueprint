@@ -5,10 +5,96 @@ import subprocess
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
-from backend.core.observability.logging import EventFormatter, JsonFormatter, resolve_log_file_path
+from backend.core.observability.logging import (
+    CorrelationContextFilter,
+    EventFormatter,
+    JsonFormatter,
+    SafeStreamHandler,
+    reset_correlation_id,
+    resolve_log_file_path,
+    set_correlation_id,
+)
 from backend.core.observability.redaction import RedactingFilter
+
+
+def test_json_formatter_preserves_safe_worker_stage_fields():
+    record = logging.LogRecord("worker", logging.INFO, __file__, 1, "speech_job_started", (), None)
+    record.event = "speech_job_started"
+    record.job_id = "job-1"
+    record.recording_id = "recording-1"
+    record.queue = "speech-meetings"
+    record.stage = "transcribe"
+    record.attempt = 2
+    record.error_category = "timeout"
+
+    payload = json.loads(JsonFormatter().format(record))
+    assert {
+        key: payload[key]
+        for key in (
+            "event",
+            "job_id",
+            "recording_id",
+            "queue",
+            "stage",
+            "attempt",
+            "error_category",
+        )
+    } == {
+        "event": "speech_job_started",
+        "job_id": "job-1",
+        "recording_id": "recording-1",
+        "queue": "speech-meetings",
+        "stage": "transcribe",
+        "attempt": 2,
+        "error_category": "timeout",
+    }
+
+
+@pytest.mark.parametrize("formatter", [EventFormatter(fmt="%(message)s"), JsonFormatter()])
+def test_sinks_strip_urls_control_characters_and_invalid_correlation(formatter):
+    record = logging.LogRecord(
+        "bad\nlogger",
+        logging.ERROR,
+        __file__,
+        1,
+        "provider failed https://example.com/private?q=private-canary\n"
+        "Bearer secret-value user=private-user-id email=private@example.com",
+        (),
+        None,
+    )
+    record.event = "provider_failed"
+    token = set_correlation_id("bad\ncorrelation")
+    try:
+        assert CorrelationContextFilter().filter(record)
+        assert RedactingFilter().filter(record)
+        output = formatter.format(record)
+    finally:
+        reset_correlation_id(token)
+    assert "private-canary" not in output
+    assert "private-user-id" not in output
+    assert "private@example.com" not in output
+    assert "secret-value" not in output
+    assert "bad\n" not in output
+    assert "bad\\n" not in output
+    assert "[URL]" in output
+    assert "provider_failed" in output
+
+
+def test_console_failure_uses_safe_bounded_fallback(capfd):
+    handler = SafeStreamHandler()
+    handler.stream = SimpleNamespace(
+        write=Mock(side_effect=OSError("private-canary")), flush=Mock()
+    )
+    handler.setFormatter(JsonFormatter())
+    handler.addFilter(RedactingFilter())
+    record = logging.LogRecord("test", logging.ERROR, __file__, 1, "private-canary", (), None)
+    handler.handle(record)
+    handler.handle(record)
+    assert capfd.readouterr().err == "logging_console_degraded\n"
 
 
 @pytest.mark.parametrize("formatter", [EventFormatter(), JsonFormatter()])

@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     LOG_TO_CONSOLE: bool = True
     LOG_TO_FILE: bool = True
     LOG_FILE_PATH: str = "logs/logs.txt"
-    LOG_RETENTION_DAYS: int = 1
+    LOG_RETENTION_DAYS: int = 14
     LOG_FORMAT: str = "text"
     MAX_REQUEST_BODY_BYTES: int = 10 * 1024 * 1024
     SLOW_REQUEST_MS: int = 1000
@@ -838,7 +838,7 @@ class Settings(BaseSettings):
             raise ValueError("Both storage credentials must be provided together")
         if self.STORAGE_REQUIRED and not self.STORAGE_BUCKET:
             raise ValueError("Storage is required but STORAGE_BUCKET is empty")
-        if self.STT_ENABLED and self.MEETINGS_ENABLED and self.STORAGE_PUBLIC_READ:
+        if self.STT_ENABLED and self.STORAGE_PUBLIC_READ:
             raise ValueError("Meeting recordings require private object storage")
         if self.COOKIE_SAMESITE == "none" and not self.COOKIE_SECURE:
             raise ValueError("COOKIE_SECURE must be true when COOKIE_SAMESITE is 'none'")

@@ -64,6 +64,7 @@ from backend.modules.meetings.schemas import (
     MeetingActionOutcome,
     MeetingCreate,
     MeetingDetail,
+    MeetingProcessingStatus,
     MeetingResponse,
     ParticipantCreate,
     ParticipantResponse,
@@ -74,7 +75,13 @@ from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.domain import RetrievalRequest
 from backend.modules.rag.service import RagDocumentService, RagPipelineService
 from backend.modules.speech.provider import SpeechError
-from backend.modules.speech.public import SpeechAccess
+from backend.modules.speech.models import SpeechJob
+from backend.modules.speech.public import (
+    FinalizationPreparation,
+    RecordingSummary,
+    SpeechAccess,
+    SpeechJobSummary,
+)
 from backend.modules.speech.schemas import RecordingCreate
 from backend.modules.speech.service import SpeechService
 from pydantic import TypeAdapter
@@ -88,6 +95,9 @@ logger = logging.getLogger(__name__)
 _MIN_QUERY_TERM_CHARS = 3
 _MIN_EVIDENCE_PARTS = 2
 _UNPROCESSABLE_STATUS = 422
+_RETRYABLE_SPEECH_ERRORS = frozenset(
+    {"timeout", "unavailable", "rate_limit", "provider", "provider_failed", "dispatch_unavailable"}
+)
 
 
 def _normalize_title(value: str) -> str:
@@ -141,9 +151,16 @@ class MeetingsService:
         self, meeting_id: str, user_id: str, organization_id: str | None = None
     ) -> MeetingDetail:
         meeting = await self._owned(meeting_id, user_id, organization_id)
-        await self._refresh_processing_state(meeting, user_id)
+        recording = await self._refresh_processing_state(meeting, user_id)
+        job = (
+            await self.speech.latest_transcription_job(meeting.recording_id)
+            if meeting.recording_id and recording
+            else None
+        )
+        run = await self.repo.get_latest_analysis_run(meeting.id)
         return MeetingDetail(
             **MeetingResponse.model_validate(meeting).model_dump(),
+            processing=self._processing_status(meeting, recording, job, run),
             topics=list(((meeting.metadata_json or {}).get("analysis") or {}).get("topics") or []),
             open_questions=list(
                 ((meeting.metadata_json or {}).get("analysis") or {}).get("open_questions") or []
@@ -325,31 +342,43 @@ class MeetingsService:
         )
         if meeting is None:
             raise SpeechError(404, "Meeting not found")
-        if meeting.status == "processing" and meeting.ended_at is not None:
+        if meeting.status != "recording" and meeting.ended_at is not None:
             return MeetingResponse.model_validate(meeting)
         if meeting.status != "recording":
             raise SpeechError(409, "Meeting is not recording")
         if not meeting.recording_id:
             raise SpeechError(409, "Meeting has no recording to finalize")
-        meeting.ended_at = datetime.now(UTC)
-        if meeting.recording_id:
-            try:
-                await SpeechService(self.db).finalize(
-                    recording_id=meeting.recording_id,
-                    user_id=user_id,
-                    organization_id=meeting.organization_id,
-                    transcribe=True,
+        try:
+            prepared = await self.speech.prepare_finalization(
+                meeting.recording_id, user_id, organization_id=meeting.organization_id
+            )
+        except SpeechError as exc:
+            await self.db.rollback()
+            if exc.status_code == _UNPROCESSABLE_STATUS:
+                failed = await self._owned(meeting_id, user_id, organization_id)
+                failed = await self.db.scalar(
+                    select(Meeting)
+                    .where(Meeting.id == failed.id, Meeting.deleted_at.is_(None))
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
                 )
-                meeting.status = "processing"
-            except SpeechError as exc:
-                if exc.status_code != _UNPROCESSABLE_STATUS:
-                    raise
-                meeting.status = "failed"
-                await self.db.commit()
-                raise
-        else:
-            meeting.status = "completed"
-        await self.db.commit()
+                if failed is not None and failed.status == "recording":
+                    failed.status = "failed"
+                    failed.ended_at = datetime.now(UTC)
+                    await self.db.commit()
+            raise
+        except Exception:
+            await self.db.rollback()
+            raise
+        meeting.ended_at = datetime.now(UTC)
+        meeting.status = "processing"
+        try:
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+        await self.speech.dispatch_finalization(prepared, user_id=user_id)
+        await self.db.refresh(meeting)
         return MeetingResponse.model_validate(meeting)
 
     async def add_participant(
@@ -2209,12 +2238,16 @@ class MeetingsService:
                     )
         return citations
 
-    async def _refresh_processing_state(self, meeting: Meeting, user_id: str) -> None:
-        if meeting.status != "processing" or not meeting.recording_id:
-            return
+    async def _refresh_processing_state(
+        self, meeting: Meeting, user_id: str
+    ) -> RecordingSummary | None:
+        if not meeting.recording_id:
+            return None
         recording = await self.speech.get_recording(
             meeting.recording_id, user_id, organization_id=meeting.organization_id
         )
+        if meeting.status != "processing":
+            return recording
         if recording is None:
             meeting.status = "failed"
         elif recording.status == "completed":
@@ -2222,8 +2255,61 @@ class MeetingsService:
         elif recording.status == "failed":
             meeting.status = "failed"
         else:
-            return
+            return recording
         await self.db.commit()
+        return recording
+
+    @staticmethod
+    def _processing_status(
+        meeting: Meeting,
+        recording: RecordingSummary | None,
+        job: SpeechJobSummary | None,
+        run: MeetingAnalysisRun | None,
+    ) -> MeetingProcessingStatus:
+        version = recording.transcript_version if recording else 0
+        current_run = run if run and run.transcript_version == version and version > 0 else None
+        analysis_expected = bool(
+            version
+            and recording
+            and recording.status == "completed"
+            and meeting.status in {"ready", "completed"}
+            and settings.MEETING_ANALYSIS_ENABLED
+            and settings.MEETING_ANALYSIS_AUTO_START
+            and current_run is None
+        )
+        error_code = recording.error_code if recording else None
+        stage = "scheduled"
+        if meeting.status == "recording":
+            stage = "recording"
+        elif recording and recording.status == "failed":
+            stage = "no_speech" if error_code == "no_speech" else "failed"
+        elif recording and recording.status == "cancelled":
+            stage = "cancelled"
+        elif current_run and current_run.status in {"queued", "running", "retry"}:
+            stage = "analyzing"
+        elif current_run and current_run.status == "completed":
+            stage = "completed"
+        elif current_run and current_run.status in {"failed", "cancelled"}:
+            stage = current_run.status
+            error_code = "analysis_failed" if stage == "failed" else None
+        elif version:
+            stage = "transcript_ready"
+        elif recording and recording.status == "transcribing":
+            stage = "transcribing"
+        elif recording and recording.status in {"queued", "finalized"}:
+            stage = "queued"
+        elif meeting.status == "failed":
+            stage = "failed"
+        return MeetingProcessingStatus(
+            stage=stage,
+            speech_job_id=job.id if job else None,
+            analysis_run_id=run.id if run else None,
+            retryable=stage == "failed" and bool(current_run),
+            error_code=error_code,
+            transcript_available=version > 0,
+            transcript_version=version,
+            analysis_expected=analysis_expected,
+        )
 
     async def _owned(
         self, meeting_id: str, user_id: str, organization_id: str | None = None

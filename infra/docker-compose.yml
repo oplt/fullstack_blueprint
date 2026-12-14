@@ -1,7 +1,7 @@
 x-db-budget-environment: &db-budget-environment
   DB_MAX_CONNECTIONS_BUDGET: ${DB_MAX_CONNECTIONS_BUDGET:-100}
   API_INSTANCE_COUNT: ${API_INSTANCE_COUNT:-1}
-  CELERY_WORKER_INSTANCE_COUNT: ${CELERY_WORKER_INSTANCE_COUNT:-1}
+  CELERY_WORKER_INSTANCE_COUNT: ${CELERY_WORKER_INSTANCE_COUNT:-4}
   MESSAGING_WORKER_INSTANCE_COUNT: ${MESSAGING_WORKER_INSTANCE_COUNT:-1}
   DB_RESERVED_CONNECTIONS: ${DB_RESERVED_CONNECTIONS:-5}
 
@@ -191,7 +191,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-  worker:
+  worker: &celery-worker
     profiles: ["worker"]
     build:
       context: ..
@@ -211,7 +211,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       AI_ENABLED: ${AI_ENABLED:-false}
       AI_COMPATIBLE_BASE_URL: ${AI_COMPATIBLE_BASE_URL:-}
-    command: ["python", "-m", "backend.workers.run_worker"]
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "general"]
     stop_grace_period: 31m
     healthcheck:
       test:
@@ -223,7 +223,7 @@ services:
           client = redis.Redis.from_url(
             os.environ["REDIS_URL"], socket_connect_timeout=2, socket_timeout=2
           );
-          healthy = client.exists("ga:worker:health:" + socket.gethostname());
+          healthy = next(client.scan_iter(match="ga:worker:health:*@" + socket.gethostname()), None);
           client.close();
           assert healthy
       interval: 20s
@@ -235,6 +235,19 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+  worker-speech:
+    <<: *celery-worker
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech"]
+  worker-meeting-speech:
+    <<: *celery-worker
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "meeting-speech"]
+  worker-meeting-analysis:
+    <<: *celery-worker
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "meeting-analysis"]
+  worker-all:
+    <<: *celery-worker
+    profiles: ["worker-all"]
+    command: ["python", "-m", "backend.workers.run_worker"]
   messaging-worker:
     profiles: ["messaging"]
     build:

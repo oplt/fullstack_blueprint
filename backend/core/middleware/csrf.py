@@ -1,3 +1,4 @@
+import logging
 import secrets
 from urllib.parse import urlsplit
 
@@ -6,6 +7,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
 from backend.core.config import settings
+
+logger = logging.getLogger("backend.authz")
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSRF_EXEMPT_PATHS = {
@@ -22,6 +25,14 @@ ORIGIN_REQUIRED_PATHS = {
     "/api/v1/auth/refresh",
     "/api/v1/auth/logout",
 }
+
+
+def _reject_csrf(reason: str) -> JSONResponse:
+    logger.warning(
+        "csrf_rejected",
+        extra={"event": "csrf_rejected", "operation": reason, "outcome": "rejected"},
+    )
+    return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
 
 
 def _normalize_origin(value: str) -> str | None:
@@ -81,9 +92,9 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         }
         if origin_header or referer_header:
             if request_origin is None or request_origin not in allowed_origins:
-                return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+                return _reject_csrf("origin")
         elif auth_cookie or request.url.path in ORIGIN_REQUIRED_PATHS:
-            return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+            return _reject_csrf("missing_origin")
 
         if request.url.path in CSRF_EXEMPT_PATHS and not auth_cookie:
             return await call_next(request)
@@ -95,6 +106,6 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             or not csrf_header
             or not secrets.compare_digest(csrf_cookie.encode(), csrf_header.encode())
         ):
-            return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+            return _reject_csrf("token")
 
         return await call_next(request)

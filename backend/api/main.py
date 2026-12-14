@@ -19,7 +19,7 @@ from backend.core.observability import setup_observability
 from backend.core.observability.health import health_router
 from backend.core.observability.logging import setup_logging
 
-setup_logging()
+setup_logging(service="api")
 
 app = FastAPI(
     title=settings.APP_NAME,

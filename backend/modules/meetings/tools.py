@@ -66,11 +66,6 @@ class MeetingActionsOutput(BaseModel):
     sources: list[dict] = Field(default_factory=list)
 
 
-def _require_meetings() -> None:
-    if not settings.MEETINGS_ENABLED:
-        raise ToolExecutionDenied("Meeting intelligence is disabled")
-
-
 _EVIDENCE_KEYS = {"segment_id", "speaker", "start_ms", "end_ms", "text"}
 
 
@@ -173,7 +168,7 @@ async def _ensure_meeting_egress(db, detail, context: ToolExecutionContext) -> N
 
 
 async def _meeting_detail(context: ToolExecutionContext, meeting_id: str):
-    _require_meetings()
+
     async with SessionLocal() as db:
         try:
             detail = await MeetingsService(db).get(
@@ -189,7 +184,7 @@ async def _meeting_detail(context: ToolExecutionContext, meeting_id: str):
 
 
 async def search_meetings(payload: MeetingSearchInput, context: ToolExecutionContext):
-    _require_meetings()
+
     async with SessionLocal() as db:
         try:
             meetings, total = await MeetingsService(db).search(
@@ -291,8 +286,6 @@ async def get_meeting_actions(payload: MeetingRefInput, context: ToolExecutionCo
 
 
 def register_meeting_tools(registry: TypedToolRegistry) -> None:
-    if not settings.MEETINGS_ENABLED:
-        return
     read = frozenset({"ai.tool.read"})
     registry.register(
         ToolDefinition(

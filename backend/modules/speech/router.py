@@ -71,6 +71,7 @@ from backend.modules.speech.streaming import (
 router = APIRouter()
 _refresh_live_policy = refresh_live_policy
 IdempotencyKey = Annotated[str | None, Header(alias="Idempotency-Key")]
+_MAX_BATCH_FILES = 5
 
 
 def _service(db: AsyncSession) -> SpeechService:
@@ -189,6 +190,58 @@ async def upload_segment(
         track_id=asset.track_id,
         size_bytes=asset.size_bytes,
     )
+
+
+@router.post(
+    "/recordings/{recording_id}/segments/batch",
+    response_model=list[SegmentUploadResponse],
+    status_code=201,
+)
+async def upload_segment_batch(
+    recording_id: str,
+    files: Annotated[list[UploadFile], File()],
+    start_sequence: Annotated[int, Form(ge=0)],
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> list[SegmentUploadResponse]:
+    if not 1 <= len(files) <= _MAX_BATCH_FILES:
+        raise HTTPException(status_code=422, detail="Batch must contain 1 to 5 audio segments")
+    service = _service(db)
+    total_bytes = 0
+    parts: list[tuple[bytes, str]] = []
+    for file in files:
+        remaining = settings.STT_MAX_SEGMENT_BYTES - total_bytes
+        data = await file.read(remaining + 1)
+        await file.close()
+        total_bytes += len(data)
+        if total_bytes > settings.STT_MAX_SEGMENT_BYTES:
+            raise HTTPException(status_code=413, detail="Audio batch is too large")
+        parts.append((data, file.content_type or "application/octet-stream"))
+    result: list[SegmentUploadResponse] = []
+    for offset, (data, content_type) in enumerate(parts):
+        sequence = start_sequence + offset
+        try:
+            asset = await service.upload_segment(
+                recording_id=recording_id,
+                user_id=current_user.id,
+                data=data,
+                content_type=content_type,
+                sequence=sequence,
+                organization_id=organization_id,
+            )
+        except SpeechError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        result.append(
+            SegmentUploadResponse(
+                recording_id=recording_id,
+                asset_id=asset.id,
+                sequence=asset.sequence,
+                track_id=asset.track_id,
+                size_bytes=asset.size_bytes,
+            )
+        )
+    return result
 
 
 @router.post(

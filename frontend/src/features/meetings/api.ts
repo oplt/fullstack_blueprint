@@ -201,3 +201,22 @@ export async function uploadMeetingSegment(
         signal,
     });
 }
+
+/** Batch existing capture fragments without changing their durable sequence numbers. */
+export async function uploadMeetingSegments(
+    recordingId: string,
+    chunks: { blob: Blob; sequence: number }[],
+    signal?: AbortSignal,
+): Promise<void> {
+    const body = new FormData();
+    body.append("start_sequence", String(chunks[0].sequence));
+    for (const chunk of chunks) {
+        const extension = chunk.blob.type.includes("mp4") ? "m4a" : chunk.blob.type.includes("ogg") ? "ogg" : "webm";
+        body.append("files", chunk.blob, `meeting-segment-${chunk.sequence}.${extension}`);
+    }
+    await apiFetch(`/speech/recordings/${encodeURIComponent(recordingId)}/segments/batch`, {
+        method: "POST",
+        body,
+        signal,
+    });
+}

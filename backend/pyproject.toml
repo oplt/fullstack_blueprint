@@ -37,6 +37,7 @@ dependencies = [
     "tzdata>=2026.6",
     "faster-whisper>=1.2.1",
     "numpy>=1.24",
+    "grimp>=3.20",
 ]
 
 [project.optional-dependencies]
@@ -140,16 +141,6 @@ allowed-confusables = ["ı"]
 "alembic/env.py" = ["E402"]
 # Assertions and numeric fixtures are intentional in test code.
 "**/tests/**/*.py" = ["S101", "PLR2004"]
-# These commands produce their documented stdout output as part of the CLI interface.
-"scripts/check_architecture.py" = ["T201"]
-"scripts/check_coverage.py" = ["T201"]  # CLI stdout; local coverage.xml report
-"scripts/check_test_evidence.py" = ["T201"]
-"scripts/check_rag_evaluation.py" = ["T201"]  # CLI stdout; local JSON report gate
-# CLI stdout; subprocess runs repo-controlled make stage targets, never user input.
-"scripts/run_stage_matrix.py" = ["T201", "S603"]
-"scripts/check_db.py" = ["T201"]
-"scripts/import_legacy_speech_manifests.py" = ["T201"]
-"scripts/validate_openapi.py" = ["T201"]
 "tests/benchmarks/rag/chunking_experiments.py" = ["T201"]
 "tests/benchmarks/rag/citation_entailment_experiment.py" = ["T201"]
 "tests/benchmarks/rag/rerank_experiments.py" = ["T201"]
@@ -251,6 +242,7 @@ dev = [
     "hypothesis>=6.170.29",
     "schemathesis>=4,<5",
     "mutmut>=3.9,<4",
+    "pytest-queryguard>=1.1.0",
 ]
 
 [tool.uv]
@@ -319,6 +311,9 @@ markers = [
     "ai_cost_controls",
     "answer_quality: answer quality evaluation",
 ]
+queryguard_mode = "fail"
+queryguard_repeat_threshold = 5
+queryguard_index_check = true
 
 [tool.coverage.run]
 branch = true

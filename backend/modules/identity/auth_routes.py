@@ -122,6 +122,10 @@ async def sign_up(
         payload.full_name,
         payload.admin_invite_code,
     )
+    logger.info(
+        "registration_request_accepted",
+        extra={"event": "registration_request_accepted", "outcome": "accepted"},
+    )
     detail = (
         "If the account can be created, a verification email will be sent shortly."
         if settings.REQUIRE_EMAIL_VERIFICATION
@@ -174,6 +178,10 @@ async def sign_in(
     _set_access_cookie(response, access_token)
     _set_refresh_cookie(response, result["refresh_token"])
     _set_csrf_cookie(response, csrf_token)
+    logger.info(
+        "authentication_succeeded",
+        extra={"event": "authentication_succeeded", "outcome": "success"},
+    )
     return AuthSessionResponse(user=_build_user(result["user"]))
 
 
@@ -204,6 +212,7 @@ async def logout(
     if refresh_token:
         service = IdentityService(db)
         await service.logout(refresh_token)
+        logger.info("logout_completed", extra={"event": "logout_completed", "outcome": "success"})
     _clear_auth_cookies(response)
 
 
@@ -228,6 +237,7 @@ async def verify_email(
     )
     service = IdentityService(db)
     await service.verify_email(payload.token)
+    logger.info("email_verified", extra={"event": "email_verified", "outcome": "success"})
 
 
 @router.post("/resend-verification", status_code=204)
@@ -261,12 +271,20 @@ async def forgot_password(
     )
     service = IdentityService(db)
     await service.forgot_password(payload.email)
+    logger.info(
+        "password_reset_request_accepted",
+        extra={"event": "password_reset_request_accepted", "outcome": "accepted"},
+    )
 
 
 @router.post("/reset-password", status_code=204)
 async def reset_password(payload: ResetPasswordRequest, db: AsyncSession = Depends(get_db)):
     service = IdentityService(db)
     await service.reset_password(payload.token, payload.new_password)
+    logger.info(
+        "password_reset_completed",
+        extra={"event": "password_reset_completed", "outcome": "success"},
+    )
 
 
 # ------------------------------------------------------------------ MFA

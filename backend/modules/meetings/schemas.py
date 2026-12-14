@@ -107,7 +107,30 @@ class MeetingResponse(BaseModel):
     created_at: datetime
 
 
+class MeetingProcessingStatus(BaseModel):
+    stage: Literal[
+        "scheduled",
+        "recording",
+        "queued",
+        "transcribing",
+        "transcript_ready",
+        "analyzing",
+        "completed",
+        "failed",
+        "no_speech",
+        "cancelled",
+    ]
+    speech_job_id: str | None = None
+    analysis_run_id: str | None = None
+    retryable: bool = False
+    error_code: str | None = None
+    transcript_available: bool = False
+    transcript_version: int = 0
+    analysis_expected: bool = False
+
+
 class MeetingDetail(MeetingResponse):
+    processing: MeetingProcessingStatus
     topics: list[str] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)

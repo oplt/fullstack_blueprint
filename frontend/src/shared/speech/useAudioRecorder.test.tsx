@@ -62,6 +62,96 @@ describe("useAudioRecorder", () => {
         vi.clearAllMocks();
     });
 
+    it("summarizes a two-hour checkpoint journal without loading every blob at once", async () => {
+        const total = 2 * 60 * 60;
+        let visited = 0;
+        const transactions: Array<{ oncomplete: () => void }> = [];
+        const database = {
+            close: vi.fn(),
+            transaction: () => {
+                const transaction = {
+                    oncomplete: () => undefined,
+                    objectStore: () => ({
+                        index: (name: string) => ({
+                            openCursor: () => {
+                                const request = {
+                                    result: null as null | { value: unknown; continue: () => void },
+                                    onsuccess: () => undefined,
+                                };
+                                let index = 0;
+                                const advance = () => {
+                                    request.result =
+                                        name === "scope" && index < total
+                                            ? {
+                                                  value: {
+                                                      id: "capture",
+                                                      sequence: index,
+                                                      blob: new Blob(["x"]),
+                                                      elapsedMs: index * 1_000,
+                                                      createdAt: 1,
+                                                      expiresAt: Date.now() + 60_000,
+                                                  },
+                                                  continue: () => {
+                                                      index += 1;
+                                                      visited += 1;
+                                                      queueMicrotask(advance);
+                                                  },
+                                              }
+                                            : null;
+                                    request.onsuccess();
+                                    if (!request.result) queueMicrotask(() => transaction.oncomplete());
+                                };
+                                queueMicrotask(advance);
+                                return request;
+                            },
+                        }),
+                        getAll: () => {
+                            throw new Error("Bulk checkpoint load is not allowed");
+                        },
+                    }),
+                };
+                transactions.push(transaction);
+                return transaction;
+            },
+        };
+        vi.stubGlobal("indexedDB", {
+            open: () => {
+                const request = { result: database, onsuccess: () => undefined };
+                queueMicrotask(() => request.onsuccess());
+                return request;
+            },
+        });
+        vi.stubGlobal("IDBKeyRange", { upperBound: vi.fn(), only: vi.fn() });
+        const { result } = renderHook(() => useAudioRecorder(undefined, { recoveryScope: "user:meeting" }));
+
+        const recoveries = await result.current.listRecoveries();
+
+        expect(visited).toBe(total);
+        expect(recoveries[0]).toMatchObject({ bytes: total, elapsedMs: (total - 1) * 1_000 });
+        expect(transactions).toHaveLength(2);
+    });
+
+    it("stops incremental capture when local checkpoint storage fails", async () => {
+        const { handlers, recorder } = harness();
+        vi.stubGlobal("indexedDB", {
+            open: () => {
+                const request = { error: new Error("Quota exceeded"), onerror: () => undefined };
+                queueMicrotask(() => request.onerror());
+                return request;
+            },
+        });
+        const onChunk = vi.fn();
+        const { result } = renderHook(() => useAudioRecorder(undefined, { recoveryScope: "user:meeting", onChunk }));
+        result.current.waveformRef.current = document.createElement("div");
+        await act(async () => result.current.start());
+
+        act(() => handlers.get("record-data-available")?.(new Blob(["audio"])));
+
+        await waitFor(() => expect(recorder.stopRecording).toHaveBeenCalledOnce());
+        expect(onChunk).toHaveBeenCalledOnce();
+        expect(result.current.recoveryError).toContain("Keep this tab open");
+    });
+
     it("releases the microphone when cancelled while permission is pending", async () => {
         const { track, recorder, wave } = harness();
         let resolveMic: ((value: unknown) => void) | null = null;

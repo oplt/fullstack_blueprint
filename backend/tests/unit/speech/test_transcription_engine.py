@@ -9,7 +9,7 @@ from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.speech import admission, engine
 from backend.modules.speech.engine import TranscriptionEngine
 from backend.modules.speech.media import AudioInfo
-from backend.modules.speech.provider import SpeechError
+from backend.modules.speech.provider import SpeechError, SpeechErrorKind
 from backend.modules.speech.schemas import TranscriptionResponse
 from fastapi import UploadFile
 
@@ -58,6 +58,63 @@ async def test_transcription(monkeypatch, analysis_enabled):
         provider.transcribe.assert_awaited_once_with(normalized, "recording.wav", "audio/wav")
     finally:
         await file.close()
+
+
+@pytest.mark.asyncio
+async def test_silent_meeting_pcm_has_explicit_no_speech_outcome(monkeypatch):
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
+    provider = AsyncMock()
+    provider.transcribe.return_value = TranscriptionResponse(
+        text="hallucinated", provider="test", model="test"
+    )
+
+    with pytest.raises(SpeechError) as error:
+        await TranscriptionEngine(provider).transcribe_pcm_windows(
+            [(b"\x00\x00" * 16_000, 0)],
+            total_duration_seconds=1.0,
+            user_id=None,
+            organization_id=None,
+        )
+
+    assert error.value.kind is SpeechErrorKind.NO_SPEECH
+    provider.transcribe.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_empty_provider_result_has_explicit_no_speech_outcome(monkeypatch):
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
+    provider = AsyncMock()
+    provider.transcribe.return_value = TranscriptionResponse(text="", provider="test", model="test")
+
+    with pytest.raises(SpeechError) as error:
+        await TranscriptionEngine(provider).transcribe_pcm_windows(
+            [(b"\x01\x00" * 16_000, 0)],
+            total_duration_seconds=1.0,
+            user_id=None,
+            organization_id=None,
+        )
+
+    assert error.value.kind is SpeechErrorKind.NO_SPEECH
+    provider.transcribe.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_short_non_silent_window_reaches_provider(monkeypatch):
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
+    provider = AsyncMock()
+    provider.transcribe.return_value = TranscriptionResponse(
+        text="hello", provider="test", model="test"
+    )
+
+    result = await TranscriptionEngine(provider).transcribe_pcm_windows(
+        [(b"\x01\x00" * 160, 0)],
+        total_duration_seconds=0.01,
+        user_id=None,
+        organization_id=None,
+    )
+
+    assert result.response.text == "hello"
+    provider.transcribe.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -192,7 +249,7 @@ async def test_window_policy_tightening_stops_further_remote_audio(monkeypatch):
     refresh = AsyncMock(side_effect=[ProcessingPolicy.CLOUD_ALLOWED, ProcessingPolicy.LOCAL_ONLY])
     with pytest.raises(SpeechError, match="local_only"):
         await TranscriptionEngine(provider).transcribe_pcm_windows(
-            [(b"\0\0", 0), (b"\0\0", 1000)],
+            [(b"\1\0", 0), (b"\1\0", 1000)],
             total_duration_seconds=2,
             user_id="user",
             organization_id="org",

@@ -59,7 +59,6 @@ async def test_meeting_decisions_keep_typed_schema_and_bounded_evidence(monkeypa
 
 @pytest.mark.asyncio
 async def test_inaccessible_meeting_never_returns_evidence(monkeypatch):
-    monkeypatch.setattr(settings, "MEETINGS_ENABLED", True)
     monkeypatch.setattr(
         tools.MeetingsService, "get", AsyncMock(side_effect=RuntimeError("private detail"))
     )
@@ -108,7 +107,6 @@ async def test_meeting_egress_uses_resource_and_org_policy(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_meeting_search_uses_server_side_finalized_filter(monkeypatch):
-    monkeypatch.setattr(settings, "MEETINGS_ENABLED", True)
     search = AsyncMock(return_value=([], 0))
     monkeypatch.setattr(tools.MeetingsService, "search", search)
 

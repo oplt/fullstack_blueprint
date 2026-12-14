@@ -209,7 +209,7 @@ class TranscriptionEngine:
         provider = ""
         model = ""
         language = None
-        processed = 0
+        valid_windows = 0
         async with admission.request_slot():
             lease = await admission.acquire_provider_lease()
             async with admission.hold_slot(lease):
@@ -224,6 +224,9 @@ class TranscriptionEngine:
                 for pcm, start_ms in windows:
                     if not pcm or len(pcm) % 2:
                         continue
+                    valid_windows += 1
+                    if not any(pcm):
+                        continue  # Exact digital silence must not reach a hallucinating model.
                     duration = (len(pcm) // 2) / sample_rate
                     info = AudioInfo(
                         duration_seconds=duration,
@@ -252,11 +255,15 @@ class TranscriptionEngine:
                             for segment in response.segments
                         ]
                     )
-                    processed += 1
-        if processed == 0:
+        if valid_windows == 0:
             raise SpeechError(422, "No audio windows were available")
+        text = " ".join(texts).strip() or " ".join(
+            segment.text.strip() for segment in merged_segments if segment.text.strip()
+        )
+        if not text:
+            raise SpeechError(422, "No speech detected", kind=SpeechErrorKind.NO_SPEECH)
         response = TranscriptionResponse(
-            text=" ".join(texts).strip(),
+            text=text,
             provider=provider or "faster_whisper",
             model=model,
             language=language,
@@ -309,6 +316,8 @@ class TranscriptionEngine:
             info = await self._inspect(audio, filename, limits)
             prometheus_metrics.stt_audio_duration_seconds.observe(info.duration_seconds)
             prometheus_metrics.stt_audio_size_bytes.observe(len(audio))
+            if info.normalized_pcm and not any(info.normalized_pcm):
+                raise SpeechError(422, "No speech detected", kind=SpeechErrorKind.NO_SPEECH)
             response = await self._run_admitted(
                 info,
                 user_id,
@@ -317,6 +326,8 @@ class TranscriptionEngine:
                 enforce_quota,
                 quota_operation_id,
             )
+            if not response.text.strip():
+                raise SpeechError(422, "No speech detected", kind=SpeechErrorKind.NO_SPEECH)
             status = "success"
             return EngineResult(
                 response=response,

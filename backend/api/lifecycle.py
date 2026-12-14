@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from time import perf_counter
 
 from fastapi import FastAPI
@@ -30,6 +30,17 @@ async def _verify_storage_at_startup() -> None:
         logger.warning("Optional object storage unavailable at startup")
 
 
+async def _recover_eager_speech_jobs() -> None:
+    from backend.modules.speech.jobs import recover_speech_jobs  # noqa: PLC0415 - stt-gated
+
+    while True:
+        try:
+            await recover_speech_jobs()
+        except Exception:
+            logger.exception("Eager speech job recovery failed")
+        await asyncio.sleep(settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
     stage = "startup"
@@ -57,6 +68,10 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
             resources.push_async_callback(asyncio.to_thread, shutdown_background_runtime)
 
             log_eager_mode_startup_warning()
+            logger.info(
+                "Background execution mode=%s",
+                "eager" if settings.CELERY_TASK_ALWAYS_EAGER else "celery",
+            )
             if settings.RAG_ENABLED:
                 from backend.modules.rag.config import validate_rag_config  # noqa: PLC0415 - rag-gated
 
@@ -80,6 +95,7 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
 
                 validate_speech_config()
             speech_warmup_task: asyncio.Task | None = None
+            speech_recovery_task: asyncio.Task | None = None
             if settings.STT_ENABLED and settings.STT_PRELOAD_MODEL:
                 from backend.modules.speech.provider import (  # noqa: PLC0415 - stt-gated
                     ConfigurableSpeechProvider,
@@ -119,6 +135,8 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
                     "duration_ms": round((perf_counter() - started) * 1000, 2),
                 },
             )
+            if settings.STT_ENABLED and settings.CELERY_TASK_ALWAYS_EAGER:
+                speech_recovery_task = asyncio.create_task(_recover_eager_speech_jobs())
             try:
                 yield
             finally:
@@ -134,6 +152,10 @@ async def lifespan(_app: FastAPI):  # noqa: C901, PLR0915
                 )
                 if speech_warmup_task is not None and not speech_warmup_task.done():
                     speech_warmup_task.cancel()
+                if speech_recovery_task is not None:
+                    speech_recovery_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await speech_recovery_task
         logger.info(
             "Application shutdown complete",
             extra={

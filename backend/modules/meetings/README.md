@@ -122,7 +122,7 @@ Verified results:
   LangSmith deprecation warnings.
 
 No dependency, migration, OpenAPI or frontend changes were required. Existing
-`MEETINGS_ENABLED`, `MEETING_ANALYSIS_ENABLED` and `MEETING_ANALYSIS_AUTO_START`
+ `MEETING_ANALYSIS_ENABLED` and `MEETING_ANALYSIS_AUTO_START`
 remain rollout/disable controls. Fresh analysis keys include prompt version 2;
 regenerate older analyses to obtain first-person and supersession provenance.
 Optional extra files separate chronological reduction, graph relationships and
@@ -207,8 +207,7 @@ periodic recovery and outbox dispatch remain required for production recovery;
 eager mode is a development convenience, not a substitute for Celery/beat.
 
 To disable new analysis, use `MEETING_ANALYSIS_ENABLED` and
-`MEETING_ANALYSIS_AUTO_START`; `MEETINGS_ENABLED` remains enforced
-by workers. Application rollback can leave the additive column in place. If a
+`MEETING_ANALYSIS_AUTO_START`;  Application rollback can leave the additive column in place. If a
 schema downgrade is required, stop affected workers first: downgrading to `0024`
 drops model checkpoints, so later retries may repeat inference. Meeting records,
 analysis runs and previously published minutes survive that downgrade. No live

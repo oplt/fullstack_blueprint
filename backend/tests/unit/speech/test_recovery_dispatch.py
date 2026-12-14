@@ -1,9 +1,12 @@
 """Recovery dispatch must retain recording mode and ignore deleted recordings."""
 
 import asyncio
+from contextlib import suppress
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+from backend.api import lifecycle
 from backend.core.config import settings
 from backend.core.db import session
 from backend.modules.speech import jobs as speech_jobs
@@ -26,9 +29,10 @@ def test_recovery_dispatch_skips_deleted_recording(monkeypatch) -> None:
         SimpleNamespace(id="deleted-job", recording_id="deleted", user_id="user"),
     ]
     repository = SimpleNamespace(
-        fail_exhausted_jobs=AsyncMock(),
+        fail_exhausted_jobs=AsyncMock(return_value=0),
         list_recoverable_jobs=AsyncMock(return_value=jobs),
         recording_modes_for_recovery=AsyncMock(return_value={"meeting": "meeting"}),
+        record_dispatch_outcome=AsyncMock(return_value=True),
     )
     queue = AsyncMock()
     monkeypatch.setattr(session, "SessionLocal", FakeSession)
@@ -47,3 +51,19 @@ def test_recovery_dispatch_skips_deleted_recording(monkeypatch) -> None:
         job_id="meeting-job",
         queue=settings.CELERY_SPEECH_MEETINGS_QUEUE,
     )
+    repository.record_dispatch_outcome.assert_awaited_once_with("meeting-job", failed=False)
+
+
+@pytest.mark.asyncio
+async def test_eager_recovery_loop_runs_without_celery_worker(monkeypatch) -> None:
+    recover = AsyncMock()
+    monkeypatch.setattr(speech_jobs, "recover_speech_jobs", recover)
+    monkeypatch.setattr(settings, "CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS", 3600)
+    task = asyncio.create_task(lifecycle._recover_eager_speech_jobs())
+    try:
+        await asyncio.sleep(0)
+        recover.assert_awaited_once_with()
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task

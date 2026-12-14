@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, apiFetch, apiFetchStream } from "@/lib/api";
+import { ApiError, apiFetch, apiFetchStream, bumpAuthGeneration } from "@/lib/api";
 
 describe("apiFetch", () => {
     afterEach(() => {
+        bumpAuthGeneration();
+        document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 
     it("normalizes FastAPI validation errors with status and field messages", async () => {
@@ -144,6 +147,147 @@ describe("apiFetch", () => {
             ]);
         } finally {
             document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+        }
+    });
+
+    it("shares a brief successful session probe across writes and rechecks after expiry", async () => {
+        document.cookie = "blueprint_csrf=token; Path=/";
+        let now = 0;
+        vi.spyOn(performance, "now").mockImplementation(() => now);
+        const fetchMock = vi.fn(
+            async (url: string) => new Response(null, { status: url.endsWith("/auth/me") ? 200 : 204 }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        for (let second = 0; second < 60; second += 1) {
+            now = second * 1_000;
+            await apiFetch("/meetings/one/segments", { method: "POST", body: "{}" });
+        }
+
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/auth/me"))).toHaveLength(6);
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/segments"))).toHaveLength(60);
+    });
+
+    it("uses a successful bootstrap session check for the first write", async () => {
+        document.cookie = "blueprint_csrf=token; Path=/";
+        const fetchMock = vi.fn(async (url: string) =>
+            url.endsWith("/auth/me") ? Response.json({ id: "user-1" }) : new Response(null, { status: 204 }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        await apiFetch("/auth/me");
+        await apiFetch("/projects", { method: "POST", body: "{}" });
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/me", "/api/v1/projects"]);
+    });
+
+    it("shares a probe without letting one cancelled write cancel another", async () => {
+        document.cookie = "blueprint_csrf=token; Path=/";
+        let releaseProbe = () => {};
+        const probeBarrier = new Promise<void>((resolve) => {
+            releaseProbe = resolve;
+        });
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url.endsWith("/auth/me")) {
+                await probeBarrier;
+                return new Response(null, { status: 200 });
+            }
+            return new Response(null, { status: 204 });
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        const controller = new AbortController();
+        const cancelled = apiFetch("/projects", { method: "POST", signal: controller.signal });
+        const surviving = apiFetch("/projects", { method: "POST" });
+        try {
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+            controller.abort();
+            await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+            releaseProbe();
+            await expect(surviving).resolves.toBeUndefined();
+            expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/me", "/api/v1/projects"]);
+        } finally {
+            releaseProbe();
+        }
+    });
+
+    it("rechecks when another tab rotates the CSRF cookie", async () => {
+        document.cookie = "blueprint_csrf=token0; Path=/";
+        const fetchMock = vi.fn(
+            async (url: string) => new Response(null, { status: url.endsWith("/auth/me") ? 200 : 204 }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        await apiFetch("/projects", { method: "POST" });
+        document.cookie = "blueprint_csrf=token1; Path=/";
+        await apiFetch("/projects", { method: "POST" });
+
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/auth/me"))).toHaveLength(2);
+    });
+
+    it("does not send a write when the CSRF context changes during its probe", async () => {
+        document.cookie = "blueprint_csrf=token0; Path=/";
+        let releaseProbe = () => {};
+        const probeBarrier = new Promise<void>((resolve) => {
+            releaseProbe = resolve;
+        });
+        const fetchMock = vi.fn(async () => {
+            await probeBarrier;
+            return new Response(null, { status: 200 });
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        const write = apiFetch("/projects", { method: "POST" });
+        try {
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+            document.cookie = "blueprint_csrf=token1; Path=/";
+            releaseProbe();
+            await expect(write).rejects.toMatchObject({ name: "AbortError" });
+            expect(fetchMock).toHaveBeenCalledOnce();
+        } finally {
+            releaseProbe();
+        }
+    });
+
+    it("never replays a rejected write and invalidates a cached probe", async () => {
+        document.cookie = "blueprint_csrf=token; Path=/";
+        let writes = 0;
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url.endsWith("/auth/me")) return new Response(null, { status: 200 });
+            writes += 1;
+            return new Response(null, { status: writes === 2 ? 401 : 204 });
+        });
+        vi.stubGlobal("fetch", fetchMock);
+
+        await apiFetch("/projects", { method: "POST", body: "{}" });
+        await expect(apiFetch("/projects", { method: "POST", body: "{}" })).rejects.toMatchObject({ status: 401 });
+        await apiFetch("/projects", { method: "POST", body: "{}" });
+
+        expect(writes).toBe(3);
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/auth/me"))).toHaveLength(2);
+    });
+
+    it("does not send a waiting write after logout changes the identity generation", async () => {
+        document.cookie = "blueprint_csrf=token; Path=/";
+        let releaseProbe = () => {};
+        const probeBarrier = new Promise<void>((resolve) => {
+            releaseProbe = resolve;
+        });
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url.endsWith("/auth/me")) {
+                await probeBarrier;
+                return new Response(null, { status: 200 });
+            }
+            return new Response(null, { status: 204 });
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        const request = apiFetch("/projects", { method: "POST", body: "{}" });
+        try {
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+            bumpAuthGeneration();
+            releaseProbe();
+            await expect(request).rejects.toMatchObject({ name: "AbortError" });
+            expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/v1/auth/me"]);
+        } finally {
+            releaseProbe();
         }
     });
 

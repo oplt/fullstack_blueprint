@@ -2,12 +2,21 @@
 
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.processing_policy import ProcessingPolicy, recording_policy
+from backend.modules.speech.models import SpeechJob
 from backend.modules.speech.repository import SpeechRepository
+from backend.modules.speech.service import FinalizationPreparation, SpeechService
 
-__all__ = ["RecordingSummary", "SpeechAccess", "TranscriptSummary"]
+__all__ = [
+    "FinalizationPreparation",
+    "RecordingSummary",
+    "SpeechAccess",
+    "SpeechJobSummary",
+    "TranscriptSummary",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +28,15 @@ class RecordingSummary:
     mode: str
     status: str
     processing_policy: ProcessingPolicy
+    error_code: str | None = None
+    transcript_version: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechJobSummary:
+    id: str
+    status: str
+    error_code: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +48,23 @@ class TranscriptSummary:
 
 class SpeechAccess:
     def __init__(self, db: AsyncSession):
+        self._db = db
         self._repo = SpeechRepository(db)
+
+    async def prepare_finalization(
+        self, recording_id: str, user_id: str, *, organization_id: str | None
+    ) -> FinalizationPreparation:
+        return await SpeechService(self._db).prepare_finalization(
+            recording_id=recording_id,
+            user_id=user_id,
+            organization_id=organization_id,
+            transcribe=True,
+        )
+
+    async def dispatch_finalization(
+        self, prepared: FinalizationPreparation, *, user_id: str
+    ) -> None:
+        await SpeechService(self._db).dispatch_finalization(prepared, user_id=user_id)
 
     async def get_recording(
         self, recording_id: str, user_id: str, *, organization_id: str | None
@@ -46,7 +80,19 @@ class SpeechAccess:
             row.mode,
             row.status,
             recording_policy(row),
+            row.error_code,
+            row.transcript_version,
         )
+
+    async def latest_transcription_job(self, recording_id: str) -> SpeechJobSummary | None:
+        result = await self._db.execute(
+            select(SpeechJob)
+            .where(SpeechJob.recording_id == recording_id, SpeechJob.job_type != "assemble")
+            .order_by(SpeechJob.created_at.desc(), SpeechJob.id.desc())
+            .limit(1)
+        )
+        row = result.scalar_one_or_none()
+        return SpeechJobSummary(row.id, row.status, row.error_code) if row else None
 
     async def get_transcript_for_user(
         self, transcript_id: str, user_id: str, *, organization_id: str | None

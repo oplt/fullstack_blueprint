@@ -10,6 +10,7 @@ it("shows persisted topics, risks and open questions", () => {
                 id: "meeting",
                 title: "Planning",
                 status: "ready",
+                processing: { stage: "transcript_ready" },
                 created_at: new Date().toISOString(),
                 summary: "We discussed the launch.",
                 topics: ["Launch"],

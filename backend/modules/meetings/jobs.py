@@ -384,12 +384,19 @@ async def queue_meeting_analysis(analysis_run_id: str) -> None:
         job_name="meeting-analysis",
         task_id=analysis_run_id,
     )
+    logger.info(
+        "meeting_analysis_queued",
+        extra={
+            "event": "meeting_analysis_queued",
+            "analysis_run_id": analysis_run_id,
+            "queue": settings.CELERY_MEETING_ANALYSIS_QUEUE,
+            "outcome": "dispatched",
+        },
+    )
 
 
 def analyze_meeting_sync(*, analysis_run_id: str) -> None:
-    logger.info("Meeting analysis started run=%s", analysis_run_id)
     run_async_in_sync_context(execute_meeting_analysis_job(analysis_run_id))
-    logger.info("Meeting analysis finished run=%s", analysis_run_id)
 
 
 def recover_meeting_analysis_jobs_sync(*, limit: int = 100) -> None:

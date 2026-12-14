@@ -12,6 +12,12 @@ def redact_message(message: str) -> str:
     message = message[:4096]
     message = re.sub(r"(?i)(api\.telegram\.org/bot)[^/\s\"]+", r"\1[REDACTED]", message)
     message = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@", r"\1[REDACTED]@", message)
+    message = re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s]+", "[URL]", message)
+    message = re.sub(
+        r"(?i)\b(user(?:_id)?|email|phone|source_message)\s*=\s*[^\s,;]+",
+        r"\1=[REDACTED]",
+        message,
+    )
     message = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [REDACTED]", message)
     message = re.sub(
         r"""(?is)(?<![\w.-])([\w.-]*(?:password|secret|token|api[_-]?key|authorization|cookie)[\w.-]*["']?\s*[:=]).*""",
@@ -84,4 +90,5 @@ class RedactingFilter(logging.Filter):
             record.event = "asgi_lifespan_failed"
         record.msg = redact_message(message)
         record.args = ()
+        record.name = redact_message(record.name)[:128]
         return True

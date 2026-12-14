@@ -1300,6 +1300,7 @@ dependencies = [
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "faster-whisper" },
+    { name = "grimp" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "opentelemetry-api" },
@@ -1412,6 +1413,7 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "pytest-benchmark" },
     { name = "pytest-cov" },
+    { name = "pytest-queryguard" },
     { name = "pytest-timeout" },
     { name = "python-docx" },
     { name = "ruff" },
@@ -1435,6 +1437,7 @@ requires-dist = [
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "faster-whisper", specifier = ">=1.2.1" },
+    { name = "grimp", specifier = ">=3.20" },
     { name = "honcho", marker = "extra == 'dev'", specifier = ">=2.0.0" },
     { name = "httpx" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.170.29" },
@@ -1518,6 +1521,7 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "pytest-benchmark", specifier = ">=5.3.1" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
+    { name = "pytest-queryguard", specifier = ">=1.1.0" },
     { name = "pytest-timeout", specifier = ">=2.4.0" },
     { name = "python-docx" },
     { name = "ruff", specifier = ">=0.11.2" },
@@ -4614,6 +4618,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b1/51/a849f96e117386044471c8ec2bd6cfebacda285da9525c9106aeb28da671/pytest_cov-7.1.0.tar.gz", hash = "sha256:30674f2b5f6351aa09702a9c8c364f6a01c27aae0c1366ae8016160d1efc56b2", size = 55592, upload-time = "2026-03-21T20:11:16.284Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9d/7a/d968e294073affff457b041c2be9868a40c1c71f4a35fcc1e45e5493067b/pytest_cov-7.1.0-py3-none-any.whl", hash = "sha256:a0461110b7865f9a271aa1b51e516c9a95de9d696734a2f71e3e78f46e1d4678", size = 22876, upload-time = "2026-03-21T20:11:14.438Z" },
+]
+
+[[package]]
+name = "pytest-queryguard"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+    { name = "sqlalchemy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/36/95/f82996d40ed6e30447dfebc63ed5495c5cfd28bf44f956b4e96161e19744/pytest_queryguard-1.1.0.tar.gz", hash = "sha256:5e3a6132708203a9ae90e437d7641ad1126662c4eb0885fd4e5255d5ebd95770", size = 1424588, upload-time = "2026-11-20T13:59:46.241Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/63/5e/1d1671fb1b7d2f8faa6a1496cc1d7c2fd98afe378adeafda1416f7f989ba/pytest_queryguard-1.1.0-py3-none-any.whl", hash = "sha256:7b6fa799f99c277605b665df554c1c1829b6b108e763ff589b8d5eb0b5485501", size = 338854, upload-time = "2026-11-20T13:59:44.54Z" },
 ]
 
 [[package]]

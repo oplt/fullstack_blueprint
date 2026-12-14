@@ -43,7 +43,7 @@ export default function MeetingDetailPage() {
             return value;
         });
     const meeting = useMeetingDetail(meetingId);
-    const analysis = useMeetingAnalysis(meetingId, meeting.data?.status);
+    const analysis = useMeetingAnalysis(meetingId, meeting.data?.processing);
     const { queue, retry, cancel } = useMeetingActions(meetingId);
     const [question, setQuestion] = useState("");
     const ask = useMutation({
@@ -68,6 +68,7 @@ export default function MeetingDetailPage() {
         );
     }
     const detail = meeting.data;
+    const processing = detail.processing;
     const analysisRun = analysis.data ?? null;
     const canRecord = detail.status === "scheduled" || detail.status === "recording";
     const busy = queue.isPending || retry.isPending || cancel.isPending;
@@ -81,7 +82,7 @@ export default function MeetingDetailPage() {
                 description="Passive meeting workspace. Recording, analysis and action execution have separate states."
                 status={<Badge variant="outline">{detail.status}</Badge>}
                 primaryAction={
-                    activeAnalysis || canRecord || detail.status === "processing" ? null : (
+                    activeAnalysis || !processing.transcript_available || processing.analysis_expected ? null : (
                         <Button type="button" disabled={busy} onClick={() => queue.mutate()}>
                             <Play className="size-4" /> Analyze
                         </Button>
@@ -102,7 +103,10 @@ export default function MeetingDetailPage() {
                 {canRecord && <MeetingRecorder meetingId={detail.id} recordingId={detail.recording_id ?? null} />}
                 <MeetingAnalysisStatus
                     run={analysisRun}
+                    processing={processing}
+                    discoveryDelayed={meeting.discoveryDelayed}
                     busy={busy}
+                    onRefresh={() => void meeting.refetch()}
                     onRetry={() => void retry.mutate()}
                     onCancel={(runId) => void cancel.mutate(runId)}
                 />
@@ -138,12 +142,7 @@ export default function MeetingDetailPage() {
                                 <MeetingTranscript
                                     key={detail.id}
                                     meetingId={detail.id}
-                                    available={
-                                        !canRecord &&
-                                        (detail.status === "ready" ||
-                                            detail.status === "completed" ||
-                                            Boolean(analysisRun))
-                                    }
+                                    available={Boolean(processing.transcript_available)}
                                 />
                             </SectionCard>
                         </div>
@@ -174,7 +173,7 @@ export default function MeetingDetailPage() {
                                     meetingId={detail.id}
                                     actions={detail.actions ?? []}
                                     participants={detail.participants ?? []}
-                                    disabled={Boolean(activeAnalysis) || detail.status === "processing"}
+                                    disabled={Boolean(activeAnalysis) || !processing.transcript_available}
                                     transcriptVersion={analysisRun?.transcript_version}
                                     unresolvedCommitments={detail.unresolved_commitments ?? []}
                                 />
@@ -187,7 +186,7 @@ export default function MeetingDetailPage() {
                                 title="Ask this meeting"
                                 description="Read-only questions grounded in the canonical finalized transcript."
                             >
-                                {canRecord || detail.status === "processing" ? (
+                                {!processing.transcript_available ? (
                                     <p className="text-sm/5 text-muted-foreground">
                                         Ask Meeting is unavailable until recording and transcription are finalized.
                                     </p>

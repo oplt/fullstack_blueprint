@@ -592,6 +592,9 @@ export type ApiPaths = {
     get: {"operationId":"list_segments_api_v1_speech_recordings__recording_id__segments_get","tags":["speech"]};
     post: {"operationId":"upload_segment_api_v1_speech_recordings__recording_id__segments_post","tags":["speech"]};
   };
+  "/api/v1/speech/recordings/{recording_id}/segments/batch": {
+    post: {"operationId":"upload_segment_batch_api_v1_speech_recordings__recording_id__segments_batch_post","tags":["speech"]};
+  };
   "/api/v1/speech/transcriptions": {
     post: {"operationId":"transcribe_upload_api_v1_speech_transcriptions_post","tags":["speech"]};
   };
@@ -1330,6 +1333,11 @@ export type Body_upload_segment_api_v1_speech_recordings__recording_id__segments
     "track_id"?: string;
   };
 
+export type Body_upload_segment_batch_api_v1_speech_recordings__recording_id__segments_batch_post = {
+    "files": Array<string>;
+    "start_sequence": number;
+  };
+
 export type CalendarItemCreate = {
     "assignee_id"?: string | null;
     "date": string;
@@ -1650,6 +1658,7 @@ export type MeetingDetail = {
     "language"?: string | null;
     "open_questions"?: Array<string>;
     "participants"?: Array<ParticipantResponse>;
+    "processing": MeetingProcessingStatus;
     "project_id"?: string | null;
     "recording_id"?: string | null;
     "risks"?: Array<string>;
@@ -1665,6 +1674,17 @@ export type MeetingDetail = {
 export type MeetingListResponse = {
     "items": Array<MeetingResponse>;
     "total": number;
+  };
+
+export type MeetingProcessingStatus = {
+    "analysis_expected"?: boolean;
+    "analysis_run_id"?: string | null;
+    "error_code"?: string | null;
+    "retryable"?: boolean;
+    "speech_job_id"?: string | null;
+    "stage": "scheduled" | "recording" | "queued" | "transcribing" | "transcript_ready" | "analyzing" | "completed" | "failed" | "no_speech" | "cancelled";
+    "transcript_available"?: boolean;
+    "transcript_version"?: number;
   };
 
 export type MeetingResponse = {

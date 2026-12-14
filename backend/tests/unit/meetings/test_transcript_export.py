@@ -129,6 +129,7 @@ async def test_meeting_detail_exposes_persisted_insights() -> None:
         id="meeting",
         title="Planning",
         status="ready",
+        recording_id=None,
         created_at=datetime.now(UTC),
         metadata_json={
             "analysis": {
@@ -140,7 +141,8 @@ async def test_meeting_detail_exposes_persisted_insights() -> None:
     )
     service = meetings_service.MeetingsService(SimpleNamespace())
     service._owned = AsyncMock(return_value=meeting)
-    service._refresh_processing_state = AsyncMock()
+    service._refresh_processing_state = AsyncMock(return_value=None)
+    service.repo.get_latest_analysis_run = AsyncMock(return_value=None)
     service.repo.list_participants = AsyncMock(return_value=[])
     service.repo.list_decisions = AsyncMock(return_value=[])
     service.repo.list_actions = AsyncMock(return_value=[])

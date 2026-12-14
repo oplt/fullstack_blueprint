@@ -21,7 +21,11 @@ from backend.core.observability.schemas import (
     ObservabilityStatusItem,
     ObservabilityToolLink,
 )
-from backend.core.observability.worker_health import healthy_worker_count, queue_depths
+from backend.core.observability.worker_health import (
+    missing_required_queues,
+    queue_depths,
+    worker_queue_snapshot,
+)
 
 TECHNICAL_ACCESS_REQUIRED = True
 logger = logging.getLogger(__name__)
@@ -193,7 +197,7 @@ class ObservabilityService:
 
     async def _worker_status(self, checked_at: str) -> ObservabilityStatusItem:
         try:
-            count, depths = await asyncio.gather(healthy_worker_count(), queue_depths())
+            (count, queues), depths = await asyncio.gather(worker_queue_snapshot(), queue_depths())
             try:
                 from backend.core.observability import prometheus_metrics  # noqa: PLC0415 - optional metrics
 
@@ -202,9 +206,13 @@ class ObservabilityService:
             except (ImportError, AttributeError, ValueError) as exc:
                 logger.debug("Worker queue metrics unavailable error_type=%s", type(exc).__name__)
             total_depth = sum(depths.values())
+            missing = missing_required_queues(queues, self._settings)
             return ObservabilityStatusItem(
-                status="healthy" if count else "degraded",
-                detail=f"{count} worker(s) reporting healthy",
+                status="healthy"
+                if self._settings.CELERY_TASK_ALWAYS_EAGER or (count and not missing)
+                else "degraded",
+                detail=f"{count} worker(s) reporting healthy; "
+                f"missing required queues: {', '.join(missing) if missing else 'none'}",
                 queue_depth=total_depth,
                 last_checked_at=checked_at,
             )

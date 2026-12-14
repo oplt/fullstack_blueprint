@@ -7,7 +7,7 @@ from sqlalchemy import text
 from backend.core.cache import ping_redis, redis_client
 from backend.core.config import settings
 from backend.core.db.session import engine
-from backend.core.observability.worker_health import healthy_worker_count
+from backend.core.observability.worker_health import missing_required_queues, worker_queue_snapshot
 from backend.core.storage import object_storage
 
 health_router = APIRouter(prefix="/health", tags=["health"])
@@ -58,10 +58,13 @@ async def ready():
     if settings.STORAGE_BUCKET or settings.STORAGE_REQUIRED:
         checks["storage"] = await _storage_status()
 
-    if settings.WORKER_HEALTH_REQUIRED:
+    if settings.WORKER_HEALTH_REQUIRED and not settings.CELERY_TASK_ALWAYS_EAGER:
         try:
             async with asyncio.timeout(_HEALTH_CHECK_TIMEOUT_SECONDS):
-                checks["workers"] = "ok" if await healthy_worker_count() > 0 else "error"
+                count, queues = await worker_queue_snapshot()
+                checks["workers"] = (
+                    "ok" if count and not missing_required_queues(queues) else "error"
+                )
         except Exception:
             checks["workers"] = "error"
 
@@ -91,10 +94,17 @@ async def workers():
         raise HTTPException(status_code=404, detail="Not found")
     try:
         async with asyncio.timeout(_HEALTH_CHECK_TIMEOUT_SECONDS):
-            count = await healthy_worker_count()
+            count, queues = await worker_queue_snapshot()
     except Exception:
         return JSONResponse({"status": "error", "workers": 0}, status_code=503)
-    return {"status": "ok" if count else "degraded", "workers": count}
+    missing = missing_required_queues(queues)
+    return {
+        "status": "ok"
+        if settings.CELERY_TASK_ALWAYS_EAGER or (count and not missing)
+        else "degraded",
+        "workers": count,
+        "missing_queues": missing,
+    }
 
 
 @health_router.get("/version")

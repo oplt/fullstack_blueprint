@@ -51,6 +51,7 @@ class SpeechErrorKind(StrEnum):
     TIMEOUT = "timeout"
     CANCELLED = "cancelled"
     INVALID_REQUEST = "invalid_request"
+    NO_SPEECH = "no_speech"
     PROVIDER = "provider"
     UNAVAILABLE = "unavailable"
 

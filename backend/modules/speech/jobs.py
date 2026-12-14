@@ -20,6 +20,7 @@ def transcribe_recording_sync(
     user_id: str,
     job_id: str,
 ) -> None:
+    del recording_id  # The task payload retains the recording for broker compatibility.
     from backend.core.db.session import SessionLocal  # noqa: PLC0415 - avoids import cycle
     from backend.modules.speech.service import SpeechService  # noqa: PLC0415 - avoids import cycle
 
@@ -27,28 +28,7 @@ def transcribe_recording_sync(
         async with SessionLocal() as db:
             await SpeechService(db).execute_job(job_id, user_id)
 
-    try:
-        logger.info(
-            "Speech transcription started recording=%s user=%s job=%s",
-            recording_id,
-            user_id,
-            job_id,
-        )
-        run_async_in_sync_context(_run())
-        logger.info(
-            "Speech transcription completed recording=%s user=%s job=%s",
-            recording_id,
-            user_id,
-            job_id,
-        )
-    except Exception:
-        logger.exception(
-            "Speech transcription failed recording=%s user=%s job=%s",
-            recording_id,
-            user_id,
-            job_id,
-        )
-        raise
+    run_async_in_sync_context(_run())
 
 
 async def queue_recording_transcription(
@@ -64,49 +44,89 @@ async def queue_recording_transcription(
         "job_id": job_id,
     }
     task = resolve_celery_task("transcribe_speech_recording_task")
+    target_queue = queue or settings.CELERY_SPEECH_TRANSCRIBE_QUEUE
+    fields = {"recording_id": recording_id, "job_id": job_id, "queue": target_queue}
+    logger.info(
+        "speech_job_dispatch_attempt", extra={"event": "speech_job_dispatch_attempt", **fields}
+    )
     await dispatch_background_job(
         target=transcribe_recording_sync,
         kwargs=payload,
         celery_task=task,
         celery_kwargs=payload,
-        queue=queue or settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
+        queue=target_queue,
         job_name="speech-transcription",
         task_id=job_id,
     )
+    logger.info("speech_job_dispatched", extra={"event": "speech_job_dispatched", **fields})
 
 
-def recover_speech_jobs_sync(*, limit: int = 100) -> None:
+async def recover_speech_jobs(*, limit: int = 100) -> None:
     from backend.core.db.session import SessionLocal  # noqa: PLC0415 - avoids import cycle
     from backend.modules.speech.repository import SpeechRepository  # noqa: PLC0415
 
-    async def _run() -> None:
-        async with SessionLocal() as db:
-            repo = SpeechRepository(db)
-            await repo.fail_exhausted_jobs(limit=limit)
-            await db.commit()
-            jobs = await repo.list_recoverable_jobs(limit=limit)
-            modes = await repo.recording_modes_for_recovery({job.recording_id for job in jobs})
-            pending = []
-            for job in jobs:
-                mode = modes.get(job.recording_id)
-                if mode is None:
-                    continue  # Recording was deleted after the recoverable-job query.
-                pending.append((job.id, job.recording_id, job.user_id, mode))
-            await db.rollback()
-        for job_id, recording_id, user_id, mode in pending:
-            try:
-                await queue_recording_transcription(
-                    recording_id=recording_id,
-                    user_id=user_id,
-                    job_id=job_id,
-                    queue=settings.CELERY_SPEECH_MEETINGS_QUEUE
-                    if mode == "meeting"
-                    else settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
-                )
-            except Exception:
-                logger.exception("Speech job recovery dispatch failed job=%s", job_id)
+    async with SessionLocal() as db:
+        repo = SpeechRepository(db)
+        exhausted = await repo.fail_exhausted_jobs(limit=limit)
+        if exhausted:
+            from backend.core.observability import prometheus_metrics  # noqa: PLC0415 - worker metric
 
-    run_async_in_sync_context(_run())
+            prometheus_metrics.speech_exhausted_jobs_total.inc(exhausted)
+        await db.commit()
+        jobs = await repo.list_recoverable_jobs(limit=limit)
+        modes = await repo.recording_modes_for_recovery({job.recording_id for job in jobs})
+        pending = []
+        for job in jobs:
+            mode = modes.get(job.recording_id)
+            if mode is None:
+                continue  # Recording was deleted after the recoverable-job query.
+            pending.append((job.id, job.recording_id, job.user_id, mode))
+        await db.rollback()
+    for job_id, recording_id, user_id, mode in pending:
+        failed = False
+        try:
+            await queue_recording_transcription(
+                recording_id=recording_id,
+                user_id=user_id,
+                job_id=job_id,
+                queue=settings.CELERY_SPEECH_MEETINGS_QUEUE
+                if mode == "meeting"
+                else settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
+            )
+        except Exception as exc:
+            failed = True
+            from backend.core.observability import prometheus_metrics  # noqa: PLC0415 - worker metric
+
+            prometheus_metrics.speech_dispatch_failures_total.inc()
+            logger.error(
+                "speech_job_recovery_dispatch_failed",
+                extra={
+                    "event": "speech_job_recovery_dispatch_failed",
+                    "job_id": job_id,
+                    "recording_id": recording_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+        async with SessionLocal() as db:
+            await SpeechRepository(db).record_dispatch_outcome(job_id, failed=failed)
+            await db.commit()
+        if not failed:
+            from backend.core.observability import prometheus_metrics  # noqa: PLC0415 - worker metric
+
+            prometheus_metrics.speech_recovered_jobs_total.inc()
+            logger.info(
+                "speech_job_recovered",
+                extra={
+                    "event": "speech_job_recovered",
+                    "job_id": job_id,
+                    "recording_id": recording_id,
+                    "outcome": "dispatched",
+                },
+            )
+
+
+def recover_speech_jobs_sync(*, limit: int = 100) -> None:
+    run_async_in_sync_context(recover_speech_jobs(limit=limit))
 
 
 def enforce_speech_retention_sync(*, limit: int = 100) -> None:

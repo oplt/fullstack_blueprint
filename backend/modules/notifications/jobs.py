@@ -1,6 +1,7 @@
 import logging
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from time import perf_counter
 
 import aiosmtplib
 
@@ -28,6 +29,7 @@ async def send_email(
         message.attach(MIMEText(text_body, "plain"))
     message.attach(MIMEText(html_body, "html"))
 
+    started = perf_counter()
     try:
         await aiosmtplib.send(
             message,
@@ -38,9 +40,26 @@ async def send_email(
             use_tls=settings.SMTP_TLS,
         )
     except (OSError, aiosmtplib.SMTPException) as exc:
-        logger.warning("SMTP delivery failed error_type=%s", type(exc).__name__)
+        logger.warning(
+            "email_delivery_failed",
+            extra={
+                "event": "email_delivery_failed",
+                "provider": "smtp",
+                "outcome": "failure",
+                "error_type": type(exc).__name__,
+                "duration_ms": round((perf_counter() - started) * 1000, 2),
+            },
+        )
         raise
-    logger.info("Email delivered")
+    logger.info(
+        "email_delivered",
+        extra={
+            "event": "email_delivered",
+            "provider": "smtp",
+            "outcome": "success",
+            "duration_ms": round((perf_counter() - started) * 1000, 2),
+        },
+    )
 
 
 def send_email_sync(*, to: str, subject: str, html_body: str, text_body: str | None = None) -> None:

@@ -108,6 +108,25 @@ worker_queue_depth = Gauge(
     "Approximate messages waiting in a Celery queue",
     ["queue"],
 )
+speech_job_outcomes_total = Counter(
+    "speech_job_outcomes_total",
+    "Durable speech job outcomes",
+    ["outcome"],
+)
+speech_dispatch_failures_total = Counter(
+    "speech_dispatch_failures_total", "Speech job dispatch failures"
+)
+speech_recovered_jobs_total = Counter(
+    "speech_recovered_jobs_total", "Speech jobs redispatched by recovery"
+)
+speech_exhausted_jobs_total = Counter(
+    "speech_exhausted_jobs_total", "Speech jobs with exhausted retry budgets"
+)
+speech_realtime_factor = Histogram(
+    "speech_realtime_factor",
+    "Speech processing time divided by decoded audio duration",
+    buckets=(0.1, 0.25, 0.5, 1, 2, 4, 8, 16, 32),
+)
 webhook_delivery_failures_total = Counter(
     "webhook_delivery_failures_total",
     "Webhook delivery attempts that did not succeed",

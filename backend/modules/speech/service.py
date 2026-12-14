@@ -10,7 +10,9 @@ import os
 import shutil
 import tempfile
 from contextlib import suppress
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from time import perf_counter
 from typing import Any, Literal, cast
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -19,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
+from backend.core.observability import prometheus_metrics
 from backend.core.processing_policy import (
     PolicyViolation,
     ProcessingPolicy,
@@ -56,6 +59,7 @@ from backend.modules.speech.media import (
     remux_to_file,
 )
 from backend.modules.speech.models import (
+    SpeechJob,
     SpeechRecording,
     SpeechSegment,
     SpeechTranscript,
@@ -87,6 +91,18 @@ from backend.modules.speech.schemas import (
 logger = logging.getLogger(__name__)
 _PRIVATE_CACHE_CONTROL = "private, no-store"
 _MAX_IDEMPOTENCY_KEY_LENGTH = 128
+
+
+@dataclass(frozen=True, slots=True)
+class FinalizationPreparation:
+    recording_id: str
+    mode: str
+    job_id: str | None
+    dispatch_due: bool
+    newly_finalized: bool = False
+    job_created: bool = False
+
+
 _CONTENT_TYPE_SUFFIX = {
     "audio/webm": "webm",
     "video/webm": "webm",
@@ -119,6 +135,13 @@ def _sha256_file(path: str) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _asset_file_matches(path: str, size_bytes: int, sha256: str) -> bool:
+    try:
+        return os.path.getsize(path) == size_bytes and _sha256_file(path) == sha256
+    except OSError:
+        return False
 
 
 def _append_and_remove(part: str, target: str) -> None:
@@ -333,6 +356,51 @@ class SpeechService:
         organization_id: str | None = None,
     ) -> FinalizeResponse:
         del idempotency_key
+        try:
+            prepared = await self.prepare_finalization(
+                recording_id=recording_id,
+                user_id=user_id,
+                transcribe=transcribe,
+                organization_id=organization_id,
+            )
+        except Exception:
+            await self.db.rollback()
+            raise
+        try:
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+        await self.dispatch_finalization(prepared, user_id=user_id)
+        refreshed = await self._owned(recording_id, user_id, organization_id)
+        job = (
+            await self.repo.get_job_for_user(
+                prepared.job_id, user_id, organization_id=organization_id
+            )
+            if prepared.job_id is not None
+            else None
+        )
+        transcript = None
+        if job is not None and job.status == "completed" and job.job_type != "assemble":
+            transcript = await self._completed_job_result(job.result_json, refreshed, user_id)
+        if job is not None and job.job_type == "assemble" and job.status == "completed":
+            refreshed = await self._owned(recording_id, user_id, organization_id)
+        return FinalizeResponse(
+            recording=RecordingResponse.model_validate(refreshed),
+            transcript=transcript,
+            job_id=job.id if job else None,
+            job_status=job.status if job else None,
+        )
+
+    async def prepare_finalization(
+        self,
+        *,
+        recording_id: str,
+        user_id: str,
+        transcribe: bool = True,
+        organization_id: str | None = None,
+    ) -> FinalizationPreparation:
+        """Prepare durable recording/job changes without owning the transaction."""
         recording = await self.repo.get_recording_for_update(
             recording_id, user_id, organization_id=organization_id
         )
@@ -355,9 +423,10 @@ class SpeechService:
             "transcribing",
             "completed",
         }:
-            await self.db.rollback()
             raise SpeechError(409, "Recording cannot be finalized in its current state")
         job = None
+        dispatch_due = False
+        job_created = False
         if transcribe:
             job, created = await self.repo.get_or_create_job(
                 recording, idempotency_key=f"finalize:{recording.id}", job_type="transcribe"
@@ -366,56 +435,68 @@ class SpeechService:
                 await self.repo.transition_recording(
                     recording.id, from_statuses=("finalized",), to_status="queued"
                 )
-            await self.db.commit()
-            if created:
-                from backend.modules.speech.jobs import queue_recording_transcription  # noqa: PLC0415
-
-                try:
-                    await queue_recording_transcription(
-                        recording_id=recording.id,
-                        user_id=user_id,
-                        job_id=job.id,
-                        queue=self._queue_for_mode(recording.mode),
-                    )
-                except Exception:
-                    logger.exception("Speech dispatch failed; job=%s", job.id)
+            dispatch_due = self._dispatch_due(job, created=created)
+            job_created = created
         # Finalization without transcription must never create a transcription job.
         elif len(assets) > 1:
             job, created = await self.repo.get_or_create_job(
                 recording, idempotency_key=f"assemble:{recording.id}", job_type="assemble"
             )
-            await self.db.commit()
-            if created:
-                from backend.modules.speech.jobs import queue_recording_transcription  # noqa: PLC0415
-
-                try:
-                    await queue_recording_transcription(
-                        recording_id=recording.id,
-                        user_id=user_id,
-                        job_id=job.id,
-                        queue=self._queue_for_mode(recording.mode),
-                    )
-                except Exception:
-                    logger.exception("Speech assembly dispatch failed; job=%s", job.id)
-        else:
-            await self.db.commit()
-        refreshed = await self._owned(recording.id, user_id, organization_id)
-        job = (
-            await self.repo.get_job_for_user(job.id, user_id, organization_id=organization_id)
-            if job is not None
-            else None
-        )
-        transcript = None
-        if job is not None and job.status == "completed" and job.job_type != "assemble":
-            transcript = await self._completed_job_result(job.result_json, refreshed, user_id)
-        if job is not None and job.job_type == "assemble" and job.status == "completed":
-            refreshed = await self._owned(recording.id, user_id, organization_id)
-        return FinalizeResponse(
-            recording=RecordingResponse.model_validate(refreshed),
-            transcript=transcript,
+            dispatch_due = self._dispatch_due(job, created=created)
+            job_created = created
+        await self.db.flush()
+        return FinalizationPreparation(
+            recording_id=recording.id,
+            mode=recording.mode,
             job_id=job.id if job else None,
-            job_status=job.status if job else None,
+            dispatch_due=dispatch_due,
+            newly_finalized=moved,
+            job_created=job_created,
         )
+
+    async def dispatch_finalization(
+        self, prepared: FinalizationPreparation, *, user_id: str
+    ) -> None:
+        if prepared.newly_finalized:
+            logger.info(
+                "recording_finalized",
+                extra={"event": "recording_finalized", "recording_id": prepared.recording_id},
+            )
+        if prepared.job_created:
+            logger.info(
+                "speech_job_created",
+                extra={
+                    "event": "speech_job_created",
+                    "recording_id": prepared.recording_id,
+                    "job_id": prepared.job_id,
+                },
+            )
+        if not prepared.dispatch_due or prepared.job_id is None:
+            return
+        from backend.modules.speech.jobs import queue_recording_transcription  # noqa: PLC0415
+
+        try:
+            await queue_recording_transcription(
+                recording_id=prepared.recording_id,
+                user_id=user_id,
+                job_id=prepared.job_id,
+                queue=self._queue_for_mode(prepared.mode),
+            )
+        except Exception as exc:
+            prometheus_metrics.speech_dispatch_failures_total.inc()
+            logger.error(
+                "speech_job_dispatch_failed",
+                extra={
+                    "event": "speech_job_dispatch_failed",
+                    "job_id": prepared.job_id,
+                    "recording_id": prepared.recording_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            await self.repo.record_dispatch_outcome(prepared.job_id, failed=True)
+        else:
+            await self.repo.record_dispatch_outcome(prepared.job_id, failed=False)
+        await self.db.commit()
 
     async def transcribe(
         self,
@@ -483,12 +564,24 @@ class SpeechService:
         if job.job_type != "assemble":
             await self.repo.set_recording_status(job.recording_id, "transcribing")
         await self.db.commit()
+        logger.info(
+            "speech_job_started",
+            extra={
+                "event": "speech_job_started",
+                "job_id": job_id,
+                "recording_id": recording_id,
+                "attempt": claim_token,
+                "stage": job.job_type,
+            },
+        )
 
         heartbeat = asyncio.create_task(self._heartbeat_job(job_id, claim_token))
+        transcript_version: int | None = None
         try:
             recording = await self.repo.get_recording_unscoped(job.recording_id)
             if recording is None or recording.user_id != user_id:
                 raise SpeechError(404, "Recording not found")
+            transcript_version = recording.transcript_version
             if recording.deleted_at is not None or recording.status == "deleted":
                 await self.repo.finish_job(job_id, claim_token=claim_token, status="cancelled")
                 await self.db.commit()
@@ -503,9 +596,33 @@ class SpeechService:
                     await self.db.rollback()
                     raise SpeechError(409, "Speech job lease was lost")
                 await self.db.commit()
+                logger.info(
+                    "audio_assembly_completed",
+                    extra={
+                        "event": "audio_assembly_completed",
+                        "job_id": job_id,
+                        "recording_id": recording_id,
+                        "attempt": claim_token,
+                    },
+                )
+                prometheus_metrics.speech_job_outcomes_total.labels(outcome="completed").inc()
                 return None
 
             response, duration_ms = await self._transcribe_recording(recording, user_id)
+            processing_ms = response.processing_ms or 0
+            logger.info(
+                "speech_inference_completed",
+                extra={
+                    "event": "speech_inference_completed",
+                    "job_id": job_id,
+                    "recording_id": recording_id,
+                    "attempt": claim_token,
+                    "duration_ms": processing_ms,
+                    "audio_duration_ms": duration_ms,
+                },
+            )
+            if duration_ms > 0:
+                prometheus_metrics.speech_realtime_factor.observe(processing_ms / duration_ms)
             if not await self.repo.owns_claim(job_id, claim_token):
                 await self.db.rollback()
                 raise SpeechError(409, "Speech job lease was lost")
@@ -525,6 +642,7 @@ class SpeechService:
                 processing_ms=response.processing_ms or 0,
                 created_by_user_id=None,
                 parent_transcript_id=job.parent_transcript_id,
+                expected_version=transcript_version,
             )
             await self.repo.add_segments(
                 transcript,
@@ -545,6 +663,17 @@ class SpeechService:
                 raise SpeechError(409, "Speech job lease was lost")
             await self._enqueue_transcript_finalized(recording, transcript, user_id)
             await self.db.commit()
+            logger.info(
+                "transcript_saved",
+                extra={
+                    "event": "transcript_saved",
+                    "job_id": job_id,
+                    "recording_id": recording_id,
+                    "attempt": claim_token,
+                    "transcript_version": recording.transcript_version,
+                },
+            )
+            prometheus_metrics.speech_job_outcomes_total.labels(outcome="completed").inc()
         except SpeechError as exc:
             await self.db.rollback()
             retryable = exc.kind in {
@@ -570,8 +699,29 @@ class SpeechService:
                     recording_id,
                     "queued" if deferred else "failed",
                     error_code=exc.kind.value,
+                    expected_transcript_version=transcript_version,
                 )
             await self.db.commit()
+            if changed:
+                outcome = (
+                    "no_speech"
+                    if exc.kind == SpeechErrorKind.NO_SPEECH
+                    else "retry"
+                    if deferred
+                    else "failed"
+                )
+                prometheus_metrics.speech_job_outcomes_total.labels(outcome=outcome).inc()
+                logger.warning(
+                    "speech_job_failed",
+                    extra={
+                        "event": "speech_job_failed",
+                        "job_id": job_id,
+                        "recording_id": recording_id,
+                        "attempt": claim_token,
+                        "error_category": exc.kind.value,
+                        "outcome": outcome,
+                    },
+                )
             raise
         except Exception as exc:
             await self.db.rollback()
@@ -583,10 +733,26 @@ class SpeechService:
             )
             if changed:
                 await self.repo.set_recording_status(
-                    recording_id, "failed", error_code="provider_failed"
+                    recording_id,
+                    "failed",
+                    error_code="provider_failed",
+                    expected_transcript_version=transcript_version,
                 )
             await self.db.commit()
-            logger.error("Speech transcription failed: %s", type(exc).__name__)
+            if changed:
+                prometheus_metrics.speech_job_outcomes_total.labels(outcome="failed").inc()
+                logger.error(
+                    "speech_job_failed",
+                    extra={
+                        "event": "speech_job_failed",
+                        "job_id": job_id,
+                        "recording_id": recording_id,
+                        "attempt": claim_token,
+                        "error_category": "provider_failed",
+                        "error_type": type(exc).__name__,
+                        "outcome": "failed",
+                    },
+                )
             raise SpeechError(
                 502, "Speech transcription failed", kind=SpeechErrorKind.PROVIDER
             ) from exc
@@ -659,6 +825,18 @@ class SpeechService:
             raise SpeechError(422, "Audio segments are missing or out of order")
 
     @staticmethod
+    def _dispatch_due(job: SpeechJob, *, created: bool) -> bool:
+        if created:
+            return True
+        now = datetime.now(UTC)
+        return (
+            job.status == "pending"
+            and (job.next_attempt_at is None or job.next_attempt_at <= now)
+            and job.updated_at
+            <= now - timedelta(seconds=settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS)
+        )
+
+    @staticmethod
     def _queue_for_mode(mode: str) -> str:
         if mode == "meeting":
             return settings.CELERY_SPEECH_MEETINGS_QUEUE
@@ -685,6 +863,11 @@ class SpeechService:
         assets = await self.repo.list_assets(recording.id, original_only=True)
         if not assets:
             raise SpeechError(422, "Recording has no audio")
+        self._validate_assets(assets)
+        if sum(asset.size_bytes for asset in assets) != recording.total_audio_bytes:
+            raise SpeechError(
+                422, "Recording audio manifest is incomplete", kind=SpeechErrorKind.INVALID_REQUEST
+            )
         self._require_storage()
         limits = mode_limits(recording.mode)
         # No read transaction or connection is retained during decoding/inference.
@@ -712,7 +895,18 @@ class SpeechService:
         with tempfile.TemporaryDirectory(prefix="speech-window-") as directory:
             media_path = f"{directory}/media.{suffix}"
             pcm_path = f"{directory}/audio.pcm"
+            assembly_started = perf_counter()
             await self._download_assets_to_file(assets, media_path)
+            logger.info(
+                "audio_assembly_completed",
+                extra={
+                    "event": "audio_assembly_completed",
+                    "recording_id": recording.id,
+                    "segment_count": len(assets),
+                    "duration_ms": round((perf_counter() - assembly_started) * 1000, 2),
+                },
+            )
+            decode_started = perf_counter()
             async with admission.media_slot():
                 duration = await prepare_pcm_file(
                     media_path,
@@ -721,6 +915,15 @@ class SpeechService:
                     max_duration_seconds=limits.max_duration_seconds,
                     max_pcm_bytes=int(limits.max_duration_seconds * 16_000 * 2) + 64 * 1024,
                 )
+            logger.info(
+                "audio_decode_completed",
+                extra={
+                    "event": "audio_decode_completed",
+                    "recording_id": recording.id,
+                    "duration_ms": round((perf_counter() - decode_started) * 1000, 2),
+                    "audio_duration_ms": round(duration * 1000),
+                },
+            )
             windows = iter_pcm_windows(
                 pcm_path,
                 window_seconds=settings.STT_WINDOW_SECONDS,
@@ -772,6 +975,12 @@ class SpeechService:
                 raise SpeechError(
                     503, "Recording audio is unavailable", kind=SpeechErrorKind.UNAVAILABLE
                 ) from exc
+            if not await asyncio.to_thread(
+                _asset_file_matches, part, asset.size_bytes, asset.sha256
+            ):
+                raise SpeechError(
+                    503, "Stored audio checksum mismatch", kind=SpeechErrorKind.UNAVAILABLE
+                )
             await asyncio.to_thread(_append_and_remove, part, path)
 
     async def _build_final_audio(
@@ -783,6 +992,7 @@ class SpeechService:
             return existing
         if not assets:
             return None
+        self._validate_assets(assets)
         self._require_storage()
         first = assets[0]
         suffix = _suffix_for(first.content_type)

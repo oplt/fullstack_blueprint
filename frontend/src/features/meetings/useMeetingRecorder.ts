@@ -13,6 +13,7 @@ import {
     startMeeting,
     stopMeeting,
     uploadMeetingSegment,
+    uploadMeetingSegments,
 } from "./api";
 
 const MEETING_LIMITS = {
@@ -22,6 +23,8 @@ const MEETING_LIMITS = {
 };
 const UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 const MAX_PENDING_BYTES = UPLOAD_CHUNK_BYTES * 4;
+const BATCH_CHUNKS = 5;
+const BATCH_WAIT_MS = 5_000;
 const CHUNK_RETRY_DELAYS_MS = [250, 500, 1_000];
 const MAX_RETRY_AFTER_MS = 5_000;
 type Chunk = { blob: Blob; sequence: number };
@@ -117,93 +120,147 @@ function cannotStartCapture(
     return pending || uploading || draining || hasAudio || status === "recording" || status === "paused";
 }
 
+function readyToUpload(queue: Chunk[], pendingBytes: number, nextSequence: number, flush: boolean) {
+    return flush || nextSequence === 0 || queue.length >= BATCH_CHUNKS || pendingBytes >= UPLOAD_CHUNK_BYTES;
+}
+
+function nextBatch(queue: Chunk[]): Chunk[] {
+    const batch: Chunk[] = [];
+    let bytes = 0;
+    for (const chunk of queue) {
+        if (chunk.sequence !== queue[0].sequence + batch.length) break;
+        if (batch.length >= BATCH_CHUNKS || (batch.length && bytes + chunk.blob.size > UPLOAD_CHUNK_BYTES)) break;
+        batch.push(chunk);
+        bytes += chunk.blob.size;
+    }
+    return batch;
+}
+
 export function useMeetingRecorder(meetingId: string, currentRecordingId: string | null, userId?: string) {
     const queryClient = useQueryClient();
     const [error, setError] = useState("");
     const chunkQueue = useRef<Chunk[]>([]);
     const capturedChunks = useRef<Chunk[]>([]);
+    const capturedBytes = useRef(0);
+    const pendingBytes = useRef(0);
+    const batchTimer = useRef<number | null>(null);
     const sessionRef = useRef<UploadSession | null>(null);
     const lifecycleRef = useRef<AbortController | null>(null);
     const drainPromise = useRef<Promise<void> | null>(null);
-    const drainChunksRef = useRef<() => Promise<void>>(async () => undefined);
+    const drainChunksRef = useRef<(flush?: boolean) => Promise<void>>(async () => undefined);
     const stopCaptureRef = useRef<() => void>(() => undefined);
     const backpressureStop = useRef(false);
 
-    const drainChunks = useCallback(async (): Promise<void> => {
-        if (drainPromise.current) return drainPromise.current;
-        const session = sessionRef.current;
-        if (!session?.ready || session.failed || session.controller.signal.aborted) return;
-        // eslint-disable-next-line complexity
-        const run = (async () => {
-            while (sessionRef.current === session && !session.controller.signal.aborted && chunkQueue.current.length) {
-                const item = chunkQueue.current[0]!;
-                if (item.sequence < session.nextSequence) {
-                    chunkQueue.current.shift();
-                    continue;
-                }
-                if (item.sequence > session.nextSequence) {
-                    session.failed = true;
-                    session.failureMessage = "Recorded audio has a missing segment.";
-                    setError(session.failureMessage);
-                    return;
-                }
-                let uploaded = false;
-                let retryAfter = 0;
-                for (const backoff of [0, ...CHUNK_RETRY_DELAYS_MS]) {
-                    if (backoff) await delay(Math.max(backoff, retryAfter), session.controller.signal);
-                    if (sessionRef.current !== session || session.controller.signal.aborted) return;
-                    try {
-                        await uploadMeetingSegment(
-                            session.recordingId,
-                            item.blob,
-                            item.sequence,
-                            session.controller.signal,
-                        );
-                        uploaded = true;
-                        break;
-                    } catch (error) {
-                        retryAfter =
-                            error instanceof ApiError ? Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS) : 0;
-                        if (!retryable(error) || backoff === CHUNK_RETRY_DELAYS_MS.at(-1)) {
-                            session.failed = true;
-                            session.failureMessage = uploadError(error);
-                            if (!session.controller.signal.aborted) setError(session.failureMessage);
-                            return;
-                        }
-                        uploaded = false;
-                    }
-                }
-                if (!uploaded || sessionRef.current !== session || session.controller.signal.aborted) return;
-                session.nextSequence += 1;
-                chunkQueue.current.shift();
-            }
-        })();
-        drainPromise.current = run;
-        try {
-            await run;
-        } finally {
-            drainPromise.current = null;
-        }
+    const scheduleBatch = useCallback(() => {
+        if (batchTimer.current) return;
+        batchTimer.current = window.setTimeout(() => {
+            batchTimer.current = null;
+            void drainChunksRef.current(true);
+        }, BATCH_WAIT_MS);
     }, []);
+
+    const drainChunks = useCallback(
+        async (flush = false): Promise<void> => {
+            if (drainPromise.current) {
+                await drainPromise.current;
+                if (flush && chunkQueue.current.length) return drainChunksRef.current(true);
+                return;
+            }
+            const session = sessionRef.current;
+            if (!session?.ready || session.failed || session.controller.signal.aborted) return;
+            if (!readyToUpload(chunkQueue.current, pendingBytes.current, session.nextSequence, flush)) return;
+            // eslint-disable-next-line complexity
+            const run = (async () => {
+                while (
+                    sessionRef.current === session &&
+                    !session.controller.signal.aborted &&
+                    chunkQueue.current.length
+                ) {
+                    const item = chunkQueue.current[0]!;
+                    if (item.sequence < session.nextSequence) {
+                        chunkQueue.current.shift();
+                        pendingBytes.current -= item.blob.size;
+                        continue;
+                    }
+                    if (item.sequence > session.nextSequence) {
+                        session.failed = true;
+                        session.failureMessage = "Recorded audio has a missing segment.";
+                        setError(session.failureMessage);
+                        return;
+                    }
+                    if (!readyToUpload(chunkQueue.current, pendingBytes.current, session.nextSequence, flush)) return;
+                    const batch = nextBatch(chunkQueue.current);
+                    const batchBytes = batch.reduce((total, chunk) => total + chunk.blob.size, 0);
+                    let uploaded = false;
+                    let retryAfter = 0;
+                    for (const backoff of [0, ...CHUNK_RETRY_DELAYS_MS]) {
+                        if (backoff) await delay(Math.max(backoff, retryAfter), session.controller.signal);
+                        if (sessionRef.current !== session || session.controller.signal.aborted) return;
+                        try {
+                            if (batch.length === 1) {
+                                await uploadMeetingSegment(
+                                    session.recordingId,
+                                    item.blob,
+                                    item.sequence,
+                                    session.controller.signal,
+                                );
+                            } else {
+                                await uploadMeetingSegments(session.recordingId, batch, session.controller.signal);
+                            }
+                            uploaded = true;
+                            break;
+                        } catch (error) {
+                            retryAfter =
+                                error instanceof ApiError ? Math.min(error.retryAfterMs ?? 0, MAX_RETRY_AFTER_MS) : 0;
+                            if (!retryable(error) || backoff === CHUNK_RETRY_DELAYS_MS.at(-1)) {
+                                session.failed = true;
+                                session.failureMessage = uploadError(error);
+                                if (!session.controller.signal.aborted) setError(session.failureMessage);
+                                return;
+                            }
+                            uploaded = false;
+                        }
+                    }
+                    if (!uploaded || sessionRef.current !== session || session.controller.signal.aborted) return;
+                    session.nextSequence += batch.length;
+                    chunkQueue.current.splice(0, batch.length);
+                    pendingBytes.current -= batchBytes;
+                    if (chunkQueue.current.length) scheduleBatch();
+                }
+            })();
+            drainPromise.current = run;
+            try {
+                await run;
+            } finally {
+                drainPromise.current = null;
+            }
+        },
+        [scheduleBatch],
+    );
     useEffect(() => {
         drainChunksRef.current = drainChunks;
     }, [drainChunks]);
 
-    const onChunk = useCallback((blob: Blob, sequence: number) => {
-        if (!lifecycleRef.current || lifecycleRef.current.signal.aborted) return;
-        const chunk = { blob, sequence };
-        capturedChunks.current.push(chunk);
-        chunkQueue.current.push(chunk);
-        if (
-            !backpressureStop.current &&
-            chunkQueue.current.reduce((total, pending) => total + pending.blob.size, 0) > MAX_PENDING_BYTES
-        ) {
-            backpressureStop.current = true;
-            setError("Recording stopped because audio upload fell behind. Keep this tab open and retry the upload.");
-            stopCaptureRef.current();
-        }
-        void drainChunksRef.current();
-    }, []);
+    const onChunk = useCallback(
+        (blob: Blob, sequence: number) => {
+            if (!lifecycleRef.current || lifecycleRef.current.signal.aborted) return;
+            const chunk = { blob, sequence };
+            capturedBytes.current += blob.size;
+            if (!sessionRef.current?.ready) capturedChunks.current.push(chunk);
+            chunkQueue.current.push(chunk);
+            pendingBytes.current += blob.size;
+            if (!backpressureStop.current && pendingBytes.current > MAX_PENDING_BYTES) {
+                backpressureStop.current = true;
+                setError(
+                    "Recording stopped because audio upload fell behind. Keep this tab open and retry the upload.",
+                );
+                stopCaptureRef.current();
+            }
+            scheduleBatch();
+            void drainChunksRef.current();
+        },
+        [scheduleBatch],
+    );
 
     const recorder = useAudioRecorder(MEETING_LIMITS, {
         recoveryScope: userId ? `user:${userId}:meeting:${meetingId}` : undefined,
@@ -271,7 +328,9 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
                 controller: new AbortController(),
             };
             chunkQueue.current = upload.chunks;
-            capturedChunks.current = upload.captured;
+            pendingBytes.current = upload.chunks.reduce((total, chunk) => total + chunk.blob.size, 0);
+            capturedBytes.current = upload.captured.reduce((total, chunk) => total + chunk.blob.size, 0);
+            capturedChunks.current = [];
             backpressureStop.current = false;
             const recovered = await recorder.recoverRecording(id);
             if (signal.aborted) return false;
@@ -282,6 +341,8 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
                 sessionRef.current = null;
                 chunkQueue.current = [];
                 capturedChunks.current = [];
+                pendingBytes.current = 0;
+                capturedBytes.current = 0;
             }
             if (recovered) await refreshRecoveries();
             return recovered;
@@ -313,6 +374,8 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
                 failed: false,
                 controller: new AbortController(),
             };
+            capturedChunks.current = [];
+            if (chunkQueue.current.length) scheduleBatch();
             void drainChunksRef.current();
         } catch (error) {
             if (signal.aborted) return;
@@ -336,6 +399,7 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         lifecycleRef.current = lifecycle;
         return () => {
             lifecycle.abort();
+            if (batchTimer.current) window.clearTimeout(batchTimer.current);
             sessionRef.current?.controller.abort();
             if (lifecycleRef.current === lifecycle) lifecycleRef.current = null;
         };
@@ -351,7 +415,7 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         // eslint-disable-next-line complexity
         void (async () => {
             try {
-                if (!capturedChunks.current.length) {
+                if (!capturedBytes.current) {
                     if (session.nextSequence !== 0) throw new Error("Existing audio cannot use a new segment layout.");
                     for (let offset = 0; offset < audio.size; offset += UPLOAD_CHUNK_BYTES) {
                         const chunk = {
@@ -360,13 +424,16 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
                         };
                         capturedChunks.current.push(chunk);
                         chunkQueue.current.push(chunk);
+                        pendingBytes.current += chunk.blob.size;
                     }
-                } else if (capturedChunks.current.reduce((total, chunk) => total + chunk.blob.size, 0) !== audio.size) {
+                } else if (capturedBytes.current !== audio.size) {
                     throw new Error(
                         "Recorded chunks do not cover the complete audio. The local recording was retained.",
                     );
                 }
-                await drainChunksRef.current();
+                if (batchTimer.current) window.clearTimeout(batchTimer.current);
+                batchTimer.current = null;
+                await drainChunksRef.current(true);
                 if (sessionRef.current !== session || session.controller.signal.aborted) return;
                 if (session.failed || chunkQueue.current.length)
                     throw new Error(session.failureMessage ?? "Audio upload is incomplete. Retry to resume it.");
@@ -384,6 +451,8 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
                 if (sessionRef.current !== session || session.controller.signal.aborted) return;
                 chunkQueue.current = [];
                 capturedChunks.current = [];
+                pendingBytes.current = 0;
+                capturedBytes.current = 0;
                 sessionRef.current = null;
                 reset();
                 await Promise.all([
@@ -423,6 +492,8 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
         try {
             chunkQueue.current = [];
             capturedChunks.current = [];
+            pendingBytes.current = 0;
+            capturedBytes.current = 0;
             backpressureStop.current = false;
             autoScheduled.current = false;
             // Acquire the microphone and start the local capture before the
@@ -483,6 +554,8 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
             setRecordingId(null);
             chunkQueue.current = [];
             capturedChunks.current = [];
+            pendingBytes.current = 0;
+            capturedBytes.current = 0;
             backpressureStop.current = false;
             recorder.reset();
             await refreshRecoveries();

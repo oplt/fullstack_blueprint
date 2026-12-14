@@ -6,6 +6,9 @@ let refreshPromise: Promise<boolean> | null = null;
 const REFRESH_LOCK_NAME = "blueprint-auth-refresh";
 let authGeneration = 0;
 let logoutInProgress = false;
+const SESSION_PROBE_TTL_MS = 10_000;
+let verifiedSession: { generation: number; csrf: string; until: number } | null = null;
+let sessionProbe: { generation: number; csrf: string; promise: Promise<boolean> } | null = null;
 
 export type ApiErrorDetails = {
     status: number;
@@ -38,6 +41,7 @@ export class ApiError extends Error {
  */
 export function bumpAuthGeneration(): number {
     authGeneration += 1;
+    verifiedSession = null;
     return authGeneration;
 }
 
@@ -89,6 +93,30 @@ function isRefreshStale(expectedGeneration: number): boolean {
     return logoutInProgress || expectedGeneration !== authGeneration;
 }
 
+function verifySession(generation: number, csrf: string): Promise<boolean> {
+    if (
+        verifiedSession?.generation === generation &&
+        verifiedSession.csrf === csrf &&
+        performance.now() < verifiedSession.until
+    ) {
+        return Promise.resolve(true);
+    }
+    if (sessionProbe?.generation === generation && sessionProbe.csrf === csrf) return sessionProbe.promise;
+    const pending = hasActiveSession()
+        .catch(() => false)
+        .then((active) => {
+            if (active && !isRefreshStale(generation) && csrf === readCookie(CSRF_COOKIE_NAME)) {
+                verifiedSession = { generation, csrf, until: performance.now() + SESSION_PROBE_TTL_MS };
+            }
+            return active;
+        })
+        .finally(() => {
+            if (sessionProbe?.promise === pending) sessionProbe = null;
+        });
+    sessionProbe = { generation, csrf, promise: pending };
+    return pending;
+}
+
 async function performRefresh(
     expectedGeneration: number,
     skipInitialSessionProbe: boolean,
@@ -113,6 +141,7 @@ async function performRefresh(
 
 async function refreshAccessToken(expectedGeneration: number, skipInitialSessionProbe = false): Promise<boolean> {
     const initialCsrfToken = readCookie(CSRF_COOKIE_NAME);
+    verifiedSession = null;
     try {
         const locks = browserLocks();
         return locks
@@ -132,8 +161,11 @@ async function waitForRefresh(signal?: AbortSignal | null, skipInitialSessionPro
     refreshPromise ??= refreshAccessToken(expectedGeneration, skipInitialSessionProbe).finally(() => {
         refreshPromise = null;
     });
-    if (!signal) return refreshPromise;
-    const pending = refreshPromise;
+    return waitForSharedRequest(refreshPromise, signal);
+}
+
+function waitForSharedRequest(pending: Promise<boolean>, signal?: AbortSignal | null): Promise<boolean> {
+    if (!signal) return pending;
     return new Promise<boolean>((resolve, reject) => {
         const cleanup = () => signal.removeEventListener("abort", abort);
         const abort = () => {
@@ -263,21 +295,44 @@ function isLogoutRequest(path: string): boolean {
     return path.split("?", 1)[0].replace(/\/$/, "") === "/auth/logout";
 }
 
+function needsSessionProbe(path: string, method: string, csrf: string | null): csrf is string {
+    return method !== "GET" && method !== "HEAD" && !path.startsWith("/auth/") && Boolean(csrf);
+}
+
 async function prepareAuthenticatedWrite(path: string, options: RequestInit): Promise<void> {
     const route = path.split("?", 1)[0].replace(/\/$/, "");
     const method = (options.method ?? "GET").toUpperCase();
-    if (method === "GET" || method === "HEAD" || route.startsWith("/auth/") || !readCookie(CSRF_COOKIE_NAME)) {
-        return;
-    }
+    const csrf = readCookie(CSRF_COOKIE_NAME);
+    if (!needsSessionProbe(route, method, csrf)) return;
     options.signal?.throwIfAborted();
-    if (!(await hasActiveSession().catch(() => false))) {
+    const generation = authGeneration;
+    const active = await waitForSharedRequest(verifySession(generation, csrf), options.signal);
+    if (csrf !== readCookie(CSRF_COOKIE_NAME) || isRefreshStale(generation)) {
+        throw new DOMException("Authentication changed", "AbortError");
+    }
+    if (!active) {
         await waitForRefresh(options.signal, true);
     }
     options.signal?.throwIfAborted();
+    if (isRefreshStale(generation)) throw new DOMException("Authentication changed", "AbortError");
+}
+
+function rememberSuccessfulSession(response: Response, path: string, generation: number, csrf: string | null): void {
+    if (
+        response.ok &&
+        path.split("?", 1)[0].replace(/\/$/, "") === "/auth/me" &&
+        csrf &&
+        generation === authGeneration &&
+        csrf === readCookie(CSRF_COOKIE_NAME) &&
+        !logoutInProgress
+    ) {
+        verifiedSession = { generation, csrf, until: performance.now() + SESSION_PROBE_TTL_MS };
+    }
 }
 
 async function requestLogout(path: string, options: RequestInit): Promise<Response> {
     authGeneration += 1;
+    verifiedSession = null;
     logoutInProgress = true;
     try {
         const sendLogout = () => request(path, options);
@@ -316,8 +371,11 @@ async function retryAfterRefresh(
 
 export async function apiFetchStream(path: string, options: RequestInit = {}, retry = true): Promise<Response> {
     await prepareAuthenticatedWrite(path, options);
+    const requestGeneration = authGeneration;
+    const requestCsrf = readCookie(CSRF_COOKIE_NAME);
     let response = isLogoutRequest(path) ? await requestLogout(path, options) : await request(path, options);
     if (response.status === 401 && retry && canRefreshRequest(path, options)) {
+        verifiedSession = null;
         response = await retryAfterRefresh(
             response,
             path,
@@ -325,6 +383,8 @@ export async function apiFetchStream(path: string, options: RequestInit = {}, re
             path.split("?", 1)[0].replace(/\/$/, "") === "/auth/me",
         );
     }
+    if (response.status === 401 || response.status === 403) verifiedSession = null;
+    rememberSuccessfulSession(response, path, requestGeneration, requestCsrf);
     if (!response.ok) throw await parseApiError(response, options.signal);
     return response;
 }

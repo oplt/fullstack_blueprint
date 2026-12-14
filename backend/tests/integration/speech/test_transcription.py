@@ -253,7 +253,9 @@ async def test_worker_closes_read_transaction_and_rechecks_window_access(monkeyp
     db = AsyncMock()
     service = SpeechService(db, storage=_FakeStorage())
     service.repo = AsyncMock()
-    service.repo.list_assets.return_value = [SimpleNamespace(content_type="audio/webm")]
+    service.repo.list_assets.return_value = [
+        SimpleNamespace(track_id="track-0", sequence=0, content_type="audio/webm", size_bytes=1)
+    ]
     service._download_assets_to_file = AsyncMock()
     record = SimpleNamespace(
         id="rec",
@@ -262,6 +264,7 @@ async def test_worker_closes_read_transaction_and_rechecks_window_access(monkeyp
         mode="dictation",
         retention="standard",
         metadata_json={},
+        total_audio_bytes=1,
     )
     lookup = AsyncMock(return_value=record)
     membership = AsyncMock(return_value=False)

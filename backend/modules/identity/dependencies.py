@@ -89,6 +89,10 @@ async def get_authorized_organization_id(
         return
     membership = await OrganizationsRepository(db).get_membership(organization_id, current_user.id)
     if membership is None:
+        logger.warning(
+            "organization_access_denied",
+            extra={"event": "organization_access_denied", "outcome": "rejected"},
+        )
         raise HTTPException(status_code=403, detail="Organization access denied")
     policy = await resolve_for_organization(db, organization_id)
     with use_policy(policy):

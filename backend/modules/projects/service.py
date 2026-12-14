@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import date
 from typing import cast
 
@@ -27,6 +28,8 @@ from backend.modules.projects.schemas import (
     ProjectTaskUpdate,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class ProjectsService:
     def __init__(self, db: AsyncSession):
@@ -45,6 +48,7 @@ class ProjectsService:
         if commit:
             await self.db.refresh(project)
             await self.db.commit()
+            logger.info("project_created", extra={"event": "project_created", "outcome": "success"})
             await invalidate_project_list_cache(owner_id)
         else:
             await self.db.flush()
@@ -140,6 +144,10 @@ class ProjectsService:
         else:
             member = await self.repo.add_member(project.id, member_user.id, payload.role)
         await self.db.commit()
+        logger.info(
+            "project_membership_changed",
+            extra={"event": "project_membership_changed", "outcome": "success"},
+        )
         await self._invalidate_task_view_caches(user_id, member_user.id)
         return ProjectMemberResponse(
             user_id=member_user.id,
@@ -157,6 +165,10 @@ class ProjectsService:
             raise ProjectError(ProjectErrorCode.OWNER_CANNOT_BE_REMOVED)
         await self.repo.delete_member(member)
         await self.db.commit()
+        logger.info(
+            "project_membership_removed",
+            extra={"event": "project_membership_removed", "outcome": "success"},
+        )
         await self._invalidate_task_view_caches(user_id, member_user_id)
 
     async def list_tasks(
@@ -207,6 +219,7 @@ class ProjectsService:
             raise ProjectError(ProjectErrorCode.CREATED_TASK_RELOAD_FAILED)
         if commit:
             await self.db.commit()
+            logger.info("task_created", extra={"event": "task_created", "outcome": "success"})
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
@@ -270,6 +283,7 @@ class ProjectsService:
             raise ProjectError(ProjectErrorCode.UPDATED_TASK_RELOAD_FAILED)
         if commit:
             await self.db.commit()
+            logger.info("task_updated", extra={"event": "task_updated", "outcome": "success"})
             await self._invalidate_project_view_caches(project.id)
         return task_row
 
@@ -285,6 +299,7 @@ class ProjectsService:
             project.id, task.status, start=task.position + 1, delta=-1
         )
         await self.db.commit()
+        logger.info("task_deleted", extra={"event": "task_deleted", "outcome": "success"})
         await self._invalidate_project_view_caches(project.id)
 
     async def move_task(
@@ -338,6 +353,7 @@ class ProjectsService:
             raise ProjectError(ProjectErrorCode.MOVED_TASK_RELOAD_FAILED)
         if commit:
             await self.db.commit()
+            logger.info("task_moved", extra={"event": "task_moved", "outcome": "success"})
             await self._invalidate_project_view_caches(project.id)
         return task_row
 

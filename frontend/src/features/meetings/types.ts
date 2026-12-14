@@ -3,11 +3,13 @@ import type {
     DecisionResponse,
     MeetingAnalysisRunResponse,
     MeetingDetail,
+    MeetingProcessingStatus,
     ParticipantResponse,
 } from "@/lib/generated/types";
 
 export type MeetingFull = MeetingDetail;
 export type MeetingAnalysisRun = MeetingAnalysisRunResponse;
+export type MeetingProcessing = MeetingProcessingStatus;
 export type MeetingDecision = DecisionResponse;
 export type MeetingAction = ActionProposalResponse;
 export type MeetingParticipant = ParticipantResponse;

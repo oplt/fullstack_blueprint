@@ -77,7 +77,7 @@ async def test_worker_resumes_checkpoints_after_publication_failure(monkeypatch,
     engine = create_async_engine(make_url(settings.DATABASE_URL))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(session, "SessionLocal", sessions)
-    for flag in ("MEETINGS_ENABLED", "MEETING_ANALYSIS_ENABLED"):
+    for flag in ("MEETING_ANALYSIS_ENABLED"):
         monkeypatch.setattr(settings, flag, True)
     policy_state = {"policy": ProcessingPolicy.CLOUD_ALLOWED}
 

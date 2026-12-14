@@ -8,6 +8,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import pytest
+from backend.core.config import settings
 from backend.modules.ai.jobs import queue_evaluation_run
 from backend.modules.memory.jobs import queue_turn_memory_extraction
 from backend.modules.notifications.jobs import queue_email
@@ -17,6 +18,7 @@ from backend.workers.async_dispatch import (
     dispatch_background_sync_job,
     resolve_celery_task,
 )
+from backend.workers.run_worker import main as run_worker
 
 _BACKEND_ROOT = next(
     parent for parent in Path(__file__).resolve().parents if parent.name == "backend"
@@ -65,6 +67,52 @@ def _unawaited_dispatch_calls() -> list[str]:
 
 class OptionalWorkerTests(TestCase):
     pytestmark = pytest.mark.worker
+
+    def test_worker_consumes_meeting_speech_queue(self) -> None:
+        with patch("backend.workers.run_worker.celery_app.worker_main") as worker_main:
+            run_worker()
+
+        args = worker_main.call_args.args[0]
+        queues = args[args.index("--queues") + 1].split(",")
+        self.assertIn(settings.CELERY_SPEECH_MEETINGS_QUEUE, queues)
+
+    def test_isolated_worker_profiles_use_only_their_queues(self) -> None:
+        cases = {
+            "general": {settings.CELERY_TASK_DEFAULT_QUEUE, settings.CELERY_EMAIL_QUEUE},
+            "speech": {
+                settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
+                settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
+            },
+            "meeting-speech": {settings.CELERY_SPEECH_MEETINGS_QUEUE},
+            "meeting-analysis": {settings.CELERY_MEETING_ANALYSIS_QUEUE},
+        }
+        for profile, expected in cases.items():
+            with (
+                self.subTest(profile=profile),
+                patch("backend.workers.run_worker.celery_app.worker_main") as worker_main,
+            ):
+                run_worker(["--profile", profile])
+                args = worker_main.call_args.args[0]
+                self.assertEqual(set(args[args.index("--queues") + 1].split(",")), expected)
+                self.assertEqual(args[args.index("--hostname") + 1], f"{profile}@%h")
+                self.assertEqual(args[args.index("--concurrency") + 1], "1")
+
+    def test_worker_accepts_explicit_hostname_and_concurrency(self) -> None:
+        with patch("backend.workers.run_worker.celery_app.worker_main") as worker_main:
+            run_worker(
+                [
+                    "--profile",
+                    "meeting-analysis",
+                    "--hostname",
+                    "analysis-2@host",
+                    "--concurrency",
+                    "2",
+                ]
+            )
+
+        args = worker_main.call_args.args[0]
+        self.assertEqual(args[args.index("--hostname") + 1], "analysis-2@host")
+        self.assertEqual(args[args.index("--concurrency") + 1], "2")
 
     def test_async_dispatch_import_does_not_load_celery_app(self) -> None:
         subprocess.run(
