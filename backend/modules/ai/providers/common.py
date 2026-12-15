@@ -147,6 +147,7 @@ class HttpAiProvider(BaseAiProvider):
             model=request.model,
             operation=operation,
             timeout_seconds=request.timeout_seconds,
+            retry_attempts=1 if request.metadata.get("single_attempt") == "true" else None,
         )
 
 

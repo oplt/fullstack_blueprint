@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import date
+from time import perf_counter
 
 from backend.core.config import settings
 from backend.core.processing_policy import (
@@ -45,6 +47,28 @@ logger = logging.getLogger(__name__)
 
 class MeetingAnalysisUnavailable(Exception):
     """No policy-compliant model or valid structured output is available."""
+
+
+def _single_chunk_fast_path(
+    parts: list[tuple[int, MeetingAnalysis]], segments: list[dict]
+) -> MeetingAnalysis | None:
+    if len(parts) != 1:
+        return None
+    extracted = parts[0][1]
+    if len(extracted.decisions) + len(extracted.commitments) > 1:
+        return None
+    positions = {str(segment["id"]): index for index, segment in enumerate(segments)}
+    reconciled = reconcile_analysis(extracted, positions)
+    validate_candidates([*reconciled.decisions, *reconciled.commitments], segments)
+    # One model pass cannot confirm a high-impact decision or commitment.
+    for decision in reconciled.decisions:
+        if decision.status == "confirmed":
+            decision.status = "unresolved"
+    for commitment in reconciled.commitments:
+        if commitment.status in {"accepted", "suggested"}:
+            commitment.status = "uncertain"
+    downgrade_unsupported_candidates(reconciled, segments)
+    return reconciled
 
 
 class MeetingAnalysisService:
@@ -200,6 +224,7 @@ class MeetingAnalysisService:
             raise MeetingAnalysisUnavailable("Extraction request exceeds the model budget")
         last_error: Exception | None = None
         for attempt in range(1, self.max_attempts + 1):
+            started = perf_counter()
             try:
                 with use_policy(self.policy):
                     response = await self.gateway.generate(request)
@@ -211,6 +236,33 @@ class MeetingAnalysisService:
                         raise MeetingAnalysisUnavailable(
                             "Meeting analysis exceeded the total token budget"
                         )
+                logger.info(
+                    "meeting_extraction_completed",
+                    extra={
+                        "event": "meeting_extraction_completed",
+                        "stage": "extracting",
+                        "provider": provider_key,
+                        "model": model,
+                        "duration_ms": round((perf_counter() - started) * 1000, 2),
+                        "input_tokens": response.usage.input_tokens,
+                        "output_tokens": response.usage.output_tokens,
+                    },
+                )
+                with contextlib.suppress(Exception):
+                    from backend.core.observability.prometheus_metrics import (  # noqa: PLC0415
+                        meeting_analysis_stage_duration_seconds,
+                        meeting_analysis_tokens_total,
+                    )
+
+                    meeting_analysis_stage_duration_seconds.labels(
+                        stage="extracting", outcome="success"
+                    ).observe(perf_counter() - started)
+                    meeting_analysis_tokens_total.labels(direction="input").inc(
+                        response.usage.input_tokens
+                    )
+                    meeting_analysis_tokens_total.labels(direction="output").inc(
+                        response.usage.output_tokens
+                    )
                 return analysis
             except Exception as exc:
                 last_error = exc
@@ -219,7 +271,24 @@ class MeetingAnalysisService:
                     attempt,
                     model,
                     type(exc).__name__,
+                    extra={
+                        "event": "meeting_extraction_failed",
+                        "stage": "extracting",
+                        "provider": provider_key,
+                        "model": model,
+                        "duration_ms": round((perf_counter() - started) * 1000, 2),
+                        "error_type": type(exc).__name__,
+                        "retry_count": attempt - 1,
+                    },
                 )
+                with contextlib.suppress(Exception):
+                    from backend.core.observability.prometheus_metrics import (  # noqa: PLC0415
+                        meeting_analysis_stage_duration_seconds,
+                    )
+
+                    meeting_analysis_stage_duration_seconds.labels(
+                        stage="extracting", outcome="failure"
+                    ).observe(perf_counter() - started)
                 if not isinstance(exc, AiProviderError) or not exc.retryable:
                     break
         raise MeetingAnalysisUnavailable("Meeting chunk extraction failed") from last_error
@@ -277,6 +346,9 @@ class MeetingAnalysisService:
             await asyncio.gather(*tasks, return_exceptions=True)
             raise
         parts.sort(key=lambda item: item[0])
+        fast_result = _single_chunk_fast_path(parts, segments)
+        if fast_result is not None:
+            return fast_result
         try:
             with use_policy(self.policy):
                 merged = await reduce_parts(

@@ -422,6 +422,8 @@ class Settings(BaseSettings):
     MEETING_ANALYSIS_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
     MEETING_ANALYSIS_MAX_OUTPUT_TOKENS: int = Field(default=4000, ge=256, le=16_000)
     MEETING_ANALYSIS_MAX_TOTAL_TOKENS: int = Field(default=200_000, ge=1_000, le=2_000_000)
+    MEETING_ANALYSIS_REQUEST_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=300)
+    MEETING_ANALYSIS_SHORT_RUN_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=900)
 
     # Dedicated speech-adjacent domain modules.
     MEETINGS_DIARIZATION_PROVIDER: str = "none"

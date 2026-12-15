@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from backend.core.config import settings
 from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.ai.contracts import (
     AiMessage,
@@ -39,6 +40,9 @@ async def test_restart_reuses_exact_request_without_repeating_generation():
     await AnalysisCheckpointGateway(
         provider, cached={}, save=save, policy=ProcessingPolicy.LOCAL_ONLY
     ).generate(request())
+    sent = provider.generate.await_args.args[0]
+    assert sent.timeout_seconds == settings.MEETING_ANALYSIS_REQUEST_TIMEOUT_SECONDS
+    assert sent.metadata["single_attempt"] == "true"
     resumed = AnalysisCheckpointGateway(
         provider, cached=cached, save=save, policy=ProcessingPolicy.LOCAL_ONLY
     )

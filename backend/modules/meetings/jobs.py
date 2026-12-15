@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+from contextlib import contextmanager
+from time import perf_counter
 
 from backend.core.config import settings
 from backend.core.processing_policy import (
@@ -26,6 +29,37 @@ from backend.workers.async_dispatch import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _observe_analysis_stage(stage: str, run_id: str):
+    started = perf_counter()
+    outcome = "success"
+    try:
+        yield
+    except Exception:
+        outcome = "failure"
+        raise
+    finally:
+        duration = perf_counter() - started
+        logger.info(
+            "meeting_analysis_stage_complete",
+            extra={
+                "event": "meeting_analysis_stage_complete",
+                "stage": stage,
+                "analysis_run_id": run_id,
+                "outcome": outcome,
+                "duration_ms": round(duration * 1000, 2),
+            },
+        )
+        with contextlib.suppress(Exception):
+            from backend.core.observability.prometheus_metrics import (  # noqa: PLC0415
+                meeting_analysis_stage_duration_seconds,
+            )
+
+            meeting_analysis_stage_duration_seconds.labels(stage=stage, outcome=outcome).observe(
+                duration
+            )
 
 
 class _StaleAnalysisClaim(Exception):
@@ -146,13 +180,6 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                     )
                     return
                 policy = await current_meeting_policy(service, meeting)
-                with use_policy(policy):
-                    await service.index_transcript(
-                        meeting,
-                        transcript,
-                        transcript["segments"],
-                        propagate=True,
-                    )
                 if claimed.prompt_version != MEETING_ANALYSIS_PROMPT_VERSION:
                     raise MeetingAnalysisUnavailable(
                         "Analysis prompt version changed; start a fresh run"
@@ -196,7 +223,10 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                     policy=policy,
                     check=check_context,
                 )
-                analysis_service = MeetingAnalysisService(gateway=gateway, policy=policy)
+                # The durable run owns retries; avoid nested extraction retries.
+                analysis_service = MeetingAnalysisService(
+                    gateway=gateway, policy=policy, max_attempts=1
+                )
                 chunks = analysis_service.plan_chunks(transcript["segments"])
                 updated = await repo.update_analysis_progress(
                     analysis_run_id,
@@ -260,15 +290,23 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                         )
                         await chunk_db.commit()
 
-                with use_policy(policy):
-                    analysis = await analysis_service.analyze(
-                        transcript["segments"],
-                        meeting_date=meeting_local_date(
-                            meeting.started_at or meeting.created_at, meeting.timezone
-                        ),
-                        cached=cached,
-                        on_chunk=on_chunk,
-                    )
+                run_timeout = min(
+                    max(1, settings.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS - 30),
+                    max(
+                        settings.MEETING_ANALYSIS_SHORT_RUN_TIMEOUT_SECONDS,
+                        len(chunks) * settings.MEETING_ANALYSIS_REQUEST_TIMEOUT_SECONDS * 2,
+                    ),
+                )
+                with _observe_analysis_stage("analysis", analysis_run_id), use_policy(policy):
+                    async with asyncio.timeout(run_timeout):
+                        analysis = await analysis_service.analyze(
+                            transcript["segments"],
+                            meeting_date=meeting_local_date(
+                                meeting.started_at or meeting.created_at, meeting.timezone
+                            ),
+                            cached=cached,
+                            on_chunk=on_chunk,
+                        )
                 await repo.update_analysis_progress(
                     analysis_run_id,
                     fencing_token=fencing_token,
@@ -312,17 +350,18 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                         or current_transcript["transcript_version"] != current.transcript_version
                     ):
                         raise MeetingAnalysisUnavailable("Meeting transcript revision changed")
-                    (
-                        published_decisions,
-                        published_actions,
-                        _unresolved,
-                    ) = await publish_service.publish_analysis(
-                        current_meeting,
-                        analysis,
-                        current_transcript["segments"],
-                        transcript_version=current.transcript_version,
-                        commit=False,
-                    )
+                    with _observe_analysis_stage("publication", analysis_run_id):
+                        (
+                            published_decisions,
+                            published_actions,
+                            _unresolved,
+                        ) = await publish_service.publish_analysis(
+                            current_meeting,
+                            analysis,
+                            current_transcript["segments"],
+                            transcript_version=current.transcript_version,
+                            commit=False,
+                        )
                     if not await publish_repo.save_analysis_checkpoint(
                         analysis_run_id,
                         fencing_token=fencing_token,
@@ -429,12 +468,25 @@ def recover_meeting_analysis_jobs_sync(*, limit: int = 100) -> None:
 
 async def handle_transcript_finalized_event(event) -> None:
     from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker boundary
+    from backend.modules.meetings.indexing_jobs import enqueue_transcript_indexing  # noqa: PLC0415
     from backend.modules.meetings.service import MeetingsService  # noqa: PLC0415
 
     payload = event.payload
     async with SessionLocal() as db:
-        await MeetingsService(db).handle_transcript_finalized(
+        service = MeetingsService(db)
+        await service.handle_transcript_finalized(
             recording_id=str(payload["recording_id"]),
             user_id=str(payload["user_id"]),
             transcript_id=str(payload["transcript_id"]),
         )
+        meeting = await service.repo.get_by_recording(
+            str(payload["recording_id"]), str(payload["user_id"])
+        )
+        if meeting is not None and meeting.deleted_at is None:
+            await enqueue_transcript_indexing(
+                db,
+                meeting_id=meeting.id,
+                transcript_id=str(payload["transcript_id"]),
+                version=int(payload["transcript_version"]),
+            )
+            await db.commit()

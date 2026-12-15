@@ -50,6 +50,17 @@ def _process_peak_rss_bytes() -> int | None:
     return int(peak if sys.platform == "darwin" else peak * 1024)
 
 
+def _process_rss_bytes() -> int | None:
+    try:
+        with open("/proc/self/statm") as statm:
+            resident_pages = int(statm.read().split()[1])
+        from os import sysconf  # noqa: PLC0415 - Linux-only process metric
+
+        return resident_pages * int(sysconf("SC_PAGE_SIZE"))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def _task_label(task: Any) -> str:
     name = getattr(task, "name", None) or "unknown"
     return str(name)[-80:]
@@ -149,7 +160,7 @@ def log_task_start(task_id=None, task=None, **_kwargs) -> None:
                         queue_delay_s
                     )
 
-    logger.debug(
+    logger.info(
         "job_start",
         extra={
             "event": "job_start",
@@ -170,6 +181,7 @@ def log_task_complete(task_id=None, task=None, state=None, **_kwargs) -> None:
     duration_ms = duration_s * 1000 if duration_s >= 0 else -1.0
     process_cpu_ms = round((process_time() - context[2]) * 1000, 2) if context else None
     peak_rss_bytes = _process_peak_rss_bytes() if context else None
+    rss_bytes = _process_rss_bytes() if context else None
     label = _task_label(task)
     state_label = str(state or "UNKNOWN")
 
@@ -198,6 +210,7 @@ def log_task_complete(task_id=None, task=None, state=None, **_kwargs) -> None:
                     "duration_ms": round(duration_ms, 2),
                     "process_cpu_ms": process_cpu_ms,
                     "process_peak_rss_bytes": peak_rss_bytes,
+                    "process_rss_bytes": rss_bytes,
                     "outcome": state_label.lower(),
                 },
             )

@@ -84,6 +84,24 @@ def analysis_payload(segment_id: str = "seg-1") -> dict:
 
 
 @pytest.mark.asyncio
+async def test_single_chunk_without_candidates_uses_one_model_call():
+    gateway = _Gateway(MeetingAnalysis(summary="A new project was suggested.").model_dump())
+    service = MeetingAnalysisService(
+        gateway=gateway,
+        policy=ProcessingPolicy.LOCAL_ONLY,
+        chunk_tokens=8000,
+    )
+    transcript = [{**segments()[0], "text": "Start a new project."}]
+
+    result = await service.analyze(transcript, meeting_date=date(2026, 12, 1))
+
+    assert result.summary == "A new project was suggested."
+    assert result.decisions == []
+    assert result.commitments == []
+    assert len(gateway.requests) == 1
+
+
+@pytest.mark.asyncio
 async def test_local_only_meeting_uses_a_compliant_structured_model():
     gateway = _Gateway(analysis_payload())
     service = MeetingAnalysisService(
@@ -98,6 +116,8 @@ async def test_local_only_meeting_uses_a_compliant_structured_model():
 
     assert result.decisions[0].title == "Adopt Keycloak"
     assert result.decisions[0].evidence[0].segment_id == "seg-1"
+    assert result.decisions[0].status == "unresolved"
+    assert len(gateway.requests) == 1
     assert gateway.requests[0].metadata["provider_key"] == "local"
 
 

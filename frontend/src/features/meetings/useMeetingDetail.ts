@@ -8,8 +8,12 @@ import { queryKeys } from "@/lib/queryKeys";
 import { getLatestMeetingAnalysis, getMeeting, getMeetingTranscript } from "./api";
 
 const ACTIVE_DETAIL_STAGES = new Set(["recording", "queued", "transcribing"]);
-const ACTIVE_ANALYSIS_STATUSES = new Set(["queued", "running", "retry"]);
 const ANALYSIS_DISCOVERY_MS = 15_000;
+const ANALYSIS_POLL_MS: Partial<Record<MeetingAnalysisRunResponse["status"], number>> = {
+    queued: 5_000,
+    running: 2_000,
+    retry: 10_000,
+};
 
 type Discovery = { key: string; until: number } | null;
 
@@ -70,7 +74,7 @@ function analysisPollInterval(
     if (!meetingId || !runId) return false;
     if (run?.id === runId) {
         discovery.current = null;
-        return ACTIVE_ANALYSIS_STATUSES.has(run.status) ? 3_000 : false;
+        return ANALYSIS_POLL_MS[run.status] ?? false;
     }
     const key = `${meetingId}:${runId}`;
     if (discovery.current?.key !== key) discovery.current = { key, until: Date.now() + ANALYSIS_DISCOVERY_MS };

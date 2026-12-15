@@ -23,6 +23,45 @@ async def enqueue_minutes_indexing(db, run_id: str) -> None:
     )
 
 
+async def enqueue_transcript_indexing(
+    db, *, meeting_id: str, transcript_id: str, version: int
+) -> None:
+    await record_event(
+        db,
+        DomainEvent(
+            event_type="meetings.transcript.index.v1",
+            aggregate_type="meeting",
+            aggregate_id=meeting_id,
+            producer="meetings",
+            dedupe_key=f"meeting-transcript-index:{transcript_id}:{version}",
+            payload={"meeting_id": meeting_id, "transcript_id": transcript_id, "version": version},
+        ),
+    )
+
+
+async def index_finalized_transcript(event) -> None:
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker boundary
+    from backend.modules.meetings.service import MeetingsService  # noqa: PLC0415
+
+    async with SessionLocal() as db:
+        service = MeetingsService(db)
+        meeting = await service.repo.get_meeting_unscoped(str(event.payload["meeting_id"]))
+        if meeting is None or meeting.deleted_at is not None:
+            return
+        transcript = await service.transcript(meeting.id, meeting.user_id, meeting.organization_id)
+        if (
+            transcript["transcript_id"] != event.payload["transcript_id"]
+            or transcript["transcript_version"] != event.payload["version"]
+        ):
+            return
+        policy = await current_meeting_policy(service, meeting)
+        with use_policy(policy):
+            await service.index_transcript(
+                meeting, transcript, transcript["segments"], propagate=True
+            )
+        await db.commit()
+
+
 async def index_published_meeting(event) -> None:
     from backend.core.db.session import SessionLocal  # noqa: PLC0415 - worker boundary
     from backend.modules.meetings.service import MeetingsService  # noqa: PLC0415

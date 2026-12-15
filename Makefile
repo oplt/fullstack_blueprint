@@ -339,9 +339,13 @@ update: ## Refresh lockfiles and requirements; UPGRADE=1 upgrades allowed versio
 
 dev: _ports _db-check ## Start API/Vite plus Celery worker and Beat; messaging is optional.
 	@$(MAKE) _dev-storage
-	@case "$$DEV_MESSAGING_WORKER" in \
-	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker beat ;; \
-	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker beat messaging-worker ;; \
+	@case "$${DEV_WORKER_MODE:-isolated}" in \
+	 isolated) workers='worker-general worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
+	 shared) workers='worker' ;; \
+	 *) echo 'DEV_WORKER_MODE must be isolated|shared' >&2; exit 2;; esac; \
+	 case "$$DEV_MESSAGING_WORKER" in \
+	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat ;; \
+	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat messaging-worker ;; \
 	 *) echo 'DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
 
 _dev-storage:

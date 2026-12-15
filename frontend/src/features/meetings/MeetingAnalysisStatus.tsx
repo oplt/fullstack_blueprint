@@ -59,6 +59,17 @@ export function MeetingAnalysisStatus({
         );
     }
     const active = run.status === "queued" || run.status === "running" || run.status === "retry";
+    const stageLabel: Record<string, string> = {
+        queued: "Waiting for analysis worker",
+        running: "Analyzing meeting",
+        extracting: "Extracting meeting information",
+        reconciling: "Reviewing decisions and actions",
+        publishing: "Saving meeting analysis",
+        retry: "Retrying analysis",
+        failed: "Analysis failed · transcript preserved",
+        completed: "Analysis completed",
+        cancelled: "Analysis cancelled",
+    };
     return (
         <section
             className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2"
@@ -67,8 +78,9 @@ export function MeetingAnalysisStatus({
             <span className="flex min-w-0 items-center gap-2 text-sm/5">
                 <StatusDot tone={run.status === "failed" ? "danger" : active ? "generating" : "success"} />
                 <span className="min-w-0 truncate">
-                    Analysis: <span className="font-medium">{run.status}</span>
-                    {run.stage && run.stage !== run.status ? ` · ${run.stage}` : ""}
+                    <span className="font-medium">
+                        {stageLabel[run.stage ?? ""] ?? stageLabel[run.status] ?? run.status}
+                    </span>
                 </span>
                 {run.total_chunks > 0 ? (
                     <span className="text-xs text-muted-foreground tabular-nums">

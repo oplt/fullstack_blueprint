@@ -26,6 +26,8 @@ def test_worker_logs_queue_delay_cpu_and_peak_memory(caplog):
     assert completed.duration_ms >= 0
     assert completed.process_cpu_ms >= 0
     assert completed.process_peak_rss_bytes is None or completed.process_peak_rss_bytes > 0
+    assert completed.process_rss_bytes is None or completed.process_rss_bytes > 0
+    assert started.operation == task.name
     output = JsonFormatter().format(completed)
     assert '"process_cpu_ms"' in output
     assert '"process_peak_rss_bytes"' in output

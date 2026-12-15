@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from backend.core.processing_policy import ProcessingPolicy
-from backend.modules.meetings import jobs
+from backend.modules.meetings import indexing_jobs, jobs
 from backend.modules.meetings import service as meetings_service
 from backend.modules.meetings.models import MeetingAnalysisRun
 from backend.modules.meetings.service import MeetingsService
@@ -40,6 +40,25 @@ def _transcript():
         "transcript_version": 2,
         "transcript_digest": "digest-1",
         "segments": [{"id": "seg-1", "start_ms": 0, "end_ms": 1000, "text": "We agreed."}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_transcript_index_event_is_versioned(monkeypatch):
+    recorded = AsyncMock()
+    monkeypatch.setattr(indexing_jobs, "record_event", recorded)
+
+    await indexing_jobs.enqueue_transcript_indexing(
+        object(), meeting_id="meeting-1", transcript_id="transcript-1", version=2
+    )
+
+    event = recorded.await_args.args[1]
+    assert event.event_type == "meetings.transcript.index.v1"
+    assert event.dedupe_key == "meeting-transcript-index:transcript-1:2"
+    assert event.payload == {
+        "meeting_id": "meeting-1",
+        "transcript_id": "transcript-1",
+        "version": 2,
     }
 
 

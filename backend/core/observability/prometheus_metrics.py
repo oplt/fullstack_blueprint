@@ -93,6 +93,17 @@ worker_task_duration_seconds = Histogram(
     ["task", "state"],
     buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 15.0, 60.0, 300.0, 900.0),
 )
+meeting_analysis_stage_duration_seconds = Histogram(
+    "meeting_analysis_stage_duration_seconds",
+    "Meeting analysis stage execution duration",
+    ["stage", "outcome"],
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 15.0, 60.0, 180.0, 360.0),
+)
+meeting_analysis_tokens_total = Counter(
+    "meeting_analysis_tokens_total",
+    "Tokens consumed during meeting analysis extraction",
+    ["direction"],
+)
 worker_tasks_total = Counter(
     "worker_tasks_total",
     "Celery tasks completed",

@@ -107,9 +107,40 @@ it("stops analysis polling when the durable run completes", async () => {
         await act(async () => vi.advanceTimersByTimeAsync(0));
         expect(mocks.latest).toHaveBeenCalledTimes(1);
         status = "completed";
-        await act(async () => vi.advanceTimersByTimeAsync(3_000));
+        await act(async () => vi.advanceTimersByTimeAsync(2_000));
         expect(mocks.latest).toHaveBeenCalledTimes(2);
         await act(async () => vi.advanceTimersByTimeAsync(10_000));
+        expect(mocks.latest).toHaveBeenCalledTimes(2);
+    } finally {
+        unmount();
+        client.clear();
+    }
+});
+
+it.each([
+    ["queued", 5_000],
+    ["retry", 10_000],
+])("polls %s analysis at its own interval", async (status, interval) => {
+    vi.useFakeTimers();
+    mocks.latest.mockResolvedValue({
+        id: "run-1",
+        meeting_id: "meeting",
+        status,
+        stage: status,
+        completed_chunks: 0,
+        total_chunks: 1,
+        created_at: "2026-01-01T00:00:00Z",
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = renderHook(
+        () => useMeetingAnalysis("meeting", processing({ stage: "analyzing", analysis_run_id: "run-1" })),
+        { wrapper: wrapper(client) },
+    );
+    try {
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+        await act(async () => vi.advanceTimersByTimeAsync(interval - 1));
+        expect(mocks.latest).toHaveBeenCalledTimes(1);
+        await act(async () => vi.advanceTimersByTimeAsync(1));
         expect(mocks.latest).toHaveBeenCalledTimes(2);
     } finally {
         unmount();
