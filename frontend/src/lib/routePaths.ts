@@ -31,6 +31,7 @@ export const ROUTES = {
     notifications: "/notifications",
     resetPassword: "/reset-password",
     verifyEmail: "/verify-email",
+    admin: "/admin",
     adminUsers: "/admin/users",
     adminSettings: "/admin/settings",
     adminIntegrations: "/admin/integrations",

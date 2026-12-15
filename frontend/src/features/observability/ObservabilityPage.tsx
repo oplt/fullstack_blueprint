@@ -5,11 +5,10 @@ import { useTabQueryParam } from "@/lib/searchParams";
 import { PageHeader, PageShell, PageTabs, PageToolbar, TabsPanel } from "../../components/PageLayout";
 import { InvestigationContextFields } from "./InvestigationContextFields";
 import { ObservabilityHealthGrid } from "./ObservabilityHealthGrid";
-import { ObservabilityShortcuts } from "./ObservabilityShortcuts";
 import { useObservabilityView } from "./useObservabilityView";
 import { buildGrafanaUrl, openExternalUrl } from "./urlBuilders";
 
-const OBSERVABILITY_TABS = ["context", "health", "shortcuts"] as const;
+const OBSERVABILITY_TABS = ["context", "health"] as const;
 
 export default function ObservabilityPage() {
     const model = useObservabilityView();
@@ -49,7 +48,6 @@ export default function ObservabilityPage() {
                 tabs={[
                     { value: "context", label: "Investigation context" },
                     { value: "health", label: "System health" },
-                    { value: "shortcuts", label: "Shortcuts" },
                 ]}
                 ariaLabel="Observability panels"
                 className="mb-0"
@@ -58,13 +56,11 @@ export default function ObservabilityPage() {
                     <InvestigationContextFields filters={model.filters} setters={model.setters} />
                 </TabsPanel>
                 <TabsPanel value="health">
-                    <ObservabilityHealthGrid healthItems={model.healthItems} statusQuery={model.statusQuery} />
-                </TabsPanel>
-                <TabsPanel value="shortcuts">
-                    <ObservabilityShortcuts
+                    <ObservabilityHealthGrid
                         context={model.context}
-                        isAdmin={model.isAdmin}
+                        healthItems={model.healthItems}
                         linksQuery={model.linksQuery}
+                        statusQuery={model.statusQuery}
                     />
                 </TabsPanel>
             </PageTabs>

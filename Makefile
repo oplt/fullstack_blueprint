@@ -337,7 +337,17 @@ update: ## Refresh lockfiles and requirements; UPGRADE=1 upgrades allowed versio
 	@cd frontend; if [[ $$UPGRADE = 1 ]]; then npm update --package-lock-only --ignore-scripts; else npm install --package-lock-only --ignore-scripts; fi
 	@echo 'Review lockfile changes, then run make install and make check.'
 
-dev: _ports _db-check ## Start API/Vite plus Celery worker and Beat; messaging is optional.
+dev: ## Start one development supervisor per checkout.
+	@mkdir -p .runtime
+	+flock --nonblock --conflict-exit-code 73 .runtime/dev.lock $(MAKE) _dev-run
+
+.PHONY: _dev-run
+_dev-run:
+	@$(BACKEND_PYTHON) -m backend.workers.dev_cleanup
+	+$(MAKE) _dev-services
+
+.PHONY: _dev-services
+_dev-services: _ports _db-check _dev-observability
 	@$(MAKE) _dev-storage
 	@case "$${DEV_WORKER_MODE:-isolated}" in \
 	 isolated) workers='worker-general worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
@@ -347,6 +357,10 @@ dev: _ports _db-check ## Start API/Vite plus Celery worker and Beat; messaging i
 	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat ;; \
 	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat messaging-worker ;; \
 	 *) echo 'DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
+
+.PHONY: _dev-observability
+_dev-observability:
+	$(COMPOSE) up -d --wait --wait-timeout 90 prometheus tempo grafana
 
 _dev-storage:
 	@if "$(BACKEND_PYTHON)" -c 'import sys; from urllib.parse import urlsplit; from backend.core.config import settings; endpoint=urlsplit(settings.STORAGE_ENDPOINT_URL); sys.exit(0 if settings.STORAGE_PROVIDER == "s3" and settings.STORAGE_REQUIRED and settings.STORAGE_BUCKET and endpoint.hostname in {"127.0.0.1", "localhost", "::1"} and endpoint.port == int(sys.argv[1]) else 1)' "$(MINIO_API_PORT)"; then \

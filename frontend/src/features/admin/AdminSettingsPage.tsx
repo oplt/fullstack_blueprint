@@ -21,7 +21,7 @@ function AdminSettingsContent(props: AdminSettingsContentProps) {
         <PageShell width="wide">
             <AdministrationTabs />
             <PageHeader
-                title="Settings"
+                title="Configurations"
                 description="Manage application policies, email preferences, and user-facing limits."
             />
             {props.hasConfigError && (

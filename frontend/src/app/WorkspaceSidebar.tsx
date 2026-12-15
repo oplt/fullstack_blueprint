@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, X } from "lucide-react";
+import { ChevronDown, ChevronRight, LogOut, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -58,33 +58,43 @@ function SidebarAccount({ collapsed, signOut, close }: Pick<SidebarProps, "colla
     const { t } = useTranslation();
     return (
         <div className="border-t border-sidebar-border p-3">
-            <DropdownMenu>
-                <DropdownMenuTrigger
-                    render={
-                        <Button
-                            variant="ghost"
-                            type="button"
-                            className="flex w-full items-center gap-3 rounded-sm p-2 text-left hover:bg-sidebar-accent"
-                            aria-label={t("navigation.openAccountMenu")}
-                        />
-                    }
+            <div className={collapsed ? "flex flex-col items-center gap-1" : "flex items-center gap-1"}>
+                <DropdownMenu>
+                    <DropdownMenuTrigger
+                        render={
+                            <Button
+                                variant="ghost"
+                                type="button"
+                                className={
+                                    collapsed
+                                        ? "flex w-full items-center justify-center rounded-sm p-2 hover:bg-sidebar-accent"
+                                        : "flex min-w-0 flex-1 items-center gap-3 rounded-sm p-2 text-left hover:bg-sidebar-accent"
+                                }
+                                aria-label={t("navigation.openAccountMenu")}
+                            />
+                        }
+                    >
+                        <AccountAvatar />
+                        {!collapsed && <AccountIdentity />}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" side="top" className="w-(--sidebar-width)">
+                        <DropdownMenuItem render={<Link to={ROUTES.profile} onClick={close} />}>
+                            {t("sidebar.profile")}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
+                    className="shrink-0"
+                    aria-label={t("actions.signOut")}
+                    title={collapsed ? t("actions.signOut") : undefined}
+                    onClick={signOut}
                 >
-                    <AccountAvatar />
-                    {!collapsed && <AccountIdentity />}
-                    {!collapsed && (
-                        <ChevronsUpDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-                    )}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top" className="w-(--sidebar-width)">
-                    <DropdownMenuItem render={<Link to={ROUTES.profile} onClick={close} />}>
-                        {t("sidebar.profile")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={signOut} className="gap-2">
-                        <LogOut aria-hidden="true" className="size-3.5" />
-                        {t("actions.signOut")}
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
+                    <LogOut aria-hidden="true" />
+                </Button>
+            </div>
         </div>
     );
 }

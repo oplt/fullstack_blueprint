@@ -12,7 +12,7 @@ type Props = { configData: ConfigSettingsResponse; model: AdminSettingsModel };
 export function ConfigSettingsSection({ configData, model }: Props) {
     return (
         <SectionCard
-            title="Settings"
+            title="Configurations"
             description="Manage application policies, email preferences, and user-facing limits."
             action={
                 <Button

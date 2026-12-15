@@ -1,6 +1,6 @@
 # Local observability
 
-The core development workflow uses application logs and health endpoints. Run Prometheus, Grafana, and Tempo separately when you need metrics and tracing. Start with the configurations in this directory and adjust host ports or storage paths for your installation.
+The core development workflow uses application logs and health endpoints. `make dev` also starts Prometheus, Grafana, and Tempo when metrics and tracing are needed. Start with the configurations in this directory and adjust host ports or storage paths for your installation.
 
 ## Application logs
 
@@ -76,7 +76,9 @@ backend/.venv/bin/python -m pytest -c backend/pyproject.toml backend/tests/unit/
 
 - Prometheus scrapes `http://localhost:8000/metrics` using `prometheus/prometheus.yml`.
 - Tempo reads `tempo/tempo.yml` and accepts local OTLP HTTP on port 4318 and gRPC on port 4317.
-- Grafana uses `grafana/provisioning` and imports the application dashboard from `grafana/dashboards`. Update the dashboard provisioner's local path for your Grafana process.
+- The Compose stack includes Prometheus, Grafana, and Tempo. `make dev` starts them on ports 9090, 3001, and 3200 respectively, and Prometheus scrapes the host-running API through `host.docker.internal`.
+- Grafana uses `grafana/provisioning` and imports the application dashboard from `grafana/dashboards`. Run `make dev` from the repository root to start the configured local stack.
+- Set `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` in `infra/.env` before the first Grafana startup. These configure Grafana's initial admin account; the observability button does not transmit credentials to the browser. Log in once at `http://localhost:3001`, then Grafana keeps the session in its browser cookie.
 
 To enable backend instrumentation and the frontend status page, set:
 

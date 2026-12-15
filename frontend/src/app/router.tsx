@@ -1,11 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useAuth } from "../features/identity/useAuth";
 import AuthHomePage from "../features/identity/AuthHomePage";
 import { AI_LEGACY_REDIRECTS, ROUTES } from "./routes";
+import { sendFrontendTelemetry } from "../lib/webVitals";
 
 const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
 const DashboardPage = lazy(() => import("./dashboard/DashboardPage"));
@@ -73,6 +75,7 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.profile, Component: ProfilePage },
     { path: ROUTES.integrations, Component: IntegrationsPage },
     { path: ROUTES.notifications, Component: NotificationsPage },
+    { path: ROUTES.admin, adminOnly: true, Component: AdminUsersPage },
     { path: ROUTES.adminUsers, adminOnly: true, Component: AdminUsersPage },
     {
         path: ROUTES.adminSettings,
@@ -102,6 +105,16 @@ function PageLoader() {
 
 function SuspensePage({ children }: { children: React.ReactNode }) {
     return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
+}
+
+function FrontendRouteTelemetry() {
+    const location = useLocation();
+
+    useEffect(() => {
+        sendFrontendTelemetry({ event_type: "page_view" });
+    }, [location.pathname]);
+
+    return null;
 }
 
 function NotFoundPage() {
@@ -149,6 +162,7 @@ export function AppRouter() {
 
     return (
         <BrowserRouter>
+            <FrontendRouteTelemetry />
             <Routes>
                 <Route path={ROUTES.home} element={<AuthHomePage />} />
                 <Route

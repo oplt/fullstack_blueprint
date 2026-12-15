@@ -5,6 +5,7 @@ import { ADMIN_ROUTES, AI_LEGACY_REDIRECTS, ROUTES, projectPath } from "./routes
 describe("route contract", () => {
     it("keeps canonical paths and safely builds project deep links", () => {
         expect(ROUTES.dashboard).toBe("/dashboard");
+        expect(ROUTES.admin).toBe("/admin");
         expect(ROUTES.adminIntegrations).toBe("/admin/integrations");
         expect(ROUTES.integrations).toBe("/integrations");
         expect(ROUTES.observability).toBe("/admin/observability");
@@ -21,6 +22,7 @@ describe("route contract", () => {
             { from: "/agent", to: "/ai/agents" },
         ]);
         expect(ADMIN_ROUTES).toEqual([
+            ROUTES.admin,
             ROUTES.adminUsers,
             ROUTES.adminSettings,
             ROUTES.adminIntegrations,

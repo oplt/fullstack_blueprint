@@ -389,6 +389,7 @@ backend/coverage/
 backend/htmlcov/
 
 # Local runtime and frontend test output
+.runtime/
 *.tsbuildinfo
 playwright-report/
 test-results/

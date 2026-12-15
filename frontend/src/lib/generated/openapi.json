@@ -6088,6 +6088,18 @@
             ],
             "title": "Priority"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "reviewed": {
             "default": false,
             "title": "Reviewed",

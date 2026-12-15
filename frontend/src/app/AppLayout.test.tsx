@@ -32,9 +32,11 @@ it("keeps the shell operable when storage is blocked and labels its collapsed an
         );
         await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
         const accountMenu = screen.getByRole("button", { name: "Open account menu" });
+        expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
         accountMenu.focus();
         await user.keyboard("{ArrowDown}");
-        expect(await screen.findByRole("menuitem", { name: "Sign out" })).toBeEnabled();
+        expect(await screen.findByRole("menuitem", { name: "Profile" })).toBeEnabled();
+        expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
         await user.keyboard("{Escape}");
         const nav = screen.getByRole("navigation", { name: "Main navigation" });
         expect(within(nav).getByRole("link", { current: "page" })).toHaveAccessibleName("Overview");

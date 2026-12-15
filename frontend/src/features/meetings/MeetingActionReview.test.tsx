@@ -1,10 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render as renderComponent, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MeetingActionReview } from "./MeetingActionReview";
 import type { MeetingAction } from "./types";
 const execute = vi.hoisted(() => vi.fn().mockResolvedValue({ executed: [], skipped: [], failed: [] }));
 const approve = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const update = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 const identity = vi.hoisted(() => ({ id: "user-1" }));
 vi.mock("@/features/identity/authContext", () => ({ useAuth: () => ({ currentUser: { id: identity.id } }) }));
 const decline = vi.hoisted(() => vi.fn().mockResolvedValue([]));
@@ -13,7 +16,7 @@ vi.mock("./useMeetingActions", () => ({
         approve: { mutateAsync: approve },
         decline: { mutateAsync: decline },
         execute: { mutateAsync: execute },
-        update: { mutateAsync: vi.fn() },
+        update: { mutateAsync: update },
     }),
 }));
 const action: MeetingAction = {
@@ -30,10 +33,22 @@ const action: MeetingAction = {
     parameters_hash: "hash-1",
     evidence_json: [],
 };
+function render(element: ReactElement) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return renderComponent(element, {
+        wrapper: ({ children }: { children: ReactNode }) => (
+            <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+    });
+}
+vi.mock("@/features/projects/api", () => ({
+    listProjects: vi.fn().mockResolvedValue({ items: [{ id: "project-1", name: "Planning" }], total: 1 }),
+}));
 describe("meeting action review safety", () => {
     beforeEach(() => {
         execute.mockClear();
         approve.mockClear();
+        update.mockClear();
         identity.id = "user-1";
         decline.mockClear();
         window.localStorage.clear();
@@ -175,6 +190,26 @@ describe("meeting action review safety", () => {
         await userEvent.click(screen.getByRole("button", { name: "Review task" }));
         await userEvent.click(screen.getByRole("button", { name: "Approve task" }));
         expect(approve).toHaveBeenCalledWith({ actionIds: ["action"], revisions: { action: 1 } });
+        expect(execute).not.toHaveBeenCalled();
+    });
+    it("saves a selected project before approval", async () => {
+        render(
+            <MeetingActionReview
+                meetingId="meeting"
+                actions={[{ ...action, status: "proposed", parameters_json: {} }]}
+            />,
+        );
+        await userEvent.click(screen.getByRole("button", { name: "Review task" }));
+        await screen.findByRole("option", { name: "Planning" });
+        await userEvent.selectOptions(screen.getByRole("combobox", { name: "Project" }), "project-1");
+        expect(screen.getByRole("button", { name: "Approve task" })).toBeDisabled();
+        await userEvent.click(screen.getByRole("button", { name: "Save proposal" }));
+        expect(update).toHaveBeenCalledWith(
+            expect.objectContaining({
+                actionId: "action",
+                payload: expect.objectContaining({ project_id: "project-1", expected_revision: 1 }),
+            }),
+        );
         expect(execute).not.toHaveBeenCalled();
     });
     it.each([false, true])("scopes persisted retries to the actor (switch account: %s)", async (switchAccount) => {

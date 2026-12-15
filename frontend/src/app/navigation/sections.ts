@@ -52,7 +52,7 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
         },
         {
             id: "settings",
-            labelKey: "sidebar.adminSettings",
+            labelKey: "Configurations",
             path: ROUTES.adminSettings,
             icon: Settings,
             adminOnly: true,

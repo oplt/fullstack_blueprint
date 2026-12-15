@@ -96,7 +96,7 @@ it("stops analysis polling when the durable run completes", async () => {
         stage: status,
         completed_chunks: status === "completed" ? 1 : 0,
         total_chunks: 1,
-        created_at: "2026-01-01T00:00:00Z",
+        created_at: new Date().toISOString(),
     }));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { unmount } = renderHook(
@@ -129,7 +129,7 @@ it.each([
         stage: status,
         completed_chunks: 0,
         total_chunks: 1,
-        created_at: "2026-01-01T00:00:00Z",
+        created_at: new Date().toISOString(),
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { unmount } = renderHook(

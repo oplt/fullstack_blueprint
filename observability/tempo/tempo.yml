@@ -6,17 +6,17 @@ distributor:
     otlp:
       protocols:
         grpc:
-          endpoint: "127.0.0.1:4317"
+          endpoint: "0.0.0.0:4317"
         http:
-          endpoint: "127.0.0.1:4318"
+          endpoint: "0.0.0.0:4318"
 
 storage:
   trace:
     backend: local
     wal:
-      path: ./.observability-data/tempo/wal
+      path: /tmp/tempo/wal
     local:
-      path: ./.observability-data/tempo/blocks
+      path: /tmp/tempo/blocks
 
 compactor:
   compaction:

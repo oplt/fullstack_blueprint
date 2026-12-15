@@ -15,6 +15,11 @@ const ANALYSIS_POLL_MS: Partial<Record<MeetingAnalysisRunResponse["status"], num
     retry: 10_000,
 };
 
+function runPollInterval(run: MeetingAnalysisRunResponse) {
+    if (run.status === "queued" && Date.now() - Date.parse(run.created_at) > 30_000) return 10_000;
+    return ANALYSIS_POLL_MS[run.status] ?? false;
+}
+
 type Discovery = { key: string; until: number } | null;
 
 function detailDiscoveryKey(meetingId: string | undefined, processing: MeetingProcessingStatus | undefined) {
@@ -74,7 +79,7 @@ function analysisPollInterval(
     if (!meetingId || !runId) return false;
     if (run?.id === runId) {
         discovery.current = null;
-        return ANALYSIS_POLL_MS[run.status] ?? false;
+        return runPollInterval(run);
     }
     const key = `${meetingId}:${runId}`;
     if (discovery.current?.key !== key) discovery.current = { key, until: Date.now() + ANALYSIS_DISCOVERY_MS };

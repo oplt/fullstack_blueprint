@@ -138,6 +138,7 @@ export async function updateMeetingAction(
     meetingId: string,
     actionId: string,
     payload: {
+        project_id?: string | null;
         expected_revision: number;
         reviewed?: boolean;
         title?: string;

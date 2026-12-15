@@ -1,14 +1,4 @@
-import {
-    Activity,
-    AudioLines,
-    Bot,
-    FolderKanban,
-    LayoutDashboard,
-    Plug,
-    Settings,
-    ShieldCheck,
-    Users,
-} from "lucide-react";
+import { AudioLines, Bot, FolderKanban, LayoutDashboard, ShieldCheck } from "lucide-react";
 
 import { ROUTES } from "../routes";
 import type { NavigationGroupId, NavigationItem } from "./types";
@@ -56,65 +46,14 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         order: 40,
     },
     {
-        id: "settings",
-        labelKey: "sidebar.settings",
-        path: ROUTES.profile,
-        icon: Settings,
-        group: "management",
-        matchPrefixes: [ROUTES.profile, ROUTES.notifications],
-        order: 10,
-    },
-    {
-        id: "integrations",
-        labelKey: "sidebar.integrations",
-        path: ROUTES.integrations,
-        icon: Plug,
-        group: "management",
-        order: 15,
-    },
-    {
         id: "administration",
         labelKey: "sidebar.administration",
-        path: ROUTES.adminUsers,
+        path: ROUTES.admin,
         icon: ShieldCheck,
         group: "management",
         adminOnly: true,
         matchPrefixes: ["/admin"],
         order: 20,
-        children: [
-            {
-                id: "admin-users",
-                labelKey: "sidebar.users",
-                path: ROUTES.adminUsers,
-                icon: Users,
-                group: "management",
-                order: 10,
-            },
-            {
-                id: "admin-settings",
-                labelKey: "sidebar.adminSettings",
-                path: ROUTES.adminSettings,
-                icon: Settings,
-                group: "management",
-                order: 20,
-            },
-            {
-                id: "admin-integrations",
-                labelKey: "sidebar.integrations",
-                path: ROUTES.adminIntegrations,
-                icon: Plug,
-                group: "management",
-                order: 30,
-            },
-            {
-                id: "admin-observability",
-                labelKey: "sidebar.observability",
-                path: ROUTES.observability,
-                icon: Activity,
-                group: "management",
-                order: 40,
-            },
-        ],
     },
 ];
 

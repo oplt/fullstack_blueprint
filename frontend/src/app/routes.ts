@@ -10,6 +10,7 @@ export const AI_LEGACY_REDIRECTS = [
 ] as const;
 
 export const ADMIN_ROUTES = [
+    ROUTES.admin,
     ROUTES.adminUsers,
     ROUTES.adminSettings,
     ROUTES.adminIntegrations,

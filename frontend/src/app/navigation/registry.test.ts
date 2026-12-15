@@ -10,11 +10,7 @@ describe("navigation registry", () => {
             "meetings",
             "ai-studio",
         ]);
-        expect(navigationByGroup("management").map((item) => item.id)).toEqual([
-            "settings",
-            "integrations",
-            "administration",
-        ]);
+        expect(navigationByGroup("management").map((item) => item.id)).toEqual(["administration"]);
     });
 
     it("keeps AI Studio as one navigation item with nested-route matching", () => {
@@ -22,6 +18,13 @@ describe("navigation registry", () => {
         expect(aiStudio?.children).toBeUndefined();
         expect(aiStudio?.path).toBe("/ai");
         expect(aiStudio?.matchPrefixes).toEqual(["/ai"]);
+    });
+
+    it("keeps Administration as a single item linking to the admin overview", () => {
+        const administration = NAVIGATION_REGISTRY.find((item) => item.id === "administration");
+        expect(administration?.children).toBeUndefined();
+        expect(administration?.path).toBe("/admin");
+        expect(administration?.matchPrefixes).toEqual(["/admin"]);
     });
 
     it("uses the sidebar label namespace for visible item names", () => {

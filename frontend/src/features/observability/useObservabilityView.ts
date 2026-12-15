@@ -37,7 +37,10 @@ export function useObservabilityView() {
         context,
         healthItems: buildHealthItems(statusQuery.data),
         isAdmin,
-        technicalAccess: isAdmin && (linksQuery.data?.grafana_base_url.allowed ?? false),
+        technicalAccess:
+            isAdmin &&
+            (linksQuery.data?.grafana_base_url.allowed ?? false) &&
+            statusQuery.data?.grafana.status === "healthy",
     };
 }
 

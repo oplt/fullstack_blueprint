@@ -1,0 +1,11 @@
+{
+  "id": null,
+  "uid": "scheduled-tasks-observability",
+  "title": "Scheduled Tasks Observability",
+  "tags": ["scheduled-tasks", "observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {"id": 1, "type": "text", "title": "Scheduled-task telemetry", "gridPos": {"h": 8, "w": 24, "x": 0, "y": 0}, "options": {"mode": "markdown", "content": "## Scheduled-task telemetry is not instrumented\n\nAdd scheduler run, duration, failure, and missed-run metrics before this dashboard can show periodic task health."}}
+  ]
+}

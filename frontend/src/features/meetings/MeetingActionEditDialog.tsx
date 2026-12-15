@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { listProjects } from "@/features/projects/api";
+import { queryKeys } from "@/lib/queryKeys";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +35,7 @@ export function MeetingActionEditDialog({
     onOpenChange: (open: boolean) => void;
     onApprove?: () => void;
     onSave: (payload: {
+        project_id?: string;
         reviewed: boolean;
         title: string;
         description: string | null;
@@ -41,6 +45,14 @@ export function MeetingActionEditDialog({
     }) => void;
 }) {
     const [title, setTitle] = useState(action?.title ?? "");
+    const initialProject =
+        typeof action?.parameters_json?.project_id === "string" ? action.parameters_json.project_id : "";
+    const [projectId, setProjectId] = useState(initialProject);
+    const projects = useQuery({
+        queryKey: [...queryKeys.projects.all, "action-editor"],
+        queryFn: ({ signal }) => listProjects({ signal }),
+        enabled: Boolean(action && action.action_type === "task.create"),
+    });
     const [description, setDescription] = useState(action?.description ?? "");
     const [assignee, setAssignee] = useState(action?.assignee_id ?? "");
     const [dueDate, setDueDate] = useState(action?.due_date ?? "");
@@ -49,6 +61,7 @@ export function MeetingActionEditDialog({
     );
 
     const changed =
+        projectId !== initialProject ||
         title !== (action?.title ?? "") ||
         description !== (action?.description ?? "") ||
         assignee !== (action?.assignee_id ?? "") ||
@@ -59,6 +72,7 @@ export function MeetingActionEditDialog({
         event.preventDefault();
         if (!action) return;
         onSave({
+            ...(projectId ? { project_id: projectId } : {}),
             reviewed: true,
             title: title.trim(),
             description: description.trim() || null,
@@ -87,6 +101,28 @@ export function MeetingActionEditDialog({
                             onChange={(event) => setTitle(event.currentTarget.value)}
                         />
                     </label>
+                    {action?.action_type === "task.create" ? (
+                        <label className="flex flex-col gap-1 text-sm/5">
+                            <span className="font-medium">Project</span>
+                            <NativeSelect
+                                value={projectId}
+                                onChange={(event) => setProjectId(event.currentTarget.value)}
+                                disabled={projects.isPending || busy}
+                            >
+                                <option value="">Select a project</option>
+                                {initialProject &&
+                                !projects.data?.items.some((project) => project.id === initialProject) ? (
+                                    <option value={initialProject}>Current project</option>
+                                ) : null}
+                                {projects.data?.items.map((project) => (
+                                    <option key={project.id} value={project.id}>
+                                        {project.name}
+                                    </option>
+                                ))}
+                            </NativeSelect>
+                            {projects.isError ? <span role="alert">Projects could not be loaded.</span> : null}
+                        </label>
+                    ) : null}
                     <label className="flex flex-col gap-1 text-sm/5">
                         <span className="font-medium">Description</span>
                         <Textarea

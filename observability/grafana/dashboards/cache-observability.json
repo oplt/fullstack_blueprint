@@ -1,0 +1,11 @@
+{
+  "id": null,
+  "uid": "cache-observability",
+  "title": "Cache Observability",
+  "tags": ["cache", "observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {"id": 1, "type": "text", "title": "Cache telemetry", "gridPos": {"h": 8, "w": 24, "x": 0, "y": 0}, "options": {"mode": "markdown", "content": "## Cache telemetry is not instrumented\n\nAdd Redis/cache hit, miss, latency, memory, and eviction metrics before this dashboard can show cache behavior."}}
+  ]
+}

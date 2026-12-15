@@ -8,8 +8,35 @@ type WebVitalMetric = {
 
 export type WebVitalsOptions = {
     onMetric?: (metric: WebVitalMetric) => void;
+    onError?: (kind: "javascript_error" | "unhandled_rejection") => void;
     sampleRate?: number;
 };
+
+type FrontendTelemetryEvent = {
+    event_type: "page_view" | "web_vital" | "javascript_error" | "unhandled_rejection";
+    metric?: WebVitalName;
+    rating?: WebVitalMetric["rating"];
+    value?: number;
+};
+
+function normalizedRoute() {
+    if (typeof window === "undefined") return "/";
+    return window.location.pathname
+        .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id")
+        .replace(/\/\d+(?=\/|$)/g, "/:id")
+        .slice(0, 160);
+}
+
+export function sendFrontendTelemetry(event: FrontendTelemetryEvent) {
+    const apiBase = import.meta.env.VITE_API_BASE ?? "/api/v1";
+    void fetch(`${apiBase}/observability/frontend-events`, {
+        method: "POST",
+        credentials: "omit",
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...event, route: normalizedRoute() }),
+    }).catch(() => undefined);
+}
 
 const RATING_THRESHOLDS: Record<WebVitalName, readonly [number, number]> = {
     CLS: [0.1, 0.25],
@@ -77,5 +104,13 @@ export function startWebVitals(options: WebVitalsOptions = {}): () => void {
         },
         { durationThreshold: 40 } as PerformanceObserverInit,
     );
-    return () => observers.forEach((observer) => observer.disconnect());
+    const onError = () => options.onError?.("javascript_error");
+    const onUnhandledRejection = () => options.onError?.("unhandled_rejection");
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => {
+        observers.forEach((observer) => observer.disconnect());
+        window.removeEventListener("error", onError);
+        window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
 }

@@ -1622,6 +1622,7 @@ export type MeetingActionUpdate = {
     "due_date"?: string | null;
     "expected_revision": number;
     "priority"?: string | null;
+    "project_id"?: string | null;
     "reviewed"?: boolean;
     "title"?: string | null;
   };

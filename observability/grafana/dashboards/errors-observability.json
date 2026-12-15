@@ -1,0 +1,13 @@
+{
+  "id": null,
+  "uid": "errors-observability",
+  "title": "Error Observability",
+  "tags": ["errors", "observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "5xx error rate by route", "gridPos": {"h": 9, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (route) (rate(http_requests_total{status_code=~\"5..\"}[5m])) / clamp_min(sum by (route) (rate(http_requests_total[5m])), 0.001)", "refId": "A"}]},
+    {"id": 2, "type": "timeseries", "title": "Unhandled exceptions", "gridPos": {"h": 9, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (exception_type) (rate(http_exceptions_total[5m]))", "refId": "A"}]},
+    {"id": 3, "type": "table", "title": "Status code distribution", "gridPos": {"h": 9, "w": 24, "x": 0, "y": 9}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (status_code) (increase(http_requests_total[1h]))", "refId": "A", "format": "table"}]}
+  ]
+}

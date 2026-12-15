@@ -1,0 +1,14 @@
+{
+  "id": null,
+  "uid": "workers-observability",
+  "title": "Workers Observability",
+  "tags": ["workers", "observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Queue depth", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (queue) (worker_queue_depth)", "refId": "A"}]},
+    {"id": 2, "type": "timeseries", "title": "Task throughput", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (task, state) (rate(worker_tasks_total[5m]))", "refId": "A"}]},
+    {"id": 3, "type": "timeseries", "title": "Task duration p95", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "histogram_quantile(0.95, sum by (le, task) (rate(worker_task_duration_seconds_bucket[5m])))", "refId": "A"}]},
+    {"id": 4, "type": "timeseries", "title": "Retries", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (task) (rate(worker_task_retries_total[5m]))", "refId": "A"}]}
+  ]
+}

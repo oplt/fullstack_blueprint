@@ -76,7 +76,7 @@ describe("ObservabilityPage", () => {
         vi.restoreAllMocks();
     });
 
-    it("renders the three observability tabs with context selected by default", () => {
+    it("renders the observability tabs with context selected by default", () => {
         vi.mocked(getObservabilityLinks).mockReturnValue(new Promise(() => undefined));
         vi.mocked(getObservabilityStatus).mockReturnValue(new Promise(() => undefined));
 
@@ -84,7 +84,7 @@ describe("ObservabilityPage", () => {
 
         expect(screen.getByRole("tab", { name: "Investigation context" })).toHaveAttribute("aria-selected", "true");
         expect(screen.getByRole("tab", { name: "System health" })).toBeInTheDocument();
-        expect(screen.getByRole("tab", { name: "Shortcuts" })).toBeInTheDocument();
+        expect(screen.queryByRole("tab", { name: "Shortcuts" })).not.toBeInTheDocument();
         expect(screen.getByLabelText("Service")).toBeInTheDocument();
     });
 
@@ -98,46 +98,51 @@ describe("ObservabilityPage", () => {
         expect(screen.queryByText("API Status")).not.toBeInTheDocument();
     });
 
-    it("renders health and shortcut cards across tabs", async () => {
+    it("moves matching shortcut actions onto health cards", async () => {
         renderPage();
 
         await userEvent.click(screen.getByRole("tab", { name: "System health" }));
         expect(await screen.findByText("API Status")).toBeInTheDocument();
-
-        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
-        expect(screen.getByText("Application Overview")).toBeInTheDocument();
-        expect(screen.getByText("Backend API")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /open api view/i })).toBeInTheDocument();
+        expect(screen.getByText("Scheduled Tasks")).toBeInTheDocument();
     });
 
-    it("shows not configured for missing URLs and avoids enabled broken buttons", async () => {
+    it("uses the overview dashboard when a specialized health dashboard is missing", async () => {
         renderPage();
-        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
+        await userEvent.click(screen.getByRole("tab", { name: "System health" }));
 
-        expect(await screen.findByText("Frontend Performance")).toBeInTheDocument();
-        expect(screen.getAllByText("Not configured").length).toBeGreaterThan(0);
-        expect(screen.getByRole("button", { name: /open frontend view/i })).toBeDisabled();
-    });
-
-    it("hides Prometheus Debug for non-admin users", async () => {
-        vi.mocked(useAuth).mockReturnValue({ isAdmin: false } as ReturnType<typeof useAuth>);
-
-        renderPage();
-        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
-
-        await waitFor(() => expect(screen.queryByText("Prometheus Debug")).not.toBeInTheDocument());
+        expect(await screen.findByText("Frontend Status")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /open frontend view/i })).toBeEnabled();
+        expect(screen.getAllByRole("button", { name: /open workers/i })).toHaveLength(2);
+        expect(screen.getAllByRole("button", { name: /open workers/i })[0]).toBeEnabled();
+        expect(screen.getByRole("button", { name: /open latency view/i })).toBeEnabled();
+        expect(screen.getByRole("button", { name: /open schedules/i })).toBeEnabled();
     });
 
     it("opens Grafana links in a new tab", async () => {
         const open = vi.spyOn(window, "open").mockImplementation(() => null);
         renderPage();
-        await userEvent.click(screen.getByRole("tab", { name: "Shortcuts" }));
+        await userEvent.click(screen.getByRole("tab", { name: "System health" }));
 
-        await userEvent.click(await screen.findByRole("button", { name: /open api view/i }));
+        const apiButton = await screen.findByRole("button", { name: /open api view/i });
+        expect(apiButton).toBeEnabled();
+        await userEvent.click(apiButton);
 
         expect(open).toHaveBeenCalledWith(
             expect.stringContaining("http://localhost:3001/d/api/backend-api"),
             "_blank",
             "noopener,noreferrer",
         );
+    });
+
+    it("disables the Grafana button when Grafana is unreachable", async () => {
+        vi.mocked(getObservabilityStatus).mockResolvedValue({
+            ...status,
+            grafana: { status: "down", detail: "Grafana is not reachable", url: "http://localhost:3001" },
+        });
+
+        renderPage();
+
+        await waitFor(() => expect(screen.getByRole("button", { name: /open grafana/i })).toBeDisabled());
     });
 });

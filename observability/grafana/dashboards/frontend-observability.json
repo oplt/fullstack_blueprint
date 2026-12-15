@@ -1,0 +1,13 @@
+{
+  "id": null,
+  "uid": "frontend-observability",
+  "title": "Frontend Observability",
+  "tags": ["frontend", "observability"],
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "Page views by route", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (route) (rate(frontend_page_views_total[5m]))", "refId": "A"}]},
+    {"id": 2, "type": "timeseries", "title": "Frontend errors", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "sum by (kind, route) (rate(frontend_errors_total[5m]))", "refId": "A"}]},
+    {"id": 3, "type": "timeseries", "title": "Web Vitals", "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "targets": [{"expr": "histogram_quantile(0.75, sum by (le, metric) (rate(frontend_web_vital_value_bucket[15m])))", "refId": "A"}]}
+  ]
+}
