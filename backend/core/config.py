@@ -234,13 +234,15 @@ class Settings(BaseSettings):
     PROMETHEUS_PUBLIC_URL: str = "http://localhost:9090"
     TEMPO_PUBLIC_URL: str = "http://localhost:3200"
     GRAFANA_APP_OVERVIEW_DASHBOARD_PATH: str = "/d/fastapi-overview/fastapi-overview"
-    GRAFANA_API_DASHBOARD_PATH: str = "/d/fastapi-overview/fastapi-overview"
-    GRAFANA_FRONTEND_DASHBOARD_PATH: str = ""
-    GRAFANA_DATABASE_DASHBOARD_PATH: str = ""
-    GRAFANA_CACHE_DASHBOARD_PATH: str = ""
-    GRAFANA_WORKERS_DASHBOARD_PATH: str = ""
-    GRAFANA_SCHEDULED_TASKS_DASHBOARD_PATH: str = ""
-    GRAFANA_ERRORS_DASHBOARD_PATH: str = "/d/fastapi-overview/fastapi-overview"
+    GRAFANA_API_DASHBOARD_PATH: str = "/d/api-observability/api-observability"
+    GRAFANA_FRONTEND_DASHBOARD_PATH: str = "/d/frontend-observability/frontend-observability"
+    GRAFANA_DATABASE_DASHBOARD_PATH: str = "/d/database-observability/database-observability"
+    GRAFANA_CACHE_DASHBOARD_PATH: str = "/d/cache-observability/cache-observability"
+    GRAFANA_WORKERS_DASHBOARD_PATH: str = "/d/workers-observability/workers-observability"
+    GRAFANA_SCHEDULED_TASKS_DASHBOARD_PATH: str = (
+        "/d/scheduled-tasks-observability/scheduled-tasks-observability"
+    )
+    GRAFANA_ERRORS_DASHBOARD_PATH: str = "/d/errors-observability/errors-observability"
     GRAFANA_TEMPO_EXPLORE_PATH: str = "/explore"
 
     # Object storage (S3-compatible, e.g. AWS S3 or MinIO)

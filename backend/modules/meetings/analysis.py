@@ -33,7 +33,6 @@ from backend.modules.meetings.analysis_prompts import MEETING_EXTRACTION_PROMPT
 from backend.modules.meetings.checkpoints import AnalysisCheckpointGateway
 from backend.modules.meetings.chunking import chunk_transcript, format_segment
 from backend.modules.meetings.evidence import (
-    downgrade_unsupported_candidates,
     validate_candidates,
 )
 from backend.modules.meetings.reconciliation import (
@@ -55,19 +54,11 @@ def _single_chunk_fast_path(
     if len(parts) != 1:
         return None
     extracted = parts[0][1]
-    if len(extracted.decisions) + len(extracted.commitments) > 1:
+    if extracted.decisions or extracted.commitments:
         return None
     positions = {str(segment["id"]): index for index, segment in enumerate(segments)}
     reconciled = reconcile_analysis(extracted, positions)
     validate_candidates([*reconciled.decisions, *reconciled.commitments], segments)
-    # One model pass cannot confirm a high-impact decision or commitment.
-    for decision in reconciled.decisions:
-        if decision.status == "confirmed":
-            decision.status = "unresolved"
-    for commitment in reconciled.commitments:
-        if commitment.status in {"accepted", "suggested"}:
-            commitment.status = "uncertain"
-    downgrade_unsupported_candidates(reconciled, segments)
     return reconciled
 
 
@@ -396,5 +387,4 @@ class MeetingAnalysisService:
                 else item
                 for item in reconciled.commitments
             ]
-        downgrade_unsupported_candidates(reconciled, segments)
         return reconciled

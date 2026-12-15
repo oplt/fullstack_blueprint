@@ -1,12 +1,35 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from backend.core.config import settings
-from backend.core.observability.schemas import ObservabilityLinks, ObservabilityStatus
+from backend.core.observability import prometheus_metrics
+from backend.core.observability.schemas import (
+    FrontendTelemetryEvent,
+    ObservabilityLinks,
+    ObservabilityStatus,
+)
 from backend.core.observability.service import ObservabilityService
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 
 router = APIRouter()
+
+
+@router.post("/frontend-events", status_code=204, include_in_schema=False)
+async def record_frontend_event(payload: FrontendTelemetryEvent) -> Response:
+    if payload.event_type == "page_view":
+        prometheus_metrics.frontend_page_views_total.labels(route=payload.route).inc()
+    elif payload.event_type in {"javascript_error", "unhandled_rejection"}:
+        prometheus_metrics.frontend_errors_total.labels(
+            kind=payload.event_type,
+            route=payload.route,
+        ).inc()
+    elif payload.metric is not None and payload.rating is not None and payload.value is not None:
+        prometheus_metrics.frontend_web_vital_value.labels(
+            metric=payload.metric,
+            rating=payload.rating,
+            route=payload.route,
+        ).observe(payload.value)
+    return Response(status_code=204)
 
 
 @router.get("/links", response_model=ObservabilityLinks)

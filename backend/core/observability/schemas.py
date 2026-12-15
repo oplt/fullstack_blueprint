@@ -1,8 +1,34 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 HealthStatus = Literal["healthy", "degraded", "down", "unknown", "not_configured"]
+FrontendEventType = Literal["page_view", "web_vital", "javascript_error", "unhandled_rejection"]
+WebVitalName = Literal["FCP", "LCP", "CLS", "INP"]
+WebVitalRating = Literal["good", "needs-improvement", "poor"]
+MIN_PRINTABLE_CODEPOINT = 32
+
+
+class FrontendTelemetryEvent(BaseModel):
+    event_type: FrontendEventType
+    route: str = Field(default="/", min_length=1, max_length=160)
+    metric: WebVitalName | None = None
+    rating: WebVitalRating | None = None
+    value: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
+
+    @field_validator("route")
+    @classmethod
+    def normalize_route(cls, value: str) -> str:
+        route = value.split("?", 1)[0].split("#", 1)[0].strip()
+        if not route.startswith("/") or any(ord(char) < MIN_PRINTABLE_CODEPOINT for char in route):
+            return "/unknown"
+        return route[:160]
+
+    @model_validator(mode="after")
+    def validate_web_vital_fields(self) -> "FrontendTelemetryEvent":
+        if self.event_type == "web_vital" and (self.metric is None or self.value is None):
+            raise ValueError("web_vital events require metric and value")
+        return self
 
 
 class ObservabilityToolLink(BaseModel):

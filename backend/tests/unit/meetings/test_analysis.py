@@ -116,8 +116,8 @@ async def test_local_only_meeting_uses_a_compliant_structured_model():
 
     assert result.decisions[0].title == "Adopt Keycloak"
     assert result.decisions[0].evidence[0].segment_id == "seg-1"
-    assert result.decisions[0].status == "unresolved"
-    assert len(gateway.requests) == 1
+    assert result.decisions[0].status == "confirmed"
+    assert len(gateway.requests) == 2
     assert gateway.requests[0].metadata["provider_key"] == "local"
 
 

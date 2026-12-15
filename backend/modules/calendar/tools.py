@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -61,6 +62,14 @@ class CalendarCreateEventInput(BaseModel):
     type: Literal["event", "appointment"] = "event"
 
 
+class CurrentDateTimeInput(BaseModel):
+    timezone: str | None = Field(
+        default=None,
+        max_length=64,
+        description="IANA timezone such as Europe/Brussels. Omit to use the server timezone.",
+    )
+
+
 class CalendarListOutput(BaseModel):
     items: list[dict] = Field(default_factory=list)
     start_date: str
@@ -77,6 +86,34 @@ class CalendarAvailabilityOutput(BaseModel):
 
 class CalendarEventOutput(BaseModel):
     item: dict
+
+
+class CurrentDateTimeOutput(BaseModel):
+    timezone: str
+    local_datetime: str
+    date: str
+    time: str
+    utc_datetime: str
+    utc_offset: str
+
+
+def current_datetime(payload: CurrentDateTimeInput, _context) -> CurrentDateTimeOutput:
+    if payload.timezone:
+        try:
+            timezone = ZoneInfo(payload.timezone)
+        except ZoneInfoNotFoundError as exc:
+            raise ToolExecutionDenied("Unknown IANA timezone") from exc
+    else:
+        timezone = datetime.now().astimezone().tzinfo or UTC
+    now = datetime.now(timezone)
+    return CurrentDateTimeOutput(
+        timezone=str(now.tzinfo),
+        local_datetime=now.isoformat(timespec="seconds"),
+        date=now.date().isoformat(),
+        time=now.time().isoformat(timespec="seconds"),
+        utc_datetime=now.astimezone(UTC).isoformat(timespec="seconds"),
+        utc_offset=now.strftime("%z"),
+    )
 
 
 async def _user(db, context: ToolExecutionContext):
@@ -185,6 +222,17 @@ def register_calendar_tools(registry: TypedToolRegistry) -> None:
         input_model=CalendarRangeInput,
         output_model=CalendarListOutput,
         handler=list_events,
+    )
+    registry.register(
+        ToolDefinition(
+            identifier="calendar.current_datetime",
+            description="Get the current date and time, optionally in an IANA timezone.",
+            required_permissions=read,
+            side_effect=ToolSideEffect.READ_ONLY,
+        ),
+        input_model=CurrentDateTimeInput,
+        output_model=CurrentDateTimeOutput,
+        handler=current_datetime,
     )
     registry.register(
         ToolDefinition(

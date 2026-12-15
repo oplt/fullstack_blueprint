@@ -32,12 +32,6 @@ async def reduce_parts(  # noqa: PLR0913 - explicit model and budget contract
             if len(batch) == 1:
                 reduced.extend(batch)
                 continue
-            ids = {
-                ref.segment_id
-                for part in batch
-                for item in [*part.decisions, *part.commitments]
-                for ref in item.evidence
-            }
             request = AiProviderRequest(
                 model=model,
                 messages=[
@@ -47,9 +41,7 @@ async def reduce_parts(  # noqa: PLR0913 - explicit model and budget contract
                         content=json.dumps(
                             {
                                 "analyses": [part.model_dump(mode="json") for part in batch],
-                                "canonical_evidence": [
-                                    segment for segment in segments if str(segment["id"]) in ids
-                                ],
+                                "canonical_evidence": segments,
                             },
                             ensure_ascii=False,
                         ),

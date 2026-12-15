@@ -28,6 +28,8 @@ from backend.core.observability.worker_health import (
 )
 
 TECHNICAL_ACCESS_REQUIRED = True
+ERROR_RATE_DEGRADED_THRESHOLD = 0.05
+LATENCY_DEGRADED_THRESHOLD_SECONDS = 1.0
 logger = logging.getLogger(__name__)
 
 _observability_http_client: httpx.AsyncClient | None = None
@@ -146,15 +148,22 @@ class ObservabilityService:
 
         prometheus_url = build_public_url(self._settings.PROMETHEUS_PUBLIC_URL)
         grafana_url = build_public_url(self._settings.GRAFANA_PUBLIC_URL)
-        tempo_url = build_public_url(self._settings.TEMPO_PUBLIC_URL)
+        tempo_url = build_public_url(self._settings.TEMPO_PUBLIC_URL, "/ready")
+        frontend_url = build_public_url(self._settings.FRONTEND_URL)
 
-        database, cache, prometheus, grafana, tempo, workers = await asyncio.gather(
+        database, cache, prometheus, grafana, tempo, frontend, workers = await asyncio.gather(
             self._database_status(checked_at),
             self._cache_status(checked_at),
             self._http_status(prometheus_url, "Prometheus", checked_at),
             self._http_status(grafana_url, "Grafana", checked_at),
             self._http_status(tempo_url, "Tempo", checked_at),
+            self._http_status(frontend_url, "Frontend", checked_at),
             self._worker_status(checked_at),
+        )
+
+        error_rate, request_latency = await asyncio.gather(
+            self._error_rate_status(prometheus_url, checked_at),
+            self._latency_status(prometheus_url, checked_at),
         )
 
         return ObservabilityStatus(
@@ -163,36 +172,79 @@ class ObservabilityService:
                 detail="API is responding",
                 last_checked_at=checked_at,
             ),
-            frontend=ObservabilityStatusItem(
-                status="unknown",
-                detail="Frontend status check is not configured",
-                last_checked_at=checked_at,
-            ),
+            frontend=frontend,
             database=database,
             cache=cache,
             workers=workers,
-            background_jobs=ObservabilityStatusItem(
-                status="unknown",
-                detail="Background job health check is not configured",
-                last_checked_at=checked_at,
+            background_jobs=workers.model_copy(
+                update={"detail": f"Background jobs: {workers.detail}"}
             ),
-            error_rate=ObservabilityStatusItem(
-                status="unknown",
-                detail="Error-rate summary is available in Grafana when metrics are configured",
-                value=None,
-                last_checked_at=checked_at,
-            ),
-            request_latency=ObservabilityStatusItem(
-                status="unknown",
-                detail=(
-                    "Request latency summary is available in Grafana when metrics are configured"
-                ),
-                value=None,
-                last_checked_at=checked_at,
-            ),
+            error_rate=error_rate,
+            request_latency=request_latency,
             prometheus=prometheus,
             grafana=grafana,
             tempo=tempo,
+        )
+
+    async def _prometheus_query(self, base_url: str | None, query: str) -> float | None:
+        if not base_url:
+            return None
+        query_url = build_public_url(base_url, "/api/v1/query")
+        if not query_url:
+            return None
+        try:
+            response = await _get_observability_http_client().get(
+                query_url,
+                params={"query": query},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            result = payload["data"]["result"]
+            if not result:
+                return None
+            return float(result[0]["value"][1])
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+            return None
+
+    async def _error_rate_status(
+        self, prometheus_url: str | None, checked_at: str
+    ) -> ObservabilityStatusItem:
+        value = await self._prometheus_query(
+            prometheus_url,
+            'sum(rate(http_requests_total{status_code=~"5.."}[5m])) / '
+            "clamp_min(sum(rate(http_requests_total[5m])), 0.001)",
+        )
+        if value is None:
+            return ObservabilityStatusItem(
+                status="unknown",
+                detail="Error-rate metrics are unavailable",
+                last_checked_at=checked_at,
+            )
+        return ObservabilityStatusItem(
+            status="healthy" if value < ERROR_RATE_DEGRADED_THRESHOLD else "degraded",
+            detail="5xx request rate over the last 5 minutes",
+            value=f"{value:.2%}",
+            last_checked_at=checked_at,
+        )
+
+    async def _latency_status(
+        self, prometheus_url: str | None, checked_at: str
+    ) -> ObservabilityStatusItem:
+        value = await self._prometheus_query(
+            prometheus_url,
+            "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+        )
+        if value is None:
+            return ObservabilityStatusItem(
+                status="unknown",
+                detail="Request-latency metrics are unavailable",
+                last_checked_at=checked_at,
+            )
+        return ObservabilityStatusItem(
+            status="healthy" if value < LATENCY_DEGRADED_THRESHOLD_SECONDS else "degraded",
+            detail="95th percentile request latency over the last 5 minutes",
+            value=f"{value * 1000:.0f} ms",
+            last_checked_at=checked_at,
         )
 
     async def _worker_status(self, checked_at: str) -> ObservabilityStatusItem:
@@ -272,7 +324,7 @@ class ObservabilityService:
         try:
             client = _get_observability_http_client()
             response = await client.get(url)
-            if HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
+            if HTTPStatus.OK <= response.status_code < HTTPStatus.BAD_REQUEST:
                 return ObservabilityStatusItem(
                     status="healthy",
                     detail=f"{service_name} is reachable",

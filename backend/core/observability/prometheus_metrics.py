@@ -20,6 +20,23 @@ http_exceptions_total = Counter(
     ["method", "route", "exception_type"],
 )
 
+frontend_page_views_total = Counter(
+    "frontend_page_views_total",
+    "Frontend page views received by the API",
+    ["route"],
+)
+frontend_errors_total = Counter(
+    "frontend_errors_total",
+    "Frontend JavaScript errors received by the API",
+    ["kind", "route"],
+)
+frontend_web_vital_value = Histogram(
+    "frontend_web_vital_value",
+    "Frontend Web Vital values as reported by the browser",
+    ["metric", "rating", "route"],
+    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 100, 250, 500, 1000, 2500, 5000),
+)
+
 database_pool_checked_out = Gauge(
     "database_pool_checked_out_connections",
     "SQLAlchemy connections currently checked out from the process pool",

@@ -84,9 +84,21 @@ def test_module_tools_are_available() -> None:
         "notes.create",
         "notes.update",
         "calendar.list_events",
+        "calendar.current_datetime",
         "calendar.check_availability",
         "calendar.create_event",
     } <= identifiers
+
+
+def test_current_datetime_tool_returns_requested_timezone() -> None:
+    result = calendar_tools.current_datetime(
+        calendar_tools.CurrentDateTimeInput(timezone="Europe/Brussels"),
+        SimpleNamespace(),
+    )
+
+    assert result.timezone == "Europe/Brussels"
+    assert result.local_datetime.endswith(("+01:00", "+02:00"))
+    assert result.utc_datetime.endswith("+00:00")
 
 
 def test_notes_and_calendar_writes_require_approval() -> None:

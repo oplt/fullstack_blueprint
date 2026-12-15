@@ -30,8 +30,8 @@ def _normalize(value: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", value.casefold())).strip()
 
 
-def _stable_id(kind: str, title: str, evidence_ids: list[str]) -> str:
-    payload = f"{kind}:{_normalize(title)}:{','.join(sorted(evidence_ids))}"
+def _stable_id(kind: str, title: str, evidence_ids: list[str], identity: str = "") -> str:
+    payload = f"{kind}:{_normalize(title)}:{','.join(sorted(evidence_ids))}:{identity}"
     return hashlib.sha256(payload.encode()).hexdigest()[:16]
 
 
@@ -54,16 +54,21 @@ def _merge_evidence(candidates: list) -> list:
 
 def _conservative_status(group: list, latest: str, unresolved: str) -> str:
     statuses = {item.status for item in group}
-    for terminal in ("cancelled", "rejected", "superseded"):
-        if terminal in statuses:
-            return terminal
     return latest if len(statuses) == 1 else unresolved
 
 
+def _candidate_identity(item) -> str:
+    """Only collapse exact semantic/provenance duplicates before verification."""
+    fields = item.model_dump(
+        exclude={"candidate_id", "status", "supersedes", "related_decision_ids"}
+    )
+    return json.dumps(fields, sort_keys=True, ensure_ascii=False)
+
+
 def _resolve_links(original, decisions, commitments) -> None:
-    by_title = {_normalize(item.title): item for item in decisions}
+    by_identity = {_candidate_identity(item): item for item in decisions}
     aliases = {
-        item.candidate_id: by_title[_normalize(item.title)].candidate_id
+        item.candidate_id: by_identity[_candidate_identity(item)].candidate_id
         for item in original.decisions
         if item.candidate_id
     }
@@ -89,7 +94,7 @@ def reconcile_analysis(analysis: MeetingAnalysis, positions: dict[str, int]) -> 
 
     decisions: dict[str, list[DecisionCandidate]] = {}
     for decision in analysis.decisions:
-        decisions.setdefault(_normalize(decision.title), []).append(decision)
+        decisions.setdefault(_candidate_identity(decision), []).append(decision)
     reconciled_decisions: list[DecisionCandidate] = []
     for group in decisions.values():
         group.sort(key=lambda item: _evidence_order(item, positions))
@@ -99,7 +104,10 @@ def reconcile_analysis(analysis: MeetingAnalysis, positions: dict[str, int]) -> 
             latest.model_copy(
                 update={
                     "candidate_id": _stable_id(
-                        "decision", latest.title, [item.segment_id for item in evidence]
+                        "decision",
+                        latest.title,
+                        [item.segment_id for item in evidence],
+                        _candidate_identity(latest),
                     ),
                     "evidence": evidence,
                     "status": _conservative_status(group, latest.status, "unresolved"),
@@ -107,9 +115,9 @@ def reconcile_analysis(analysis: MeetingAnalysis, positions: dict[str, int]) -> 
             )
         )
 
-    commitments: dict[tuple[str, str], list[CommitmentCandidate]] = {}
+    commitments: dict[str, list[CommitmentCandidate]] = {}
     for commitment in analysis.commitments:
-        key = (_normalize(commitment.title), _normalize(commitment.assignee_mention or ""))
+        key = _candidate_identity(commitment)
         commitments.setdefault(key, []).append(commitment)
     reconciled_commitments: list[CommitmentCandidate] = []
     for group in commitments.values():
@@ -120,7 +128,10 @@ def reconcile_analysis(analysis: MeetingAnalysis, positions: dict[str, int]) -> 
             latest.model_copy(
                 update={
                     "candidate_id": _stable_id(
-                        "commitment", latest.title, [item.segment_id for item in evidence]
+                        "commitment",
+                        latest.title,
+                        [item.segment_id for item in evidence],
+                        _candidate_identity(latest),
                     ),
                     "evidence": evidence,
                     "status": _conservative_status(group, latest.status, "uncertain"),
@@ -148,14 +159,9 @@ def _response_json(response: AiProviderResponse) -> dict:
 
 
 def _reconciliation_request(analysis, segments, model, provider_key, max_output_tokens):
-    ids = {
-        ref.segment_id
-        for item in [*analysis.decisions, *analysis.commitments]
-        for ref in item.evidence
-    }
     payload = {
         "analysis": analysis.model_dump(mode="json"),
-        "canonical_evidence": [segment for segment in segments if str(segment["id"]) in ids],
+        "canonical_evidence": segments,
     }
     return AiProviderRequest(
         model=model,
@@ -186,9 +192,9 @@ def _preserve_missing_candidates(result: MeetingAnalysis, analysis: MeetingAnaly
     # An omission is not proof of rejection or cancellation. Keep missing
     # candidates as review-only history instead of silently losing them.
     for field, status in (("decisions", "unresolved"), ("commitments", "uncertain")):
-        present = {_normalize(item.title) for item in getattr(result, field)}
+        present = {_candidate_identity(item) for item in getattr(result, field)}
         for item in getattr(analysis, field):
-            if _normalize(item.title) not in present:
+            if _candidate_identity(item) not in present:
                 getattr(result, field).append(
                     item.model_copy(
                         update={
@@ -229,14 +235,8 @@ async def reconcile_with_model(  # noqa: PLR0913
         ):
             raise ValueError("Unknown reconciliation evidence")
         _preserve_missing_candidates(result, analysis)
-        if not result.summary:
-            result.summary = analysis.summary
-        if not result.topics:
-            result.topics = analysis.topics
-        if not result.open_questions:
-            result.open_questions = analysis.open_questions
-        if not result.risks:
-            result.risks = analysis.risks
+        if analysis.summary and not result.summary:
+            raise ValueError("Verification omitted the reconciled summary")
         return reconcile_analysis(result, positions)
 
     if len(analysis.decisions) <= 1 and len(analysis.commitments) <= 1:

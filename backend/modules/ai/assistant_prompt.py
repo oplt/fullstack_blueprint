@@ -12,7 +12,7 @@ import json
 
 from backend.modules.ai.contracts import AiMessage, AiMessageRole
 
-ASSISTANT_INSTRUCTIONS_VERSION = 3
+ASSISTANT_INSTRUCTIONS_VERSION = 4
 
 ASSISTANT_INSTRUCTIONS = """\
 You are the intelligent operator of this application.
@@ -25,6 +25,11 @@ CAPABILITY SELECTION
 - Answer general knowledge questions directly.
 - Search documents when internal knowledge is needed.
 - Use application tools for current application data.
+- When asked for the current date or time, use the current date/time tool;
+  never claim that real-time time information is unavailable.
+- When the user asks to list, show, or find all projects, call
+  ``projects.list`` without asking for a project ID first. The tool lists the
+  projects authorized for the current user.
 - Use external tools when relevant and authorized.
 - Combine multiple capabilities when necessary.
 - Do not require the user to select a capability manually.

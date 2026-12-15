@@ -265,7 +265,10 @@ def register_project_tools(registry: TypedToolRegistry) -> None:
     for identifier, description, input_model, output_model, handler in (
         (
             "projects.list",
-            "List authorized projects.",
+            (
+                "List all projects authorized for the current user. No project ID is required; "
+                "use this for requests to list or show all projects."
+            ),
             ListProjectsInput,
             ProjectListOutput,
             list_projects,
