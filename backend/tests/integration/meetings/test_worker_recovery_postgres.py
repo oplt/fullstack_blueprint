@@ -77,7 +77,7 @@ async def test_worker_resumes_checkpoints_after_publication_failure(monkeypatch,
     engine = create_async_engine(make_url(settings.DATABASE_URL))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(session, "SessionLocal", sessions)
-    for flag in ("MEETING_ANALYSIS_ENABLED"):
+    for flag in ("MEETING_ANALYSIS_ENABLED",):
         monkeypatch.setattr(settings, flag, True)
     policy_state = {"policy": ProcessingPolicy.CLOUD_ALLOWED}
 
@@ -159,9 +159,9 @@ async def test_worker_resumes_checkpoints_after_publication_failure(monkeypatch,
             ).summary == "Previous successful minutes"
         if failure_kind != "publication":
             return
-        assert gateway.generate.await_count == 2
+        assert gateway.generate.await_count == 1
         await execute_meeting_analysis_job(run_id)
-        assert gateway.generate.await_count == 2
+        assert gateway.generate.await_count == 1
         async with sessions() as db:
             repo = MeetingsRepository(db)
             await _assert_published(db, run_id, meeting_id)

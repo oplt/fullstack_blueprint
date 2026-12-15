@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
     CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
     CELERY_MEETING_ANALYSIS_QUEUE: str = "meeting-analysis"
+    CELERY_BROKER_KEY_PREFIX: str = Field(default="fullstack-blueprint:", min_length=1)
+    CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS: int = Field(default=10, ge=5, le=300)
     CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
     CELERY_RESULT_EXPIRES_SECONDS: int = 3600
@@ -413,7 +415,7 @@ class Settings(BaseSettings):
     MEETING_ANALYSIS_ENABLED: bool = True
     MEETING_INDEX_TRANSCRIPTS: bool = True
     MEETING_ANALYSIS_AUTO_START: bool = True
-    MEETING_ANALYSIS_LEASE_SECONDS: int = Field(default=900, ge=60, le=7200)
+    MEETING_ANALYSIS_LEASE_SECONDS: int = Field(default=60, ge=30, le=7200)
     MEETING_ANALYSIS_RECOVERY_LIMIT: int = Field(default=100, ge=1, le=1000)
     MEETING_ANALYSIS_MAX_ACTIVE_RUNS: int = Field(default=8, ge=1, le=256)
     MEETING_ANALYSIS_MAX_ACTIVE_RUNS_PER_TENANT: int = Field(default=2, ge=1, le=64)
@@ -421,6 +423,8 @@ class Settings(BaseSettings):
     MEETING_ANALYSIS_OVERLAP_SEGMENTS: int = Field(default=4, ge=0, le=20)
     MEETING_ANALYSIS_MAX_ATTEMPTS: int = Field(default=2, ge=1, le=5)
     MEETING_ANALYSIS_MAX_OUTPUT_TOKENS: int = Field(default=4000, ge=256, le=16_000)
+    MEETING_ANALYSIS_SHORT_MAX_OUTPUT_TOKENS: int = Field(default=768, ge=256, le=4096)
+    MEETING_ANALYSIS_SHORT_TRANSCRIPT_MAX_CHARS: int = Field(default=500, ge=50, le=2000)
     MEETING_ANALYSIS_MAX_TOTAL_TOKENS: int = Field(default=200_000, ge=1_000, le=2_000_000)
     MEETING_ANALYSIS_REQUEST_TIMEOUT_SECONDS: float = Field(default=60.0, gt=0, le=300)
     MEETING_ANALYSIS_SHORT_RUN_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=900)

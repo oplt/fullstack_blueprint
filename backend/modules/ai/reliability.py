@@ -169,12 +169,9 @@ async def execute_provider_call[T](
                 async with asyncio.timeout(timeout_seconds or settings.AI_REQUEST_TIMEOUT_SECONDS):
                     result = await RetryPolicy(attempts).run(operation)
             except asyncio.CancelledError:
-                raise AiProviderError(
-                    "AI request cancelled",
-                    kind=AiErrorKind.CANCELLED,
-                    provider_key=provider_key,
-                    retryable=False,
-                ) from None
+                # Preserve cancellation so enclosing asyncio deadlines can translate
+                # their own cancellation into TimeoutError and durable jobs can retry.
+                raise
             except TimeoutError as exc:
                 _breakers.record_failure(breaker_key)
                 raise AiProviderError(

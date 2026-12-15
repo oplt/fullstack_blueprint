@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import Awaitable, Callable
+from time import perf_counter
 
 from backend.core.config import settings
 from backend.core.processing_policy import ProcessingPolicy
 from backend.modules.ai.contracts import AiProviderRequest, AiProviderResponse
 from backend.modules.meetings.analysis_contracts import MeetingAnalysis
 from backend.modules.meetings.analysis_prompts import MEETING_ANALYSIS_PROMPT_VERSION
+
+logger = logging.getLogger(__name__)
 
 
 class AnalysisCheckpointGateway:
@@ -56,7 +61,34 @@ class AnalysisCheckpointGateway:
         ).hexdigest()
         if key in self.cached:
             return AiProviderResponse.model_validate(self.cached[key])
-        response = await self.gateway.generate(request)
+        started = perf_counter()
+        context = {"model": request.model, "provider": request.metadata.get("provider_key")}
+        logger.info(
+            "meeting_model_request_started",
+            extra={**context, "event": "meeting_model_request_started"},
+        )
+        try:
+            async with asyncio.timeout(request.timeout_seconds):
+                response = await self.gateway.generate(request)
+        except Exception as exc:
+            logger.error(
+                "meeting_model_request_failed",
+                extra={
+                    **context,
+                    "event": "meeting_model_request_failed",
+                    "error_type": type(exc).__name__,
+                    "duration_ms": round((perf_counter() - started) * 1000, 2),
+                },
+            )
+            raise
+        logger.info(
+            "meeting_model_request_completed",
+            extra={
+                **context,
+                "event": "meeting_model_request_completed",
+                "duration_ms": round((perf_counter() - started) * 1000, 2),
+            },
+        )
         MeetingAnalysis.model_validate(
             response.output_json
             if response.output_json is not None

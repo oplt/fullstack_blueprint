@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from backend.core.config import settings
+from backend.modules.meetings.action_execution import action_parameters
 from backend.modules.meetings.analysis_contracts import (
     CommitmentCandidate,
     DecisionCandidate,
@@ -19,6 +20,42 @@ from backend.modules.meetings.schemas import MeetingActionUpdate, MeetingCreate
 from backend.modules.meetings.service import MeetingsService
 from backend.modules.speech.provider import SpeechError
 from pydantic import ValidationError
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["owner", "editor", "viewer"])
+async def test_proposal_project_requires_edit_permission(monkeypatch, role):
+    projects = SimpleNamespace(
+        get_project=AsyncMock(return_value=SimpleNamespace(organization_id=None)),
+        repo=SimpleNamespace(get_membership=AsyncMock(return_value=SimpleNamespace(role=role))),
+    )
+    monkeypatch.setattr("backend.modules.meetings.service.ProjectsService", lambda _db: projects)
+    service = MeetingsService(AsyncMock())
+    action = SimpleNamespace(action_type="task.create", parameters_json={})
+    if role == "viewer":
+        with pytest.raises(SpeechError):
+            await service._review_action_project(_meeting(), action, {"project_id": "new"}, "user")
+    else:
+        assert (
+            await service._review_action_project(_meeting(), action, {"project_id": "new"}, "user")
+            == "new"
+        )
+
+
+def test_task_parameters_use_reviewed_project_instead_of_meeting_default():
+    action = SimpleNamespace(
+        action_type="task.create",
+        title="Prepare proposal",
+        description=None,
+        parameters_json={"project_id": "reviewed-project"},
+        priority="medium",
+        due_date=None,
+        assignee_id=None,
+    )
+    assert (
+        action_parameters(action, SimpleNamespace(project_id="original-project"))["project_id"]
+        == "reviewed-project"
+    )
 
 
 def _meeting() -> Meeting:

@@ -34,6 +34,20 @@ def validate_evidence(
     ]
 
 
+def _speaker(segment: dict) -> str | None:
+    return segment.get("speaker") or segment.get("speaker_label") or segment.get("speaker_id")
+
+
+def _normalize_unknown_speaker(candidate, index: dict[str, dict]) -> None:
+    for ref in getattr(candidate, "evidence", []):
+        if _speaker(index[ref.segment_id]) is None and ref.speaker_label == "Unknown":
+            ref.speaker_label = None
+    if getattr(candidate, "speaker_label", None) == "Unknown" and all(
+        _speaker(index[sid]) is None for sid in candidate.evidence_ids
+    ):
+        candidate.speaker_label = None
+
+
 def validate_candidates(candidates: list, segments: list[dict]) -> None:
     """Fail extraction when any candidate lacks valid canonical evidence."""
 
@@ -44,6 +58,8 @@ def validate_candidates(candidates: list, segments: list[dict]) -> None:
             raise ValueError("Missing transcript evidence")
         if any(item not in index for item in evidence_ids):
             raise ValueError("Unknown transcript evidence")
+        # Normalize only the exact display placeholder, never a claimed identity.
+        _normalize_unknown_speaker(candidate, index)
 
         text = " ".join(str(index[sid].get("text", "")) for sid in evidence_ids).casefold()
         for field in ("assignee_mention", "due_date_mention"):

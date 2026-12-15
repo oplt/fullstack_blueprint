@@ -1,5 +1,6 @@
 """Durable model checkpoints match exact inputs and policy across restarts."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,7 +13,9 @@ from backend.modules.ai.contracts import (
     AiProviderRequest,
     AiProviderResponse,
 )
+from backend.modules.ai.reliability import execute_provider_call
 from backend.modules.meetings.checkpoints import AnalysisCheckpointGateway
+from backend.modules.meetings.jobs import _retryable, _timed_out
 
 
 @pytest.mark.asyncio
@@ -62,3 +65,27 @@ async def test_cached_checkpoint_still_rechecks_authorization():
     with pytest.raises(PermissionError):
         await gateway.generate(AiProviderRequest(model="test", messages=[]))
     provider.generate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_outer_deadline_remains_retryable_through_provider_wrapper():
+    async def blocked():
+        await asyncio.Event().wait()
+
+    async def generate(_request):
+        return await execute_provider_call(
+            provider_key="deadline-test",
+            model="test",
+            operation=blocked,
+            timeout_seconds=1,
+            retry_attempts=1,
+        )
+
+    provider = SimpleNamespace(models=None, providers=None, generate=generate)
+    gateway = AnalysisCheckpointGateway(
+        provider, cached={}, save=AsyncMock(), policy=ProcessingPolicy.LOCAL_ONLY
+    )
+    with pytest.raises(TimeoutError) as error:
+        await gateway.generate(AiProviderRequest(model="test", messages=[], timeout_seconds=0.01))
+    assert _retryable(error.value)
+    assert _timed_out(error.value)

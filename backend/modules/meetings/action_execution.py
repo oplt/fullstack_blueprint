@@ -51,8 +51,7 @@ def action_parameters(action, meeting) -> dict[str, Any]:
         }
     if action_type == "task.create":
         return {
-            "project_id": meeting.project_id
-            or dict(action.parameters_json or {}).get("project_id"),
+            "project_id": dict(action.parameters_json or {}).get("project_id", meeting.project_id),
             "title": action.title[:255],
             "description": action.description,
             "status": "backlog",

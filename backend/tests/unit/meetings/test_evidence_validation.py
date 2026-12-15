@@ -73,3 +73,33 @@ def test_model_cannot_invent_assignee_or_deadline_mentions():
     )
     with pytest.raises(ValueError, match="mention"):
         validate_candidates([candidate], segments())
+
+
+def test_unknown_display_speaker_is_normalized_only_when_identity_is_missing():
+    candidate = CommitmentCandidate(
+        title="Prepare project proposal",
+        speaker_label="Unknown",
+        evidence=[EvidenceRef(segment_id="seg-1", speaker_label="Unknown")],
+    )
+    snapshot = [{**segments()[0], "speaker": None}]
+    validate_candidates([candidate], snapshot)
+    assert candidate.speaker_label is None
+    assert candidate.evidence[0].speaker_label is None
+
+
+def test_unknown_placeholder_cannot_replace_known_speaker():
+    candidate = DecisionCandidate(
+        title="Prepare proposal",
+        evidence=[EvidenceRef(segment_id="seg-1", speaker_label="Unknown")],
+    )
+    with pytest.raises(ValueError, match="speaker"):
+        validate_candidates([candidate], segments())
+
+
+def test_named_speaker_cannot_be_invented_for_unidentified_segment():
+    candidate = DecisionCandidate(
+        title="Prepare proposal",
+        evidence=[EvidenceRef(segment_id="seg-1", speaker_label="Alice")],
+    )
+    with pytest.raises(ValueError, match="speaker"):
+        validate_candidates([candidate], [{**segments()[0], "speaker": None}])

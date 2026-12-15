@@ -180,6 +180,7 @@ class ApproveActionsRequest(BaseModel):
 
 
 class MeetingActionUpdate(BaseModel):
+    project_id: str | None = Field(default=None, max_length=128)
     reviewed: bool = False
     expected_revision: PositiveInt
     title: str | None = Field(default=None, min_length=1, max_length=255)

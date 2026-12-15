@@ -30,6 +30,10 @@ celery_app.conf.update(
         },
     },
     beat_schedule={
+        "recover-ai-evaluations": {
+            "task": "backend.workers.tasks.recover_ai_evaluations_task",
+            "schedule": 60,
+        },
         "publish-outbox-events": {
             "task": "backend.workers.tasks.publish_outbox_events_task",
             "schedule": settings.CELERY_OUTBOX_PUBLISH_INTERVAL_SECONDS,
@@ -42,8 +46,8 @@ celery_app.conf.update(
         },
         "recover-meeting-analysis": {
             "task": "backend.workers.tasks.recover_meeting_analysis_jobs_task",
-            "schedule": 300,
-            "kwargs": {"limit": 100},
+            "schedule": settings.CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS,
+            "kwargs": {"limit": settings.MEETING_ANALYSIS_RECOVERY_LIMIT},
         },
         "recover-assistant-approvals": {
             "task": "backend.workers.tasks.recover_assistant_approvals_task",
@@ -97,11 +101,13 @@ celery_app.conf.update(
     task_time_limit=settings.CELERY_TASK_TIME_LIMIT_SECONDS,
     task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS,
     broker_transport_options={
+        "global_keyprefix": settings.CELERY_BROKER_KEY_PREFIX,
         "socket_connect_timeout": 5,
         "socket_timeout": 5,
         "retry_on_timeout": False,
         "visibility_timeout": settings.CELERY_BROKER_VISIBILITY_TIMEOUT_SECONDS,
     },
+    result_backend_transport_options={"global_keyprefix": settings.CELERY_BROKER_KEY_PREFIX},
     timezone="UTC",
     enable_utc=True,
 )

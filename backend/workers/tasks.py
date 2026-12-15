@@ -115,6 +115,19 @@ def run_ai_evaluation_task(
     )
 
 
+@celery_app.task(name="backend.workers.tasks.recover_ai_evaluations_task")
+def recover_ai_evaluations_task() -> None:
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.ai.jobs import recover_evaluations  # noqa: PLC0415
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    async def recover() -> None:
+        async with SessionLocal() as db:
+            await recover_evaluations(db)
+
+    run_async_in_sync_context(recover())
+
+
 @celery_app.task(
     name="backend.workers.tasks.extract_turn_memories_task",
     autoretry_for=(Exception,),

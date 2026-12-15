@@ -77,6 +77,16 @@ def _retryable(exc: Exception) -> bool:
     return _retryable(exc.__cause__) if isinstance(exc.__cause__, Exception) else False
 
 
+def _timed_out(exc: Exception) -> bool:
+    from backend.modules.ai.errors import AiErrorKind, AiProviderError  # noqa: PLC0415
+
+    if isinstance(exc, TimeoutError):
+        return True
+    if isinstance(exc, AiProviderError) and exc.kind == AiErrorKind.TIMEOUT:
+        return True
+    return _timed_out(exc.__cause__) if isinstance(exc.__cause__, Exception) else False
+
+
 async def _record_failure(
     *,
     run_id: str,
@@ -129,19 +139,47 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
     from backend.modules.meetings.repository import MeetingsRepository  # noqa: PLC0415
     from backend.modules.meetings.service import MeetingsService  # noqa: PLC0415
 
+    logger.info(
+        "meeting_analysis_worker_entered",
+        extra={"event": "meeting_analysis_worker_entered", "analysis_run_id": analysis_run_id},
+    )
     async with SessionLocal() as db:
         service = MeetingsService(db)
         repo = service.repo
         run = await repo.get_analysis_run(analysis_run_id)
         if run is None or run.status in {"completed", "cancelled", "failed"}:
+            logger.info(
+                "meeting_analysis_claim_skipped",
+                extra={
+                    "analysis_run_id": analysis_run_id,
+                    "status": run.status if run else "missing",
+                },
+            )
             return
         claimed = await repo.claim_analysis_run(
             analysis_run_id, lease_seconds=settings.MEETING_ANALYSIS_LEASE_SECONDS
         )
         if claimed is None:
+            logger.warning(
+                "meeting_analysis_claim_rejected",
+                extra={
+                    "event": "meeting_analysis_claim_rejected",
+                    "analysis_run_id": analysis_run_id,
+                },
+            )
+            await db.rollback()
             return
         fencing_token = claimed.fencing_token
         await db.commit()
+        logger.info(
+            "meeting_analysis_claimed",
+            extra={
+                "event": "meeting_analysis_claimed",
+                "analysis_run_id": analysis_run_id,
+                "attempt": claimed.attempts,
+                "fencing_token": fencing_token,
+            },
+        )
 
         if not settings.MEETING_ANALYSIS_ENABLED:
             await _record_failure(
@@ -225,7 +263,16 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
                 )
                 # The durable run owns retries; avoid nested extraction retries.
                 analysis_service = MeetingAnalysisService(
-                    gateway=gateway, policy=policy, max_attempts=1
+                    gateway=gateway,
+                    policy=policy,
+                    max_attempts=1,
+                    max_output_tokens=min(
+                        settings.MEETING_ANALYSIS_SHORT_MAX_OUTPUT_TOKENS,
+                        settings.MEETING_ANALYSIS_MAX_OUTPUT_TOKENS,
+                    )
+                    if sum(len(str(s.get("text") or "")) for s in transcript["segments"])
+                    <= settings.MEETING_ANALYSIS_SHORT_TRANSCRIPT_MAX_CHARS
+                    else settings.MEETING_ANALYSIS_MAX_OUTPUT_TOKENS,
                 )
                 chunks = analysis_service.plan_chunks(transcript["segments"])
                 updated = await repo.update_analysis_progress(
@@ -292,9 +339,11 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
 
                 run_timeout = min(
                     max(1, settings.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS - 30),
-                    max(
+                    settings.MEETING_ANALYSIS_SHORT_RUN_TIMEOUT_SECONDS
+                    if len(chunks) == 1
+                    else max(
                         settings.MEETING_ANALYSIS_SHORT_RUN_TIMEOUT_SECONDS,
-                        len(chunks) * settings.MEETING_ANALYSIS_REQUEST_TIMEOUT_SECONDS * 2,
+                        len(chunks) * settings.MEETING_ANALYSIS_REQUEST_TIMEOUT_SECONDS * 3,
                     ),
                 )
                 with _observe_analysis_stage("analysis", analysis_run_id), use_policy(policy):
@@ -394,7 +443,9 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
             await _record_failure(
                 run_id=analysis_run_id,
                 fencing_token=fencing_token,
-                message="Meeting analysis is unavailable",
+                message="Meeting analysis timed out; transcript preserved"
+                if _timed_out(exc)
+                else "Meeting analysis is unavailable",
                 retryable=_retryable(exc)
                 and claimed.attempts < settings.MEETING_ANALYSIS_MAX_ATTEMPTS,
             )
@@ -406,7 +457,9 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
             await _record_failure(
                 run_id=analysis_run_id,
                 fencing_token=fencing_token,
-                message="Meeting analysis failed",
+                message="Meeting analysis timed out; transcript preserved"
+                if isinstance(exc, TimeoutError)
+                else "Meeting analysis failed",
                 retryable=_retryable(exc)
                 and claimed.attempts < settings.MEETING_ANALYSIS_MAX_ATTEMPTS,
             )
@@ -414,7 +467,7 @@ async def execute_meeting_analysis_job(  # noqa: C901, PLR0911, PLR0912, PLR0915
 
 async def queue_meeting_analysis(analysis_run_id: str) -> None:
     payload = {"analysis_run_id": analysis_run_id}
-    await dispatch_background_job(
+    dispatched_task_id = await dispatch_background_job(
         target=analyze_meeting_sync,
         kwargs=payload,
         celery_task=resolve_celery_task("analyze_meeting_task"),
@@ -428,6 +481,7 @@ async def queue_meeting_analysis(analysis_run_id: str) -> None:
         extra={
             "event": "meeting_analysis_queued",
             "analysis_run_id": analysis_run_id,
+            "task_id": dispatched_task_id,
             "queue": settings.CELERY_MEETING_ANALYSIS_QUEUE,
             "outcome": "dispatched",
         },
@@ -444,18 +498,27 @@ def recover_meeting_analysis_jobs_sync(*, limit: int = 100) -> None:
 
     async def _run() -> None:
         async with SessionLocal() as db:
-            runs = await MeetingsRepository(db).list_recoverable_analysis_runs(limit=limit)
+            repo = MeetingsRepository(db)
+            runs = await repo.list_recoverable_analysis_runs(limit=limit)
+            logger.info("meeting_analysis_recovery_scan found=%d", len(runs))
             run_ids = []
             for run in runs:
                 if run.attempts < settings.MEETING_ANALYSIS_MAX_ATTEMPTS:
-                    run_ids.append(run.id)
+                    if await repo.reserve_analysis_recovery(run.id):
+                        run_ids.append(run.id)
                 else:
-                    await MeetingsRepository(db).fail_analysis_run(
-                        run.id,
-                        fencing_token=None,
-                        error_message="Meeting analysis retry budget exhausted",
-                        retryable=False,
-                    )
+                    await repo.lock_meeting_for_analysis(run.meeting_id)
+                    changed = await repo.fail_exhausted_analysis_run(run.id)
+                    latest = await repo.get_latest_analysis_run(run.meeting_id)
+                    if changed and latest is not None and latest.id == run.id:
+                        meeting = await repo.get_meeting_unscoped(run.meeting_id)
+                        if meeting is not None and meeting.status == "processing":
+                            meeting.status = "ready"
+                            meeting.metadata_json = {
+                                **(meeting.metadata_json or {}),
+                                "analysis_status": "degraded",
+                                "analysis_reason": "Meeting analysis retry budget exhausted",
+                            }
             await db.commit()
         for run_id in run_ids:
             try:

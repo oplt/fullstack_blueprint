@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 
 from backend.core.config import settings
@@ -51,7 +52,7 @@ def main(argv: list[str] | None = None) -> None:
             "--queues",
             ",".join(worker_queues(args.profile)),
             "--hostname",
-            args.hostname or f"{args.profile}@%h",
+            args.hostname or f"{args.profile}-{os.getpid()}@%h",
             "--concurrency",
             str(concurrency),
         ]

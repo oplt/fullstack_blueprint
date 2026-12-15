@@ -94,7 +94,7 @@ class OptionalWorkerTests(TestCase):
                 run_worker(["--profile", profile])
                 args = worker_main.call_args.args[0]
                 self.assertEqual(set(args[args.index("--queues") + 1].split(",")), expected)
-                self.assertEqual(args[args.index("--hostname") + 1], f"{profile}@%h")
+                self.assertRegex(args[args.index("--hostname") + 1], rf"^{profile}-\d+@%h$")
                 self.assertEqual(args[args.index("--concurrency") + 1], "1")
 
     def test_worker_accepts_explicit_hostname_and_concurrency(self) -> None:

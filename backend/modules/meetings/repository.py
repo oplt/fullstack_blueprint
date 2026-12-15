@@ -677,6 +677,59 @@ class MeetingsRepository:
         )
         return list(result.scalars().all())
 
+    async def reserve_analysis_recovery(self, run_id: str) -> bool:
+        """Reserve one recovery window atomically; live claims remain protected."""
+        now = datetime.now(UTC)
+        result = await self.db.execute(
+            update(MeetingAnalysisRun)
+            .where(
+                MeetingAnalysisRun.id == run_id,
+                MeetingAnalysisRun.updated_at <= now - timedelta(seconds=30),
+                or_(
+                    MeetingAnalysisRun.status.in_(("queued", "retry")),
+                    and_(
+                        MeetingAnalysisRun.status == "running",
+                        or_(
+                            MeetingAnalysisRun.lease_expires_at.is_(None),
+                            MeetingAnalysisRun.lease_expires_at <= now,
+                        ),
+                    ),
+                ),
+            )
+            .values(updated_at=now)
+            .returning(MeetingAnalysisRun.id)
+        )
+        return result.scalar_one_or_none() is not None
+
+    async def fail_exhausted_analysis_run(self, run_id: str) -> bool:
+        now = datetime.now(UTC)
+        result = await self.db.execute(
+            update(MeetingAnalysisRun)
+            .where(
+                MeetingAnalysisRun.id == run_id,
+                MeetingAnalysisRun.attempts >= settings.MEETING_ANALYSIS_MAX_ATTEMPTS,
+                or_(
+                    MeetingAnalysisRun.status.in_(("queued", "retry")),
+                    and_(
+                        MeetingAnalysisRun.status == "running",
+                        or_(
+                            MeetingAnalysisRun.lease_expires_at.is_(None),
+                            MeetingAnalysisRun.lease_expires_at <= now,
+                        ),
+                    ),
+                ),
+            )
+            .values(
+                status="failed",
+                stage="failed",
+                error_message="Meeting analysis retry budget exhausted",
+                completed_at=now,
+                lease_expires_at=None,
+            )
+            .returning(MeetingAnalysisRun.id)
+        )
+        return result.scalar_one_or_none() is not None
+
     async def count_completed_analysis_chunks(self, run_id: str) -> int:
         result = await self.db.scalar(
             select(func.count())

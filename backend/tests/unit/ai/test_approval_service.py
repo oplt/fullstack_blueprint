@@ -14,6 +14,18 @@ from backend.modules.identity.organizations.repository import OrganizationsRepos
 from fastapi import HTTPException
 
 
+def test_approval_recovery_uses_shared_worker_runtime(monkeypatch):
+    calls = []
+
+    def consume(coro):
+        calls.append(coro)
+        coro.close()
+
+    monkeypatch.setattr("backend.workers.async_dispatch.run_async_in_sync_context", consume)
+    approval_service.recover_executing_assistant_approvals_sync(limit=10)
+    assert len(calls) == 1
+
+
 class _Session:
     def __init__(self) -> None:
         self.commits = 0

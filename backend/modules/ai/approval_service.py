@@ -933,4 +933,6 @@ async def recover_executing_assistant_approvals(*, limit: int = 100) -> int:
 
 
 def recover_executing_assistant_approvals_sync(*, limit: int = 100) -> None:
-    asyncio.run(recover_executing_assistant_approvals(limit=limit))
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    run_async_in_sync_context(recover_executing_assistant_approvals(limit=limit))

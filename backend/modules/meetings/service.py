@@ -1294,7 +1294,7 @@ class MeetingsService:
                     )
                 ] = existing_action
         for commitment in analysis.commitments:
-            if commitment.status not in {"accepted", "suggested"}:
+            if commitment.status not in {"accepted", "suggested", "uncertain"}:
                 unresolved.append(
                     {
                         "title": commitment.title,
@@ -1602,6 +1602,26 @@ class MeetingsService:
         await self.db.commit()
         return [ActionProposalResponse.model_validate(action) for action in actions]
 
+    async def _review_action_project(self, meeting, action, changes: dict, user_id: str):
+        project_id = changes.get(
+            "project_id", (action.parameters_json or {}).get("project_id", meeting.project_id)
+        )
+        if "project_id" not in changes:
+            return project_id
+        if action.action_type != "task.create" or not project_id:
+            raise SpeechError(422, "Select a project for this task proposal")
+        try:
+            projects = ProjectsService(self.db)
+            project = await projects.get_project(user_id, project_id)
+        except ProjectError as exc:
+            raise SpeechError(403, "Project is not accessible") from exc
+        membership = await projects.repo.get_membership(project_id, user_id)
+        if membership is None or membership.role not in {"owner", "editor"}:
+            raise SpeechError(403, "Project edit permission is required")
+        if getattr(project, "organization_id", None) != meeting.organization_id:
+            raise SpeechError(403, "Project must belong to the meeting organization")
+        return project_id
+
     async def update_action(
         self,
         meeting_id: str,
@@ -1627,6 +1647,7 @@ class MeetingsService:
         title = changes.get("title", action.title)
         priority = changes.get("priority", action.priority)
         assignee_id = changes.get("assignee_id", action.assignee_id)
+        project_id = await self._review_action_project(meeting, action, changes, user_id)
         if not title or not str(title).strip():
             raise SpeechError(422, "Title cannot be empty")
         if priority not in {"low", "medium", "high"}:
@@ -1635,10 +1656,8 @@ class MeetingsService:
             assignee = await get_user(self.db, assignee_id)
             if assignee is None:
                 raise SpeechError(422, "Assignee is not an authorized user")
-            if meeting.project_id:
-                is_member = await has_project_membership(self.db, meeting.project_id, assignee_id)
-                if not is_member:
-                    raise SpeechError(422, "Assignee is not a member of the meeting project")
+            if project_id and not await has_project_membership(self.db, project_id, assignee_id):
+                raise SpeechError(422, "Assignee is not a member of the selected project")
         candidate = SimpleNamespace(
             action_type=action.action_type,
             title=str(title)[:255],
@@ -1665,7 +1684,8 @@ class MeetingsService:
             except Exception as exc:
                 raise SpeechError(422, "Meeting action parameters are invalid") from exc
         for field, value in changes.items():
-            setattr(action, field, value)
+            if field != "project_id":
+                setattr(action, field, value)
         action.revision = max(action.revision or 1, 1) + 1
         action.status = "proposed"
         action.approved_by = None
