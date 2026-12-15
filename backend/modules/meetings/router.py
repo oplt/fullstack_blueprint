@@ -93,6 +93,19 @@ async def get_meeting(
         _raise(exc)
 
 
+@router.delete("/{meeting_id}", status_code=204)
+async def delete_meeting(
+    meeting_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+    organization_id: str | None = Depends(get_authorized_organization_id),
+) -> None:
+    try:
+        await _service(db).delete(meeting_id, current_user.id, organization_id)
+    except SpeechError as exc:
+        _raise(exc)
+
+
 @router.post("/{meeting_id}/start", response_model=MeetingResponse)
 async def start_meeting(
     meeting_id: str,

@@ -34,7 +34,7 @@ Open the frontend at `http://localhost:5173`, API docs at `http://localhost:8000
 
 Compose starts PostgreSQL and Redis with health checks and project-scoped volumes. `make infra ACTION=down` stops the stack and keeps its volumes. Change host ports in `infra/.env` and match them in `backend/.env` when running multiple clones. `make dev BACKEND_PORT=8001 FRONTEND_PORT=5174` changes application ports. Update `FRONTEND_URL` for verification and reset links.
 
-With existing PostgreSQL and Redis services, set the connection URLs and run `make db ACTION=migrate MIGRATE_CONFIRM=1` followed by `make dev`. The server must ship pgvector. On a new database, either provision the extension as a database administrator or give the migration role permission to create it. The baseline migration includes a typed vector column, cosine HNSW, and full-text indexing even with RAG disabled.
+With existing PostgreSQL and Redis services, set the connection URLs and run `make db ACTION=migrate MIGRATE_CONFIRM=1` followed by `make dev`. Development startup includes the Celery worker and Beat scheduler so speech, meetings, and other background jobs run without extra commands. The server must ship pgvector. On a new database, either provision the extension as a database administrator or give the migration role permission to create it. The baseline migration includes a typed vector column, cosine HNSW, and full-text indexing even with RAG disabled.
 
 ```sh
 cd backend

@@ -273,6 +273,37 @@ def test_compatible_api_mode_is_independent(monkeypatch) -> None:
     assert OpenAICompatibleProvider().api_mode == "chat_completions"
 
 
+def test_ollama_native_json_disables_thinking(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_OLLAMA_NATIVE_JSON", True)
+    monkeypatch.setattr(settings, "AI_COMPATIBLE_BASE_URL", "http://127.0.0.1:11434/v1")
+    provider = OpenAICompatibleProvider()
+    captured = {}
+
+    async def fake_post(path, _request, payload):
+        captured.update(path=path, payload=payload)
+        return {
+            "message": {"content": '{"summary":"ok"}'},
+            "prompt_eval_count": 10,
+            "eval_count": 4,
+            "done_reason": "stop",
+        }
+
+    provider._post_json = fake_post
+    request = AiProviderRequest(
+        model="qwen3.5:4b",
+        messages=[AiMessage(role=AiMessageRole.USER, content="Hello")],
+        response_format="json",
+        structured_schema={"type": "object"},
+        max_output_tokens=128,
+    )
+    result = asyncio.run(provider.generate_contract(request))
+    assert captured["path"] == "http://127.0.0.1:11434/api/chat"
+    assert captured["payload"]["think"] is False
+    assert captured["payload"]["format"] == {"type": "object"}
+    assert captured["payload"]["options"]["num_predict"] == 128
+    assert result.output_json == {"summary": "ok"}
+
+
 def test_rag_prompt_default_model_for_compatible_provider(monkeypatch) -> None:
     monkeypatch.setattr(settings, "AI_COMPATIBLE_DEFAULT_MODEL", "qwen3.5:4b")
     assert _default_model_name("openai_compatible") == "qwen3.5:4b"

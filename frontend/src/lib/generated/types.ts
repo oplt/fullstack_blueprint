@@ -249,6 +249,7 @@ export type ApiPaths = {
     post: {"operationId":"create_meeting_api_v1_meetings_post","tags":["meetings"]};
   };
   "/api/v1/meetings/{meeting_id}": {
+    delete: {"operationId":"delete_meeting_api_v1_meetings__meeting_id__delete","tags":["meetings"]};
     get: {"operationId":"get_meeting_api_v1_meetings__meeting_id__get","tags":["meetings"]};
   };
   "/api/v1/meetings/{meeting_id}/abort": {

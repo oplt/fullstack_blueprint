@@ -558,6 +558,7 @@ export function useMeetingRecorder(meetingId: string, currentRecordingId: string
             capturedBytes.current = 0;
             backpressureStop.current = false;
             recorder.reset();
+            setError("");
             await refreshRecoveries();
             await queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) });
             await queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all });

@@ -594,6 +594,47 @@ class OpenAIProvider(HttpAiProvider):
 class OpenAICompatibleProvider(OpenAIProvider):
     key = "openai_compatible"
 
+    async def generate_contract(self, request: AiProviderRequest) -> AiProviderResponse:
+        if not (settings.AI_COMPATIBLE_OLLAMA_NATIVE_JSON and request.response_format == "json"):
+            return await super().generate_contract(request)
+        if not self.base_url.rstrip("/").endswith("/v1"):
+            raise AiProviderError(
+                "Ollama native JSON requires a /v1 compatible base URL",
+                kind=AiErrorKind.CONFIGURATION,
+                provider_key=self.key,
+            )
+        payload: dict[str, Any] = {
+            "model": request.model,
+            "messages": _openai_messages(request),
+            "format": request.structured_schema or "json",
+            "think": False,
+            "stream": False,
+            "options": {"temperature": request.temperature},
+        }
+        if request.max_output_tokens:
+            payload["options"]["num_predict"] = request.max_output_tokens
+        native_url = self.base_url.rstrip("/")[:-3] + "/api/chat"
+        data = await self._post_json(native_url, request, payload)
+        output_text = (data.get("message") or {}).get("content") or ""
+        if not output_text:
+            raise AiProviderError(
+                "Ollama returned no final answer content",
+                kind=AiErrorKind.PROVIDER,
+                provider_key=self.key,
+                retryable=False,
+            )
+        return AiProviderResponse(
+            provider_key=self.key,
+            model=request.model,
+            output_text=output_text,
+            output_json=_parse_json_output(output_text, request.response_format),
+            usage=AiUsage(
+                input_tokens=int(data.get("prompt_eval_count", 0)),
+                output_tokens=int(data.get("eval_count", 0)),
+            ),
+            finish_reason=data.get("done_reason"),
+        )
+
     def __init__(self) -> None:
         HttpAiProvider.__init__(
             self,

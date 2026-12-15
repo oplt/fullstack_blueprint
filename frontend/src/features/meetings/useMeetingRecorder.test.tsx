@@ -406,6 +406,67 @@ describe("meeting recording upload recovery", () => {
         await waitFor(() => expect(result.current.error).toContain("Conflict"));
         expect(mocks.stop).not.toHaveBeenCalled();
     });
+    it("clears an upload failure that arrives while cancellation is pending", async () => {
+        const chunk = new Blob(["audio"], { type: "audio/webm" });
+        let rejectUpload: (error: Error) => void = () => undefined;
+        let finishAbort: () => void = () => undefined;
+        mocks.status = "idle";
+        mocks.upload.mockImplementationOnce(
+            () =>
+                new Promise((_resolve, reject) => {
+                    rejectUpload = reject;
+                }),
+        );
+        vi.mocked(startMeeting).mockResolvedValueOnce({
+            id: "meeting",
+            title: "Meeting",
+            status: "recording",
+            created_at: new Date().toISOString(),
+            recording_id: "recording",
+        });
+        vi.mocked(abortMeeting).mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishAbort = () =>
+                        resolve({
+                            id: "meeting",
+                            title: "Meeting",
+                            status: "cancelled",
+                            created_at: new Date().toISOString(),
+                            recording_id: null,
+                        });
+                }),
+        );
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+        const client = new QueryClient();
+        const { result } = renderHook(() => useMeetingRecorder("meeting", null), {
+            wrapper: ({ children }: { children: ReactNode }) => (
+                <QueryClientProvider client={client}>{children}</QueryClientProvider>
+            ),
+        });
+        try {
+            await act(async () => result.current.start());
+            act(() => mocks.onChunk?.(chunk, 0));
+            await waitFor(() => expect(mocks.upload).toHaveBeenCalledOnce());
+            let cancelling: Promise<void> = Promise.resolve();
+            act(() => {
+                cancelling = result.current.abort();
+            });
+            await act(async () =>
+                rejectUpload(
+                    new ApiError({ status: 409, detail: "Recording is no longer accepting audio", fieldErrors: {} }),
+                ),
+            );
+            await waitFor(() => expect(result.current.error).toContain("no longer accepting audio"));
+            await act(async () => {
+                finishAbort();
+                await cancelling;
+            });
+            expect(result.current.error).toBeFalsy();
+        } finally {
+            vi.restoreAllMocks();
+        }
+    });
     it("keeps a reused server reservation when initialization fails", async () => {
         mocks.status = "idle";
         vi.mocked(startMeeting).mockResolvedValueOnce({

@@ -2,9 +2,15 @@ import { expect, it, vi } from "vitest";
 
 import { apiFetch } from "@/lib/api";
 
-import { uploadMeetingSegments } from "./api";
+import { deleteMeeting, uploadMeetingSegments } from "./api";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
+
+it("deletes a meeting through the authenticated API", async () => {
+    await deleteMeeting("meeting/id");
+
+    expect(apiFetch).toHaveBeenCalledWith("/meetings/meeting%2Fid", { method: "DELETE" });
+});
 
 it("sends existing audio fragments in sequence as one multipart request", async () => {
     const chunks = [

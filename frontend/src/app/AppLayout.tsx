@@ -11,7 +11,8 @@ import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { CalendarMenu, NotificationMenu } from "./WorkspaceMenus";
 import { ThemeSelector } from "./ThemeSelector";
 import { layoutContentClass, layoutVariantForPath } from "./layoutVariants";
-import { listProjects } from "@/features/projects/api";
+import { getProject, listProjects } from "@/features/projects/api";
+import { getMeeting } from "@/features/meetings/api";
 import { queryKeys } from "../lib/queryKeys";
 import { ROUTES } from "./routes";
 import { LanguageSelector } from "../components/LanguageSelector";
@@ -73,6 +74,76 @@ function uniqueByPath<T extends { path: string }>(items: T[]): T[] {
         return true;
     });
 }
+
+const BREADCRUMB_LABELS: Record<string, string> = {
+    dashboard: "Dashboard",
+    calendar: "Calendar",
+    meetings: "Meetings",
+    projects: "Projects",
+    profile: "Profile",
+    ai: "AI Studio",
+    admin: "Administration",
+    users: "Users",
+    settings: "Settings",
+    integrations: "Integrations",
+    observability: "Observability",
+    notifications: "Notifications",
+};
+const BREADCRUMB_LINK_PREFIXES = new Set(["/dashboard", "/calendar", "/meetings", "/projects", "/profile", "/ai"]);
+
+function breadcrumbLabel(segment: string): string {
+    return BREADCRUMB_LABELS[segment] ?? segment.replaceAll("-", " ");
+}
+
+export function BreadcrumbTrail({
+    crumbs,
+    projectName,
+    meetingTitle,
+    workspaceLabel,
+    ariaLabel,
+}: {
+    crumbs: string[];
+    projectName?: string;
+    meetingTitle?: string;
+    workspaceLabel: string;
+    ariaLabel: string;
+}) {
+    return (
+        <nav
+            aria-label={ariaLabel}
+            className="hidden items-center gap-1 truncate text-xs text-muted-foreground sm:flex"
+        >
+            <Link to={ROUTES.dashboard} className="shrink-0 hover:text-foreground">
+                {workspaceLabel}
+            </Link>
+            {crumbs.map((crumb, index) => {
+                const path = `/${crumbs.slice(0, index + 1).join("/")}`;
+                const isProjectId = crumbs[index - 1] === "projects";
+                const isMeetingId = crumbs[index - 1] === "meetings";
+                const label = isProjectId
+                    ? (projectName ?? "Project")
+                    : isMeetingId
+                      ? (meetingTitle ?? "Meeting")
+                      : breadcrumbLabel(crumb);
+                const current = index === crumbs.length - 1;
+                const canNavigate = BREADCRUMB_LINK_PREFIXES.has(path);
+                return (
+                    <span key={`${path}-${crumb}`} className="flex min-w-0 items-center gap-1">
+                        <span aria-hidden="true">/</span>
+                        {current || !canNavigate ? (
+                            <span className="truncate text-foreground">{label}</span>
+                        ) : (
+                            <Link to={path} className="truncate hover:text-foreground">
+                                {label}
+                            </Link>
+                        )}
+                    </span>
+                );
+            })}
+        </nav>
+    );
+}
+
 function useShellChrome(pathname: string, search: string) {
     const { t } = useTranslation();
     const navigation = useNavigation();
@@ -83,6 +154,7 @@ function useShellChrome(pathname: string, search: string) {
     const title = sectionTab?.label ?? navigation.activeLabel ?? t("navigation.workspace");
     return { navigation, commands, title };
 }
+// eslint-disable-next-line complexity
 export function AppLayout() {
     const location = useLocation();
     const navigate = useNavigate();
@@ -106,7 +178,21 @@ export function AppLayout() {
     }, [collapsed]);
     const crumbs = location.pathname.split("/").filter(Boolean);
     const projectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
-    const selectedProject = projectQuery.data?.items?.find((project) => project.id === projectId);
+    const meetingId = location.pathname.match(/^\/meetings\/([^/]+)/)?.[1];
+    const projectDetailQuery = useQuery({
+        queryKey: queryKeys.projects.detail(projectId ?? ""),
+        queryFn: ({ signal }) => getProject(projectId!, { signal }),
+        enabled: Boolean(projectId),
+        staleTime: 60_000,
+    });
+    const meetingQuery = useQuery({
+        queryKey: queryKeys.meetings.detail(meetingId ?? ""),
+        queryFn: ({ signal }) => getMeeting(meetingId!, { signal }),
+        enabled: Boolean(meetingId),
+        staleTime: 30_000,
+    });
+    const projectName =
+        projectDetailQuery.data?.name ?? projectQuery.data?.items?.find((project) => project.id === projectId)?.name;
     async function signOut() {
         try {
             await logout();
@@ -145,25 +231,13 @@ export function AppLayout() {
                                 {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
                             </Button>
                             <div className="min-w-0 flex-1">
-                                <nav
-                                    aria-label={t("navigation.breadcrumb")}
-                                    className="hidden items-center gap-1 truncate text-xs text-muted-foreground sm:flex"
-                                >
-                                    <Link to={ROUTES.dashboard} className="hover:text-foreground">
-                                        {t("navigation.workspace")}
-                                    </Link>
-                                    {crumbs.map((crumb, i) => (
-                                        <span key={crumb + i}>
-                                            {" "}
-                                            /{" "}
-                                            <span className={i === crumbs.length - 1 ? "text-foreground" : ""}>
-                                                {i === 1 && selectedProject
-                                                    ? selectedProject.name
-                                                    : crumb.replaceAll("-", " ")}
-                                            </span>
-                                        </span>
-                                    ))}
-                                </nav>
+                                <BreadcrumbTrail
+                                    crumbs={crumbs}
+                                    projectName={projectName}
+                                    meetingTitle={meetingQuery.data?.title}
+                                    workspaceLabel={t("navigation.workspace")}
+                                    ariaLabel={t("navigation.breadcrumb")}
+                                />
                                 <ShellPageTitle pathname={location.pathname} title={title} />
                             </div>
                             <PageSearch pages={commands} />

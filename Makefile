@@ -162,7 +162,6 @@ MINIO_API_PORT ?= 9000
 DEV_OPEN ?= 1
 # Local development only: reclaim occupied API/Vite ports before startup.
 DEV_KILL_PORTS ?= 1
-DEV_WORKER ?= 0
 DEV_MESSAGING_WORKER ?= 0
 DEV_READY_TIMEOUT ?= 90
 BACKEND_RELOAD ?= 1
@@ -198,7 +197,7 @@ E2E_FRONTEND_PORT ?= 15173
 PWA_PORT ?= 14173
 ARTIFACTS ?= .audit-artifacts
 ARTIFACT_DIR := $(abspath $(ARTIFACTS))
-export BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_WORKER DEV_MESSAGING_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS
+export BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_MESSAGING_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS
 export PREVIOUS_DB_REVISION PREVIOUS_OPENAPI PRODUCTION_BASE_URL PRODUCTION_API_URL PRODUCTION_E2E_CONFIRM RAG_RECALL_MIN RAG_MRR_MIN RAG_NDCG_MIN
 
 # Public selectors are only for genuinely different operational actions.
@@ -338,14 +337,12 @@ update: ## Refresh lockfiles and requirements; UPGRADE=1 upgrades allowed versio
 	@cd frontend; if [[ $$UPGRADE = 1 ]]; then npm update --package-lock-only --ignore-scripts; else npm install --package-lock-only --ignore-scripts; fi
 	@echo 'Review lockfile changes, then run make install and make check.'
 
-dev: _ports _db-check ## Start API/Vite, reclaim ports (DEV_KILL_PORTS=0 to disable), optionally Celery (DEV_WORKER=1) and messaging (DEV_MESSAGING_WORKER=1).
+dev: _ports _db-check ## Start API/Vite plus Celery worker and Beat; messaging is optional.
 	@$(MAKE) _dev-storage
-	@case "$$DEV_WORKER:$$DEV_MESSAGING_WORKER" in \
-	 0:0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend ;; \
-	 1:0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker ;; \
-	 0:1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend messaging-worker ;; \
-	 1:1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker messaging-worker ;; \
-	 *) echo 'DEV_WORKER and DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
+	@case "$$DEV_MESSAGING_WORKER" in \
+	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker beat ;; \
+	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend worker beat messaging-worker ;; \
+	 *) echo 'DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
 
 _dev-storage:
 	@if "$(BACKEND_PYTHON)" -c 'import sys; from urllib.parse import urlsplit; from backend.core.config import settings; endpoint=urlsplit(settings.STORAGE_ENDPOINT_URL); sys.exit(0 if settings.STORAGE_PROVIDER == "s3" and settings.STORAGE_REQUIRED and settings.STORAGE_BUCKET and endpoint.hostname in {"127.0.0.1", "localhost", "::1"} and endpoint.port == int(sys.argv[1]) else 1)' "$(MINIO_API_PORT)"; then \
@@ -430,10 +427,9 @@ _local-ready:
 	@test -x frontend/node_modules/.bin/vite || { echo 'ERROR: Run make install first' >&2; exit 2; }
 
 _ports: _versions _local-ready _dev-config
-	@[[ $$DEV_OPEN = 0 || $$DEV_OPEN = 1 ]] && [[ $$DEV_WORKER = 0 || $$DEV_WORKER = 1 ]] && [[ $$DEV_MESSAGING_WORKER = 0 || $$DEV_MESSAGING_WORKER = 1 ]] && [[ $$BACKEND_RELOAD = 0 || $$BACKEND_RELOAD = 1 ]] || { echo "DEV_OPEN, DEV_WORKER, DEV_MESSAGING_WORKER and BACKEND_RELOAD must be 0 or 1" >&2; exit 2; }
+	@[[ $$DEV_OPEN = 0 || $$DEV_OPEN = 1 ]] && [[ $$DEV_MESSAGING_WORKER = 0 || $$DEV_MESSAGING_WORKER = 1 ]] && [[ $$BACKEND_RELOAD = 0 || $$BACKEND_RELOAD = 1 ]] || { echo "DEV_OPEN, DEV_MESSAGING_WORKER and BACKEND_RELOAD must be 0 or 1" >&2; exit 2; }
 	@[[ $$DEV_READY_TIMEOUT =~ ^[1-9][0-9]{0,2}$$ ]] && ((DEV_READY_TIMEOUT<=600)) || { echo "DEV_READY_TIMEOUT must be 1..600 seconds" >&2; exit 2; }
 	@[[ $$DEV_KILL_PORTS = 0 || $$DEV_KILL_PORTS = 1 ]] || { echo 'DEV_KILL_PORTS must be 0 or 1' >&2; exit 2; }
-	@"$(BACKEND_PYTHON)" -c 'import os,sys; from backend.core.config import settings; sys.exit("Enable DEV_WORKER=1 or disable WORKER_HEALTH_REQUIRED in development") if settings.WORKER_HEALTH_REQUIRED and os.environ["DEV_WORKER"] != "1" else None'
 	@# Validate both configured development ports before sending any signals.
 	@for port in "$$BACKEND_PORT" "$$FRONTEND_PORT"; do \
 	  [[ $$port =~ ^[1-9][0-9]{0,4}$$ ]] && ((10#$$port<=65535)) || { echo 'Use TCP ports in 1..65535, without leading zeros' >&2; exit 2; }; \
@@ -715,7 +711,7 @@ _frontend-unit: _local-ready
 _frontend-e2e: _test-ready $(FRONTEND_BUILD_STAMP)
 	@$(call ports_free,$(E2E_BACKEND_PORT),$(E2E_FRONTEND_PORT))
 	@$(isolated_services); \
-	 export APP_ENV=dev BACKEND_PORT=$(E2E_BACKEND_PORT) FRONTEND_PORT=$(E2E_FRONTEND_PORT) DEV_OPEN=0 DEV_WORKER=0 BACKEND_RELOAD=0 DEV_READY_TIMEOUT=90 E2E_RELAX_RATE_LIMITS=true; \
+	 export APP_ENV=dev BACKEND_PORT=$(E2E_BACKEND_PORT) FRONTEND_PORT=$(E2E_FRONTEND_PORT) DEV_OPEN=0 BACKEND_RELOAD=0 DEV_READY_TIMEOUT=90 E2E_RELAX_RATE_LIMITS=true; \
 	 export FRONTEND_URL="http://127.0.0.1:$$FRONTEND_PORT" CORS_ALLOWED_ORIGINS="http://127.0.0.1:$$FRONTEND_PORT,http://localhost:$$FRONTEND_PORT" E2E_API_URL="http://127.0.0.1:$$BACKEND_PORT" E2E_BASE_URL="http://127.0.0.1:$$FRONTEND_PORT"; \
 	 export E2E_WORKERS=1 ADMIN_API_ENABLED=false VITE_API_BASE=/api/v1 VITE_CSRF_COOKIE_NAME=blueprint_csrf VITE_CSRF_HEADER_NAME=X-CSRF-Token CSRF_COOKIE_NAME=blueprint_csrf CSRF_HEADER_NAME=X-CSRF-Token ACCESS_COOKIE_NAME=blueprint_access REFRESH_COOKIE_NAME=blueprint_refresh E2E_ACCESS_COOKIE=blueprint_access E2E_CSRF_COOKIE=blueprint_csrf; \
 	 $(call alembic_run,upgrade head); $(call alembic_run,check); \

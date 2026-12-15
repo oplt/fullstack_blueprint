@@ -195,6 +195,32 @@ async def test_segment_upload_enforces_total_size(service: SpeechService) -> Non
 
 
 @pytest.mark.asyncio
+async def test_segment_upload_rejects_cancelled_recording_as_conflict(
+    service: SpeechService,
+) -> None:
+    service.repo.get_recording.side_effect = [
+        _recording(mode="meeting", status="recording"),
+        _recording(mode="meeting", status="deleted"),
+    ]
+    service.repo.get_asset.return_value = None
+    service.repo.reserve_audio_bytes.return_value = False
+    service.repo.create_upload_cleanup_target.return_value = "target"
+    service.storage.upload_bytes = AsyncMock()
+    service.storage.download_bytes = AsyncMock(return_value=b"more")
+
+    with pytest.raises(SpeechError) as error:
+        await service.upload_segment(
+            recording_id="rec-1",
+            user_id="user-1",
+            data=b"more",
+            content_type="audio/webm",
+            sequence=1,
+        )
+
+    assert error.value.status_code == 409
+
+
+@pytest.mark.asyncio
 async def test_retry_rejects_corrupted_stored_audio(service: SpeechService) -> None:
     data = b"audio"
     service.repo.get_recording.return_value = _recording(mode="dictation", status="recording")

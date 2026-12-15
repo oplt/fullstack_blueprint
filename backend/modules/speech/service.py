@@ -313,7 +313,23 @@ class SpeechService:
             )
             if not reserved:
                 await self.db.rollback()
-                raise SpeechError(413, "Recording is too large or no longer accepts audio")
+                current = await self.repo.get_recording(
+                    recording_id,
+                    user_id,
+                    include_deleted=True,
+                    organization_id=organization_id,
+                )
+                if (
+                    current is None
+                    or current.deleted_at is not None
+                    or current.status
+                    not in {
+                        "initialized",
+                        "recording",
+                    }
+                ):
+                    raise SpeechError(409, "Recording is no longer accepting audio")
+                raise SpeechError(413, "Recording is too large")
             asset = await self.repo.add_asset(
                 recording,
                 track_id=track_id,

@@ -75,9 +75,7 @@ from backend.modules.projects.service import ProjectsService
 from backend.modules.rag.domain import RetrievalRequest
 from backend.modules.rag.service import RagDocumentService, RagPipelineService
 from backend.modules.speech.provider import SpeechError
-from backend.modules.speech.models import SpeechJob
 from backend.modules.speech.public import (
-    FinalizationPreparation,
     RecordingSummary,
     SpeechAccess,
     SpeechJobSummary,
@@ -85,6 +83,7 @@ from backend.modules.speech.public import (
 from backend.modules.speech.schemas import RecordingCreate
 from backend.modules.speech.service import SpeechService
 from pydantic import TypeAdapter
+from sqlalchemy import delete as sqlalchemy_delete
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -318,17 +317,35 @@ class MeetingsService:
                 409,
                 "Recording contains audio; stop to finalize or confirm audio deletion",
             )
-        if meeting.recording_id and delete_audio:
-            await SpeechService(self.db).delete_recording(
-                meeting.recording_id, user_id, meeting.organization_id
-            )
-            meeting.recording_id = None
-        elif meeting.recording_id:
-            await self.speech.cancel_capture(meeting.recording_id, user_id)
         meeting.status = "cancelled"
         meeting.ended_at = datetime.now(UTC)
+        if meeting.recording_id and delete_audio:
+            recording_id = meeting.recording_id
+            meeting.recording_id = None
+            await self.db.flush()
+            await SpeechService(self.db).delete_recording(
+                recording_id, user_id, meeting.organization_id
+            )
+        elif meeting.recording_id:
+            await self.speech.cancel_capture(meeting.recording_id, user_id)
         await self.db.commit()
         return MeetingResponse.model_validate(meeting)
+
+    async def delete(
+        self, meeting_id: str, user_id: str, organization_id: str | None = None
+    ) -> None:
+        meeting = await self._owned(meeting_id, user_id, organization_id)
+        if meeting.status == "recording":
+            raise SpeechError(
+                409, "Stop or cancel the active recording before deleting the meeting"
+            )
+        if meeting.recording_id:
+            await SpeechService(self.db).delete_recording(
+                meeting.recording_id, user_id, organization_id
+            )
+            return
+        await self.db.execute(sqlalchemy_delete(Meeting).where(Meeting.id == meeting.id))
+        await self.db.commit()
 
     async def stop(
         self, meeting_id: str, user_id: str, organization_id: str | None = None

@@ -320,6 +320,7 @@ class Settings(BaseSettings):
     AI_COMPATIBLE_DEFAULT_MODEL: str = "local-compatible"
     AI_COMPATIBLE_EMBEDDING_MODEL: str = ""
     AI_COMPATIBLE_API_MODE: Literal["responses", "chat_completions"] = "chat_completions"
+    AI_COMPATIBLE_OLLAMA_NATIVE_JSON: bool = False
     AI_COMPATIBLE_REASONING_MODE: Literal["auto", "off", "low", "medium", "high"] = "auto"
     AI_TRUSTED_INFERENCE_ENDPOINTS: str = ""
     AI_ALLOW_UNREGISTERED_MODELS: bool = False

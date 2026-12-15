@@ -26,6 +26,10 @@ export async function getMeeting(meetingId: string, options?: ApiRequestOptions)
     return apiFetch(`/meetings/${encodeURIComponent(meetingId)}`, options);
 }
 
+export async function deleteMeeting(meetingId: string): Promise<void> {
+    await apiFetch(`/meetings/${encodeURIComponent(meetingId)}`, { method: "DELETE" });
+}
+
 export async function createMeeting(payload: MeetingCreate): Promise<MeetingResponse> {
     return apiFetch("/meetings", { method: "POST", body: JSON.stringify(payload) });
 }
