@@ -15,10 +15,13 @@ class IntegrationRepository:
             self.db, stmt, limit=limit or DEFAULT_PAGE_LIMIT, offset=offset
         )
 
-    async def get_api_key_for_user(self, user_id: str, api_key_id: str) -> ApiKey | None:
-        return await self.db.scalar(
-            select(ApiKey).where(ApiKey.user_id == user_id, ApiKey.id == api_key_id)
-        )
+    async def get_api_key_for_user(
+        self, user_id: str, api_key_id: str, *, lock: bool = False
+    ) -> ApiKey | None:
+        stmt = select(ApiKey).where(ApiKey.user_id == user_id, ApiKey.id == api_key_id)
+        if lock:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        return await self.db.scalar(stmt)
 
     async def create_api_key(self, **kwargs) -> ApiKey:
         row = ApiKey(**kwargs)

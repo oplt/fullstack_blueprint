@@ -11,6 +11,7 @@ from backend.modules.meetings.job_context import (
     matching_cached_chunks,
 )
 from backend.modules.meetings.jobs import _retryable
+from backend.modules.meetings.service import MeetingsService
 from backend.modules.speech.provider import SpeechError
 
 
@@ -32,18 +33,22 @@ def test_only_transient_failures_are_retryable():
 
 
 @pytest.mark.asyncio
-async def test_worker_rechecks_organization_membership(monkeypatch):
+@pytest.mark.parametrize("role", [None, "editor"])
+async def test_worker_rechecks_organization_membership(monkeypatch, role):
     monkeypatch.setattr(
         "backend.modules.meetings.job_context.resolve_for_organization",
         AsyncMock(return_value=ProcessingPolicy.LOCAL_ONLY),
     )
-    service = SimpleNamespace(
-        db=None,
-        _owned=AsyncMock(),
-        organizations=SimpleNamespace(get_membership=AsyncMock(return_value=None)),
-    )
+    membership = AsyncMock(return_value=role)
+    monkeypatch.setattr("backend.modules.meetings.job_context.organization_role", membership)
+    service = MeetingsService(AsyncMock())
+    service._owned = AsyncMock()
     meeting = SimpleNamespace(
         id="meeting", user_id="user", organization_id="org", project_id=None, recording_id=None
     )
-    with pytest.raises(SpeechError, match="Organization"):
-        await current_meeting_policy(service, meeting)
+    if role is None:
+        with pytest.raises(SpeechError, match="Organization"):
+            await current_meeting_policy(service, meeting)
+    else:
+        assert await current_meeting_policy(service, meeting) == ProcessingPolicy.LOCAL_ONLY
+    membership.assert_awaited_once_with(service.db, "org", "user")

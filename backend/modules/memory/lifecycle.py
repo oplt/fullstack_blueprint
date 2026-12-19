@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.modules.memory.cache import invalidate_memory_search_cache
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
 from backend.modules.memory.config import MemoryConfig
+from backend.modules.memory.domain import EXPIRABLE_STATUSES
 from backend.modules.memory.entity_index import MemoryEntityIndex
 from backend.modules.memory.models import (
     MemoryProviderPurgeTarget,
@@ -34,7 +35,6 @@ from backend.modules.memory.vector_store import (
 )
 
 logger = logging.getLogger(__name__)
-EXPIRABLE_STATUSES = ("active", "pending_confirmation", "corrected", "superseded")
 UNCERTAIN_STATUSES = ("confirming", "approval_uncertain")
 PURGE_LEASE_SECONDS = 300
 UNCERTAIN_GRACE_SECONDS = 600

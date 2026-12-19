@@ -6,6 +6,7 @@ real identities automatically; users map labels to participants.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Protocol
@@ -46,6 +47,10 @@ class PyannoteDiarizationProvider:
 
     async def diarize(self, *, audio_path: str, language: str | None = None) -> list[SpeakerTurn]:
         del language
+        return await asyncio.to_thread(self._diarize, audio_path)
+
+    @staticmethod
+    def _diarize(audio_path: str) -> list[SpeakerTurn]:
         from importlib import import_module  # noqa: PLC0415 - optional dependency
 
         try:

@@ -260,7 +260,7 @@ async def test_expiry_cleans_both_indexes_and_preserves_shared_documents(monkeyp
             user_id="user",
             project_id="project",
             storage_path=key,
-            metadata_json='{"meeting_id": "meeting"}',
+            meeting_id="meeting",
         )
         for key in ("transcript-index", "minutes-index")
     ]
@@ -268,15 +268,14 @@ async def test_expiry_cleans_both_indexes_and_preserves_shared_documents(monkeyp
     db.scalars.return_value = SimpleNamespace(all=lambda: [meeting])
     db.get.return_value = meeting
     db.scalar.return_value = "another-meeting" if shared else None
-    rag = AsyncMock()
-    rag.get_document.side_effect = documents
-    enqueue = AsyncMock()
-    monkeypatch.setattr(deletion, "RagRepository", lambda _db: rag)
-    monkeypatch.setattr(deletion, "enqueue_rag_event", enqueue)
+    lock_document = AsyncMock(side_effect=documents)
+    retire = AsyncMock(return_value=("user", "project"))
+    monkeypatch.setattr(deletion, "lock_document_provenance", lock_document)
+    monkeypatch.setattr(deletion, "retire_document", retire)
     scopes = await deletion.purge_derived_content(
         db, SimpleNamespace(id="recording", user_id="user"), retain_saved=True
     )
     assert meeting.metadata_json == {"other": True}
-    assert rag.soft_delete_document.await_count == (0 if shared else 2)
-    assert enqueue.await_count == (0 if shared else 2)
+    assert lock_document.await_count == 2
+    assert retire.await_count == (0 if shared else 2)
     assert scopes == (set() if shared else {("user", "project")})

@@ -111,6 +111,7 @@ export function isAbortError(error: unknown): boolean {
 /** Offer manual retry only for transient errors, not invalid API contracts. */
 export function isRetryableTranscriptionError(error: unknown): boolean {
     if (isAbortError(error) || error instanceof z.ZodError || error instanceof SyntaxError) return false;
+    if (error instanceof Error && error.name === "TranscriptionTimeoutError") return true;
     if (error instanceof ApiError) {
         return error.status === 408 || error.status === 429 || (error.status >= 500 && error.status <= 599);
     }

@@ -14,7 +14,7 @@ vi.mock("./api", () => ({ executeMeetingActions: mocks.execute }));
 it("refreshes project task data after confirmed execution", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const invalidate = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useMeetingActions("meeting"), {
+    const { result, unmount } = renderHook(() => useMeetingActions("meeting"), {
         wrapper: ({ children }: { children: ReactNode }) => (
             <QueryClientProvider client={client}>{children}</QueryClientProvider>
         ),
@@ -27,4 +27,8 @@ it("refreshes project task data after confirmed execution", async () => {
         });
     });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.projects.all });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.meetings.all });
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    unmount();
+    client.clear();
 });

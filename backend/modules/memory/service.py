@@ -75,7 +75,7 @@ from backend.modules.memory.metadata import (
     validate_revision,
 )
 from backend.modules.memory.models import MemoryAuditLog, MemoryRegistry, NativeMemoryImport
-from backend.modules.memory.policies import MemoryPolicyService, contains_secret, session_expires_at
+from backend.modules.memory.policies import MemoryPolicyService, contains_secret
 from backend.modules.memory.prompts import MEMORY_PROMPT_VERSION
 from backend.modules.memory.provider import Mem0Client
 from backend.modules.memory.provider_config import provider_endpoint, vector_endpoint
@@ -286,15 +286,15 @@ class MemoryService:
             )
             privacy_level = decision.privacy
 
+        retention_limit = self.config.default_retention_days
+        if level == MemoryLevel.SESSION:
+            retention_limit = min(retention_limit, self.config.session_ttl_days)
         governance = evaluate_memory_governance(
             content=content,
             level=level,
             confidence=confidence,
             consent_status=consent_status,
-            retention_days=min(
-                retention_days or self.config.default_retention_days,
-                self.config.default_retention_days,
-            ),
+            retention_days=min(retention_days or retention_limit, retention_limit),
             sensitive_filter_enabled=self.config.sensitive_filter_enabled,
         )
         if not governance.allowed:
@@ -307,6 +307,7 @@ class MemoryService:
             )
         content = governance.content
 
+        effective_expiry = _effective_memory_expiry(valid_from, expires_at, governance.expires_at)
         duplicate = None
         if (
             deduplicate
@@ -337,6 +338,7 @@ class MemoryService:
                 consent_status=consent_status,
                 valid_from=valid_from,
                 expires_at=expires_at,
+                retention_deadline=effective_expiry if retention_days is not None else None,
             )
         if duplicate is not None:
             return duplicate
@@ -368,12 +370,7 @@ class MemoryService:
             last_confirmed_at=last_confirmed_at
             or (now if source == MemorySource.MANUAL and status == "active" else None),
         )
-        retention_expiry = (
-            session_expires_at(self.config.session_ttl_days)
-            if level == MemoryLevel.SESSION
-            else governance.expires_at
-        )
-        meta.expires_at = _effective_memory_expiry(valid_from, expires_at, retention_expiry)
+        meta.expires_at = effective_expiry
 
         provenance = provenance_payload(
             source=source,
@@ -610,7 +607,16 @@ class MemoryService:
             repo = MemoryRegistryRepository(db)
             await repo.lock_chain(user_id=user_id, root_registry_id=f"remote-intent:{content_hash}")
             existing = await self._existing_remote_write(
-                db, meta, content, content_hash, supersedes_external_id, provenance, deduplicate
+                db,
+                meta,
+                content,
+                content_hash,
+                supersedes_external_id,
+                provenance,
+                deduplicate,
+                retention_deadline=meta.expires_at
+                if merged_meta["retention_policy"] == "custom"
+                else None,
             )
             if existing is not None:
                 return existing
@@ -730,6 +736,8 @@ class MemoryService:
         supersedes_external_id: str | None,
         provenance: dict,
         deduplicate: bool,
+        *,
+        retention_deadline: datetime | None,
     ) -> MemoryWriteResult | None:
         if supersedes_external_id is not None:
             predecessor = await db.scalar(
@@ -800,6 +808,7 @@ class MemoryService:
                 consent_status=meta.consent_status or "implicit",
                 valid_from=meta.valid_from,
                 expires_at=requested_expiry_value(provenance, None),
+                retention_deadline=retention_deadline,
             )
         return None
 
@@ -903,6 +912,7 @@ class MemoryService:
         consent_status: str = "implicit",
         valid_from: datetime | None = None,
         expires_at: datetime | None = None,
+        retention_deadline: datetime | None = None,
         scope: str | None = None,
         content: str | None = None,
     ) -> MemoryWriteResult | None:
@@ -928,6 +938,10 @@ class MemoryService:
         )
         now = datetime.now(UTC)
         for existing in candidates:
+            if retention_deadline and (
+                not existing.expires_at or existing.expires_at > retention_deadline
+            ):
+                continue
             if existing.consent_status == "withdrawn":
                 continue
             if consent_status == "explicit" and existing.consent_status != "explicit":

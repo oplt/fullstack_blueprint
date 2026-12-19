@@ -39,6 +39,29 @@ class ApiKeyService:
         rate_limit_per_minute: int = 60,
         rotated_from_id: str | None = None,
     ) -> tuple[ApiKey, str]:
+        api_key, raw_token = await self._create_api_key(
+            user,
+            name,
+            scopes=scopes,
+            expires_at=expires_at,
+            tenant_id=tenant_id,
+            rate_limit_per_minute=rate_limit_per_minute,
+            rotated_from_id=rotated_from_id,
+        )
+        await self.db.commit()
+        return api_key, raw_token
+
+    async def _create_api_key(
+        self,
+        user: Principal,
+        name: str,
+        *,
+        scopes: list[str] | None,
+        expires_at: datetime | None,
+        tenant_id: str | None,
+        rate_limit_per_minute: int,
+        rotated_from_id: str | None,
+    ) -> tuple[ApiKey, str]:
         raw_token = f"gap_{secrets.token_urlsafe(32)}"
         api_key = await self.repo.create_api_key(
             user_id=user.id,
@@ -58,8 +81,6 @@ class ApiKeyService:
             resource_id=api_key.id,
             metadata={"scopes": api_key.scopes_json, "tenant_id": tenant_id},
         )
-        await self.db.commit()
-        await self.db.refresh(api_key)
         return api_key, raw_token
 
     async def rotate_api_key_for_user(
@@ -68,21 +89,25 @@ class ApiKeyService:
         api_key_id: str,
         *,
         expires_at: datetime | None = None,
-        rate_limit_per_minute: int = 60,
+        rate_limit_per_minute: int | None = None,
     ) -> tuple[ApiKey, str]:
-        previous = await self.repo.get_api_key_for_user(user.id, api_key_id)
+        previous = await self.repo.get_api_key_for_user(user.id, api_key_id, lock=True)
         if not previous:
             raise HTTPException(status_code=404, detail="API key not found")
         if previous.revoked_at:
             raise HTTPException(status_code=409, detail="API key is already revoked")
         previous.revoked_at = datetime.now(UTC)
-        replacement, plaintext = await self.create_api_key_for_user(
+        replacement, plaintext = await self._create_api_key(
             user,
             previous.name,
             scopes=list(previous.scopes_json or []),
             expires_at=expires_at if expires_at is not None else previous.expires_at,
             tenant_id=previous.tenant_id,
-            rate_limit_per_minute=rate_limit_per_minute,
+            rate_limit_per_minute=(
+                previous.rate_limit_per_minute
+                if rate_limit_per_minute is None
+                else rate_limit_per_minute
+            ),
             rotated_from_id=previous.id,
         )
         await AuditRepository(self.db).log(
@@ -93,7 +118,6 @@ class ApiKeyService:
             metadata={"rotated_from_id": previous.id},
         )
         await self.db.commit()
-        await self.db.refresh(replacement)
         return replacement, plaintext
 
     async def revoke_api_key_for_user(self, user: Principal, api_key_id: str) -> ApiKey:

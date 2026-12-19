@@ -27,6 +27,16 @@ describe("streamChat backend wire adapter", () => {
         });
         expect(onText.mock.calls).toEqual([["Hi"], ["Hello"]]);
     });
+    it("counts Unicode code points at the server prompt limit", async () => {
+        mock.mockResolvedValue(
+            response([{ ...base, sequence: 1, type: "run.completed", response: { output_text: "ok" } }]),
+        );
+        const input = "😀".repeat(32_000);
+        const signal = new AbortController().signal;
+        await expect(streamChat(input, vi.fn(), signal)).resolves.toMatchObject({ content: "ok" });
+        await expect(streamChat(input + "a", vi.fn(), signal)).rejects.toThrow("prompt length");
+        expect(mock).toHaveBeenCalledOnce();
+    });
     it("rejects a truncated stream", async () => {
         mock.mockResolvedValue(response([{ ...base, sequence: 1, type: "text.delta", delta: "Hi" }]));
         await expect(streamChat("Hello", vi.fn(), new AbortController().signal)).rejects.toThrow("before completion");

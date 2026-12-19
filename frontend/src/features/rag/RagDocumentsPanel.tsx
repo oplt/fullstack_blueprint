@@ -51,7 +51,6 @@ export function ConfirmDeleteDocument({ disabled, onConfirm }: { disabled: boole
 }
 
 export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Props) {
-    const selectedDocumentId = workspace.selectedDocumentId;
     return (
         <SectionCard
             title="Documents"
@@ -177,15 +176,13 @@ export function RagDocumentsPanel({ workspace, fileInputRef, onTabChange }: Prop
                     />
                 </QueryBoundary>
             )}
-            {workspace.activeJobs.map((job) => (
+            {workspace.trackedJobs.map((job) => (
                 <div key={job.id} className="mt-2">
                     <RagIngestionStatus
                         dense
                         title="Ingestion job"
                         job={job}
-                        onRetry={
-                            selectedDocumentId ? () => workspace.indexMutation.mutate(selectedDocumentId) : undefined
-                        }
+                        onRetry={() => workspace.indexMutation.mutate(job.document_id)}
                         retryDisabled={workspace.indexMutation.isPending}
                     />
                 </div>

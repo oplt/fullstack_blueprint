@@ -13,20 +13,14 @@ import {
     updateMeetingAction,
 } from "./api";
 
-function useMeetingInvalidation(meetingId: string) {
+function useMeetingInvalidation() {
     const queryClient = useQueryClient();
-    return async () => {
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: queryKeys.meetings.detail(meetingId) }),
-            queryClient.invalidateQueries({ queryKey: queryKeys.meetings.analysis(meetingId) }),
-            queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all }),
-        ]);
-    };
+    return () => queryClient.invalidateQueries({ queryKey: queryKeys.meetings.all });
 }
 
 export function useMeetingActions(meetingId: string) {
     const queryClient = useQueryClient();
-    const invalidate = useMeetingInvalidation(meetingId);
+    const invalidate = useMeetingInvalidation();
     const queue = useMutation({
         mutationFn: () => queueMeetingAnalysis(meetingId),
         onSuccess: invalidate,

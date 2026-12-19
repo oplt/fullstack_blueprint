@@ -31,9 +31,13 @@ const TABS: { value: MeetingTab; label: string }[] = [
     { value: "ask", label: "Ask" },
 ];
 
-// eslint-disable-next-line complexity
 export default function MeetingDetailPage() {
     const { meetingId = "" } = useParams();
+    return <MeetingWorkspace key={meetingId} meetingId={meetingId} />;
+}
+
+// eslint-disable-next-line complexity
+function MeetingWorkspace({ meetingId }: { meetingId: string }) {
     const [params, setParams] = useSearchParams();
     const tab: MeetingTab = TABS.find((item) => item.value === params.get("tab"))?.value ?? "overview";
     const setTab = (next: MeetingTab) =>

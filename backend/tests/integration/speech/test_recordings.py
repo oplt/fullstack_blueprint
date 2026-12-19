@@ -126,6 +126,7 @@ async def test_completed_job_is_idempotent(service: SpeechService) -> None:
         id="job-1",
         recording_id="rec-1",
         user_id="user-1",
+        organization_id=None,
         job_type="transcribe",
         status="completed",
         attempts=1,

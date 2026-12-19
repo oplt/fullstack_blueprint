@@ -1,3 +1,4 @@
+import { fitsPrompt, MAX_PROMPT_LENGTH } from "./promptLength";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, CirclePause, LoaderCircle, Mic, Play, RotateCcw, Square, Trash2 } from "lucide-react";
@@ -8,7 +9,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { SpeechLimits, SpeechStatus } from "@/shared/speech/types";
 import { useInlineVoice } from "@/shared/speech/useInlineVoice";
 
-const MAX_PROMPT = 32_000;
 export type VoiceSource = { recordingId: string; transcriptId: string };
 type Props = {
     value: string;
@@ -158,7 +158,7 @@ export function ChatComposer({
     function applyTranscript(transcript: string) {
         if (!transcript.trim()) return;
         const merged = mergeTranscript(draft.current, transcript, anchorRef.current);
-        if (merged.text.length > MAX_PROMPT) {
+        if (!fitsPrompt(merged.text)) {
             // Never silently truncate a transcription or overwrite typed text.
             setPendingTranscript(transcript);
             setVoiceNotice(
@@ -202,7 +202,7 @@ export function ChatComposer({
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        if (recording || generating || pendingTranscript !== null || !value.trim() || value.length > MAX_PROMPT) return;
+        if (recording || generating || pendingTranscript !== null || !value.trim() || !fitsPrompt(value)) return;
         const voiceSources = voiceSourcesRef.current;
         voiceSourcesRef.current = [];
         onSend(value.trim(), voiceSources.length ? voiceSources : undefined);
@@ -244,9 +244,12 @@ export function ChatComposer({
                     placeholder={t("ai.chat.inputPlaceholder", { defaultValue: "Ask anything or start speaking..." })}
                     rows={1}
                     value={value}
-                    maxLength={MAX_PROMPT}
+                    maxLength={2 * MAX_PROMPT_LENGTH}
                     disabled={generating}
-                    onChange={(event) => update(event.currentTarget.value)}
+                    onChange={(event) => {
+                        const next = event.currentTarget.value;
+                        update(fitsPrompt(next) ? next : Array.from(next).slice(0, MAX_PROMPT_LENGTH).join(""));
+                    }}
                     onKeyDown={(event) => {
                         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                             event.preventDefault();
@@ -283,7 +286,7 @@ export function ChatComposer({
                                 type="submit"
                                 size="icon"
                                 aria-label={t("ai.chat.send", { defaultValue: "Send message" })}
-                                disabled={!value.trim() || value.length > MAX_PROMPT || pendingTranscript !== null}
+                                disabled={!value.trim() || !fitsPrompt(value) || pendingTranscript !== null}
                             >
                                 <ArrowUp />
                             </Button>

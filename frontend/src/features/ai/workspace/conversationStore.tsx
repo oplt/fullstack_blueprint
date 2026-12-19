@@ -1,11 +1,11 @@
 /* eslint-disable react-refresh/only-export-components */
+import { fitsPrompt } from "./promptLength";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { useAuth } from "@/features/identity/authContext";
 
 export const MAX_CHATS = 10;
 export const MAX_MESSAGES = 40;
-const MAX_PROMPT_LENGTH = 32_000;
 const MAX_STORED_LENGTH = 1_000_000;
 const STORAGE_PREFIX = "blueprint:ai-chat:v1:";
 
@@ -35,7 +35,7 @@ const storedMessage = z.object({
 const storedChat = z.object({
     pendingApproval: z.object({ runId: z.string().min(1), approvalId: z.string().min(1) }).optional(),
     id: z.string().min(1),
-    draft: z.string().max(MAX_PROMPT_LENGTH),
+    draft: z.string().refine(fitsPrompt),
     messages: z.array(storedMessage).max(MAX_MESSAGES),
     serverConversationId: z.string().min(1).optional(),
     draftRequestId: z.string().min(1).optional(),

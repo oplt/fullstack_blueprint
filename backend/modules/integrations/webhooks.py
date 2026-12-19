@@ -67,11 +67,13 @@ class WebhookService:
             raise HTTPException(status_code=404, detail="Webhook endpoint not found")
 
         for field, value in payload.items():
-            if field == "events":
+            if field == "events" and value is not None:
                 webhook.events_json = value
             elif field == "target_url" and value is not None:
                 await self._validate_webhook_target(str(value))
                 webhook.target_url = str(value)
+            elif field == "description":
+                webhook.description = value
             elif value is not None:
                 setattr(webhook, field, value)
 

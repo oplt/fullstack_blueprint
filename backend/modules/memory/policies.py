@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 
 from backend.modules.memory.domain import MemoryLevel, MemoryPrivacy, MemoryType
 
@@ -129,7 +128,3 @@ def evaluate_storage_policy(
         adjusted = min(confidence, 0.75)
 
     return PolicyDecision(allowed=True, adjusted_confidence=adjusted, privacy=privacy)
-
-
-def session_expires_at(ttl_days: int) -> datetime:
-    return datetime.now(UTC) + timedelta(days=ttl_days)

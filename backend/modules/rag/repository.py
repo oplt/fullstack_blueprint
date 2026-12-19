@@ -482,6 +482,19 @@ class RagRepository:
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_ingestion_job_for_user(self, job_id: str, user_id: str) -> RagIngestionJob | None:
+        result = await self.db.execute(
+            select(RagIngestionJob)
+            .join(RagDocument, RagDocument.id == RagIngestionJob.document_id)
+            .where(
+                RagIngestionJob.id == job_id,
+                RagIngestionJob.user_id == user_id,
+                *_owned_document_scope(user_id),
+                RagDocument.deleted_at.is_(None),
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def get_active_ingestion_job(self, document_id: str) -> RagIngestionJob | None:
         result = await self.db.execute(
             select(RagIngestionJob)

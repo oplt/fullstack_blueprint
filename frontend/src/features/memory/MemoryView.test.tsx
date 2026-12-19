@@ -16,6 +16,7 @@ vi.mock("./api", async (importOriginal) => ({
     getMemory: vi.fn(),
     listMemoryAuditLogs: vi.fn(),
     listMemoryHistory: vi.fn(),
+    listMemoryVersions: vi.fn().mockResolvedValue([]),
     deleteMemory: vi.fn(),
     forgetMemory: vi.fn(),
     reviewMemory: vi.fn(),
@@ -41,12 +42,20 @@ const pending: api.MemoryItem = {
 let client: QueryClient;
 function renderWorkspace() {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
+    const view = render(
         <QueryClientProvider client={client}>
             <MemoryView />
         </QueryClientProvider>,
     );
-    return client;
+    return {
+        client,
+        rerender: () =>
+            view.rerender(
+                <QueryClientProvider client={client}>
+                    <MemoryView />
+                </QueryClientProvider>,
+            ),
+    };
 }
 beforeEach(() => {
     auth.actorId = "u";
@@ -65,7 +74,7 @@ describe("memory search feedback", () => {
         vi.mocked(api.listMemories).mockResolvedValue({ items: [pending], total: 1, limit: 20, offset: 0 });
         vi.mocked(api.getMemory).mockResolvedValue(pending);
         vi.mocked(api.searchMemories).mockImplementation(() => new Promise(() => {}));
-        renderWorkspace();
+        const { rerender } = renderWorkspace();
         fireEvent.click(await screen.findByRole("button", { name: /The user likes concise examples/ }));
         expect(await screen.findByRole("button", { name: "Confirm memory" })).toBeInTheDocument();
         fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "examples" } });
@@ -75,8 +84,8 @@ describe("memory search feedback", () => {
 
         auth.actorId = "other";
         vi.mocked(api.listMemories).mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 });
-        // Trigger the auth consumer render as a provider update would.
-        fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "new query" } });
+        rerender();
+        expect(screen.getByLabelText("Search query")).toHaveValue("");
 
         await waitFor(() =>
             expect(api.listMemories).toHaveBeenLastCalledWith(expect.objectContaining({ actorId: "other" })),
@@ -100,6 +109,9 @@ describe("memory search feedback", () => {
         fireEvent.change(screen.getByLabelText("Memory level"), { target: { value: "session" } });
         fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "examples" } });
         expect(screen.getByRole("button", { name: "Search memories" })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("Run ID"), { target: { value: "  " } });
+        fireEvent.keyDown(screen.getByLabelText("Search query"), { key: "Enter" });
+        expect(api.searchMemories).not.toHaveBeenCalled();
         fireEvent.change(screen.getByLabelText("Run ID"), { target: { value: "run-1" } });
         fireEvent.click(screen.getByRole("button", { name: "Search memories" }));
         await waitFor(() =>
@@ -124,7 +136,7 @@ describe("memory search feedback", () => {
                 ...pending,
                 status: action === "confirm" ? "active" : "rejected",
             });
-            const client = renderWorkspace();
+            const { client } = renderWorkspace();
             const invalidate = vi.spyOn(client, "invalidateQueries");
             fireEvent.click(await screen.findByRole("button", { name: /The user likes concise examples/ }));
             fireEvent.click(

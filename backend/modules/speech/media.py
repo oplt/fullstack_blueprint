@@ -352,6 +352,8 @@ async def remux_to_file(input_path: str, filename: str, output_path: str) -> boo
         "error",
         "-nostdin",
         "-xerror",
+        "-protocol_whitelist",
+        "file",
         *_input_format_args(filename),
         "-i",
         input_path,
@@ -379,6 +381,9 @@ async def remux_to_file(input_path: str, filename: str, output_path: str) -> boo
     except TimeoutError:
         await _terminate(process)
         return False
+    except BaseException:
+        await _terminate(process)
+        raise
     return returncode == 0
 
 

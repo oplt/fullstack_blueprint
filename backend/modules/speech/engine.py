@@ -250,6 +250,15 @@ class TranscriptionEngine:
                                 update={
                                     "start_ms": segment.start_ms + start_ms,
                                     "end_ms": segment.end_ms + start_ms,
+                                    "words": [
+                                        word.model_copy(
+                                            update={
+                                                "start_ms": word.start_ms + start_ms,
+                                                "end_ms": word.end_ms + start_ms,
+                                            }
+                                        )
+                                        for word in segment.words
+                                    ],
                                 }
                             )
                             for segment in response.segments

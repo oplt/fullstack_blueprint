@@ -20,17 +20,14 @@ import { queryKeys } from "../../lib/queryKeys";
 import { notify } from "../../lib/notify";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
 import { useProjectsQuery } from "../projects/hooks";
-import { useAuth } from "../identity/useAuth";
 
 const PAGE_SIZE = 20;
 export const MEMORY_LEVELS = ["session", "user", "agent", "project", "episodic"] as const;
-function containsActorId(value: unknown, actorId: string): boolean {
-    if (!actorId) return false;
-    if (typeof value === "string") return value === actorId;
-    if (Array.isArray(value)) return value.some((entry) => containsActorId(entry, actorId));
-    if (value && typeof value === "object")
-        return Object.values(value).some((entry) => containsActorId(entry, actorId));
-    return false;
+function belongsToActor(key: readonly unknown[], actorId: string): boolean {
+    const scope = key.at(-1);
+    return typeof scope === "object" && scope !== null && "actorId" in scope
+        ? scope.actorId === actorId
+        : scope === actorId;
 }
 
 type MemorySearchCriteria = {
@@ -57,7 +54,7 @@ function scopeKey(scope: SearchScope) {
 function canSearch(scope: SearchScope) {
     return (
         scope.status === "active" &&
-        (scope.memoryLevel !== "session" || Boolean(scope.runId)) &&
+        (scope.memoryLevel !== "session" || Boolean(scope.runId.trim())) &&
         (scope.memoryLevel !== "project" || Boolean(scope.projectId))
     );
 }
@@ -158,13 +155,12 @@ function useMemorySearch(scope: {
     return { searchQuery, setSearchQuery, searchCriteria, searchResultsQuery, submitSearch, clearSearch, isSearching };
 }
 
-export function useMemoryWorkspace() {
+export function useMemoryWorkspace(actorId: string) {
     const client = useQueryClient();
-    const actorId = useAuth().currentUser?.id ?? "";
     const invalidateActorMemory = () =>
         client.invalidateQueries({
             queryKey: queryKeys.memory.all,
-            predicate: (query) => containsActorId(query.queryKey, actorId),
+            predicate: (query) => belongsToActor(query.queryKey, actorId),
         });
     const [projectId, setProjectId] = useState("");
     const [agentId, setAgentId] = useState("");
@@ -172,9 +168,7 @@ export function useMemoryWorkspace() {
     const [status, setStatus] = useState("active");
     const [memoryLevel, setMemoryLevel] = useState("");
     const [offset, setOffset] = useState(0);
-    const [selection, setSelection] = useState<{ actorId: string; id: string | null }>({ actorId, id: null });
-    const selectedId = selection.actorId === actorId ? selection.id : null;
-    const setSelectedId = (id: string | null) => setSelection({ actorId, id });
+    const [selectedId, setSelectedId] = useState<string | null>(null);
     const [deleteTarget, setConfirmDelete] = useState<MemoryItem | null>(null);
     const confirmDelete = deleteTarget?.metadata.user_id === actorId ? deleteTarget : null;
     const [forgetReason, setForgetReason] = useState("user_requested");

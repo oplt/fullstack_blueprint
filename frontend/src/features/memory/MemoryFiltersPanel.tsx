@@ -87,6 +87,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                 )}
                 <FormField
                     label="Agent ID"
+                    maxLength={128}
                     value={agentId}
                     onChange={(event) => {
                         setAgentId(event.target.value);
@@ -129,6 +130,7 @@ export function MemoryFiltersPanel({ workspace }: Props) {
                     <div className="min-w-0 flex-1">
                         <FormField
                             label="Search query"
+                            maxLength={2000}
                             value={searchQuery}
                             onChange={(event) => setSearchQuery(event.target.value)}
                             onKeyDown={(event) => {

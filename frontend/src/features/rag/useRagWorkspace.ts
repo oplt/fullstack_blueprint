@@ -117,10 +117,18 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
         queryFn: ({ signal }) => listRagQueries({ limit: PAGE_SIZE, offset: historyOffset, signal }),
     });
 
-    const activeJobs = useMemo(
-        () => jobQueries.flatMap((query) => (query.data && !TERMINAL_JOB.has(query.data.status) ? [query.data] : [])),
-        [jobQueries],
-    );
+    const trackedJobs = useMemo(() => {
+        const latestByDocument = new Map<string, RagIngestionJob>();
+        for (const query of jobQueries) {
+            if (query.data) latestByDocument.set(query.data.document_id, query.data);
+        }
+        return [...latestByDocument.values()].filter(
+            (job) =>
+                (!projectId || job.project_id === projectId) &&
+                job.status !== "completed" &&
+                job.status !== "cancelled",
+        );
+    }, [jobQueries, projectId]);
 
     const uploadMutation = useMutation({
         mutationFn: (vars: { file: File; projectId?: string }) => uploadRagDocument(vars.file, vars.projectId),
@@ -209,7 +217,7 @@ export function useRagWorkspace(activeTab: RagTab, setTab: (tab: RagTab) => void
         selectDocument,
         chunkOffset,
         setChunkOffset,
-        activeJobs,
+        trackedJobs,
         askQuery,
         setAskQuery,
         askResult,

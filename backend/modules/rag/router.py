@@ -51,7 +51,7 @@ from backend.modules.rag.schemas import (
     RagRetrieveResponse,
     RagSourcePreviewResponse,
 )
-from backend.modules.rag.service import RagPipelineService, RagReadService
+from backend.modules.rag.service import RagPipelineService, RagReadService, public_document_metadata
 
 router = APIRouter()
 
@@ -74,7 +74,7 @@ def _document_to_response(document) -> RagDocumentResponse:
         status=document.status,
         source_type=document.source_type,
         current_revision_id=document.current_revision_id,
-        metadata=json.loads(document.metadata_json or "{}"),
+        metadata=public_document_metadata(document.metadata_json),
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
@@ -520,14 +520,18 @@ async def get_citation_source(
         document_ids=[document_id],
         current_only=True,
     )
-    if not rows or rows[0].revision_id != revision_id or rows[0].chunk_index < 0:
+    if (
+        not rows
+        or (revision_id is not None and rows[0].revision_id != revision_id)
+        or rows[0].chunk_index < 0
+    ):
         raise HTTPException(status_code=404, detail="Citation source is unavailable")
     row = rows[0]
     metadata = json.loads(row.metadata_json or "{}")
     pdf_url = None
-    if revision_id and object_storage.is_configured:
+    if row.revision_id and object_storage.is_configured:
         storage_key = await repo.get_current_pdf_source_key(
-            document_id=document_id, revision_id=revision_id, user_id=current_user.id
+            document_id=document_id, revision_id=row.revision_id, user_id=current_user.id
         )
         if storage_key:
             with suppress(ObjectStorageError):
@@ -577,7 +581,7 @@ async def get_job(
 ):
     _require_rag_enabled()
     repo = RagReadService(db)
-    job = await repo.get_ingestion_job(job_id)
-    if not job or job.user_id != current_user.id:
+    job = await repo.get_ingestion_job_for_user(job_id, current_user.id)
+    if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return RagIngestionJobResponse.model_validate(job)

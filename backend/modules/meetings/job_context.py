@@ -5,21 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 
-from backend.core.config import settings
 from backend.core.processing_policy import recording_policy, strictest
 from backend.modules.identity.organizations.policy import resolve_for_organization
+from backend.modules.identity.public import organization_role
 from backend.modules.meetings.analysis_contracts import MeetingAnalysis
 from backend.modules.meetings.analysis_prompts import MEETING_ANALYSIS_PROMPT_VERSION
 from backend.modules.projects.service import ProjectsService
 from backend.modules.speech.provider import SpeechError
 
 
-
-
 async def current_meeting_policy(service, meeting):
     await service._owned(meeting.id, meeting.user_id, meeting.organization_id)
-    if meeting.organization_id and not await service.organizations.get_membership(
-        meeting.organization_id, meeting.user_id
+    if meeting.organization_id and not await organization_role(
+        service.db, meeting.organization_id, meeting.user_id
     ):
         raise SpeechError(403, "Organization access denied")
     if meeting.project_id:

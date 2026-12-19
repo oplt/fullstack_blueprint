@@ -60,6 +60,9 @@ class MemoryStatus(StrEnum):
     CORRECTED = "corrected"
 
 
+EXPIRABLE_STATUSES = ("active", "pending_confirmation", "corrected", "superseded")
+
+
 class ConsolidationOperation(StrEnum):
     ADD = "add"
     UPDATE = "update"

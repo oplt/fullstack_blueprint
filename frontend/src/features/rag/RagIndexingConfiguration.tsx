@@ -47,14 +47,18 @@ export function RagIndexingConfiguration({ workspace, document }: Props) {
                     <MetricTile
                         label="Job"
                         value={
-                            workspace.activeJobs.find((job) => job.document_id === selectedDocument.id)?.status ??
+                            workspace.trackedJobs.find((job) => job.document_id === selectedDocument.id)?.status ??
                             "idle"
                         }
-                        description={workspace.activeJobs.length ? "Live ingestion poll" : "No active job"}
+                        description={
+                            workspace.trackedJobs.some((job) => job.document_id === selectedDocument.id)
+                                ? "Tracked ingestion job"
+                                : "No active job"
+                        }
                     />
                 </MetricGrid>
 
-                {workspace.activeJobs
+                {workspace.trackedJobs
                     .filter((job) => job.document_id === selectedDocument.id)
                     .map((job) => (
                         <RagIngestionStatus

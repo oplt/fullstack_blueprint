@@ -90,6 +90,7 @@ function AccountActivity({
                         onClick={() => setSelectedId(row.id)}
                     >
                         {servers.find((server) => server.name === row.server_name)?.display_name ?? row.server_name}
+                        {row.label && ` · ${row.label}`}
                     </Button>
                 ))}
             </div>

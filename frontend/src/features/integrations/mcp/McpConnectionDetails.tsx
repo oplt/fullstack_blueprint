@@ -104,6 +104,7 @@ export function McpConnectionDetails({ owner, connection, server, onChanged }: P
                         <h3 className="text-heading-md">{server?.display_name ?? connection.server_name}</h3>
                         <Badge variant={state.variant}>{state.label}</Badge>
                     </div>
+                    {connection.label && <p className="mt-1 text-sm">{connection.label}</p>}
                     <p className="mt-1 text-xs/4 text-muted-foreground">
                         {executableIds.length} of {connection.tools.length} discovered tools approved ·{" "}
                         {connection.server_name}

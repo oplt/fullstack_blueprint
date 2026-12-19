@@ -14,6 +14,12 @@ function apiError(status: number) {
     return new ApiError({ status, detail: "failed", fieldErrors: {} });
 }
 
+function waitForAbort(_audio: Blob, signal: AbortSignal): Promise<never> {
+    return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+    });
+}
+
 describe("useTranscription", () => {
     beforeEach(() => vi.clearAllMocks());
 
@@ -59,12 +65,7 @@ describe("useTranscription", () => {
     });
 
     it("cancels an in-flight request", async () => {
-        mocks.transcribeAudio.mockImplementation(
-            (_audio: Blob, signal: AbortSignal) =>
-                new Promise((_resolve, reject) => {
-                    signal.addEventListener("abort", () => reject(signal.reason));
-                }),
-        );
+        mocks.transcribeAudio.mockImplementation(waitForAbort);
         const { result } = renderHook(() => useTranscription());
         let pending: Promise<unknown> = Promise.resolve();
         act(() => {
@@ -83,5 +84,31 @@ describe("useTranscription guards", () => {
         act(() => result.current.reset());
         expect(result.current.job).toBeNull();
         expect(result.current.isPending).toBe(false);
+    });
+});
+
+describe("transcription timeouts", () => {
+    it("keeps timed out audio available for explicit retry", async () => {
+        vi.useFakeTimers();
+        const audio = new Blob(["a"]);
+        mocks.transcribeAudio
+            .mockImplementationOnce(waitForAbort)
+            .mockResolvedValueOnce({ text: "recovered", provider: "test", model: "test" });
+        const { result, unmount } = renderHook(() => useTranscription({ timeoutMs: 10 }));
+        try {
+            await act(async () => {
+                const pending = expect(result.current.transcribe(audio)).rejects.toThrow("timed out");
+                await vi.advanceTimersByTimeAsync(10);
+                await pending;
+            });
+            expect(result.current.canRetry).toBe(true);
+            await act(async () => {
+                await result.current.retry();
+            });
+            expect(result.current.job?.status).toBe("succeeded");
+        } finally {
+            unmount();
+            vi.useRealTimers();
+        }
     });
 });

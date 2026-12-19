@@ -39,8 +39,10 @@ from backend.core.storage import (
     StorageNotConfiguredError,
     object_storage,
 )
+from backend.modules.ai.public import owns_conversation
 from backend.modules.identity.organizations.policy import resolve_for_organization
 from backend.modules.identity.public import organization_role
+from backend.modules.projects.public import has_project_membership
 from backend.modules.rag.retrieval_cache import invalidate_retrieval_cache_for_document
 from backend.modules.speech import admission
 from backend.modules.speech.config import (
@@ -186,6 +188,14 @@ class SpeechService:
             raise SpeechError(422, "Unsupported recording source")
         if payload.retention not in RETENTION_POLICIES:
             raise SpeechError(422, "Unsupported retention policy")
+        if payload.project_id and not await has_project_membership(
+            self.db, payload.project_id, user_id
+        ):
+            raise SpeechError(403, "Project access denied")
+        if payload.conversation_id and not await owns_conversation(
+            self.db, user_id, payload.conversation_id
+        ):
+            raise SpeechError(403, "Conversation access denied")
         recording = await self.repo.create_recording(
             user_id=user_id,
             organization_id=organization_id,
@@ -235,7 +245,10 @@ class SpeechService:
         project_id: str | None = None,
         organization_id: str | None = None,
     ) -> tuple[list[RecordingResponse], int]:
-        normalized = normalize_mode(mode) if mode else None
+        try:
+            normalized = normalize_mode(mode) if mode else None
+        except ValueError as exc:
+            raise SpeechError(422, str(exc), kind=SpeechErrorKind.INVALID_REQUEST) from exc
         recordings, total = await self.repo.list_recordings(
             user_id,
             limit=limit,
@@ -554,7 +567,7 @@ class SpeechService:
         if job.status == "completed":
             if job.job_type == "assemble":
                 return None
-            recording = await self._owned(job.recording_id, user_id)
+            recording = await self._owned(job.recording_id, user_id, job.organization_id)
             existing = await self._completed_job_result(job.result_json, recording, user_id)
             if existing is not None:
                 return existing
@@ -569,7 +582,7 @@ class SpeechService:
             if job is not None and job.status == "completed":
                 if job.job_type == "assemble":
                     return None
-                recording = await self._owned(job.recording_id, user_id)
+                recording = await self._owned(job.recording_id, user_id, job.organization_id)
                 existing = await self._completed_job_result(job.result_json, recording, user_id)
                 if existing is not None:
                     return existing
@@ -1553,7 +1566,9 @@ class SpeechService:
         transcript_id = result.get("transcript_id") if result else None
         if not transcript_id:
             return None
-        transcript = await self.repo.get_transcript_for_user(str(transcript_id), user_id)
+        transcript = await self.repo.get_transcript_for_user(
+            str(transcript_id), user_id, organization_id=recording.organization_id
+        )
         if transcript is None or transcript.recording_id != recording.id:
             logger.warning(
                 "Rejected speech job transcript outside recording/user scope recording=%s",

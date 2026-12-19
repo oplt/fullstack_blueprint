@@ -6,6 +6,7 @@ from sqlalchemy import and_, exists, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.pagination import paginate_scalars
+from backend.modules.memory.domain import EXPIRABLE_STATUSES
 from backend.modules.memory.models import MemoryRegistry
 from backend.modules.projects.models import ProjectMember
 
@@ -48,7 +49,7 @@ class MemoryManagementRepository:
                 or_(
                     MemoryRegistry.status == "expired",
                     and_(
-                        MemoryRegistry.status.in_(["active", "pending_confirmation"]),
+                        MemoryRegistry.status.in_(EXPIRABLE_STATUSES),
                         or_(
                             MemoryRegistry.expires_at <= now,
                             and_(
@@ -61,7 +62,7 @@ class MemoryManagementRepository:
             )
         elif status:
             stmt = stmt.where(MemoryRegistry.status == status)
-            if status in {"active", "pending_confirmation"}:
+            if status in EXPIRABLE_STATUSES:
                 stmt = stmt.where(
                     or_(MemoryRegistry.expires_at.is_(None), MemoryRegistry.expires_at > now)
                 )

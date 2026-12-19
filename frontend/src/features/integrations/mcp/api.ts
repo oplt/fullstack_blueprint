@@ -26,10 +26,10 @@ export const discoverConfiguration = (payload: ServerDiscoveryRequest) =>
 const path = (id: string) => `${base}/connections/${encodeURIComponent(id)}`;
 export const listServers = (signal?: AbortSignal) => apiFetch<McpServer[]>(`${base}/servers`, { signal });
 export const listConnections = listMcpConnections;
-export const connect = (serverName: string, bearerToken: string | null) =>
+export const connect = (serverName: string, bearerToken: string | null, label: string | null = null) =>
     apiFetch<McpConnection>(`${base}/connections`, {
         method: "POST",
-        body: JSON.stringify({ server_name: serverName, bearer_token: bearerToken }),
+        body: JSON.stringify({ server_name: serverName, bearer_token: bearerToken, label }),
     });
 export const testConnection = (id: string) => apiFetch<McpConnection>(`${path(id)}/test`, { method: "POST" });
 export const rotateCredentials = (id: string, credentials: CredentialUpdateRequest) =>

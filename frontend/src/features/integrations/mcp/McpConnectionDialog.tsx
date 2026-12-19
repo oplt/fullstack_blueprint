@@ -13,7 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
-import { connect, rotateCredentials, type McpServer } from "./api";
+import { connect, rotateCredentials, type McpConnection, type McpServer } from "./api";
 
 type Props = {
     server: McpServer;
@@ -21,16 +21,18 @@ type Props = {
     mode?: "connect" | "rotate";
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onCompleted: () => void;
+    onCompleted: (connection: McpConnection) => void;
 };
 
-function safeError(error: unknown): string {
+function safeError(error: unknown, mode: "connect" | "rotate"): string {
     if (error instanceof ApiError && error.status === 429) return "The provider is busy. Try again shortly.";
     if (error instanceof ApiError && error.status === 403)
         return "The provider denied access. Check account permissions.";
     if (error instanceof ApiError && error.status === 504) return "The provider timed out. Try verifying again.";
     if (error instanceof ApiError && error.status === 422) return "Check the credential and try again.";
-    return "The connection could not be verified. Existing credentials were kept.";
+    return mode === "rotate"
+        ? "The connection could not be verified. Existing credentials were kept."
+        : "The connection could not be verified. No credentials were saved.";
 }
 
 // This form intentionally keeps the security states together: auth mode, verification,
@@ -45,6 +47,7 @@ export function McpConnectionDialog({
     onCompleted,
 }: Props) {
     const [token, setToken] = useState("");
+    const [label, setLabel] = useState("");
     const [showToken, setShowToken] = useState(false);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -55,14 +58,16 @@ export function McpConnectionDialog({
         setPending(true);
         setError(null);
         try {
-            if (mode === "rotate" && connectionId)
-                await rotateCredentials(connectionId, { bearer_token: token || null });
-            else await connect(server.name, token || null);
+            const connection =
+                mode === "rotate" && connectionId
+                    ? await rotateCredentials(connectionId, { bearer_token: token || null })
+                    : await connect(server.name, token || null, label.trim() || null);
             setToken("");
+            setLabel("");
             onOpenChange(false);
-            onCompleted();
+            onCompleted(connection);
         } catch (submitError) {
-            setError(safeError(submitError));
+            setError(safeError(submitError, mode));
         } finally {
             setPending(false);
         }
@@ -80,6 +85,7 @@ export function McpConnectionDialog({
                 if (pending) return;
                 if (!next) {
                     setToken("");
+                    setLabel("");
                     setShowToken(false);
                     setError(null);
                 }
@@ -110,6 +116,17 @@ export function McpConnectionDialog({
                         >
                             View setup documentation <ExternalLink aria-hidden="true" className="size-3.5" />
                         </a>
+                    )}
+                    {mode === "connect" && (
+                        <div className="flex flex-col gap-2">
+                            <Label htmlFor="mcp-account-label">Account label (optional)</Label>
+                            <Input
+                                id="mcp-account-label"
+                                value={label}
+                                maxLength={120}
+                                onChange={(event) => setLabel(event.target.value)}
+                            />
+                        </div>
                     )}
                     {isBearer ? (
                         <div className="flex flex-col gap-2">

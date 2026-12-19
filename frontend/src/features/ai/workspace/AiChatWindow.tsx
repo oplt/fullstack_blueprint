@@ -1,3 +1,4 @@
+import { fitsPrompt } from "./promptLength";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -32,7 +33,6 @@ import {
     type StoredMessage,
 } from "./conversationStore";
 
-const MAX_PROMPT_LENGTH = 32_000;
 const BOTTOM_THRESHOLD_PX = 80;
 
 type AiChatPresentation = "page" | "floating" | "docked" | "fullscreen";
@@ -302,7 +302,7 @@ function ChatWorkspace({
             setError("External accounts support one-turn only. Start a new chat to use external tools again.");
             return;
         }
-        if (request.current || !text.trim() || text.length > MAX_PROMPT_LENGTH) return;
+        if (request.current || !text.trim() || !fitsPrompt(text)) return;
         const current = workspace.chats.find((item) => item.id === workspace.activeId);
         if (!current) return;
         if (current.pendingApproval) {

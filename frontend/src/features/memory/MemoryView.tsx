@@ -8,6 +8,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { PageHeader, PageShell } from "@/components/PageLayout";
+import { useAuth } from "../identity/useAuth";
 import { useMemoryWorkspace } from "./useMemoryWorkspace";
 import { MemoryAuditPanel } from "./MemoryAuditPanel";
 import { MemoryDetail } from "./MemoryDetail";
@@ -16,7 +17,12 @@ import { MemoryListPanel } from "./MemoryListPanel";
 import { MemoryReviewPanel } from "./MemoryReviewPanel";
 
 export default function MemoryView() {
-    const workspace = useMemoryWorkspace();
+    const actorId = useAuth().currentUser?.id ?? "";
+    return <MemoryWorkspace key={actorId} actorId={actorId} />;
+}
+
+function MemoryWorkspace({ actorId }: { actorId: string }) {
+    const workspace = useMemoryWorkspace(actorId);
     const {
         confirmDelete,
         setConfirmDelete,
@@ -101,6 +107,7 @@ export default function MemoryView() {
                     <FormField
                         as="textarea"
                         label="Reason"
+                        maxLength={500}
                         value={forgetReason}
                         onChange={(event) => setForgetReason(event.target.value)}
                         required

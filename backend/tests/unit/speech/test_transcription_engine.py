@@ -257,3 +257,30 @@ async def test_window_policy_tightening_stops_further_remote_audio(monkeypatch):
         )
     assert refresh.await_count == 2
     provider.transcribe.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_window_word_timestamps_use_recording_offset(monkeypatch):
+    monkeypatch.setattr(settings, "STT_ENABLED", True)
+    provider = AsyncMock()
+    provider.transcribe.return_value = TranscriptionResponse(
+        text="hello",
+        provider="test",
+        model="test",
+        segments=[
+            {
+                "text": "hello",
+                "start_ms": 0,
+                "end_ms": 100,
+                "words": [{"text": "hello", "start_ms": 10, "end_ms": 90}],
+            }
+        ],
+    )
+    result = await TranscriptionEngine(provider).transcribe_pcm_windows(
+        [(b"\1\0" * 1600, 1000)],
+        total_duration_seconds=2,
+        user_id=None,
+        organization_id=None,
+    )
+    word = result.response.segments[0].words[0]
+    assert (word.start_ms, word.end_ms) == (1010, 1090)

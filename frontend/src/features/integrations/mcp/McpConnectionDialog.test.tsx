@@ -28,17 +28,20 @@ describe("McpConnectionDialog", () => {
         const user = userEvent.setup();
         const onOpenChange = vi.fn();
         const onCompleted = vi.fn();
+        const created = { id: "new-account" } as Awaited<ReturnType<typeof connect>>;
+        vi.mocked(connect).mockResolvedValue(created);
         render(
             <McpConnectionDialog server={server} open={true} onOpenChange={onOpenChange} onCompleted={onCompleted} />,
         );
 
         expect(screen.getByRole("dialog")).toBeInTheDocument();
         expect(screen.getByLabelText("Bearer token")).toHaveAttribute("type", "password");
+        await user.type(screen.getByLabelText("Account label (optional)"), " Work ");
         await user.type(screen.getByLabelText("Bearer token"), "token-value");
         await user.click(screen.getByRole("button", { name: "Verify and connect" }));
 
-        expect(connect).toHaveBeenCalledWith("trusted-tools", "token-value");
-        expect(onCompleted).toHaveBeenCalledOnce();
+        expect(connect).toHaveBeenCalledWith("trusted-tools", "token-value", "Work");
+        expect(onCompleted).toHaveBeenCalledExactlyOnceWith(created);
         expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 

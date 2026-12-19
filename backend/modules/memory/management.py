@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from backend.modules.memory.candidate_index import MemoryCandidateIndex
 from backend.modules.memory.domain import (
+    EXPIRABLE_STATUSES,
     MemoryItem,
     MemoryLevel,
     MemoryMetadata,
@@ -28,9 +29,7 @@ def expired(value) -> bool:
 
 
 def record_status(row) -> str:
-    if row.status in {"active", "pending_confirmation", "corrected", "superseded"} and expired(
-        row.expires_at
-    ):
+    if row.status in EXPIRABLE_STATUSES and expired(row.expires_at):
         return "expired"
     if row.status == "pending_confirmation" and expired(getattr(row, "review_expires_at", None)):
         return "expired"
@@ -107,6 +106,10 @@ class MemoryManagement:
             ),
         )
         item.status, item.content_available = status, content is not None
+        if status in hidden or row.consent_status == "withdrawn":
+            item.metadata.entities = []
+            item.metadata.source_ref = None
+            item.metadata.provenance = {}
         item.metadata.provenance["status"] = status
         if remote_unavailable:
             item.metadata.provenance["content_status"] = "provider_unavailable"

@@ -121,6 +121,15 @@ class CircuitBreaker:
         if self._failures[key] >= self.failure_threshold:
             self._opened_at[key] = monotonic()
 
+    def record_provider_error(self, key: str, error: AiProviderError) -> None:
+        if error.kind not in {
+            AiErrorKind.INVALID_REQUEST,
+            AiErrorKind.BUDGET_EXCEEDED,
+            AiErrorKind.CANCELLED,
+            AiErrorKind.CIRCUIT_OPEN,
+        }:
+            self.record_failure(key)
+
     def ensure_allowed(self, key: str, *, provider_key: str) -> None:
         if not self.allow(key):
             raise AiProviderError(
@@ -187,8 +196,8 @@ async def execute_provider_call[T](  # noqa: PLR0913 - explicit reliability cont
                     provider_key=provider_key,
                     retryable=True,
                 ) from exc
-            except AiProviderError:
-                _breakers.record_failure(breaker_key)
+            except AiProviderError as exc:
+                _breakers.record_provider_error(breaker_key, exc)
                 raise
             else:
                 _breakers.record_success(breaker_key)
@@ -258,8 +267,8 @@ async def provider_stream_guard(
         timing["queue_wait_ms"] = round((monotonic() - queued_at) * 1000, 2)
         try:
             yield mark_first_token
-        except asyncio.CancelledError:
-            _breakers.record_failure(breaker_key)
+        except AiProviderError as exc:
+            _breakers.record_provider_error(breaker_key, exc)
             raise
         except Exception:
             _breakers.record_failure(breaker_key)

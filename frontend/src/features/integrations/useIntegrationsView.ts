@@ -79,11 +79,10 @@ export function useIntegrationsView() {
                 (old) =>
                     old && { ...old, items: old.items.map((item) => (item.id === id ? { ...item, is_active } : item)) },
             );
-            return { previous };
+            return { key, previous };
         },
-        onError: (e: any, _v: any, context: any) => {
-            if (context?.previous)
-                client.setQueryData([...queryKeys.integrations.webhooks, webhookPage], context.previous);
+        onError: (e, _v, context) => {
+            if (context?.previous) client.setQueryData(context.key, context.previous);
             toastError(e, "Failed to update webhook.");
         },
         onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.integrations.webhooks }),

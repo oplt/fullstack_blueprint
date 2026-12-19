@@ -1,10 +1,10 @@
+import { fitsPrompt } from "./promptLength";
 import { z } from "zod";
 import { apiFetch, apiFetchStream } from "@/lib/api";
 import { readSseFrames } from "./streaming";
 import type { AssistantPageContext } from "./AiAssistantContext.tsx";
 import { aiCitationSchema } from "./types";
 
-const MAX_PROMPT_LENGTH = 32_000;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_HISTORY_LENGTH = 16_000;
 
@@ -233,7 +233,8 @@ export async function streamChat(
     onProgress?: (progress: AssistantToolProgress) => void,
 ): Promise<ChatResult> {
     signal.throwIfAborted();
-    if (!prompt.trim() || prompt.length > MAX_PROMPT_LENGTH) {
+    const input = prompt.trim();
+    if (!input || !fitsPrompt(input)) {
         throw new Error("Invalid AI prompt length.");
     }
     const command = buildAssistantCommand(prompt, context, context?.requestId);

@@ -99,7 +99,7 @@ def _filename_for_text(title: str, content_type: str) -> str:
 
 
 def rag_document_to_ai_view(document: RagDocument) -> AiDocumentView:
-    metadata = json.loads(document.metadata_json or "{}")
+    metadata = public_document_metadata(document.metadata_json)
     title = metadata.get("title") or document.original_filename
     return AiDocumentView(
         id=document.id,
@@ -114,6 +114,13 @@ def rag_document_to_ai_view(document: RagDocument) -> AiDocumentView:
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
+
+
+def public_document_metadata(raw: str | None) -> dict[str, Any]:
+    """Expose document metadata without its private object storage reference."""
+    metadata = json.loads(raw or "{}")
+    metadata.pop("storage_key", None)
+    return metadata
 
 
 class RagDocumentService:

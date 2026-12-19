@@ -96,7 +96,11 @@ async def rotate_api_key(
         current_user,
         api_key_id,
         expires_at=payload.expires_at,
-        rate_limit_per_minute=payload.rate_limit_per_minute,
+        rate_limit_per_minute=(
+            payload.rate_limit_per_minute
+            if "rate_limit_per_minute" in payload.model_fields_set
+            else None
+        ),
     )
     return ApiKeyCreateResponse(
         **_api_key_to_response(api_key).model_dump(), plaintext_key=plaintext_key

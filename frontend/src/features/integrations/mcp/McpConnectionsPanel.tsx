@@ -46,12 +46,15 @@ function ServiceCard({ entry, onSelect }: { entry: CatalogEntry; onSelect: () =>
             type="button"
             onClick={onSelect}
             className="h-full w-full min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-md border border-border bg-card p-3 text-left hover:bg-accent"
-            aria-label={`${entry.title}, ${status.label}`}
+            aria-label={`${entry.title}${entry.connection?.label ? `, ${entry.connection.label}` : ""}, ${status.label}`}
         >
             <span className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground">
                 <Icon aria-hidden="true" className="size-4" />
             </span>
             <span className="break-words text-sm font-semibold text-card-foreground">{entry.title}</span>
+            {entry.connection?.label && (
+                <span className="break-words text-xs text-muted-foreground">{entry.connection.label}</span>
+            )}
             <span className="break-words text-xs text-muted-foreground">{entry.description}</span>
             <span className="mt-auto flex items-center gap-2 text-xs text-muted-foreground">
                 <span
@@ -101,7 +104,7 @@ function SelectedService({
     close: () => void;
     onChanged: () => Promise<void>;
     onConfigured: (name: string) => Promise<void>;
-    onConnected: (name: string) => Promise<void>;
+    onConnected: (connection: McpConnection) => Promise<void>;
 }) {
     const [mode, setMode] = useState<"manage" | "connect" | "configure">(
         isAdmin && !entry.server && !entry.connection ? "configure" : "manage",
@@ -151,8 +154,8 @@ function SelectedService({
                 server={entry.server}
                 open
                 onOpenChange={(open) => !open && close()}
-                onCompleted={() => {
-                    void onConnected(entry.server!.name);
+                onCompleted={(connection) => {
+                    void onConnected(connection);
                 }}
             />
         );
@@ -287,11 +290,9 @@ function Catalog({
                         await onChanged();
                         setSelectedId(`server:${name}`);
                     }}
-                    onConnected={async (name) => {
+                    onConnected={async (connection) => {
                         await onChanged();
-                        const rows = await listConnections();
-                        const connected = rows.find((row) => row.server_name === name && row.status === "connected");
-                        if (connected) setSelectedId(`connection:${connected.id}`);
+                        setSelectedId(`connection:${connection.id}`);
                     }}
                 />
             )}

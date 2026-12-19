@@ -316,8 +316,6 @@ async def transcribe_upload(
     current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> TranscriptionResponse:
-    if file.size is not None and file.size > settings.STT_MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=413, detail="Recording is too large")
     try:
         result = await _service(db).transcribe_upload(
             file,

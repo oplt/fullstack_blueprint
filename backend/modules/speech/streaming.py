@@ -102,6 +102,7 @@ class LiveSession:
             "offset_samples": self.offset_samples,
             "last_sequence": self.last_sequence,
             "revision": self.revision,
+            "finalized": self.finalized,
             "finalized_text": self.finalized_text[-16_000:],
             "provider": self.provider,
             "model": self.model,
@@ -112,7 +113,8 @@ class LiveSession:
 
     def restore(self, state: dict) -> None:
         self.offset_samples = int(state.get("offset_samples") or 0)
-        self.last_sequence = int(state.get("last_sequence") or -1)
+        self.last_sequence = int(state.get("last_sequence", -1))
+        self.finalized = bool(state.get("finalized", False))
         self.revision = int(state.get("revision") or 0)
         self.finalized_text = str(state.get("finalized_text") or "")
         self.provider = str(state.get("provider") or "faster_whisper")
@@ -225,7 +227,9 @@ def _combined_response(session: LiveSession, status: str) -> TranscriptionRespon
         text=session.finalized_text.strip(),
         provider=session.provider,
         model=session.model,
-        duration_ms=session.offset_samples * 1000 // SAMPLE_RATE,
+        duration_ms=(session.offset_samples + session.buffer_bytes // SAMPLE_WIDTH)
+        * 1000
+        // SAMPLE_RATE,
         status="final" if status == "final" else "partial",
         revision=max(1, session.revision),
         segments=list(session.finalized_segments),
@@ -240,7 +244,7 @@ async def transcribe_live(session: LiveSession, *, final: bool) -> Transcription
         raise SpeechError(409, str(exc)) from exc
     if session.finalized:
         return _combined_response(session, "final")
-    if not session.pcm and not session.finalized_segments:
+    if not session.pcm and not session.finalized_segments and not session.finalized_text:
         raise SpeechError(422, "No audio was received")
     if session.pcm:
         offset_ms = session.offset_samples * 1000 // SAMPLE_RATE
@@ -261,18 +265,29 @@ async def transcribe_live(session: LiveSession, *, final: bool) -> Transcription
                 update={
                     "start_ms": segment.start_ms + offset_ms,
                     "end_ms": segment.end_ms + offset_ms,
+                    "words": [
+                        word.model_copy(
+                            update={
+                                "start_ms": word.start_ms + offset_ms,
+                                "end_ms": word.end_ms + offset_ms,
+                            }
+                        )
+                        for word in segment.words
+                    ],
                 }
             )
             for segment in response.segments
         ]
         if adjusted:
             session.finalized_segments.extend(adjusted)
+        if response.text.strip():
             session.finalized_text = " ".join(
                 part for part in [session.finalized_text, response.text] if part.strip()
             ).strip()
         session.revision += 1
         if final:
             session.finalized = True
+            session.offset_samples += len(session.pcm) // SAMPLE_WIDTH
             session.pcm.clear()
         else:
             overlap = int(settings.STT_LIVE_OVERLAP_SECONDS * SAMPLE_RATE) * SAMPLE_WIDTH
@@ -288,7 +303,6 @@ async def transcribe_live(session: LiveSession, *, final: bool) -> Transcription
         session.finalized = True
     result = _combined_response(session, "final" if final else "partial")
     result.revision = max(1, session.revision)
-    result.duration_ms = session.offset_samples * 1000 // SAMPLE_RATE
     return result
 
 

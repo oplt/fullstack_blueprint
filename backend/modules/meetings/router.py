@@ -54,11 +54,14 @@ async def create_meeting(
     current_user: Principal = Depends(get_current_principal),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ) -> MeetingResponse:
-    return await _service(db).create(
-        user_id=current_user.id,
-        organization_id=organization_id,
-        payload=payload,
-    )
+    try:
+        return await _service(db).create(
+            user_id=current_user.id,
+            organization_id=organization_id,
+            payload=payload,
+        )
+    except SpeechError as exc:
+        _raise(exc)
 
 
 @router.get("", response_model=MeetingListResponse)
