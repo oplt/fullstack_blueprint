@@ -291,6 +291,11 @@ async def stream_ai_run(
     _rate_limit: None = Depends(enforce_ai_generation_rate_limit),
     organization_id: str | None = Depends(get_authorized_organization_id),
 ):
+    deadline_at = time.monotonic() + (
+        settings.AI_REQUEST_TIMEOUT_SECONDS
+        if payload.response_format == "json"
+        else settings.AI_INTERACTIVE_ORCHESTRATION_TIMEOUT_SECONDS
+    )
     gateway = AiModelGateway(providers=AiProviderRegistry())
     service = AiStreamService(db)
     history = _bounded_history(payload.history)
@@ -682,6 +687,7 @@ async def stream_ai_run(
                     "page_recording_id": page_context.recording_id if page_context else None,
                     "page_transcript_id": page_context.transcript_id if page_context else None,
                 },
+                deadline_at=deadline_at,
             ),
             media_type="text/event-stream",
             headers={
@@ -704,6 +710,7 @@ async def stream_ai_run(
             sources_event=sources_event,
             sources=sources,
             processing_policy=policy,
+            deadline_at=deadline_at,
         ),
         media_type="text/event-stream",
         headers={
@@ -977,6 +984,7 @@ async def _generate_agent_stream(
     scope,
     mcp_connection_id: str | None = None,
     checkpoint_config: dict | None = None,
+    deadline_at: float | None = None,
 ) -> AsyncIterator[str]:
     """Stream assistant progress; the model decides which tools to call."""
     sequence = 0
@@ -1037,20 +1045,27 @@ async def _generate_agent_stream(
         policy=policy,
         scope=scope,
     )
+    total_deadline = deadline_at
+    if total_deadline is None:
+        total_deadline = time.monotonic() + settings.AI_INTERACTIVE_ORCHESTRATION_TIMEOUT_SECONDS
+    remaining = max(0.0, total_deadline - time.monotonic())
     task = asyncio.create_task(
-        orchestrator.execute(
-            system_prompt=system_prompt,
-            messages=messages,
-            model=model,
-            provider_key=provider_key,
-            run_id=run.id,
-            mcp_connection_id=mcp_connection_id,
-            cancellation_event=cancellation_event,
-            checkpoint=checkpoint,
-            ledger=ledger,
-            audit_sink=ledger,
-            progress_sink=on_progress,
-            initial_sources=sources,
+        asyncio.wait_for(
+            orchestrator.execute(
+                system_prompt=system_prompt,
+                messages=messages,
+                model=model,
+                provider_key=provider_key,
+                run_id=run.id,
+                mcp_connection_id=mcp_connection_id,
+                cancellation_event=cancellation_event,
+                checkpoint=checkpoint,
+                ledger=ledger,
+                audit_sink=ledger,
+                progress_sink=on_progress,
+                initial_sources=sources,
+            ),
+            timeout=remaining,
         )
     )
     last_heartbeat = time.monotonic()
@@ -1186,10 +1201,14 @@ async def _generate_agent_stream(
         await asyncio.gather(task, return_exceptions=True)
         await _cancel_stream(service, run, "")
         raise
-    except Exception:
+    except Exception as exc:
         if not task.done():
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        timed_out = isinstance(exc, TimeoutError)
+        safe_message = (
+            "Assistant execution timed out" if timed_out else "Assistant tool execution failed"
+        )
         await service.complete_run(
             run,
             output_text="",
@@ -1197,14 +1216,14 @@ async def _generate_agent_stream(
             output_tokens=run.output_tokens,
             provider_request_id=run.provider_request_id,
             status="failed",
-            error_message="Assistant tool execution failed",
+            error_message=safe_message,
         )
         yield sse_encode(
             AiRunFailedEvent(
                 run_id=run.id,
                 sequence=sequence,
-                error_type="provider",
-                message="Assistant tool execution failed",
+                error_type="timeout" if timed_out else "provider",
+                message=safe_message,
             )
         )
 
@@ -1220,6 +1239,7 @@ async def _generate_stream(
     sources_event=None,
     sources: list[dict] | None = None,
     processing_policy,
+    deadline_at: float | None = None,
 ) -> AsyncIterator[str]:
     with use_policy(processing_policy):
         async for chunk in _generate_stream_inner(
@@ -1231,6 +1251,7 @@ async def _generate_stream(
             conversation_id,
             sources_event=sources_event,
             sources=sources,
+            deadline_at=deadline_at,
         ):
             yield chunk
 
@@ -1245,6 +1266,7 @@ async def _generate_stream_inner(
     *,
     sources_event=None,
     sources: list[dict] | None = None,
+    deadline_at: float | None = None,
 ) -> AsyncIterator[str]:
     text_parts: list[str] = []
     last_sequence = 0
@@ -1253,24 +1275,30 @@ async def _generate_stream_inner(
     try:
         if sources_event is not None:
             yield sse_encode(sources_event)
-        async with aclosing(gateway.stream(provider_request)) as upstream:
-            async for event in upstream:
-                if await request.is_disconnected():
-                    raise asyncio.CancelledError
-                last_sequence = event.sequence
-                if event.type == "text.delta":
-                    text_parts.append(event.delta)  # type: ignore[attr-defined]
-                    yield sse_encode(event)
-                elif event.type == "run.completed":
-                    completed = event.response  # type: ignore[attr-defined]
-                    completed_output = completed.output_text
-                    run.input_tokens = completed.usage.input_tokens
-                    run.output_tokens = completed.usage.output_tokens
-                    run.total_tokens = completed.usage.total_tokens
-                    run.provider_request_id = completed.provider_request_id
-                    terminal_event = event
-                else:
-                    yield sse_encode(event)
+        remaining = (
+            settings.AI_REQUEST_TIMEOUT_SECONDS
+            if deadline_at is None
+            else max(0.0, deadline_at - time.monotonic())
+        )
+        async with asyncio.timeout(min(settings.AI_REQUEST_TIMEOUT_SECONDS, remaining)):
+            async with aclosing(gateway.stream(provider_request)) as upstream:
+                async for event in upstream:
+                    if await request.is_disconnected():
+                        raise asyncio.CancelledError
+                    last_sequence = event.sequence
+                    if event.type == "text.delta":
+                        text_parts.append(event.delta)  # type: ignore[attr-defined]
+                        yield sse_encode(event)
+                    elif event.type == "run.completed":
+                        completed = event.response  # type: ignore[attr-defined]
+                        completed_output = completed.output_text
+                        run.input_tokens = completed.usage.input_tokens
+                        run.output_tokens = completed.usage.output_tokens
+                        run.total_tokens = completed.usage.total_tokens
+                        run.provider_request_id = completed.provider_request_id
+                        terminal_event = event
+                    else:
+                        yield sse_encode(event)
         if terminal_event is None:
             raise AiProviderError(
                 "Missing terminal event", kind=AiErrorKind.PROVIDER, provider_key=run.provider_key

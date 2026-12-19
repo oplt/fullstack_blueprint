@@ -344,15 +344,20 @@ dev: ## Start one development supervisor per checkout.
 .PHONY: _dev-run
 _dev-run:
 	@$(BACKEND_PYTHON) -m backend.workers.dev_cleanup
+	@$(BACKEND_PYTHON) scripts/check_dev_ports.py "$(BACKEND_PORT)" "$(FRONTEND_PORT)"
 	+$(MAKE) _dev-services
 
 .PHONY: _dev-services
 _dev-services: _ports _db-check _dev-observability
 	@$(MAKE) _dev-storage
 	@case "$${DEV_WORKER_MODE:-isolated}" in \
-	 isolated) workers='worker-general worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
+	 isolated) workers='worker-general worker-maintenance worker-rag worker-ai-batch worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
 	 shared) workers='worker' ;; \
 	 *) echo 'DEV_WORKER_MODE must be isolated|shared' >&2; exit 2;; esac; \
+	 case "$${DEV_SPEECH_SPLIT:-0}" in \
+	 0) : ;; \
+	 1) if [[ "$${DEV_WORKER_MODE:-isolated}" = isolated ]]; then workers="$${workers/worker-speech/worker-speech-interactive worker-speech-batch}"; fi ;; \
+	 *) echo 'DEV_SPEECH_SPLIT must be 0|1' >&2; exit 2;; esac; \
 	 case "$$DEV_MESSAGING_WORKER" in \
 	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat ;; \
 	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat messaging-worker ;; \

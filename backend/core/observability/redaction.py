@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from urllib.parse import urlsplit, urlunsplit
+from uuid import UUID
 
 
 def redact_message(message: str) -> str:
@@ -40,6 +41,20 @@ def redact_url(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
+def _redact_celery_task_received(record: logging.LogRecord) -> None:
+    context = record.args
+    task_name = str(context.get("name", ""))
+    task_id = str(context.get("id", ""))
+    if not re.fullmatch(r"backend\.workers\.tasks\.[A-Za-z0-9_]+", task_name):
+        task_name = "[REDACTED]"
+    try:
+        task_id = str(UUID(task_id))
+    except (ValueError, TypeError):
+        task_id = "[REDACTED]"
+    record.msg = f"celery_task_received task={task_name} task_id={task_id}"
+    record.args = ()
+
+
 class RedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if (
@@ -60,6 +75,8 @@ class RedactingFilter(logging.Filter):
                 return False
             record.msg = "celery_task_event"
             record.args = ()
+        if record.name == "celery.worker.strategy" and isinstance(record.args, dict):
+            _redact_celery_task_received(record)
         if isinstance(record.args, tuple):
             record.args = tuple(
                 type(arg).__name__

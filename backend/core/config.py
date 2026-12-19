@@ -92,14 +92,18 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = ""
     CELERY_RESULT_BACKEND: str = ""
     CELERY_TASK_ALWAYS_EAGER: bool = False
+    CELERY_TASK_EVENTS_ENABLED: bool = False
     CELERY_TASK_DEFAULT_QUEUE: str = "default"
     CELERY_EMAIL_QUEUE: str = "email"
+    CELERY_MAINTENANCE_QUEUE: str = "maintenance"
+    CELERY_RAG_QUEUE: str = "rag"
+    CELERY_AI_BATCH_QUEUE: str = "ai-batch"
     CELERY_SPEECH_INTERACTIVE_QUEUE: str = "speech-interactive"
     CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
     CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
     CELERY_MEETING_ANALYSIS_QUEUE: str = "meeting-analysis"
     CELERY_BROKER_KEY_PREFIX: str = Field(default="fullstack-blueprint:", min_length=1)
-    CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS: int = Field(default=10, ge=5, le=300)
+    CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
     CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
     CELERY_RESULT_EXPIRES_SECONDS: int = 3600
@@ -280,8 +284,10 @@ class Settings(BaseSettings):
     AI_RATE_LIMIT_REQUESTS: int = 30
     AI_RATE_LIMIT_WINDOW_SECONDS: int = 60
     AI_REQUEST_TIMEOUT_SECONDS: float = 60.0
+    AI_INTERACTIVE_ORCHESTRATION_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=600)
     AI_RETRY_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=6)
     AI_MAX_CONCURRENT_REQUESTS: int = Field(default=16, ge=1, le=256)
+    AI_PROVIDER_QUEUE_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0, le=60)
     AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD: int = Field(default=5, ge=1, le=100)
     AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS: float = Field(default=30.0, ge=0)
     AI_STREAM_HEARTBEAT_SECONDS: float = Field(default=15.0, gt=0)
@@ -377,9 +383,8 @@ class Settings(BaseSettings):
     STT_VAD_ENABLED: bool = True
     STT_WORD_TIMESTAMPS: bool = False
 
-    # Phase 1 stabilization: preload the local model, request richer HTTP
-    # responses, and split dictation/meeting quotas.
-    STT_PRELOAD_MODEL: bool = True
+    # Optional API warmup; local transcription loads the model on demand.
+    STT_PRELOAD_MODEL: bool = False
     STT_PRELOAD_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0, le=600)
     # Prefer a provisioned/cached model; do not contact Hugging Face at startup
     # when a local snapshot already satisfies the pinned model.
@@ -837,6 +842,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security_posture(self):
+        if not (
+            self.CELERY_TASK_SOFT_TIME_LIMIT_SECONDS
+            < self.CELERY_TASK_TIME_LIMIT_SECONDS
+            < self.CELERY_BROKER_VISIBILITY_TIMEOUT_SECONDS
+        ):
+            raise ValueError(
+                "Celery requires soft timeout < hard timeout < broker visibility timeout"
+            )
         # Keep developer-only Mem0 credentials out of test defaults while still
         # loading harmless local AI defaults used by provider routing tests.
         if self.APP_ENV.lower() == "test":

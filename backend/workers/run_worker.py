@@ -7,19 +7,29 @@ from backend.core.observability.logging import setup_logging
 from backend.workers.celery_app import celery_app
 
 
-def worker_queues(profile: str) -> tuple[str, ...]:
-    groups = {
+def worker_profiles() -> dict[str, tuple[str, ...]]:
+    return {
         "general": (settings.CELERY_TASK_DEFAULT_QUEUE, settings.CELERY_EMAIL_QUEUE),
+        "maintenance": (settings.CELERY_MAINTENANCE_QUEUE,),
+        "rag": (settings.CELERY_RAG_QUEUE,),
+        "ai-batch": (settings.CELERY_AI_BATCH_QUEUE,),
         "speech": (
             settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
             settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
         ),
+        "speech-interactive": (settings.CELERY_SPEECH_INTERACTIVE_QUEUE,),
+        "speech-batch": (settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,),
         "meeting-speech": (settings.CELERY_SPEECH_MEETINGS_QUEUE,),
         "meeting-analysis": (settings.CELERY_MEETING_ANALYSIS_QUEUE,),
     }
-    selected = tuple(
-        queue for name, queues in groups.items() if profile in {"all", name} for queue in queues
-    )
+
+
+def worker_queues(profile: str) -> tuple[str, ...]:
+    groups = worker_profiles()
+    if profile == "all":
+        selected = tuple(queue for queues in groups.values() for queue in queues)
+    else:
+        selected = groups[profile]
     return tuple(dict.fromkeys(selected))
 
 
@@ -28,7 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run one Celery worker pool")
     parser.add_argument(
         "--profile",
-        choices=("all", "general", "speech", "meeting-speech", "meeting-analysis"),
+        choices=("all", *worker_profiles()),
         default="all",
     )
     parser.add_argument("--concurrency", type=int, default=None)

@@ -16,11 +16,23 @@ celery_app.conf.update(
     task_default_queue=settings.CELERY_TASK_DEFAULT_QUEUE,
     task_routes={
         "backend.workers.tasks.send_email_task": {"queue": settings.CELERY_EMAIL_QUEUE},
-        "backend.workers.tasks.index_rag_document_task": {
-            "queue": settings.CELERY_TASK_DEFAULT_QUEUE
+        "backend.workers.tasks.index_rag_document_task": {"queue": settings.CELERY_RAG_QUEUE},
+        "backend.workers.tasks.build_rag_embedding_index_task": {
+            "queue": settings.CELERY_RAG_QUEUE
         },
-        "backend.workers.tasks.run_ai_evaluation_task": {
-            "queue": settings.CELERY_TASK_DEFAULT_QUEUE
+        "backend.workers.tasks.cleanup_rag_document_task": {"queue": settings.CELERY_RAG_QUEUE},
+        "backend.workers.tasks.run_ai_evaluation_task": {"queue": settings.CELERY_AI_BATCH_QUEUE},
+        "backend.workers.tasks.extract_turn_memories_task": {
+            "queue": settings.CELERY_AI_BATCH_QUEUE
+        },
+        "backend.workers.tasks.recover_*": {"queue": settings.CELERY_MAINTENANCE_QUEUE},
+        "backend.workers.tasks.publish_outbox_events_task": {
+            "queue": settings.CELERY_MAINTENANCE_QUEUE
+        },
+        "backend.workers.tasks.enforce_*": {"queue": settings.CELERY_MAINTENANCE_QUEUE},
+        "backend.workers.tasks.reindex_native_memories_task": {"queue": settings.CELERY_RAG_QUEUE},
+        "backend.workers.tasks.process_speech_deletions_task": {
+            "queue": settings.CELERY_MAINTENANCE_QUEUE
         },
         "backend.workers.tasks.transcribe_speech_recording_task": {
             "queue": settings.CELERY_SPEECH_TRANSCRIBE_QUEUE
@@ -94,6 +106,8 @@ celery_app.conf.update(
         "interval_max": 0.5,
     },
     task_track_started=True,
+    worker_send_task_events=settings.CELERY_TASK_EVENTS_ENABLED,
+    task_send_sent_event=settings.CELERY_TASK_EVENTS_ENABLED,
     task_ignore_result=True,
     task_acks_late=True,
     task_reject_on_worker_lost=True,

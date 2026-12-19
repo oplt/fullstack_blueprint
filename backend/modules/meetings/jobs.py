@@ -500,7 +500,11 @@ def recover_meeting_analysis_jobs_sync(*, limit: int = 100) -> None:
         async with SessionLocal() as db:
             repo = MeetingsRepository(db)
             runs = await repo.list_recoverable_analysis_runs(limit=limit)
-            logger.info("meeting_analysis_recovery_scan found=%d", len(runs))
+            logger.log(
+                logging.INFO if runs else logging.DEBUG,
+                "meeting_analysis_recovery_scan found=%d",
+                len(runs),
+            )
             run_ids = []
             for run in runs:
                 if run.attempts < settings.MEETING_ANALYSIS_MAX_ATTEMPTS:

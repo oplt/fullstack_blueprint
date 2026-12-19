@@ -358,6 +358,9 @@ class AgentRuntime:
                             "user_id": user_id,
                             "tenant_id": tenant_id,
                             "provider_key": definition.provider_key,
+                            "stage": (
+                                "synthesis" if state.completed_tool_call_ids else "tool_selection"
+                            ),
                         },
                         cancellation_event=cancellation_event,
                     )

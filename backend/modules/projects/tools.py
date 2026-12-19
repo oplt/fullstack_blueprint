@@ -59,6 +59,9 @@ class MoveTaskInput(ProjectTaskMoveRequest):
 
 class ProjectListOutput(BaseModel):
     projects: list[dict]
+    total: int = 0
+    returned: int = 0
+    truncated: bool = False
 
 
 class CreatedProjectOutput(BaseModel):
@@ -129,10 +132,15 @@ async def _close_if_owned(db, owns_session: bool) -> None:
 async def list_projects(payload: ListProjectsInput, _context):
     db, _user, owns_session = await _actor(_context)
     try:
-        projects, _total = await ProjectsService(db).list_projects(
+        projects, total = await ProjectsService(db).list_projects(
             _context.user_id, limit=payload.limit, offset=0
         )
-        return ProjectListOutput(projects=[project.model_dump(mode="json") for project in projects])
+        return ProjectListOutput(
+            projects=[project.model_dump(mode="json") for project in projects],
+            total=total,
+            returned=len(projects),
+            truncated=total > len(projects),
+        )
     finally:
         await _close_if_owned(db, owns_session)
 

@@ -292,6 +292,23 @@ services:
   worker-speech:
     <<: *celery-worker
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech"]
+  worker-maintenance:
+    <<: *celery-worker
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "maintenance"]
+  worker-rag:
+    <<: *celery-worker
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "rag"]
+  worker-ai-batch:
+    <<: *celery-worker
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "ai-batch"]
+  worker-speech-interactive:
+    <<: *celery-worker
+    profiles: ["worker-speech-split"]
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech-interactive"]
+  worker-speech-batch:
+    <<: *celery-worker
+    profiles: ["worker-speech-split"]
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech-batch"]
   worker-meeting-speech:
     <<: *celery-worker
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "meeting-speech"]

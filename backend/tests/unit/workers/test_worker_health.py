@@ -69,6 +69,9 @@ async def test_worker_health_degrades_when_meeting_queue_is_unserved(monkeypatch
         {
             health.settings.CELERY_TASK_DEFAULT_QUEUE,
             health.settings.CELERY_EMAIL_QUEUE,
+            health.settings.CELERY_MAINTENANCE_QUEUE,
+            health.settings.CELERY_RAG_QUEUE,
+            health.settings.CELERY_AI_BATCH_QUEUE,
             health.settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
             health.settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
             health.settings.CELERY_SPEECH_MEETINGS_QUEUE,
@@ -82,6 +85,9 @@ async def test_worker_health_degrades_when_meeting_queue_is_unserved(monkeypatch
         {
             health.settings.CELERY_TASK_DEFAULT_QUEUE,
             health.settings.CELERY_EMAIL_QUEUE,
+            health.settings.CELERY_MAINTENANCE_QUEUE,
+            health.settings.CELERY_RAG_QUEUE,
+            health.settings.CELERY_AI_BATCH_QUEUE,
             health.settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
             health.settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
             health.settings.CELERY_SPEECH_MEETINGS_QUEUE,

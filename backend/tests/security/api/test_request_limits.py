@@ -6,6 +6,14 @@ from backend.core.middleware.request_limits import RequestBodyLimitMiddleware
 from fastapi import FastAPI, Request
 
 
+def test_frontend_telemetry_has_smaller_body_limit(monkeypatch):
+    monkeypatch.setattr(request_limits.settings, "MAX_REQUEST_BODY_BYTES", 10 * 1024 * 1024)
+    assert (
+        request_limits._body_limit({"path": "/api/v1/observability/frontend-events"}) == 16 * 1024
+    )
+    assert request_limits._body_limit({"path": "/api/v1/other"}) == 10 * 1024 * 1024
+
+
 @pytest.mark.asyncio
 async def test_chunked_overflow_returns_one_413_without_delivering_overflow_to_app(monkeypatch):
     monkeypatch.setattr(request_limits.settings, "MAX_REQUEST_BODY_BYTES", 3)

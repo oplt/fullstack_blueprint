@@ -78,7 +78,7 @@ async def queue_document_indexing(
         },
         celery_task=celery_task,
         celery_kwargs=payload,
-        queue=settings.CELERY_TASK_DEFAULT_QUEUE,
+        queue=settings.CELERY_RAG_QUEUE,
         job_name="rag-indexing",
     )
     logger.info("Queued RAG indexing for document=%s user=%s", document_id, user_id)
@@ -122,7 +122,7 @@ async def queue_document_cleanup(
         kwargs=payload,
         celery_task=celery_task,
         celery_kwargs=payload,
-        queue=settings.CELERY_TASK_DEFAULT_QUEUE,
+        queue=settings.CELERY_RAG_QUEUE,
         job_name="rag-document-cleanup",
     )
     logger.info("Queued RAG cleanup document=%s user=%s", document_id, user_id)
@@ -184,7 +184,7 @@ async def queue_embedding_index_build(*, index_version_id: str) -> None:
         kwargs=payload,
         celery_task=celery_task,
         celery_kwargs=payload,
-        queue=settings.CELERY_TASK_DEFAULT_QUEUE,
+        queue=settings.CELERY_RAG_QUEUE,
         job_name="rag-embedding-index-build",
     )
     logger.info("Queued RAG embedding index build index=%s", index_version_id)

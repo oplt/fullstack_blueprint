@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Response
 from backend.core.config import settings
 from backend.core.observability import prometheus_metrics
 from backend.core.observability.schemas import (
+    FrontendTelemetryBatch,
     FrontendTelemetryEvent,
     ObservabilityLinks,
     ObservabilityStatus,
@@ -15,20 +16,24 @@ router = APIRouter()
 
 
 @router.post("/frontend-events", status_code=204, include_in_schema=False)
-async def record_frontend_event(payload: FrontendTelemetryEvent) -> Response:
-    if payload.event_type == "page_view":
-        prometheus_metrics.frontend_page_views_total.labels(route=payload.route).inc()
-    elif payload.event_type in {"javascript_error", "unhandled_rejection"}:
-        prometheus_metrics.frontend_errors_total.labels(
-            kind=payload.event_type,
-            route=payload.route,
-        ).inc()
-    elif payload.metric is not None and payload.rating is not None and payload.value is not None:
-        prometheus_metrics.frontend_web_vital_value.labels(
-            metric=payload.metric,
-            rating=payload.rating,
-            route=payload.route,
-        ).observe(payload.value)
+async def record_frontend_event(
+    payload: FrontendTelemetryBatch | FrontendTelemetryEvent,
+) -> Response:
+    events = payload.events if isinstance(payload, FrontendTelemetryBatch) else [payload]
+    for event in events:
+        if event.event_type == "page_view":
+            prometheus_metrics.frontend_page_views_total.labels(route=event.route).inc()
+        elif event.event_type in {"javascript_error", "unhandled_rejection"}:
+            prometheus_metrics.frontend_errors_total.labels(
+                kind=event.event_type,
+                route=event.route,
+            ).inc()
+        elif event.metric is not None and event.rating is not None and event.value is not None:
+            prometheus_metrics.frontend_web_vital_value.labels(
+                metric=event.metric,
+                rating=event.rating,
+                route=event.route,
+            ).observe(event.value)
     return Response(status_code=204)
 
 

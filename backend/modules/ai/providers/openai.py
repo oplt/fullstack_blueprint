@@ -343,7 +343,9 @@ class OpenAIProvider(HttpAiProvider):
                 kind=AiErrorKind.CONFIGURATION,
                 provider_key=self.key,
             )
-        request = AiProviderRequest(model=selected_model, messages=[])
+        request = AiProviderRequest(
+            model=selected_model, messages=[], metadata={"stage": "embedding"}
+        )
         data = await self._post_json(
             "/embeddings", request, {"model": request.model, "input": texts}
         )
@@ -435,7 +437,7 @@ class OpenAIProvider(HttpAiProvider):
         tool_call_seen = False
 
         async with (
-            provider_stream_guard(provider_key=self.key, model=request.model),
+            provider_stream_guard(provider_key=self.key, model=request.model) as mark_first_token,
             self._client().stream("POST", path, headers=self._headers(), json=payload) as response,
         ):
             _raise_for_stream_error(response, self.key)
@@ -479,6 +481,7 @@ class OpenAIProvider(HttpAiProvider):
                         delta = delta_obj.get("content")
                         if delta:
                             output_parts.append(str(delta))
+                            mark_first_token()
                             yield AiTextDeltaEvent(
                                 run_id=run_id, sequence=sequence, delta=str(delta)
                             )
@@ -508,6 +511,7 @@ class OpenAIProvider(HttpAiProvider):
                     if delta:
                         valid_chunks += 1
                         output_parts.append(str(delta))
+                        mark_first_token()
                         yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=str(delta))
                         sequence += 1
                     continue

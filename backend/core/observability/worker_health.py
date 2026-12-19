@@ -16,7 +16,14 @@ WORKER_HEALTH_TTL_SECONDS = 60
 
 
 def missing_required_queues(queues: set[str], config: Settings = settings) -> list[str]:
-    required = {config.CELERY_TASK_DEFAULT_QUEUE, config.CELERY_EMAIL_QUEUE}
+    required = {
+        config.CELERY_TASK_DEFAULT_QUEUE,
+        config.CELERY_EMAIL_QUEUE,
+        config.CELERY_MAINTENANCE_QUEUE,
+        config.CELERY_AI_BATCH_QUEUE,
+    }
+    if config.RAG_ENABLED or config.MEMORY_ENABLED:
+        required.add(config.CELERY_RAG_QUEUE)
     if config.STT_ENABLED:
         required.add(config.CELERY_SPEECH_INTERACTIVE_QUEUE)
         required.add(config.CELERY_SPEECH_TRANSCRIBE_QUEUE)
@@ -80,6 +87,9 @@ async def queue_depths() -> dict[str, int]:
             (
                 settings.CELERY_TASK_DEFAULT_QUEUE,
                 settings.CELERY_EMAIL_QUEUE,
+                settings.CELERY_MAINTENANCE_QUEUE,
+                settings.CELERY_RAG_QUEUE,
+                settings.CELERY_AI_BATCH_QUEUE,
                 settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
                 settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
                 settings.CELERY_SPEECH_MEETINGS_QUEUE,

@@ -13,11 +13,21 @@ describe("web vitals monitoring", () => {
     it("sends bounded frontend telemetry payloads", async () => {
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
 
-        sendFrontendTelemetry({ event_type: "web_vital", metric: "LCP", rating: "good", value: 1200 });
+        for (let index = 0; index < 25; index += 1) {
+            sendFrontendTelemetry({ event_type: "page_view" });
+        }
+
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
         expect(fetchMock).toHaveBeenCalledWith(
             "/api/v1/observability/frontend-events",
-            expect.objectContaining({ method: "POST", credentials: "omit" }),
+            expect.objectContaining({
+                method: "POST",
+                credentials: "omit",
+                body: JSON.stringify({
+                    events: Array.from({ length: 25 }, () => ({ event_type: "page_view", route: "/" })),
+                }),
+            }),
         );
         fetchMock.mockRestore();
     });

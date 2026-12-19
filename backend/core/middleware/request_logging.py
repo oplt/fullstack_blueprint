@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from http import HTTPStatus
 from time import perf_counter
 
@@ -9,6 +10,7 @@ from backend.core.config import settings
 
 logger = logging.getLogger("backend.request")
 _PROBES = {"/health/live", "/health/ready", "/health/workers", "/health/version", "/metrics"}
+_SAFE_DIAGNOSTIC_PATH = re.compile(r"/[A-Za-z0-9_./-]{0,160}\Z", re.ASCII)
 
 
 class RequestLoggingMiddleware:
@@ -70,5 +72,19 @@ class RequestLoggingMiddleware:
             },
             exc_info=exc if isinstance(exc, Exception) else None,
         )
+        if (
+            status == HTTPStatus.NOT_FOUND
+            and route == "<unmatched>"
+            and settings.APP_ENV.lower() in {"dev", "development", "local"}
+        ):
+            path = scope["path"]
+            logger.warning(
+                "unmatched_route",
+                extra={
+                    "event": "unmatched_route",
+                    "method": scope["method"],
+                    "request_path": path if _SAFE_DIAGNOSTIC_PATH.fullmatch(path) else "<redacted>",
+                },
+            )
         if isinstance(exc, Exception) and logger.isEnabledFor(level):
             exc.__dict__["_request_failure_logged"] = True

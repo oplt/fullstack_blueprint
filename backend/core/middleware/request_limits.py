@@ -7,6 +7,15 @@ from typing import Any
 
 from backend.core.config import settings
 
+_FRONTEND_TELEMETRY_PATH = "/api/v1/observability/frontend-events"
+_FRONTEND_TELEMETRY_MAX_BYTES = 16 * 1024
+
+
+def _body_limit(scope: dict[str, Any]) -> int:
+    if scope.get("path") == _FRONTEND_TELEMETRY_PATH:
+        return min(settings.MAX_REQUEST_BODY_BYTES, _FRONTEND_TELEMETRY_MAX_BYTES)
+    return settings.MAX_REQUEST_BODY_BYTES
+
 
 class RequestBodyTooLarge(Exception):
     """Raised when a streamed HTTP request exceeds the configured size limit."""
@@ -25,7 +34,7 @@ class RequestBodyLimitMiddleware:
             return 400, b'{"detail":"Conflicting request length headers"}'
         if lengths and (len(set(lengths)) != 1 or not lengths[0].isdigit()):
             return 400, b'{"detail":"Invalid Content-Length"}'
-        if lengths and int(lengths[0]) > settings.MAX_REQUEST_BODY_BYTES:
+        if lengths and int(lengths[0]) > _body_limit(scope):
             return 413, b'{"detail":"Request body too large"}'
         return None
 
@@ -61,7 +70,7 @@ class RequestBodyLimitMiddleware:
             if message.get("type") == "http.request":
                 body = message.get("body", b"")
                 received += len(body)
-                if received > settings.MAX_REQUEST_BODY_BYTES:
+                if received > _body_limit(scope):
                     raise RequestBodyTooLarge
             return message
 

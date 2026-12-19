@@ -332,7 +332,7 @@ async def queue_turn_memory_extraction(**payload: str | None) -> None:
         kwargs=kwargs,
         celery_task=celery_task,
         celery_kwargs=kwargs,
-        queue=settings.CELERY_TASK_DEFAULT_QUEUE,
+        queue=settings.CELERY_AI_BATCH_QUEUE,
         job_name="memory-extraction",
         task_id=f"memory-extraction:{kwargs['source_message_id']}:{kwargs['source_revision']}",
     )

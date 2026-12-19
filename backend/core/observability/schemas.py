@@ -1,15 +1,17 @@
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 HealthStatus = Literal["healthy", "degraded", "down", "unknown", "not_configured"]
 FrontendEventType = Literal["page_view", "web_vital", "javascript_error", "unhandled_rejection"]
 WebVitalName = Literal["FCP", "LCP", "CLS", "INP"]
 WebVitalRating = Literal["good", "needs-improvement", "poor"]
-MIN_PRINTABLE_CODEPOINT = 32
 
 
 class FrontendTelemetryEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     event_type: FrontendEventType
     route: str = Field(default="/", min_length=1, max_length=160)
     metric: WebVitalName | None = None
@@ -20,15 +22,22 @@ class FrontendTelemetryEvent(BaseModel):
     @classmethod
     def normalize_route(cls, value: str) -> str:
         route = value.split("?", 1)[0].split("#", 1)[0].strip()
-        if not route.startswith("/") or any(ord(char) < MIN_PRINTABLE_CODEPOINT for char in route):
+        if not route.startswith("/") or not re.fullmatch(r"/[A-Za-z0-9_:/.-]*", route):
             return "/unknown"
-        return route[:160]
+        route = re.sub(r"/[0-9a-f]{8}-[0-9a-f-]{27,}(?=/|$)", "/:id", route, flags=re.I)
+        return re.sub(r"/\d+(?=/|$)", "/:id", route)
 
     @model_validator(mode="after")
     def validate_web_vital_fields(self) -> "FrontendTelemetryEvent":
         if self.event_type == "web_vital" and (self.metric is None or self.value is None):
             raise ValueError("web_vital events require metric and value")
         return self
+
+
+class FrontendTelemetryBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[FrontendTelemetryEvent] = Field(min_length=1, max_length=25)
 
 
 class ObservabilityToolLink(BaseModel):

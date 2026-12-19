@@ -18,6 +18,7 @@ from backend.workers.async_dispatch import (
     dispatch_background_sync_job,
     resolve_celery_task,
 )
+from backend.workers.celery_app import celery_app
 from backend.workers.run_worker import main as run_worker
 
 _BACKEND_ROOT = next(
@@ -68,6 +69,26 @@ def _unawaited_dispatch_calls() -> list[str]:
 class OptionalWorkerTests(TestCase):
     pytestmark = pytest.mark.worker
 
+    def test_task_events_follow_configuration(self) -> None:
+        self.assertEqual(
+            celery_app.conf.worker_send_task_events, settings.CELERY_TASK_EVENTS_ENABLED
+        )
+        self.assertEqual(celery_app.conf.task_send_sent_event, settings.CELERY_TASK_EVENTS_ENABLED)
+
+    def test_long_running_and_maintenance_tasks_use_separate_queues(self) -> None:
+        routes = {
+            "recover_ai_evaluations_task": settings.CELERY_MAINTENANCE_QUEUE,
+            "publish_outbox_events_task": settings.CELERY_MAINTENANCE_QUEUE,
+            "index_rag_document_task": settings.CELERY_RAG_QUEUE,
+            "build_rag_embedding_index_task": settings.CELERY_RAG_QUEUE,
+            "run_ai_evaluation_task": settings.CELERY_AI_BATCH_QUEUE,
+            "extract_turn_memories_task": settings.CELERY_AI_BATCH_QUEUE,
+        }
+        for task_name, expected_queue in routes.items():
+            with self.subTest(task=task_name):
+                route = celery_app.amqp.router.route({}, f"backend.workers.tasks.{task_name}")
+                self.assertEqual(route["queue"].name, expected_queue)
+
     def test_worker_consumes_meeting_speech_queue(self) -> None:
         with patch("backend.workers.run_worker.celery_app.worker_main") as worker_main:
             run_worker()
@@ -79,10 +100,15 @@ class OptionalWorkerTests(TestCase):
     def test_isolated_worker_profiles_use_only_their_queues(self) -> None:
         cases = {
             "general": {settings.CELERY_TASK_DEFAULT_QUEUE, settings.CELERY_EMAIL_QUEUE},
+            "maintenance": {settings.CELERY_MAINTENANCE_QUEUE},
+            "rag": {settings.CELERY_RAG_QUEUE},
+            "ai-batch": {settings.CELERY_AI_BATCH_QUEUE},
             "speech": {
                 settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
                 settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
             },
+            "speech-interactive": {settings.CELERY_SPEECH_INTERACTIVE_QUEUE},
+            "speech-batch": {settings.CELERY_SPEECH_TRANSCRIBE_QUEUE},
             "meeting-speech": {settings.CELERY_SPEECH_MEETINGS_QUEUE},
             "meeting-analysis": {settings.CELERY_MEETING_ANALYSIS_QUEUE},
         }

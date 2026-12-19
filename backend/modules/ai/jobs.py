@@ -57,7 +57,7 @@ async def queue_evaluation_run(
         kwargs=payload,
         celery_task=celery_task,
         celery_kwargs=payload,
-        queue=settings.CELERY_TASK_DEFAULT_QUEUE,
+        queue=settings.CELERY_AI_BATCH_QUEUE,
         job_name="ai-evaluation",
     )
     logger.info(

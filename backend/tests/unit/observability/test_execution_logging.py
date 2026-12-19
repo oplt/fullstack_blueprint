@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from backend.api import lifecycle
+from backend.core.middleware import request_logging
 from backend.core.middleware.correlation_id import CorrelationIdMiddleware
 from backend.core.middleware.request_logging import RequestLoggingMiddleware
 from backend.core.observability.logging import (
@@ -206,3 +207,21 @@ async def test_request_outcomes_preserve_correlation_and_reset_context(outcome, 
     assert {r.correlation_id for r in records} == {"request-one", "request-two"}
     assert all(r.outcome == outcome and r.duration_ms >= 0 for r in records)
     assert all(r.route == "/items/{item_id}" for r in records)
+
+
+def test_unmatched_route_logs_only_safe_dev_path(monkeypatch, correlated_logs):
+    monkeypatch.setattr(request_logging.settings, "APP_ENV", "dev")
+    request_logging.RequestLoggingMiddleware._record(
+        {"type": "http", "method": "GET", "path": "/health/missing"},
+        0.0,
+        404,
+        None,
+    )
+    request_logging.RequestLoggingMiddleware._record(
+        {"type": "http", "method": "GET", "path": "/secret@email"},
+        0.0,
+        404,
+        None,
+    )
+    records = [r for r in correlated_logs.records if getattr(r, "event", "") == "unmatched_route"]
+    assert [r.request_path for r in records] == ["/health/missing", "<redacted>"]

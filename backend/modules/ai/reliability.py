@@ -19,13 +19,17 @@ logger = logging.getLogger(__name__)
 
 
 @contextmanager
-def _observe_provider_call(provider_key: str) -> Iterator[None]:
+def _observe_provider_call(
+    provider_key: str, *, model: str, stage: str, timing: dict[str, float]
+) -> Iterator[None]:
     """Record adapter outcomes even when application services handle the error."""
     started = monotonic()
     fields = {
         "event": "provider_call_complete",
         "operation": "ai_provider",
         "provider": provider_key,
+        "model": model,
+        "stage": stage,
     }
     try:
         yield
@@ -44,6 +48,7 @@ def _observe_provider_call(provider_key: str) -> Iterator[None]:
             "provider_call_complete",
             extra={
                 **fields,
+                **timing,
                 "outcome": outcome,
                 "duration_ms": round((monotonic() - started) * 1000, 2),
                 "error_type": type(exc).__name__,
@@ -57,7 +62,7 @@ def _observe_provider_call(provider_key: str) -> Iterator[None]:
         logger.log(
             logging.WARNING if duration >= settings.SLOW_EXTERNAL_CALL_MS else logging.DEBUG,
             "provider_call_complete",
-            extra={**fields, "outcome": "success", "duration_ms": duration},
+            extra={**fields, **timing, "outcome": "success", "duration_ms": duration},
         )
 
 
@@ -148,7 +153,7 @@ _breakers = CircuitBreaker(
 _concurrency = ProviderConcurrency(settings.AI_MAX_CONCURRENT_REQUESTS)
 
 
-async def execute_provider_call[T](
+async def execute_provider_call[T](  # noqa: PLR0913 - explicit reliability controls
     *,
     provider_key: str,
     model: str,
@@ -156,8 +161,10 @@ async def execute_provider_call[T](
     timeout_seconds: float | None = None,
     retry_attempts: int | None = None,
     queue_timeout_seconds: float | None = None,
+    stage: str = "generation",
 ) -> T:
-    with _observe_provider_call(provider_key):
+    timing: dict[str, float] = {}
+    with _observe_provider_call(provider_key, model=model, stage=stage, timing=timing):
         breaker_key = f"{provider_key}:{model}"
         _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
         attempts = (
@@ -187,13 +194,14 @@ async def execute_provider_call[T](
                 _breakers.record_success(breaker_key)
                 return result
 
+        queued_at = monotonic()
         try:
-            if queue_timeout_seconds is None:
+            async with asyncio.timeout(
+                queue_timeout_seconds or settings.AI_PROVIDER_QUEUE_TIMEOUT_SECONDS
+            ):
                 await _concurrency.acquire()
-            else:
-                async with asyncio.timeout(queue_timeout_seconds):
-                    await _concurrency.acquire()
         except TimeoutError as exc:
+            timing["queue_wait_ms"] = round((monotonic() - queued_at) * 1000, 2)
             raise AiProviderError(
                 "AI provider is busy",
                 kind=AiErrorKind.RATE_LIMIT,
@@ -201,6 +209,7 @@ async def execute_provider_call[T](
                 retryable=False,
             ) from exc
 
+        timing["queue_wait_ms"] = round((monotonic() - queued_at) * 1000, 2)
         try:
             return await guarded()
         finally:
@@ -216,18 +225,39 @@ def redact_text(value: str, *, max_chars: int = 2000) -> str:
 
 
 @asynccontextmanager
-async def provider_stream_guard(*, provider_key: str, model: str) -> AsyncIterator[None]:
+async def provider_stream_guard(
+    *, provider_key: str, model: str, stage: str = "generation"
+) -> AsyncIterator[Callable[[], None]]:
     """Apply shared concurrency and circuit-breaker limits to streaming calls.
 
     Streaming is never retried automatically because text may already have
     reached the client.
     """
-    with _observe_provider_call(provider_key):
+    timing: dict[str, float] = {}
+    started = monotonic()
+
+    def mark_first_token() -> None:
+        if "time_to_first_token_ms" not in timing:
+            timing["time_to_first_token_ms"] = round((monotonic() - started) * 1000, 2)
+
+    with _observe_provider_call(provider_key, model=model, stage=stage, timing=timing):
         breaker_key = f"{provider_key}:{model}"
         _breakers.ensure_allowed(breaker_key, provider_key=provider_key)
-        await _concurrency.acquire()
+        queued_at = monotonic()
         try:
-            yield
+            async with asyncio.timeout(settings.AI_PROVIDER_QUEUE_TIMEOUT_SECONDS):
+                await _concurrency.acquire()
+        except TimeoutError as exc:
+            timing["queue_wait_ms"] = round((monotonic() - queued_at) * 1000, 2)
+            raise AiProviderError(
+                "AI provider is busy",
+                kind=AiErrorKind.RATE_LIMIT,
+                provider_key=provider_key,
+                retryable=False,
+            ) from exc
+        timing["queue_wait_ms"] = round((monotonic() - queued_at) * 1000, 2)
+        try:
+            yield mark_first_token
         except asyncio.CancelledError:
             _breakers.record_failure(breaker_key)
             raise

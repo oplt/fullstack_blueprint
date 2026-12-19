@@ -152,6 +152,29 @@ def test_mapping_arguments_cannot_expose_payloads(template):
     assert "safe_event" in record.getMessage()
 
 
+def test_celery_task_received_keeps_allowlisted_identity_only():
+    task_id = "12345678-1234-1234-1234-123456789abc"
+    record = logging.LogRecord(
+        "celery.worker.strategy",
+        logging.INFO,
+        __file__,
+        1,
+        "Task %(name)s[%(id)s] received: %(args)s",
+        (
+            {
+                "name": "backend.workers.tasks.send_email_task",
+                "id": task_id,
+                "args": "private-canary",
+            },
+        ),
+        None,
+    )
+    assert RedactingFilter().filter(record)
+    assert "send_email_task" in record.getMessage()
+    assert task_id in record.getMessage()
+    assert "private-canary" not in record.getMessage()
+
+
 def test_uvicorn_preformatted_lifespan_errors_cannot_bypass_redaction():
     # Starlette sends traceback.format_exc() as an ASGI lifespan failure message.
     try:

@@ -1,3 +1,5 @@
+import { createEventBuffer } from "./eventBuffer";
+
 type WebVitalName = "FCP" | "LCP" | "CLS" | "INP";
 type WebVitalMetric = {
     name: WebVitalName;
@@ -28,14 +30,25 @@ function normalizedRoute() {
 }
 
 export function sendFrontendTelemetry(event: FrontendTelemetryEvent) {
+    eventBuffer.track({ ...event, route: normalizedRoute() });
+}
+
+const eventBuffer = createEventBuffer<FrontendTelemetryEvent & { route: string }>(async (events) => {
     const apiBase = import.meta.env.VITE_API_BASE ?? "/api/v1";
-    void fetch(`${apiBase}/observability/frontend-events`, {
+    const response = await fetch(`${apiBase}/observability/frontend-events`, {
         method: "POST",
         credentials: "omit",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...event, route: normalizedRoute() }),
-    }).catch(() => undefined);
+        body: JSON.stringify({ events }),
+    });
+    return response.ok || (response.status >= 400 && response.status < 500);
+});
+
+if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", () => {
+        void eventBuffer.flush();
+    });
 }
 
 const RATING_THRESHOLDS: Record<WebVitalName, readonly [number, number]> = {

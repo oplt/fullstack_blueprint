@@ -449,9 +449,7 @@ class AssistantOrchestrator:
             max_tool_calls=min(settings.AI_AGENT_MAX_TOOL_CALLS, settings.AI_MAX_TOOL_CALLS),
             max_tokens=settings.AI_AGENT_MAX_TOKENS,
             max_cost_micros=settings.AI_TENANT_MAX_COST_MICROS,
-            timeout_seconds=min(
-                settings.AI_AGENT_TIMEOUT_SECONDS, settings.AI_REQUEST_TIMEOUT_SECONDS
-            ),
+            timeout_seconds=settings.AI_INTERACTIVE_ORCHESTRATION_TIMEOUT_SECONDS,
             context_window=model_spec.context_window if model_spec else None,
             max_output_tokens=model_spec.max_output_tokens if model_spec else None,
             input_cost_per_million=(model_spec.input_cost_per_million if model_spec else 0),

@@ -242,7 +242,7 @@ class AnthropicProvider(HttpAiProvider):
         provider_request_id: str | None = None
         terminal_received = False
         async with (
-            provider_stream_guard(provider_key=self.key, model=request.model),
+            provider_stream_guard(provider_key=self.key, model=request.model) as mark_first_token,
             self._client().stream(
                 "POST", "/messages", headers=self._headers(), json=payload
             ) as response,
@@ -290,6 +290,7 @@ class AnthropicProvider(HttpAiProvider):
                     if delta.get("type") == "text_delta" and delta.get("text"):
                         text = str(delta["text"])
                         output_parts.append(text)
+                        mark_first_token()
                         yield AiTextDeltaEvent(run_id=run_id, sequence=sequence, delta=text)
                         sequence += 1
                 elif event_type == "message_delta":
